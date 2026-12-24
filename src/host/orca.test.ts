@@ -1,0 +1,83 @@
+import { expect, test } from 'vitest';
+import { HostError } from './host.ts';
+import { orcaHost } from './orca.ts';
+
+// Recorded from Orca 1.4.321 on 26 December 2026, with ids changed and unused fields left out.
+const agent = { terminal: 'term_1', pane: 'tab-1:leaf-1' };
+const row = (state: string, more = {}) => ({
+  orcaSessionId: 'session-1', kind: 'terminal', agent: 'claude', state, workspace: 'lgtm', paneKey: agent.pane, lastAssistantMessage: null, ...more,
+});
+const said = (role: string, text: string) => ({ kind: 'message', role, text });
+
+function host(answers: Record<string, unknown>) {
+  const calls: string[][] = [];
+  const orca = orcaHost(async (args) => {
+    calls.push(args);
+    const result = answers[args.slice(0, 2).join(' ')];
+    if (typeof result === 'string') return result;
+    return JSON.stringify({ id: 'x', ok: true, result, _meta: { runtimeId: 'y' } });
+  });
+  return { orca, calls };
+}
+
+const created = { terminal: { processId: 1, handle: agent.terminal, paneKey: agent.pane, title: 't', surface: 'visible' } };
+const waited = (satisfied: boolean) => ({ wait: { handle: agent.terminal, condition: 'tui-idle', satisfied, status: 'running', exitCode: null } });
+const sent = (...stages: string[]) => ({ send: { handle: agent.terminal, accepted: true, bytesWritten: 9, prompt: { requestId: 'r', stages } } });
+
+test('starting an agent gives back where it runs', async () => {
+  const { orca } = host({ 'terminal create': created, 'terminal wait': waited(true) });
+  expect(await orca.startAgent({ role: 'boss', folder: 'C:/a b', title: 't' })).toEqual(agent);
+});
+
+test('an agent that never gets ready is an error', async () => {
+  const { orca } = host({ 'terminal create': created, 'terminal wait': waited(false) });
+  await expect(orca.startAgent({ role: 'boss', folder: 'C:/a', title: 't' })).rejects.toThrow('boss did not start');
+});
+
+test('a role or folder that would change the command never reaches Orca', async () => {
+  const { orca, calls } = host({});
+  await expect(orca.startAgent({ role: 'boss && del x', folder: 'C:/a', title: 't' })).rejects.toThrow(HostError);
+  await expect(orca.startAgent({ role: 'boss', folder: 'C:/a" && del x', title: 't' })).rejects.toThrow(HostError);
+  expect(calls).toEqual([]);
+});
+
+test.each([
+  ['working', 'working'],
+  ['blocked', 'waiting'],
+  ['waiting', 'waiting'],
+  ['done', 'idle'],
+])('Orca calls it %s, lgtm calls it %s', async (theirs, ours) => {
+  expect(await host({ 'agent list': { agents: [row('working', { paneKey: 'other' }), row(theirs)] } }).orca.look(agent)).toBe(ours);
+});
+
+test('an agent that is no longer listed is gone', async () => {
+  const { orca } = host({ 'agent list': { agents: [row('working', { paneKey: 'other' })] } });
+  expect(await orca.look(agent)).toBe('gone');
+  expect(await orca.readAnswer(agent)).toBeNull();
+});
+
+test('the answer is the reply to the last thing the agent was told', async () => {
+  const read = (state: string, ...entries: unknown[]) =>
+    host({ 'agent list': { agents: [row(state)] }, 'agent read': { entries, state } }).orca.readAnswer(agent);
+  expect(await read('done', said('user', 'go'), said('assistant', 'looking'), { kind: 'tool' }, said('assistant', 'MANGO'))).toBe('MANGO');
+  expect(await read('done', said('assistant', 'old'), said('user', 'again'))).toBeNull();
+  expect(await read('working', said('user', 'go'), said('assistant', 'looking'))).toBeNull();
+});
+
+test('work that was typed but not started is an error', async () => {
+  await expect(host({ 'terminal send': sent('input_accepted') }).orca.giveWork(agent, 'go')).rejects.toThrow('did not start');
+  await host({ 'terminal send': sent('input_accepted', 'turn_started') }).orca.giveWork(agent, '--go');
+});
+
+test('a refusal shows the reason from Orca', async () => {
+  const no = JSON.stringify({ ok: false, error: { code: 'terminal_gone', message: 'That terminal is closed' } });
+  await expect(host({ 'terminal send': no }).orca.giveWork(agent, 'go')).rejects.toThrow('That terminal is closed');
+});
+
+test.each([
+  ['text instead of JSON', 'Welcome to Orca 2'],
+  ['an unknown shape', JSON.stringify({ ok: true, result: { rows: [] } })],
+  ['an unknown state', JSON.stringify({ ok: true, result: { agents: [row('sleeping')] } })],
+])('%s is a clear error', async (_name, answer) => {
+  await expect(host({ 'agent list': answer }).orca.look(agent)).rejects.toThrow(`"orca agent list" in a way lgtm doesn't know`);
+});

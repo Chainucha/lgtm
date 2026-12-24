@@ -28,4 +28,6 @@ The server listens on this computer only, and every request needs the token in `
 ```
 npm test
 npm run typecheck
+npm run paths        # every move a loop can make
+npm run check-orca   # tries each Orca feature lgtm needs, with one short agent
 ```

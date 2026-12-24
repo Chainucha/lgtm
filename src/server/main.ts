@@ -1,7 +1,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { serve } from '@hono/node-server';
-import { openTab } from '../host/orca.ts';
+import { orcaHost } from '../host/orca.ts';
 import { APP_HEADER, cliHost, pageHost } from './access.ts';
 import { createApp } from './app.ts';
 import { loadToken } from './token.ts';
@@ -38,13 +38,11 @@ async function lgtmIsRunning(): Promise<boolean> {
   }
 }
 
-// The error from Orca repeats its command line, which holds the token, so only its stderr is shown.
 async function showPage(): Promise<void> {
   try {
-    await openTab(`http://${pageHost(PORT)}/?token=${token}`);
+    await orcaHost().openTab(`http://${pageHost(PORT)}/?token=${token}`);
   } catch (error) {
-    const reason = (error as { stderr?: string }).stderr?.replaceAll(token, '[token]').trim();
-    console.error(`Orca did not open the tab. ${reason || 'Check that Orca is running.'}`);
+    console.error(`The page did not open in Orca. ${(error as Error).message.replaceAll(token, '[token]')}`);
     console.error('Run npm start again to retry.');
   }
 }
