@@ -38,3 +38,10 @@ export function requireToken({ token, port }: { token: string; port: number }) {
     return denied();
   });
 }
+
+/** Only you decide, on the page. This stops an agent's mistake, not a program that pretends to be a browser. */
+export const onlyFromPage = ({ port }: { port: number }) =>
+  createMiddleware(async (c, next) => {
+    if (c.req.method === 'GET' || c.req.header('origin') === `http://${pageHost(port)}`) return next();
+    return c.text('Only the lgtm page can do this.', 403);
+  });

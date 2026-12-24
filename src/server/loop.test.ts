@@ -28,7 +28,7 @@ let from: (terminal: string, ...args: string[]) => Promise<string>;
 
 function connect() {
   store = openStore(join(home, 'lgtm.db'), { limits, secretsOf: () => [] });
-  const driver = createDriver({ store, host: orca.host, limits, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version });
+  const driver = createDriver({ store, host: orca.host, limits, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1' });
   // One round launches an agent and the next one gives it the work.
   round = async () => {
     await driver.round();

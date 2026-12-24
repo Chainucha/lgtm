@@ -40,6 +40,8 @@ export type Task = {
   place: Place;
   /** False while the task's own copy of the folder is being made. */
   placeReady: boolean;
+  /** The commit the work started from, so the page can show what changed since. */
+  base?: string;
   /** A question that waits for your answer. */
   question?: string;
 };
@@ -62,7 +64,8 @@ export type TaskEvent =
   | { kind: 'shows-set'; shows: Shows[] }
   | { kind: 'asked'; question: string }
   | { kind: 'decided'; text: string }
-  | { kind: 'approved'; parts: string[] }
+  /** `unproven` holds the decisions that nothing showed when you approved. */
+  | { kind: 'approved'; parts: string[]; unproven?: string[] }
   | { kind: 'changes-requested'; why: string; to?: string }
   | { kind: 'retried'; why: string }
   | { kind: 'abandoned'; why: string };
@@ -237,7 +240,9 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
       return line(`You decided: ${event.text}`);
     case 'approved': {
       const names = before.parts.filter((part) => event.parts.includes(part.id)).map((part) => part.name);
-      return line(names.length ? `You approved ${names.join(', ')}` : 'You approved the result', 'well');
+      const what = names.length ? `You approved ${names.join(', ')}` : 'You approved the result';
+      const unproven = event.unproven ?? [];
+      return unproven.length ? line(`${what}, without evidence`, 'well', `Nothing showed: ${unproven.join('; ')}`) : line(what, 'well');
     }
     case 'changes-requested':
       return line(`You asked for changes, back to ${stepOf(after).name}`, 'badly', event.why);

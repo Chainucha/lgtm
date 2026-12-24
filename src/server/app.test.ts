@@ -1,18 +1,25 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeAll, expect, test } from 'vitest';
 import { createApp } from './app.ts';
+import type { Reviews } from './review.ts';
 
 const token = 'right-token';
 const page = 'lgtm.localhost:4517';
 const cli = '127.0.0.1:4517';
 let app: ReturnType<typeof createApp>;
+const approved: string[][] = [];
+const reviews = { approve: async (_id: number, parts: string[]) => void approved.push(parts), list: () => [] } as unknown as Reviews;
 
 beforeAll(() => {
   const webDir = mkdtempSync(join(tmpdir(), 'lgtm-web-'));
   writeFileSync(join(webDir, 'index.html'), '<title>lgtm</title>');
-  app = createApp({ token, port: 4517, webDir, command: async () => 'ran' });
+  const proofDir = mkdtempSync(join(tmpdir(), 'lgtm-proof-'));
+  mkdirSync(join(proofDir, '3', '2'), { recursive: true });
+  writeFileSync(join(proofDir, '3', '2', '1-tests.log'), '<b>log</b>');
+  writeFileSync(join(proofDir, 'secret.log'), 'no');
+  app = createApp({ token, port: 4517, webDir, proofDir, service: () => ({ command: async () => 'ran', reviews }) });
 });
 
 const get = (path: string, headers: Record<string, string>) =>
@@ -64,4 +71,27 @@ test('the address is cleaned even when the browser already has the cookie', asyn
   const res = await get(`/?token=${token}`, { host: page, cookie: `lgtm=${token}` });
   expect(res.status).toBe(302);
   expect(res.headers.get('location')).toBe('/');
+});
+
+const approve = (headers: Record<string, string>) =>
+  app.request(`http://${headers.host}/api/tasks/3/approve`, {
+    method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ parts: ['p1'], version: 'v1' }),
+  });
+
+test('only the page can approve, a command with the right token can not', async () => {
+  expect((await approve({ host: cli, authorization: `Bearer ${token}` })).status).toBe(403);
+  expect((await approve({ host: page, authorization: `Bearer ${token}` })).status).toBe(403);
+  expect(approved).toEqual([]);
+  expect((await approve({ host: page, cookie: `lgtm=${token}`, origin: `http://${page}` })).status).toBe(204);
+  expect(approved).toEqual([['p1']]);
+});
+
+test('logs open as plain text, and nothing else in the folder opens', async () => {
+  const cookie = `lgtm=${token}`;
+  const log = await get('/proof/3/2/1-tests.log', { host: page, cookie });
+  expect(log.status).toBe(200);
+  expect(log.headers.get('content-type')).toContain('text/plain');
+  for (const path of ['/proof/secret.log', '/proof/3/2/..%2f..%2fsecret.log', '/proof/3/../secret.log', '/proof/3/2/1-tests.LOG']) {
+    expect((await get(path, { host: page, cookie })).status).toBe(404);
+  }
 });

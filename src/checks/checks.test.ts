@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, expect, test } from 'vitest';
 import type { Shows } from '../core/proof.ts';
-import { versionOf } from '../folders/version.ts';
+import { versionOf } from '../folders/snapshot.ts';
 import { runChecks } from './checks.ts';
 import { runCommand } from './run-command.ts';
 import { suggestChecks } from './suggest.ts';

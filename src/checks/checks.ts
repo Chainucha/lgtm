@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CheckResult, Evidence, Shows, ShowsResult } from '../core/proof.ts';
-import { versionOf } from '../folders/version.ts';
+import { versionOf } from '../folders/snapshot.ts';
 import type { Check, Site } from '../store/files.ts';
 import { findTests, readJunit, type TestResult } from './junit.ts';
 import { takePictures, withSite } from './pictures.ts';

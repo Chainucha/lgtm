@@ -4,24 +4,26 @@ import { runChecks } from '../checks/checks.ts';
 import { HOME, PORT } from '../config.ts';
 import { makeCopy } from '../folders/copy.ts';
 import { choosePlace } from '../folders/place.ts';
-import { versionOf } from '../folders/version.ts';
+import { changesSince, commitOf, versionOf } from '../folders/snapshot.ts';
 import { orcaHost } from '../host/orca.ts';
 import { addReadyMadeTeams, readSettings } from '../store/files.ts';
 import { blankOut } from '../store/secrets.ts';
 import { openStore } from '../store/store.ts';
 import { APP_HEADER, cliHost, pageHost } from './access.ts';
-import { createApp } from './app.ts';
+import { createApp, type Service } from './app.ts';
 import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
+import { createReviews } from './review.ts';
 import { createProjects } from './projects.ts';
 import { loadToken } from './token.ts';
 
 const ROUND_MS = 3_000;
+const PROOF = join(HOME, 'proof');
 
 const token = loadToken(HOME);
 const host = orcaHost();
 
-function start() {
+function start(): Service {
   addReadyMadeTeams(HOME);
   const settings = readSettings(HOME);
   const limits = { agentsAtOnce: settings.agents_at_once, openTasksPerProject: settings.open_tasks_per_project };
@@ -35,6 +37,7 @@ function start() {
       if (task.place.kind === 'copy') await makeCopy(projects.get(task.project).folder, task.place);
     },
     versionOf,
+    commitOf,
     check: (task, run, signal) => {
       const { checks, site } = projects.get(task.project);
       const { place } = task;
@@ -45,7 +48,7 @@ function start() {
         checks,
         ...(site && address && { site: { run: site.run, address } }),
         shows: task.shows,
-        proofFolder: join(HOME, 'proof', String(task.id), String(run)),
+        proofFolder: join(PROOF, String(task.id), String(run)),
         clean: (text) => blankOut(text, projects.secretsOf(task.project)),
         signal,
       });
@@ -65,24 +68,35 @@ function start() {
 
   // One at a time, so two tasks started together can't choose the same folder or ports.
   let last: Promise<unknown> = Promise.resolve();
-  return (call: Parameters<typeof command>[0]) => {
-    const answer = last.then(() => command(call));
-    last = answer.catch(() => {});
-    return answer;
+  return {
+    command(call) {
+      const answer = last.then(() => command(call));
+      last = answer.catch(() => {});
+      return answer;
+    },
+    reviews: createReviews({
+      store,
+      limits,
+      silentAfterMs: settings.silent_minutes * 60_000,
+      projectOf: projects.get,
+      versionOf,
+      changesSince,
+    }),
   };
 }
 
 // The store opens only after the port is ours, so two servers never move the same tasks.
-let command: ReturnType<typeof start> | undefined;
+let service: Service | undefined;
 const app = createApp({
   token,
   port: PORT,
   webDir: join(import.meta.dirname, '../../dist/web'),
-  command: (call) => (command ??= start())(call),
+  proofDir: PROOF,
+  service: () => (service ??= start()),
 });
 
 const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: PORT }, async () => {
-  command ??= start();
+  service ??= start();
   console.log(`lgtm is running on http://${pageHost(PORT)}. Press Ctrl+C to stop it.`);
   await showPage();
 });

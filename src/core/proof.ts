@@ -3,7 +3,7 @@ import type { Decision } from './task.ts';
 /** What the worker says will show a decision. It is only a pointer. lgtm runs it and looks at the result itself. */
 export type Shows = { decision: string; kind: 'test' | 'page'; what: string };
 
-export type CheckResult = { name: string; command: string; ok: boolean; seconds: number; log: string; end: string; tests?: { passed: number; failed: number } };
+export type CheckResult = { name: string; command: string; ok: boolean; seconds: number; log: string; end: string; isNew?: boolean; tests?: { passed: number; failed: number } };
 export type ShowsResult = Shows & { result: 'passed' | 'failed' | 'missing'; note: string; pictures: string[] };
 
 /** What lgtm saw. `version` names the exact content of the folder, so a later change makes the proof out of date. */

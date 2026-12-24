@@ -1,4 +1,4 @@
-import { isCheckedNext, MAIN } from './loop.ts';
+import { isCheckedNext, MAIN, YOU } from './loop.ts';
 import { type HistoryLine, stepOf, type Task } from './task.ts';
 
 const LAST_LINES = 12;
@@ -26,8 +26,11 @@ function handedOver(task: Task, history: HistoryLine[]): string {
     const passed = history.findLast((line) => line.step === id && line.went === 'well' && line.proof.length > 0);
     return passed ? [`${stepOf(task, id).name} handed over:\n${passed.proof.join('\n')}`] : [];
   });
+  const yours = task.loop.steps.find((step) => step.who === YOU)?.id;
+  const request = history.findLast((line) => line.step === yours && line.went !== null);
+  if (request?.went === 'badly') sections.push(`The user asked for changes:\n${request.why}`);
   const latest = history.findLast((line) => line.went !== null);
-  if (latest?.went === 'badly') sections.push(`Sent back because: ${[latest.what, latest.why, ...latest.proof].join('\n')}`);
+  if (latest?.went === 'badly' && latest !== request) sections.push(`Sent back because: ${[latest.what, latest.why, ...latest.proof].join('\n')}`);
   return sections.map((section) => `\n${cut(section, Math.floor(LONGEST_HANDOVER / sections.length))}\n`).join('');
 }
 

@@ -1,17 +1,31 @@
 import { serveStatic } from '@hono/node-server/serve-static';
-import { Hono } from 'hono';
+import { type Context, Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { secureHeaders } from 'hono/secure-headers';
 import { z } from 'zod';
 import { NotAllowed } from '../core/task.ts';
 import { FileMistake } from '../store/files.ts';
-import { requireToken } from './access.ts';
+import { onlyFromPage, requireToken } from './access.ts';
 import type { Call } from './commands.ts';
+import type { Reviews } from './review.ts';
 
 const callBody = z.object({ args: z.array(z.string()), cwd: z.string(), terminal: z.string().nullable() });
+const commentBody = z.object({ decision: z.string().nullable(), text: z.string().trim().min(1).max(10_000) });
+const approveBody = z.object({ parts: z.array(z.string()), version: z.string() });
+const retryBody = z.object({ why: z.string().trim().max(10_000) });
 
-type Options = { token: string; port: number; webDir: string; command: (call: Call) => Promise<string> };
+export type Service = { command: (call: Call) => Promise<string>; reviews: Reviews };
+type Options = { token: string; port: number; webDir: string; proofDir: string; service: () => Service };
 
-export function createApp({ token, port, webDir, command }: Options) {
+const idOf = (c: Context) => Number(c.req.param('id'));
+
+async function readBody<T>(c: Context, schema: z.ZodType<T>): Promise<T> {
+  const body = schema.safeParse(await c.req.json().catch(() => null));
+  if (!body.success) throw new NotAllowed('That does not fit the running lgtm. Restart lgtm and load the page again');
+  return body.data;
+}
+
+export function createApp({ token, port, webDir, proofDir, service }: Options) {
   const app = new Hono();
   app.use(
     secureHeaders({
@@ -19,17 +33,50 @@ export function createApp({ token, port, webDir, command }: Options) {
     }),
   );
   app.use(requireToken({ token, port }));
-  app.post('/api/command', async (c) => {
-    const body = callBody.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.text('This lgtm command does not fit the running server. Restart lgtm.', 400);
-    try {
-      return c.text(await command(body.data));
-    } catch (error) {
-      const expected = error instanceof NotAllowed || error instanceof FileMistake;
-      if (!expected) console.error(error);
-      return c.text(expected ? error.message : `lgtm has a bug: ${error instanceof Error ? error.message : error}`, expected ? 400 : 500);
-    }
+  app.use('/api/*', bodyLimit({ maxSize: 1024 * 1024 }));
+  app.onError((error, c) => {
+    const expected = error instanceof NotAllowed || error instanceof FileMistake;
+    if (!expected) console.error(error);
+    return c.text(expected ? error.message : `lgtm has a bug: ${error.message}`, expected ? 400 : 500);
   });
+
+  app.post('/api/command', async (c) => c.text(await service().command(await readBody(c, callBody))));
+
+  app.get('/api/tasks', (c) => c.json(service().reviews.list()));
+  app.get('/api/tasks/:id{[0-9]+}', async (c) => c.json(await service().reviews.read(idOf(c))));
+
+  app.use('/api/tasks/:id/*', onlyFromPage({ port }));
+  app.post('/api/tasks/:id{[0-9]+}/comments', async (c) => {
+    const { decision, text } = await readBody(c, commentBody);
+    service().reviews.comment(idOf(c), decision, text);
+    return c.body(null, 204);
+  });
+  app.delete('/api/tasks/:id{[0-9]+}/comments/:comment{[0-9]+}', (c) => {
+    service().reviews.dropComment(idOf(c), Number(c.req.param('comment')));
+    return c.body(null, 204);
+  });
+  app.post('/api/tasks/:id{[0-9]+}/approve', async (c) => {
+    const { parts, version } = await readBody(c, approveBody);
+    await service().reviews.approve(idOf(c), parts, version);
+    return c.body(null, 204);
+  });
+  app.post('/api/tasks/:id{[0-9]+}/changes', (c) => {
+    service().reviews.askForChanges(idOf(c));
+    return c.body(null, 204);
+  });
+  app.post('/api/tasks/:id{[0-9]+}/retry', async (c) => {
+    service().reviews.retry(idOf(c), (await readBody(c, retryBody)).why);
+    return c.body(null, 204);
+  });
+
+  // Logs and pictures. The address allows only names that lgtm gives, so nothing else in the folder can be read.
+  app.get('/proof/:task{[0-9]+}/:run{[0-9]+}/:file{[a-z0-9-]+\\.(?:png|log)}', serveStatic({
+    root: proofDir,
+    rewriteRequestPath: (path) => path.replace(/^\/proof/, ''),
+    onFound: (path, c) => {
+      if (path.endsWith('.log')) c.header('content-type', 'text/plain; charset=utf-8');
+    },
+  }));
   app.use(serveStatic({ root: webDir }));
   return app;
 }

@@ -1,0 +1,108 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { readPatch, sameLines } from '../core/changes.ts';
+import { READY_MADE } from '../core/ready-made.ts';
+import type { Part } from '../core/task.ts';
+import { openStore, type Store } from '../store/store.ts';
+import { createReviews, type Reviews } from './review.ts';
+
+const limits = { agentsAtOnce: 2, openTasksPerProject: 3 };
+const patch = (path: string, line: number) =>
+  readPatch(`diff --git a/${path} b/${path}\nindex 1..2\n--- a/${path}\n+++ b/${path}\n@@ -${line},2 +${line},2 @@\n same\n-old\n+new`);
+const LOW: Part = { id: 'p1', name: 'button', risk: 'low', changesDatabase: false };
+const HIGH: Part = { id: 'p2', name: 'saved filters', risk: 'high', changesDatabase: true };
+
+let store: Store;
+let reviews: Reviews;
+let version: string;
+let files: Record<string, ReturnType<typeof patch>>;
+
+beforeEach(() => {
+  store = openStore(join(mkdtempSync(join(tmpdir(), 'lgtm-review-')), 'lgtm.db'), { limits, secretsOf: () => ['s3cret'] });
+  version = 'v1';
+  files = {};
+  reviews = createReviews({
+    store, limits, silentAfterMs: 60_000,
+    projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [] }),
+    versionOf: async () => version,
+    changesSince: async (folder) => ({ version, files: files[folder] ?? [] }),
+  });
+});
+afterEach(() => store.close());
+
+function toYourTurn(parts: Part[] = [], proven = true, folder = 'C:/shop') {
+  const task = store.create({
+    project: 'shop', title: 'Filter', decisions: [{ id: 'd1', text: 'in the link' }], parts, terminal: 't1',
+    loop: READY_MADE.build!, place: { kind: 'normal', folder },
+  });
+  store.setBase(task.id, 'c1');
+  for (const run of [1, 2, 3]) {
+    store.record(task.id, { kind: 'started' });
+    if (run === 3) {
+      const shows = proven ? [{ decision: 'd1', kind: 'test' as const, what: 'x', result: 'passed' as const, note: '', pictures: [] }] : [];
+      store.saveEvidence(task.id, { run, at: 0, version: 'v1', steady: true, checks: [], shows });
+    }
+    store.record(task.id, { kind: 'passed', run, why: 'ok', proof: [] });
+  }
+  return task.id;
+}
+
+test('an approval with proof starts code review', async () => {
+  const id = toYourTurn();
+  await reviews.approve(id, [], 'v1');
+  expect(store.task(id).step).toBe('review');
+  expect(store.history(id).at(-1)).toMatchObject({ what: 'You approved the result', went: 'well' });
+});
+
+test('an approval without proof is recorded as approved without evidence', async () => {
+  const id = toYourTurn([], false);
+  await reviews.approve(id, [], 'v1');
+  expect(store.history(id).at(-1)).toMatchObject({ what: 'You approved the result, without evidence', why: 'Nothing showed: in the link' });
+});
+
+test('an approval of an older version is refused', async () => {
+  const id = toYourTurn();
+  version = 'v2';
+  await expect(reviews.approve(id, [], 'v1')).rejects.toThrow('The code changed');
+  expect(store.task(id).step).toBe('you');
+});
+
+test('a high-risk part is approved on its own, never as part of a group', async () => {
+  const id = toYourTurn([LOW, HIGH]);
+  await expect(reviews.approve(id, ['p1', 'p2'], 'v1')).rejects.toThrow('on its own');
+  await reviews.approve(id, ['p1'], 'v1');
+  expect((await reviews.read(id)).parts.map(({ approved }) => approved)).toEqual([true, false]);
+  await reviews.approve(id, ['p2'], 'v1');
+  expect(store.task(id).step).toBe('review');
+});
+
+test('comments wait until you send them, and go out once as one request', () => {
+  const id = toYourTurn();
+  expect(() => reviews.askForChanges(id)).toThrow('Write a comment first');
+  reviews.comment(id, 'd1', 'use s3cret here');
+  reviews.comment(id, null, 'also rename it');
+  expect(store.task(id).state.kind).toBe('your-turn');
+  reviews.askForChanges(id);
+  expect(store.task(id).step).toBe('do');
+  expect(store.history(id).at(-1)!.why).toBe('About "in the link": use [hidden] here\nalso rename it');
+  expect(store.comments(id).every(({ sent }) => sent)).toBe(true);
+  reviews.dropComment(id, store.comments(id)[0]!.id);
+  expect(store.comments(id)).toHaveLength(2);
+});
+
+test('warns when two tasks change the same lines of a file', async () => {
+  const one = toYourTurn([], true, 'C:/a');
+  const two = toYourTurn([], true, 'C:/b');
+  files = { 'C:/a': [...patch('list.ts', 10), ...patch('far.ts', 1)], 'C:/b': [...patch('list.ts', 10), ...patch('far.ts', 90)] };
+  expect((await reviews.read(one)).overlaps).toEqual([{ task: two, title: 'Filter', files: ['list.ts'] }]);
+});
+
+test('reads new, changed and binary files from a patch', () => {
+  const all = readPatch(
+    'diff --git a/new.ts b/new.ts\nnew file mode 100644\n--- /dev/null\n+++ b/new.ts\n@@ -0,0 +1,2 @@\n+a\n+--b\ndiff --git a/x.png b/x.png\nBinary files differ',
+  );
+  expect(all.map(({ path, added, removed }) => [path, added, removed])).toEqual([['new.ts', 2, 0], ['x.png', 0, 0]]);
+  expect(sameLines(all, all)).toEqual(['new.ts']);
+});

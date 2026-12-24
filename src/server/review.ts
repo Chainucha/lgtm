@@ -1,0 +1,183 @@
+import { type Alert, alertOf } from '../core/alert.ts';
+import { type FileChange, sameLines } from '../core/changes.ts';
+import { YOU } from '../core/loop.ts';
+import { type CheckResult, judge, type Judged } from '../core/proof.ts';
+import { type Limits, waitsFor } from '../core/schedule.ts';
+import { NotAllowed, type Part, stepOf, type Task } from '../core/task.ts';
+import { portIsFree } from '../folders/place.ts';
+import type { Project } from '../store/files.ts';
+import type { Comment, HistoryRow, Store } from '../store/store.ts';
+
+export type TaskLine = { id: number; title: string; project: string; now: string; alert: Alert; open: boolean; changedAt: number };
+
+export type Review = TaskLine & {
+  steps: { name: string; who: string; state: 'past' | 'now' | 'next' }[];
+  /** The page may approve or ask for changes only while this is true. */
+  yourTurn: boolean;
+  canRetry: boolean;
+  question: string | null;
+  /** The content of the folder that this page shows. An approval names it, so it can't cover something newer. */
+  version: string;
+  run: number | null;
+  decisions: Judged[];
+  checks: CheckResult[];
+  parts: (Part & { approved: boolean })[];
+  comments: Comment[];
+  files: FileChange[];
+  overlaps: { task: number; title: string; files: string[] }[];
+  site: { address: string; running: boolean; start: string } | null;
+  folder: string;
+  /** What the worker says about the work. It is never proof. */
+  summary: { who: string; why: string; proof: string[] } | null;
+  history: HistoryRow[];
+};
+
+type Options = {
+  store: Store;
+  limits: Limits;
+  silentAfterMs: number;
+  projectOf: (id: string) => Project;
+  versionOf: (folder: string) => Promise<string>;
+  changesSince: (folder: string, commit: string) => Promise<{ version: string; files: FileChange[] }>;
+};
+
+const LONGEST_PATCH = 100_000;
+const shorten = (file: FileChange): FileChange =>
+  file.patch.length > LONGEST_PATCH ? { ...file, patch: `${file.patch.slice(0, LONGEST_PATCH)}\n… (cut, see the file in your editor)` } : file;
+
+export type Reviews = ReturnType<typeof createReviews>;
+
+export function createReviews({ store, limits, silentAfterMs, projectOf, versionOf, changesSince }: Options) {
+  function now(task: Task): string {
+    const { state } = task;
+    const step = stepOf(task);
+    switch (state.kind) {
+      case 'needs-you':
+        return `Stopped at ${step.name}. ${state.why}`;
+      case 'your-turn':
+        return 'Ready for you to check';
+      case 'running':
+        return state.waiting ? `${step.who} asks for a permission in Orca` : `${step.name}, done by ${step.who === 'main' ? 'your terminal' : step.who}`;
+      case 'paused':
+        return `Waits for the usage limit until ${new Date(state.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+      case 'ready': {
+        const wait = waitsFor(task, store.openTasks(), limits, Date.now());
+        return wait ? `${step.name} waits for ${wait}` : `${step.name} starts next`;
+      }
+      case 'done':
+        return 'Done';
+      case 'abandoned':
+        return `Abandoned. ${state.why}`;
+    }
+  }
+
+  const lineOf = (task: Task, changedAt: number): TaskLine => ({
+    id: task.id,
+    title: task.title,
+    project: task.project,
+    now: task.question ? `Question for you in Orca: ${task.question}` : now(task),
+    alert: alertOf(task, silentAfterMs, Date.now()),
+    open: task.state.kind !== 'done' && task.state.kind !== 'abandoned',
+    changedAt,
+  });
+
+  const changesOf = async (task: Task) =>
+    task.base && task.placeReady ? changesSince(task.place.folder, task.base) : { version: '', files: [] };
+
+  async function overlapsOf(task: Task, files: FileChange[]): Promise<Review['overlaps']> {
+    const others = store.openTasks().filter((other) => other.id !== task.id && other.project === task.project);
+    const all = await Promise.all(
+      others.map(async (other) => {
+        const changes = await changesOf(other).catch(() => ({ files: [] }));
+        return { task: other.id, title: other.title, files: sameLines(files, changes.files) };
+      }),
+    );
+    return all.filter((overlap) => overlap.files.length > 0);
+  }
+
+  async function siteOf({ project, place }: Task): Promise<Review['site']> {
+    const { site } = projectOf(project);
+    if (!site) return null;
+    const address = place.kind === 'copy' ? `http://${place.address}:${place.firstPort}` : site.address;
+    const { port, protocol } = new URL(address);
+    const number = port || (protocol === 'https:' ? '443' : '80');
+    return { address, running: !(await portIsFree(Number(number))), start: site.run.replaceAll('{port}', number) };
+  }
+
+  const yourTurn = (id: number) => {
+    const task = store.task(id);
+    if (task.state.kind !== 'your-turn') throw new NotAllowed('This task no longer waits for your check. Load the page again');
+    return { task, approved: task.state.approved };
+  };
+
+  return {
+    list: (): TaskLine[] => store.recentTasks().map(({ task, changedAt }) => lineOf(task, changedAt)),
+
+    async read(id: number): Promise<Review> {
+      const task = store.task(id);
+      const { version, files } = await changesOf(task);
+      const [overlaps, site] = await Promise.all([overlapsOf(task, files), siteOf(task)]);
+      const evidence = store.evidence(id);
+      const history = store.history(id);
+      const at = task.loop.steps.findIndex((step) => step.id === task.step);
+      const yours = task.loop.steps.findIndex((step) => step.who === YOU);
+      const work = task.loop.steps.slice(0, yours).findLast((step) => step.who !== 'lgtm');
+      const said = history.findLast((line) => line.step === work?.id && line.went === 'well');
+      const approved = task.state.kind === 'your-turn' ? task.state.approved : [];
+      return {
+        ...lineOf(task, store.recentTasks().find((row) => row.task.id === id)?.changedAt ?? 0),
+        steps: task.loop.steps.map(({ name, who }, i) => ({ name, who, state: task.state.kind === 'done' || i < at ? 'past' : i === at ? 'now' : 'next' })),
+        yourTurn: task.state.kind === 'your-turn',
+        canRetry: task.state.kind === 'needs-you',
+        question: task.question ?? null,
+        version,
+        run: evidence?.run ?? null,
+        decisions: judge(task.decisions, evidence, version),
+        checks: evidence?.checks ?? [],
+        parts: task.parts.map((part) => ({ ...part, approved: approved.includes(part.id) })),
+        comments: store.comments(id),
+        files: files.map(shorten),
+        overlaps,
+        site,
+        folder: task.place.folder,
+        summary: said ? { who: work!.who === 'main' ? 'Your terminal' : work!.who, why: said.why, proof: said.proof } : null,
+        history,
+      };
+    },
+
+    comment(id: number, decision: string | null, text: string): void {
+      const task = store.task(id);
+      if (decision !== null && !task.decisions.some((one) => one.id === decision)) throw new NotAllowed('That decision does not exist');
+      store.comment(id, decision, text);
+    },
+
+    dropComment: store.dropComment,
+
+    async approve(id: number, parts: string[], seen: string): Promise<void> {
+      const { task } = yourTurn(id);
+      const version = await versionOf(task.place.folder);
+      if (version !== seen) throw new NotAllowed('The code changed after this page was loaded. Look at the new version first');
+      const unproven = judge(task.decisions, store.evidence(id), version)
+        .filter(({ verdict, outOfDate }) => outOfDate || verdict === 'claim only' || verdict === 'check failed')
+        .map(({ decision }) => decision.text);
+      store.record(id, { kind: 'approved', parts, unproven });
+    },
+
+    /** Sends every comment that was not sent yet, as one request. */
+    askForChanges(id: number): void {
+      const { task } = yourTurn(id);
+      const waiting = store.comments(id).filter((comment) => !comment.sent);
+      if (!waiting.length) throw new NotAllowed('Write a comment first, so Claude knows what to change');
+      const why = waiting.map(({ decision, text }) => {
+        const about = task.decisions.find((one) => one.id === decision);
+        return about ? `About "${about.text}": ${text}` : text;
+      });
+      store.record(id, { kind: 'changes-requested', why: why.join('\n') });
+      store.sendComments(id);
+    },
+
+    retry(id: number, why: string): void {
+      store.record(id, { kind: 'retried', why });
+    },
+  };
+}

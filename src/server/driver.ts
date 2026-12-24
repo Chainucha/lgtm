@@ -15,6 +15,7 @@ type Options = {
   makePlace: (task: Task) => Promise<void>;
   check: (task: Task, run: number, signal: AbortSignal) => Promise<Evidence>;
   versionOf: (folder: string) => Promise<string>;
+  commitOf: (folder: string) => Promise<string>;
   /** For the cheap model in tests. */
   model?: string;
 };
@@ -35,7 +36,7 @@ const checkLines = ({ checks, shows }: Evidence) => [
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Moves every open task on by one step at a time. It keeps nothing itself, so a new server continues from the store. */
-export function createDriver({ store, host, limits, makePlace, check, versionOf, model }: Options) {
+export function createDriver({ store, host, limits, makePlace, check, versionOf, commitOf, model }: Options) {
   const busy = new Set<number>();
   const reminded = new Set<string>();
   const checking = new Map<number, AbortController>();
@@ -61,7 +62,11 @@ export function createDriver({ store, host, limits, makePlace, check, versionOf,
     const stopper = new AbortController();
     checking.set(id, stopper);
     try {
-      const evidence = await check(task, run, stopper.signal);
+      const before = store.lastEvidenceIn(task.project)?.checks.map(({ command }) => command);
+      const seen = await check(task, run, stopper.signal);
+      const evidence = before
+        ? { ...seen, checks: seen.checks.map((one) => (before.includes(one.command) ? one : { ...one, isNew: true })) }
+        : seen;
       store.saveEvidence(id, evidence);
       const failed = whatFailed(evidence);
       const why = failed ?? (evidence.checks.length ? 'All checks passed' : 'The project file lists no checks');
@@ -160,6 +165,7 @@ export function createDriver({ store, host, limits, makePlace, check, versionOf,
     if (state.kind === 'ready' || state.kind === 'paused') {
       if (stepOf(task).who === YOU) return;
       if (waitsFor(task, store.openTasks(), limits, Date.now())) return;
+      if (!task.base) store.setBase(task.id, await commitOf(task.place.folder));
       return moveOn(store.record(task.id, { kind: 'started' }));
     }
 

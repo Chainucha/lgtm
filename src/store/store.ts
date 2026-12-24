@@ -31,7 +31,16 @@ const SCHEMA = [
      run INTEGER NOT NULL,
      body TEXT NOT NULL,
      PRIMARY KEY (task_id, run)
-   ) STRICT;`,
+   ) STRICT;
+   CREATE TABLE comments (
+     id INTEGER PRIMARY KEY,
+     task_id INTEGER NOT NULL REFERENCES tasks (id),
+     at INTEGER NOT NULL,
+     decision TEXT,
+     text TEXT NOT NULL,
+     sent INTEGER NOT NULL DEFAULT 0
+   ) STRICT;
+   CREATE INDEX comments_by_task ON comments (task_id, id);`,
 ];
 
 // Only free text is blanked. A secret can equal a project name or a step id, and those must stay whole.
@@ -73,6 +82,8 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
   }
 }
 
+/** `decision` is null for a comment about the whole task. `sent` means it went out with a change request. */
+export type Comment = { id: number; at: number; decision: string | null; text: string; sent: boolean };
 export type HistoryRow = HistoryLine & { at: number };
 
 type Options = { limits: Limits; secretsOf: (project: string) => string[] };
@@ -117,6 +128,15 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
 
   const saveEvidence = db.prepare('INSERT OR REPLACE INTO evidence (task_id, run, body) VALUES (?, ?, ?)');
   const lastEvidence = db.prepare('SELECT body FROM evidence WHERE task_id = ? ORDER BY run DESC LIMIT 1');
+
+  const projectEvidence = db.prepare(
+    'SELECT e.body FROM evidence e JOIN tasks t ON t.id = e.task_id WHERE t.project = ? ORDER BY e.rowid DESC LIMIT 1',
+  );
+  const allTasks = db.prepare('SELECT body, changed_at FROM tasks WHERE open = 1 OR id IN (SELECT id FROM tasks ORDER BY changed_at DESC LIMIT ?) ORDER BY id DESC');
+  const addComment = db.prepare('INSERT INTO comments (task_id, at, decision, text) VALUES (?, ?, ?, ?)');
+  const readComments = db.prepare('SELECT id, at, decision, text, sent FROM comments WHERE task_id = ? ORDER BY id');
+  const dropComment = db.prepare('DELETE FROM comments WHERE id = ? AND task_id = ? AND sent = 0');
+  const sendComments = db.prepare('UPDATE comments SET sent = 1 WHERE task_id = ?');
 
   const parse = (row: Record<string, unknown>) => JSON.parse(row.body as string) as Task;
   const save = (task: Task, at: number) => {
@@ -182,6 +202,29 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     evidence(id: number): Evidence | null {
       const row = lastEvidence.get(id);
       return row ? (JSON.parse(row.body as string) as Evidence) : null;
+    },
+
+    /** The last checks of any task in the project, to notice a command that was not there before. */
+    lastEvidenceIn(project: string): Evidence | null {
+      const row = projectEvidence.get(project);
+      return row ? (JSON.parse(row.body as string) as Evidence) : null;
+    },
+
+    /** Open tasks and the ones that ended lately. */
+    recentTasks: (most = 20): { task: Task; changedAt: number }[] =>
+      allTasks.all(most).map((row) => ({ task: parse(row), changedAt: row.changed_at as number })),
+
+    comment(id: number, decision: string | null, text: string, at = Date.now()): void {
+      const { project } = task(id);
+      addComment.run(id, at, decision, blankOut(text, secretsOf(project)));
+    },
+
+    comments: (id: number): Comment[] => readComments.all(id).map((row) => ({ ...row, sent: row.sent === 1 }) as Comment),
+    dropComment: (id: number, comment: number) => void dropComment.run(comment, id),
+    sendComments: (id: number) => void sendComments.run(id),
+
+    setBase(id: number, base: string, at = Date.now()): void {
+      inOneGo(() => save({ ...task(id), base }, at));
     },
 
     /** Orca can give the same chat a new terminal, so the last one that gave a command counts. */
