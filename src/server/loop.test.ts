@@ -165,6 +165,21 @@ async function untilCheck(...shows: string[]) {
   await lgtm('done', '1', '--run', '2', '--why', 'it works', ...shows.flatMap((line) => ['--shows', line]));
 }
 
+test('a change request reaches the terminal, also when it was closed at first', async () => {
+  await untilCheck();
+  await round();
+  store.record(1, { kind: 'changes-requested', why: 'make it blue' });
+  orca.breaks('The terminal of this task is closed');
+  await round();
+  await round();
+  expect(store.task(1).state).toMatchObject({ kind: 'needs-you', why: 'The terminal of this task is closed' });
+  orca.breaks(null);
+  await from('new-terminal', 'retry', '1');
+  await round();
+  expect(orca.wakes.at(-1)!.terminal).toBe('new-terminal');
+  expect(await from('new-terminal', 'history', '1')).toContain('make it blue');
+});
+
 test('lgtm runs the checks itself, and only then it is your turn', async () => {
   await untilCheck('1 | test | keeps the filter');
   await round();

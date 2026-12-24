@@ -96,3 +96,8 @@ test.each([
 ])('%s is a clear error', async (_name, answer) => {
   await expect(host({ 'agent list': answer }).orca.look(agent)).rejects.toThrow(`"orca agent list" in a way lgtm doesn't know`);
 });
+
+test('says in plain words that the terminal to wake is closed', async () => {
+  const orca = orcaHost(async () => JSON.stringify({ ok: false, error: { code: 'x', message: 'Terminal t1 has no live pane or durable mailbox.' } }));
+  await expect(orca.wake('t1', 'lgtm task 3: Do', '')).rejects.toThrow('The terminal of this task is closed');
+});

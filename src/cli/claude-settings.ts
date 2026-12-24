@@ -9,7 +9,8 @@ const settingsShape = z.looseObject({
 
 /** Returns the settings text with the rules added, or the same text when they are already there. */
 export function withRules(text: string): string {
-  const settings = settingsShape.parse(JSON.parse(text));
+  const settings = JSON.parse(text) as z.infer<typeof settingsShape>;
+  settingsShape.parse(settings);
   const allow = settings.permissions?.allow ?? [];
   const missing = RULES.filter((rule) => !allow.includes(rule));
   if (missing.length === 0) return text;

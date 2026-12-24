@@ -9,6 +9,11 @@ test('adds the rules and keeps every other setting', () => {
   });
 });
 
+test('keeps the order of the file', () => {
+  const after = JSON.parse(withRules('{"zeta":1,"permissions":{"deny":[]},"alpha":2}'));
+  expect(Object.keys(after)).toEqual(['zeta', 'permissions', 'alpha']);
+});
+
 test('works without any permissions yet', () => {
   expect(JSON.parse(withRules('{}'))).toEqual({ permissions: { allow: RULES } });
 });

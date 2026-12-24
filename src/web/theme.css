@@ -21,20 +21,48 @@
   --color-*: initial;
   --color-page: #22242a;
   --color-header: #1a1c21;
-  --color-line: #363943;
+  --color-panel: #2a2d34;
+  --color-line: #454955;
+  --color-faint: #363943;
   --color-text: #f3f4f6;
   --color-soft: #c3c7d0;
   --color-wordmark: #eef25e;
+
+  /* Colour is only for what needs you. */
+  --color-amber: #ffb454;
+  --color-red: #ff7b7b;
+
+  /* The names that shadcn/ui components use. */
+  --color-background: #22242a;
+  --color-foreground: #f3f4f6;
+  --color-primary: #d2e4d2;
+  --color-primary-foreground: #012205;
+  --color-secondary: #3a3e48;
+  --color-secondary-foreground: #f3f4f6;
+  --color-muted: #2a2d34;
+  --color-muted-foreground: #c3c7d0;
+  --color-accent: #3a3e48;
+  --color-accent-foreground: #f3f4f6;
+  --color-destructive: #ff7b7b;
+  --color-border: #454955;
+  --color-input: #7b8190;
+  --color-ring: #d2e4d2;
 
   --font-sans: 'Anakotmai', 'Segoe UI', sans-serif;
   --font-mono: Consolas, monospace;
 }
 
+/* lgtm has one look, so the dark styles of shadcn/ui always apply. */
+@custom-variant dark (&);
+
 @layer base {
+  * {
+    @apply border-border;
+  }
   html {
     color-scheme: dark;
   }
   body {
-    @apply bg-page text-text font-sans;
+    @apply bg-page text-[15px] text-text font-sans;
   }
 }

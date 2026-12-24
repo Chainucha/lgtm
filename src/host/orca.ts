@@ -130,11 +130,16 @@ export function orcaHost(run: RunOrca = runOrca): Host {
     },
 
     async wake(terminal, subject, body) {
-      await ask(
-        'orchestration send',
-        [`--to=${terminal}`, '--type=handoff', `--subject=${subject}`, `--body=${body}`],
-        anything,
-      );
+      try {
+        await ask(
+          'orchestration send',
+          [`--to=${terminal}`, '--type=handoff', `--subject=${subject}`, `--body=${body}`],
+          anything,
+        );
+      } catch (error) {
+        if (error instanceof HostError && error.message.includes('no live pane')) throw new HostError('The terminal of this task is closed');
+        throw error;
+      }
     },
   };
 }
