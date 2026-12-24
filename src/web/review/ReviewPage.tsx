@@ -1,6 +1,10 @@
+import { useEffect, useState } from 'react';
+import { Loading } from '@/components/Loading.tsx';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs.tsx';
-import { type Review, useKept, useReview } from '../api.ts';
-import { ALERT_TEXT } from '../words.ts';
+import { type Review, type TaskLine, useKept, useReview } from '../api.ts';
+import { ShowTaskTerminal } from '../ShowTerminal.tsx';
+import { ALERT_TEXT, splitDecision } from '../words.ts';
+import { draftsOf } from './Comments.tsx';
 import { Decide } from './Decide.tsx';
 import { More } from './More.tsx';
 import { Scan } from './Scan.tsx';
@@ -10,10 +14,13 @@ function Head({ review }: { review: Review }) {
   const { site } = review;
   return (
     <div className="space-y-3">
-      <div>
+      <div className="space-y-1">
         <h1 className="text-2xl font-bold break-words">{review.title}</h1>
         <p className="text-soft">{review.project}, task {review.id}</p>
-        <p className={`break-words ${ALERT_TEXT[review.alert]}`}>{review.now}</p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <p role="status" className={`min-w-0 break-words ${ALERT_TEXT[review.alert]}`}>{review.now}</p>
+          {review.asksInTerminal && <ShowTaskTerminal task={review.id} />}
+        </div>
       </div>
       <ol aria-label="Steps" className="flex flex-wrap gap-x-5 gap-y-1">
         {review.steps.map((step) => (
@@ -25,7 +32,7 @@ function Head({ review }: { review: Review }) {
       {site && (
         <p className="text-soft">
           {site.running
-            ? <a href={site.address} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-4">Open this task’s site, {site.address}</a>
+            ? <a href={site.address} target="_blank" rel="noreferrer" className="rounded-md text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">Open this task’s site, {site.address}</a>
             : <>This task’s site is not running. Start it in <span className="break-all">{review.folder}</span> with <code className="font-mono text-text">{site.start}</code></>}
         </p>
       )}
@@ -38,30 +45,77 @@ function Head({ review }: { review: Review }) {
   );
 }
 
-export function ReviewPage({ id, changedAt }: { id: number; changedAt: number | undefined }) {
+/** True while a comment is typed but not saved. */
+function useDrafts(review: Review | null): boolean {
+  const look = () => !!review && draftsOf(review).length > 0;
+  const [drafts, setDrafts] = useState(look);
+  useEffect(() => {
+    const change = () => setDrafts(look());
+    change();
+    window.addEventListener('lgtm-kept', change);
+    return () => window.removeEventListener('lgtm-kept', change);
+  }, [review]);
+  return drafts;
+}
+
+function NotYet({ review }: { review: Review }) {
+  return (
+    <div className="space-y-3">
+      <p className="text-soft">Not checked yet. You don't need to do anything now.</p>
+      <h2 className="font-medium">What you decided</h2>
+      <ol className="list-decimal space-y-2 pl-5">
+        {review.decisions.map(({ decision }) => {
+          const { title, details } = splitDecision(decision.text);
+          return <li key={decision.id} className="max-w-[80ch] break-words">{title}{details && <span className="block whitespace-pre-line text-soft">{details}</span>}</li>;
+        })}
+      </ol>
+    </div>
+  );
+}
+
+export function ReviewPage({ id, changedAt, next }: { id: number; changedAt: number | undefined; next: TaskLine | null }) {
   const { review, problem, load } = useReview(id, changedAt);
   const [layout, setLayout] = useKept<string>('layout', 'scan');
   // What you looked at belongs to one version of the code. A new version starts at zero.
   const [seen, setSeen] = useKept<string[]>(`seen.${id}.${review?.version ?? ''}`, []);
-  if (!review) return <main className="p-6">{problem ? <p role="alert" className="text-red">{problem}</p> : <p className="text-soft">Loading</p>}</main>;
+  const [asking, setAsking] = useState<{ decision: string; label: string } | null>(null);
+  const drafts = useDrafts(review);
+  if (!review) {
+    return (
+      <main className="mx-auto w-full max-w-6xl p-4 sm:p-6">
+        {problem ? <p role="alert">{problem}. <a href="#/" className="text-primary underline underline-offset-4">All work</a></p> : <Loading />}
+      </main>
+    );
+  }
 
-  const parts = { review, seen, see: (one: string) => !seen.includes(one) && setSeen([...seen, one]), reload: load };
+  const parts = {
+    review, seen, reload: load, asking,
+    see: (one: string) => !seen.includes(one) && setSeen([...seen, one]),
+    ask: (decision: string, label: string) => setAsking(label ? { decision, label } : null),
+  };
+  const calm = !review.yourTurn && !review.canRetry;
   return (
     <>
-      <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 p-6">
+      <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 p-4 sm:p-6">
         {problem && <p role="alert" className="text-red">{problem}</p>}
         <Head review={review} />
-        <Tabs value={layout} onValueChange={setLayout} className="gap-5">
-          <TabsList aria-label="Layout">
-            <TabsTrigger value="scan">Scan</TabsTrigger>
-            <TabsTrigger value="tour">Quick tour</TabsTrigger>
-          </TabsList>
-          <TabsContent value="scan"><Scan {...parts} /></TabsContent>
-          <TabsContent value="tour"><Tour {...parts} /></TabsContent>
-        </Tabs>
+        {review.decisions.length === 0
+          ? <p className="text-soft">No decisions were written down for this task. Look at the code below.</p>
+          : calm && review.run === null
+            ? <NotYet review={review} />
+            : (
+              <Tabs value={layout} onValueChange={setLayout} className="gap-5">
+                <TabsList aria-label="Layout">
+                  <TabsTrigger value="scan">Scan</TabsTrigger>
+                  <TabsTrigger value="tour">Quick tour</TabsTrigger>
+                </TabsList>
+                <TabsContent value="scan"><Scan {...parts} /></TabsContent>
+                <TabsContent value="tour"><Tour {...parts} /></TabsContent>
+              </Tabs>
+            )}
         <More review={review} reload={load} />
       </main>
-      <Decide review={review} seen={seen} reload={load} />
+      <Decide review={review} seen={seen} drafts={drafts} next={next} terminalClosed={review.terminalClosed} reload={load} />
     </>
   );
 }

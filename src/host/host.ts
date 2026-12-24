@@ -20,6 +20,7 @@ export type Session = {
   branch: string;
   title: string;
   asked: string;
+  said: string;
   state: SessionState;
   since: number;
 };
@@ -41,5 +42,7 @@ export type Host = {
   /** Hands a message to a main terminal once it is idle, so it never lands in text you are typing. */
   wake(terminal: string, subject: string, body: string): Promise<void>;
 };
+
+export const TERMINAL_CLOSED = 'The terminal of this task is closed';
 
 export class HostError extends Error {}

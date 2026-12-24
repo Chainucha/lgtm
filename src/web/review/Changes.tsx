@@ -2,8 +2,8 @@ import type { Review } from '../api.ts';
 import { count } from '../words.ts';
 
 const toneOf = (line: string) => {
-  if (line.startsWith('+') && !line.startsWith('+++')) return 'bg-[#2c3a2e]';
-  if (line.startsWith('-') && !line.startsWith('---')) return 'bg-[#40302f]';
+  if (line.startsWith('+') && !line.startsWith('+++')) return 'bg-added';
+  if (line.startsWith('-') && !line.startsWith('---')) return 'bg-removed';
   return line.startsWith('@@') ? 'text-soft' : '';
 };
 

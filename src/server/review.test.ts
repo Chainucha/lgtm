@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -16,6 +16,7 @@ const HIGH: Part = { id: 'p2', name: 'saved filters', risk: 'high', changesDatab
 
 let store: Store;
 let reviews: Reviews;
+let proofFolder: string;
 let version: string;
 let files: Record<string, ReturnType<typeof patch>>;
 
@@ -23,8 +24,9 @@ beforeEach(() => {
   store = openStore(join(mkdtempSync(join(tmpdir(), 'lgtm-review-')), 'lgtm.db'), { limits, secretsOf: () => ['s3cret'] });
   version = 'v1';
   files = {};
+  proofFolder = mkdtempSync(join(tmpdir(), 'lgtm-proof-'));
   reviews = createReviews({
-    store, limits, silentAfterMs: 60_000,
+    proofFolder, store, limits, silentAfterMs: 60_000,
     projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' }),
     versionOf: async () => version,
     changesSince: async (folder) => ({ version, files: files[folder] ?? [] }),
@@ -37,16 +39,17 @@ function toYourTurn(parts: Part[] = [], proven = true, folder = 'C:/shop') {
     project: 'shop', title: 'Filter', decisions: [{ id: 'd1', text: 'in the link' }], parts, terminal: 't1',
     loop: READY_MADE.build!, place: { kind: 'normal', folder },
   });
-  store.setBase(task.id, 'c1');
+  const { id } = task;
+  store.setBase(id, 'c1');
   for (const run of [1, 2, 3]) {
-    store.record(task.id, { kind: 'started' });
+    store.record(id, { kind: 'started' });
     if (run === 3) {
       const shows = proven ? [{ decision: 'd1', kind: 'test' as const, what: 'x', result: 'passed' as const, note: '', pictures: [] }] : [];
-      store.saveEvidence(task.id, { run, at: 0, version: 'v1', steady: true, checks: [], shows });
+      store.saveEvidence(id, { run, at: 0, version: 'v1', steady: true, checks: [], shows });
     }
-    store.record(task.id, { kind: 'passed', run, why: 'ok', proof: [] });
+    store.record(id, { kind: 'passed', run, why: 'ok', proof: [] });
   }
-  return task.id;
+  return id;
 }
 
 test('an approval with proof starts code review', async () => {
@@ -105,4 +108,29 @@ test('reads new, changed and binary files from a patch', () => {
   );
   expect(all.map(({ path, added, removed }) => [path, added, removed])).toEqual([['new.ts', 2, 0], ['x.png', 0, 0]]);
   expect(sameLines(all, all)).toEqual(['new.ts']);
+});
+
+test('a page shows how it looked in the last try, and says when nothing changed', async () => {
+  const png = (width: number, height: number, end = '') => {
+    const start = Buffer.alloc(24);
+    start.writeUInt32BE(width, 16);
+    start.writeUInt32BE(height, 20);
+    return Buffer.concat([start, Buffer.from(end)]);
+  };
+  const id = toYourTurn();
+  const save = (run: number, end: string) => {
+    mkdirSync(join(proofFolder, String(id), String(run)), { recursive: true });
+    writeFileSync(join(proofFolder, String(id), String(run), 'page-1-phone.png'), png(390, 2000, end));
+    const shows = [{ decision: 'd1', kind: 'page' as const, what: '/', result: 'passed' as const, note: '', pictures: ['page-1-phone.png'] }];
+    store.saveEvidence(id, { run, at: run, version: 'v1', steady: true, checks: [], shows });
+  };
+  save(4, 'old');
+  save(5, 'new');
+  const shown = async () => (await reviews.read(id)).decisions[0]!.shows[0]!;
+  expect(await shown()).toMatchObject({
+    pictures: [{ size: 'phone', src: `/proof/${id}/5/page-1-phone.png`, width: 390, height: 2000 }],
+    before: { label: 'Last try', same: false, pictures: [{ src: `/proof/${id}/4/page-1-phone.png` }] },
+  });
+  save(6, 'new');
+  expect((await shown()).before).toMatchObject({ same: true });
 });

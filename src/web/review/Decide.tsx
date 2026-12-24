@@ -1,92 +1,171 @@
-import { useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
+import { ActButton } from '@/components/ActButton.tsx';
 import { Button } from '@/components/ui/button.tsx';
-import { messageOf, type Review, send } from '../api.ts';
+import { messageOf, type Review, send, type TaskLine } from '../api.ts';
+import { draftsOf, dropDraft } from './Comments.tsx';
 import { count, lacksProof } from '../words.ts';
 
-type Props = { review: Review; seen: string[]; reload: () => Promise<void> };
+type Props = { review: Review; seen: string[]; drafts: boolean; next: TaskLine | null; terminalClosed: boolean; reload: () => Promise<void> };
+type Row = { id: string; name: string; high: boolean; names: string[]; parts: string[]; approved: boolean };
 
-/** How many decisions the bar names. A longer list is easier to read above. */
-const NAMED = 2;
+/** The rows you say yes to. Everything that is not high risk goes together. */
+function rowsOf({ parts }: Review): Row[] {
+  if (!parts.length) return [{ id: 'all', name: 'The whole task', high: false, names: [], parts: [], approved: false }];
+  const low = parts.filter(({ risk }) => risk !== 'high');
+  const together: Row = {
+    id: 'low',
+    name: low.length === 1 ? low[0]!.name : `${low.length} lower-risk parts`,
+    high: false,
+    names: low.length > 1 ? low.map(({ name }) => name) : [],
+    parts: low.map(({ id }) => id),
+    approved: low.every(({ approved }) => approved),
+  };
+  return [
+    ...(low.length ? [together] : []),
+    ...parts.filter(({ risk }) => risk === 'high').map(({ id, name, approved }) => ({ id, name, high: true, names: [], parts: [id], approved })),
+  ];
+}
 
 /** The only place where a task gets your yes. */
-export function Decide({ review, seen, reload }: Props) {
+export function Decide({ review, seen, drafts, next, terminalClosed, reload }: Props) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
-  const act = async (path: string, body?: unknown) => {
+  const [said, setSaid] = useState('');
+  const [open, setOpen] = useState(false);
+  const names = useRef(new Map<string, HTMLElement>());
+  const act = async (path: string, body?: unknown): Promise<boolean> => {
     setBusy(true);
+    let went = true;
     try {
       await send('POST', `/api/tasks/${review.id}/${path}`, body);
       setProblem('');
     } catch (error) {
       setProblem(messageOf(error));
+      went = false;
     }
     await reload();
     setBusy(false);
+    return went;
   };
 
   if (review.canRetry) {
     return (
-      <Bar problem={problem} text="Try again starts the step over. If the terminal of this task is closed, open Claude in the project and tell it to run the retry command below, so lgtm knows the new terminal." extra={`lgtm retry ${review.id}`}>
-        <Button disabled={busy} onClick={() => act('retry', { why: '' })}>Try again</Button>
+      <Bar problem={problem}>
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="min-w-0 flex-1 basis-60 text-soft">
+            <p>Try again starts this step over.</p>
+            {terminalClosed && <p>The terminal of this task is closed. Open Claude in the project and tell it to run <code className="font-mono text-text">lgtm retry {review.id}</code></p>}
+          </div>
+          <ActButton busy={busy} onClick={() => act('retry', { why: '' })}>Try again</ActButton>
+        </div>
       </Bar>
     );
   }
-  if (!review.yourTurn) return null;
+
+  if (!review.yourTurn) {
+    if (!said) return null;
+    return (
+      <Bar problem={problem}>
+        <div className="flex flex-wrap items-center gap-4">
+          <p role="status" className="min-w-0 flex-1 basis-60">{said}</p>
+          {next
+            ? <Button asChild variant="outline" className="h-auto min-h-9 max-w-full whitespace-normal"><a href={`#/task/${next.id}`}><span className="line-clamp-2">Next: {next.title}</span></a></Button>
+            : <p className="text-soft">Nothing else needs you. <a href="#/" className="rounded-md text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">All work</a></p>}
+        </div>
+      </Bar>
+    );
+  }
 
   const waiting = review.comments.filter((comment) => !comment.sent).length;
+  const draft = drafts && <p className="text-amber">You have a comment that is not saved.</p>;
   if (waiting) {
+    const ask = async () => {
+      for (const { decision, text } of draftsOf(review)) {
+        if (!(await act('comments', { decision, text }))) return;
+        dropDraft(review, decision);
+      }
+      if (await act('changes')) setSaid('Sent. Your terminal makes the changes.');
+    };
     return (
-      <Bar problem={problem} text={`${count(waiting, 'comment')} not sent yet. They go to the terminal of this task as one request. To approve instead, remove them first.`}>
-        <Button disabled={busy} onClick={() => act('changes')}>Ask for {waiting === 1 ? 'this change' : 'these changes'}</Button>
+      <Bar problem={problem}>
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="min-w-0 flex-1 basis-60">
+            <p>{count(waiting, 'comment')} not sent yet. Send {waiting === 1 ? 'it, or remove it' : 'them, or remove them'} to approve.</p>
+            {drafts && <p className="text-soft">What you typed but did not save goes along.</p>}
+          </div>
+          <ActButton busy={busy} onClick={ask}>Ask for {waiting === 1 ? 'this change' : 'these changes'}</ActButton>
+        </div>
       </Bar>
     );
   }
 
-  const open = review.parts.filter((part) => !part.approved);
-  const together = open.filter((part) => part.risk !== 'high');
-  const alone = open.filter((part) => part.risk === 'high');
-  const next = review.steps[review.steps.findIndex((step) => step.state === 'now') + 1]?.name;
-  const after = next ? `, start ${next.toLowerCase()}` : ', finish the task';
-  const approve = (parts: string[]) => act('approve', { parts, version: review.version });
+  const unseen = review.decisions.filter(({ decision }) => !seen.includes(decision.id)).length;
+  if (unseen && !open) {
+    return (
+      <Bar problem={problem}>
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="min-w-0 flex-1 basis-60">
+            <p>Looked at {review.decisions.length - unseen} of {count(review.decisions.length, 'decision')}</p>
+            {draft}
+          </div>
+          <Button variant="outline" onClick={() => setOpen(true)}>Show approvals</Button>
+        </div>
+      </Bar>
+    );
+  }
 
-  const unseen = review.decisions.filter(({ decision }) => !seen.includes(decision.id));
-  const ready = unseen.length ? 'outline' : 'default';
-  const unproven = review.decisions.filter(lacksProof);
-  const text = [
-    unseen.length > NAMED
-      ? `You looked at ${review.decisions.length - unseen.length} of ${review.decisions.length} decisions.`
-      : unseen.length ? `Not looked at yet: ${unseen.map(({ decision }) => decision.text).join('; ')}.` : 'You looked at everything.',
-    unproven.length ? `No valid proof for ${count(unproven.length, 'decision')}. The task will say "approved without evidence".` : '',
-    review.parts.length > open.length ? `Already approved: ${review.parts.filter((part) => part.approved).map((part) => part.name).join(', ')}.` : '',
-  ].filter(Boolean).join(' ');
-
+  const rows = rowsOf(review);
+  const first = rows.find(({ approved }) => !approved);
+  const after = review.steps[review.steps.findIndex((step) => step.state === 'now') + 1]?.name;
+  const unproven = review.decisions.filter(lacksProof).length;
+  const approve = async (row: Row) => {
+    const last = rows.every((one) => one.approved || one === row);
+    if (!(await act('approve', { parts: row.parts, version: review.version }))) return;
+    if (last) setSaid(after ? `Approved. ${after} starts next.` : 'Approved. Ready for you to merge.');
+    // Never to the next button: a second press must not say yes to something else.
+    else names.current.get(row.id)?.focus();
+  };
   return (
-    <Bar problem={problem} text={text}>
-      {review.parts.length === 0 && <Button variant={ready} disabled={busy} onClick={() => approve([])}>Looks right{after}</Button>}
-      {together.length > 0 && (
-        <Button variant={ready} disabled={busy} onClick={() => approve(together.map((part) => part.id))} title={together.map((part) => part.name).join(', ')}>
-          {alone.length ? `Looks right: ${together.length === 1 ? together[0]!.name : `${together.length} low and medium-risk parts`}` : `Looks right${after}`}
-        </Button>
-      )}
-      {alone.map((part) => (
-        <Button key={part.id} variant="outline" disabled={busy} onClick={() => approve([part.id])}>
-          High risk, looks right: {part.name}
-        </Button>
-      ))}
+    <Bar problem={problem}>
+      <p className={unseen ? 'text-soft' : ''}>{unseen ? `Looked at ${review.decisions.length - unseen} of ${count(review.decisions.length, 'decision')}` : 'You looked at everything.'}</p>
+      {unproven > 0 && <p className="text-amber">No proof for {count(unproven, 'decision')}. Your yes is saved as "approved without evidence".</p>}
+      {draft}
+      <ul className="max-h-[40dvh] divide-y divide-faint overflow-y-auto">
+        {rows.map((row) => (
+          <li key={row.id} className="flex items-center gap-4 py-2">
+            <div className="min-w-0 flex-1">
+              <p
+                tabIndex={-1}
+                ref={(element) => void (element ? names.current.set(row.id, element) : names.current.delete(row.id))}
+                className="line-clamp-2 break-words outline-none"
+              >
+                {row.high && <span className="mr-2 font-medium text-amber">High risk</span>}
+                {row.name}
+              </p>
+              {row.names.length > 0 && (
+                <details className="text-[13px] text-soft">
+                  <summary>Show names</summary>
+                  <ul className="list-disc pl-5">{row.names.map((name) => <li key={name} className="break-words">{name}</li>)}</ul>
+                </details>
+              )}
+            </div>
+            {row.approved
+              ? <span className="min-w-28 text-center text-soft">Approved</span>
+              : <ActButton busy={busy} variant={row === first && !unseen ? 'default' : 'outline'} aria-label={`Looks right: ${row.name}`} onClick={() => approve(row)} className="h-10 min-w-28">Looks right</ActButton>}
+          </li>
+        ))}
+      </ul>
+      {after && <p className="text-[13px] text-soft">After the last yes: {after} starts.</p>}
     </Bar>
   );
 }
 
-function Bar({ text, extra, problem, children }: { text: string; extra?: string; problem: string; children: React.ReactNode }) {
+function Bar({ problem, children }: { problem: string; children: ReactNode }) {
   return (
-    <section aria-label="Your decision" className="sticky bottom-0 border-t border-line bg-header px-6 py-4">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-4">
-        <div className="min-w-60 flex-1 text-soft">
-          <p className="break-words">{text}</p>
-          {extra && <code className="font-mono text-text">{extra}</code>}
-          {problem && <p role="alert" className="text-red">{problem}</p>}
-        </div>
-        <div className="flex flex-wrap gap-2 [&_button]:h-auto [&_button]:min-h-10 [&_button]:whitespace-normal">{children}</div>
+    <section aria-label="Your decision" className="sticky bottom-0 border-t border-line bg-header py-3">
+      <div className="mx-auto max-w-6xl space-y-1 px-4 sm:px-6">
+        {children}
+        {problem && <p role="alert" className="text-red">{problem}</p>}
       </div>
     </section>
   );

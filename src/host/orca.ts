@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { z } from 'zod';
-import { type Agent, type AgentState, type Host, HostError, type SessionState } from './host.ts';
+import { type Agent, type AgentState, type Host, HostError, type SessionState, TERMINAL_CLOSED } from './host.ts';
 
 const ORCA = process.platform === 'win32' ? 'orca.exe' : 'orca';
 const READY_WAIT_MS = 2_000;
@@ -58,6 +58,7 @@ const overview = z.object({
           state: z.enum(['working', 'blocked', 'waiting', 'done']),
           conversationName: z.string().nullish(),
           prompt: z.string().nullish(),
+          lastAssistantMessage: z.string().nullish(),
           interrupted: z.boolean().nullish(),
           hasLivePty: z.boolean().nullish(),
           stateStartedAt: z.number(),
@@ -114,6 +115,7 @@ export function orcaHost(run: RunOrca = runOrca): Host {
           branch: place.branch?.replace('refs/heads/', '') ?? '',
           title: row.conversationName || row.activity?.title || '',
           asked: row.prompt ?? '',
+          said: row.lastAssistantMessage ?? '',
           state: sessionState(row),
           since: row.stateStartedAt,
         })),
@@ -192,7 +194,7 @@ export function orcaHost(run: RunOrca = runOrca): Host {
           anything,
         );
       } catch (error) {
-        if (error instanceof HostError && error.message.includes('no live pane')) throw new HostError('The terminal of this task is closed');
+        if (error instanceof HostError && error.message.includes('no live pane')) throw new HostError(TERMINAL_CLOSED);
         throw error;
       }
     },

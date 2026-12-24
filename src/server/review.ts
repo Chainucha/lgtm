@@ -4,21 +4,31 @@ import { YOU } from '../core/loop.ts';
 import { type CheckResult, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { type Limits, waitsFor } from '../core/schedule.ts';
 import { NotAllowed, type Part, stepOf, type Task } from '../core/task.ts';
+import { TERMINAL_CLOSED } from '../host/host.ts';
 import { portIsFree } from '../folders/place.ts';
-import { type Before, findBefore } from './before.ts';
+import { join } from 'node:path';
+import { findBefore, type Seen } from './before.ts';
+import { type Picture, readPictures, sameFiles } from './pictures.ts';
 import type { Project } from '../store/files.ts';
 import type { Comment, HistoryRow, Store } from '../store/store.ts';
 
 export type TaskLine = { id: number; title: string; project: string; now: string; alert: Alert; open: boolean; changedAt: number };
 
 /** A thing lgtm looked at, with how it looked before when lgtm has a picture of that. */
-export type Shown = ShowsResult & { before: Before | null };
+export type Shown = Omit<ShowsResult, 'pictures'> & {
+  pictures: Picture[];
+  /** `same` means no pixel changed. */
+  before: { label: string; pictures: Picture[]; same: boolean } | null;
+};
 
 export type Review = TaskLine & {
   steps: { name: string; who: string; state: 'past' | 'now' | 'next' }[];
   /** The page may approve or ask for changes only while this is true. */
   yourTurn: boolean;
   canRetry: boolean;
+  /** The task waits for you in a terminal, not on this page. */
+  asksInTerminal: boolean;
+  terminalClosed: boolean;
   question: string | null;
   /** The content of the folder that this page shows. An approval names it, so it can't cover something newer. */
   version: string;
@@ -37,6 +47,7 @@ export type Review = TaskLine & {
 };
 
 type Options = {
+  proofFolder: string;
   store: Store;
   limits: Limits;
   silentAfterMs: number;
@@ -51,7 +62,7 @@ const shorten = (file: FileChange): FileChange =>
 
 export type Reviews = ReturnType<typeof createReviews>;
 
-export function createReviews({ store, limits, silentAfterMs, projectOf, versionOf, changesSince }: Options) {
+export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, versionOf, changesSince }: Options) {
   function now(task: Task): string {
     const { state } = task;
     const step = stepOf(task);
@@ -108,6 +119,22 @@ export function createReviews({ store, limits, silentAfterMs, projectOf, version
     return { address, running: !(await portIsFree(Number(number))), start: site.run.replaceAll('{port}', number) };
   }
 
+  function withPictures(shows: ShowsResult, now: Seen, earlier: Seen[]): Shown {
+    const { task, evidence: { run } } = now;
+    const before = findBefore(shows, now, earlier, (other) => store.task(other).state.kind === 'done');
+    return {
+      ...shows,
+      pictures: readPictures(proofFolder, task, run, shows.pictures),
+      before: before && {
+        label: before.label,
+        pictures: readPictures(proofFolder, before.task, before.run, before.pictures),
+        same: shows.pictures.every((file, i) =>
+          sameFiles(join(proofFolder, String(task), String(run), file), join(proofFolder, String(before.task), String(before.run), before.pictures[i] ?? 'none')),
+        ),
+      },
+    };
+  }
+
   const yourTurn = (id: number) => {
     const task = store.task(id);
     if (task.state.kind !== 'your-turn') throw new NotAllowed('This task no longer waits for your check. Load the page again');
@@ -123,7 +150,6 @@ export function createReviews({ store, limits, silentAfterMs, projectOf, version
       const [overlaps, site] = await Promise.all([overlapsOf(task, files), siteOf(task)]);
       const evidence = store.evidence(id);
       const earlier = evidence?.shows.some(({ pictures }) => pictures.length) ? store.evidenceIn(task.project) : [];
-      const isDone = (other: number) => store.task(other).state.kind === 'done';
       const history = store.history(id);
       const at = task.loop.steps.findIndex((step) => step.id === task.step);
       const yours = task.loop.steps.findIndex((step) => step.who === YOU);
@@ -135,12 +161,14 @@ export function createReviews({ store, limits, silentAfterMs, projectOf, version
         steps: task.loop.steps.map(({ name, who }, i) => ({ name, who, state: task.state.kind === 'done' || i < at ? 'past' : i === at ? 'now' : 'next' })),
         yourTurn: task.state.kind === 'your-turn',
         canRetry: task.state.kind === 'needs-you',
+        asksInTerminal: !!task.question || task.state.kind === 'needs-you' || (task.state.kind === 'running' && !!task.state.waiting),
+        terminalClosed: task.state.kind === 'needs-you' && task.state.why === TERMINAL_CLOSED,
         question: task.question ?? null,
         version,
         run: evidence?.run ?? null,
         decisions: judge(task.decisions, evidence, version).map((judged) => ({
           ...judged,
-          shows: judged.shows.map((shows) => ({ ...shows, before: findBefore(shows, { task: id, evidence: evidence! }, earlier, isDone) })),
+          shows: judged.shows.map((shows) => withPictures(shows, { task: id, evidence: evidence! }, earlier)),
         })),
         checks: evidence?.checks ?? [],
         parts: task.parts.map((part) => ({ ...part, approved: approved.includes(part.id) })),

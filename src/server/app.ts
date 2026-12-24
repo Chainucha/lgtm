@@ -3,7 +3,7 @@ import { type Context, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { secureHeaders } from 'hono/secure-headers';
 import { z } from 'zod';
-import { NotAllowed } from '../core/task.ts';
+import { NotAllowed, type Task } from '../core/task.ts';
 import { HostError } from '../host/host.ts';
 import { FileMistake } from '../store/files.ts';
 import { onlyFromPage, requireToken } from './access.ts';
@@ -17,7 +17,7 @@ const approveBody = z.object({ parts: z.array(z.string()), version: z.string() }
 const showBody = z.object({ id: z.string() });
 const retryBody = z.object({ why: z.string().trim().max(10_000) });
 
-export type Service = { command: (call: Call) => Promise<string>; reviews: Reviews; sessions: Sessions };
+export type Service = { command: (call: Call) => Promise<string>; reviews: Reviews; sessions: Sessions; task: (id: number) => Task };
 type Options = { token: string; port: number; webDir: string; proofDir: string; service: () => Service };
 
 const idOf = (c: Context) => Number(c.req.param('id'));
@@ -56,6 +56,10 @@ export function createApp({ token, port, webDir, proofDir, service }: Options) {
   });
 
   app.use('/api/tasks/:id/*', onlyFromPage({ port }));
+  app.post('/api/tasks/:id{[0-9]+}/show', async (c) => {
+    await service().sessions.showTask(service().task(idOf(c)));
+    return c.body(null, 204);
+  });
   app.post('/api/tasks/:id{[0-9]+}/comments', async (c) => {
     const { decision, text } = await readBody(c, commentBody);
     service().reviews.comment(idOf(c), decision, text);

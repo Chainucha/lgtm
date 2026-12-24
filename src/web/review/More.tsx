@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { Review } from '../api.ts';
-import { count } from '../words.ts';
+import { count, timeOf } from '../words.ts';
 import { Changes } from './Changes.tsx';
 import { Checks } from './Checks.tsx';
 import { Comments } from './Comments.tsx';
@@ -16,13 +16,13 @@ const Fold = ({ title, open = false, children }: { title: string; open?: boolean
 export function More({ review, reload }: { review: Review; reload: () => Promise<void> }) {
   const failed = review.checks.filter((check) => !check.ok).length;
   const own = review.comments.filter((comment) => comment.decision === null).length;
-  const title = failed ? `${count(failed, 'check')} failed` : review.checks.length ? `${count(review.checks.length, 'check')} passed` : 'No checks';
+  const title = review.run === null ? 'Checks have not run yet' : failed ? `${count(failed, 'check')} failed` : review.checks.length ? `${count(review.checks.length, 'check')} passed` : 'No checks';
   return (
     <div>
       <Fold title={title} open={failed > 0 || review.checks.some((check) => check.isNew)}><Checks review={review} /></Fold>
       <Fold title={`Code, ${count(review.files.length, 'file')}`}><Changes review={review} /></Fold>
       <Fold title={own ? `Comments about the whole task, ${own}` : 'Comment on the whole task'} open={own > 0}>
-        <Comments review={review} decision={null} label="Your comment" reload={reload} />
+        <Comments review={review} decision={null} reload={reload} />
       </Fold>
       {review.summary && (
         <Fold title={`What ${review.summary.who === 'Your terminal' ? 'your terminal' : review.summary.who} says about it. This is not proof`}>
@@ -34,7 +34,7 @@ export function More({ review, reload }: { review: Review; reload: () => Promise
         <ol className="space-y-1 text-soft">
           {review.history.map((line, i) => (
             <li key={i} className="break-words">
-              <time className="mr-2 tabular-nums">{new Date(line.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
+              <time className="mr-2 tabular-nums">{timeOf(line.at)}</time>
               {line.what}{line.why && `. ${line.why}`}
               {line.proof.length > 0 && (
                 <details className="ml-4">

@@ -10,11 +10,43 @@ export const VERDICT: Record<Verdict, { label: string; tone: string }> = {
   'check failed': { label: 'Check failed', tone: 'text-red' },
 };
 
+type Verdictish = Pick<Judged, 'verdict' | 'outOfDate'>;
+
 /** What needs your eyes most comes first. */
 const ORDER: Verdict[] = ['check failed', 'claim only', 'yours to judge', 'proven'];
-export const byNeed = (decisions: Judged[]) =>
+export const byNeed = <T extends Verdictish>(decisions: T[]) =>
   [...decisions].sort((a, b) => ORDER.indexOf(a.verdict) - ORDER.indexOf(b.verdict) || Number(b.outOfDate) - Number(a.outOfDate));
 
-export const lacksProof = ({ verdict, outOfDate }: Judged) => outOfDate || verdict === 'claim only' || verdict === 'check failed';
+export const lacksProof = ({ verdict, outOfDate }: Verdictish) => outOfDate || verdict === 'claim only' || verdict === 'check failed';
+export const isProven = ({ verdict, outOfDate }: Verdictish) => verdict === 'proven' && !outOfDate;
+
+export function provenLine(decisions: Verdictish[]): string {
+  const proven = decisions.filter(isProven).length;
+  if (proven === decisions.length) return decisions.length === 1 ? 'Proven by lgtm' : `All ${proven} proven by lgtm`;
+  return `${proven} of ${decisions.length} proven by lgtm`;
+}
 
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** The first line says what was decided. The other lines are the details. */
+export function splitDecision(text: string): { title: string; details: string } {
+  const [title = '', ...details] = text.trim().split('\n');
+  return { title: title.trim(), details: details.join('\n').trim() };
+}
+
+const MINUTE = 60_000;
+export function ago(since: number, now: number): string {
+  const minutes = Math.floor((now - since) / MINUTE);
+  if (minutes < 1) return 'now';
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} h`;
+  return count(Math.floor(hours / 24), 'day');
+}
+
+const clock = { hour: '2-digit', minute: '2-digit' } as const;
+export function timeOf(at: number, now = Date.now()): string {
+  const date = new Date(at);
+  const time = date.toLocaleTimeString('en-GB', clock);
+  return date.toDateString() === new Date(now).toDateString() ? time : `${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${time}`;
+}

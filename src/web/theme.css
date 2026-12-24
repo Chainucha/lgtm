@@ -22,6 +22,8 @@
   --color-page: #22242a;
   --color-header: #1a1c21;
   --color-panel: #2a2d34;
+  --color-added: #2c3a2e;
+  --color-removed: #40302f;
   --color-line: #454955;
   --color-faint: #363943;
   --color-text: #f3f4f6;
@@ -61,6 +63,11 @@
   }
   html {
     color-scheme: dark;
+    /* The approve bar stays at the bottom, so what has focus must stop above it. */
+    scroll-padding-bottom: 12rem;
+  }
+  summary {
+    @apply cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-ring;
   }
   body {
     @apply bg-page text-[15px] text-text font-sans;

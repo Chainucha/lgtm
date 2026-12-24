@@ -79,8 +79,10 @@ function start(): Service {
       last = answer.catch(() => {});
       return answer;
     },
-    sessions: createSessions({ host, openTasks: store.openTasks }),
+    sessions: createSessions({ host, openTasks: store.openTasks, projects: projects.all, secretsIn: projects.secretsIn }),
+    task: store.task,
     reviews: createReviews({
+      proofFolder: PROOF,
       store,
       limits,
       silentAfterMs: settings.silent_minutes * 60_000,

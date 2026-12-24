@@ -13,7 +13,7 @@ const approved: string[][] = [];
 const reviews = { approve: async (_id: number, parts: string[]) => void approved.push(parts), list: () => [] } as unknown as Reviews;
 
 const shown: string[] = [];
-const sessions = { list: async () => [], show: async (id: string) => void shown.push(id) };
+const sessions = { list: async () => [], show: async (id: string) => void shown.push(id), showTask: async () => {} };
 
 beforeAll(() => {
   const webDir = mkdtempSync(join(tmpdir(), 'lgtm-web-'));
@@ -22,7 +22,7 @@ beforeAll(() => {
   mkdirSync(join(proofDir, '3', '2'), { recursive: true });
   writeFileSync(join(proofDir, '3', '2', '1-tests.log'), '<b>log</b>');
   writeFileSync(join(proofDir, 'secret.log'), 'no');
-  app = createApp({ token, port: 4517, webDir, proofDir, service: () => ({ command: async () => 'ran', reviews, sessions }) });
+  app = createApp({ token, port: 4517, webDir, proofDir, service: () => ({ command: async () => 'ran', reviews, sessions, task: () => null as never }) });
 });
 
 const get = (path: string, headers: Record<string, string>) =>

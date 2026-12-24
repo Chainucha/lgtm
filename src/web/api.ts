@@ -1,16 +1,28 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { Review, TaskLine } from '../server/review.ts';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import type { Picture } from '../server/pictures.ts';
+import type { Review, Shown, TaskLine } from '../server/review.ts';
+import type { SessionLine } from '../server/sessions.ts';
 
-export type { Review, TaskLine };
+export type { Picture, Review, SessionLine, Shown, TaskLine };
 
-const LOOK_AGAIN_MS = 3_000;
+const TASKS_EVERY_MS = 3_000;
+const SESSIONS_EVERY_MS = 6_000;
+// The tab title says how much needs you, so the page keeps looking in the background, only less often.
+const HIDDEN_EVERY_MS = 30_000;
+
+/** lgtm itself does not answer, so nothing can be sent. */
+export class Offline extends Error {
+  constructor() {
+    super('lgtm is not running. Start it with "npm start" in the lgtm folder. This page connects again by itself.');
+  }
+}
 
 async function ask(path: string, options?: RequestInit): Promise<Response> {
   let answer: Response;
   try {
     answer = await fetch(path, options);
   } catch {
-    throw new Error('lgtm is not running. Start it with "npm start" in the lgtm folder.');
+    throw new Offline();
   }
   if (!answer.ok) throw new Error(await answer.text());
   return answer;
@@ -22,35 +34,49 @@ export async function send(method: 'POST' | 'DELETE', path: string, body: unknow
 
 export const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** The tasks, looked up again every few seconds. */
-export function useTasks() {
-  const [tasks, setTasks] = useState<TaskLine[] | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+/** True while lgtm does not answer. Buttons that send something do nothing then. */
+export const OfflineContext = createContext(false);
+export const useOffline = () => useContext(OfflineContext);
+
+export type Loaded<T> = { value: T | null; problem: Error | null; at: number };
+
+/** Loads something again and again. The same answer keeps the same object. */
+function useRepeated<T>(path: string, everyMs: number): Loaded<T> {
+  const [loaded, setLoaded] = useState<Loaded<T>>({ value: null, problem: null, at: 0 });
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     let gone = false;
     const look = async () => {
       try {
-        const next = (await (await ask('/api/tasks')).json()) as TaskLine[];
-        if (gone) return;
-        setTasks((last) => (JSON.stringify(last) === JSON.stringify(next) ? last : next));
-        setProblem(null);
+        const value = (await (await ask(path)).json()) as T;
+        if (!gone) setLoaded((last) => (!last.problem && JSON.stringify(last.value) === JSON.stringify(value) ? { ...last, at: Date.now() } : { value, problem: null, at: Date.now() }));
       } catch (error) {
-        if (!gone) setProblem(messageOf(error));
+        if (!gone) setLoaded((last) => (last.problem ? last : { ...last, problem: error as Error }));
       }
-      if (!gone) timer = setTimeout(look, LOOK_AGAIN_MS);
+      if (!gone) timer = setTimeout(look, document.visibilityState === 'visible' ? everyMs : HIDDEN_EVERY_MS);
+    };
+    const back = () => {
+      if (document.visibilityState !== 'visible') return;
+      clearTimeout(timer);
+      void look();
     };
     void look();
+    document.addEventListener('visibilitychange', back);
     return () => {
       gone = true;
       clearTimeout(timer);
+      document.removeEventListener('visibilitychange', back);
     };
-  }, []);
-  return { tasks, problem };
+  }, [path, everyMs]);
+  return loaded;
 }
 
-/** One task with its proof. It loads again when the task changes and when you come back to the page. */
+export const useTasks = () => useRepeated<TaskLine[]>('/api/tasks', TASKS_EVERY_MS);
+export const useSessions = () => useRepeated<SessionLine[]>('/api/sessions', SESSIONS_EVERY_MS);
+
+/** One task with its proof. It loads again when the task changes, when you come back, and when lgtm is back. */
 export function useReview(id: number, changedAt: number | undefined) {
+  const offline = useOffline();
   const [review, setReview] = useState<Review | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const load = useCallback(async () => {
@@ -58,10 +84,10 @@ export function useReview(id: number, changedAt: number | undefined) {
       setReview((await (await ask(`/api/tasks/${id}`)).json()) as Review);
       setProblem(null);
     } catch (error) {
-      setProblem(messageOf(error));
+      if (!(error instanceof Offline)) setProblem(messageOf(error));
     }
   }, [id]);
-  useEffect(() => void load(), [load, changedAt]);
+  useEffect(() => void (offline || load()), [load, changedAt, offline]);
   useEffect(() => {
     const back = () => document.visibilityState === 'visible' && void load();
     window.addEventListener('focus', back);
@@ -70,19 +96,45 @@ export function useReview(id: number, changedAt: number | undefined) {
   return { review, problem, load };
 }
 
+export function readKept<T>(key: string, first: T): T {
+  const kept = localStorage.getItem(`lgtm.${key}`);
+  return kept === null ? first : (JSON.parse(kept) as T);
+}
+
+/** Another part of the page can show the same choice, so it hears about the change. */
+export function keep(key: string, value: unknown): void {
+  localStorage.setItem(`lgtm.${key}`, JSON.stringify(value));
+  window.dispatchEvent(new Event('lgtm-kept'));
+}
+
 /** Keeps a small choice of this browser, such as the layout or what you looked at. */
 export function useKept<T>(key: string, first: T): [T, (value: T) => void] {
-  const read = useCallback((): T => {
-    const kept = localStorage.getItem(`lgtm.${key}`);
-    return kept === null ? first : (JSON.parse(kept) as T);
-  }, [key]);
+  const start = useRef(first);
+  start.current = first;
+  const read = useCallback(() => readKept(key, start.current), [key]);
   const [value, setValue] = useState(read);
-  useEffect(() => setValue(read()), [read]);
+  useEffect(() => {
+    const load = () => setValue(read());
+    load();
+    window.addEventListener('lgtm-kept', load);
+    return () => window.removeEventListener('lgtm-kept', load);
+  }, [read]);
   return [
     value,
     (next) => {
-      localStorage.setItem(`lgtm.${key}`, JSON.stringify(next));
       setValue(next);
+      keep(key, next);
     },
   ];
+}
+
+/** True for a moment longer than nothing: a short wait shows no loading sign. */
+export function useSlow(waiting: boolean): boolean {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!waiting) return setSlow(false);
+    const timer = setTimeout(() => setSlow(true), 300);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+  return slow;
 }

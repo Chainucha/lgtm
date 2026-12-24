@@ -1,0 +1,61 @@
+import { expect, test } from 'vitest';
+import type { SessionLine, TaskLine } from './api.ts';
+import { groupWork, keepOrder, lineOf } from './work.ts';
+
+const NOW = 100 * 24 * 3_600_000;
+const task = (id: number, more: Partial<TaskLine> = {}): TaskLine => ({ id, title: `t${id}`, project: 'shop', now: '', alert: 'grey', open: true, changedAt: NOW - id, ...more });
+const chat = (id: string, more: Partial<SessionLine> = {}): SessionLine => ({
+  id, project: 'shop', workspace: '', branch: '', title: id, asked: '', said: '', state: 'idle', since: NOW - 1000, open: true, task: null, ...more,
+});
+const keys = (tasks: TaskLine[], sessions: SessionLine[]) => {
+  const { needsYou, finished, working, older } = groupWork(tasks, sessions, NOW);
+  return { needsYou, finished, working, older, ...Object.fromEntries(Object.entries({ needsYou, finished, working, older }).map(([name, items]) => [name, items.map(({ key }) => key)])) };
+};
+
+test('a chat on an open task has no row of its own', () => {
+  expect(keys([task(1)], [chat('a', { task: 1, state: 'working' })])).toMatchObject({ working: ['task 1'], older: [] });
+});
+
+test('a task moves to "needs you" when its chat waits, also when lgtm did not notice', () => {
+  expect(keys([task(1)], [chat('a', { task: 1, state: 'waiting' })])).toMatchObject({ needsYou: ['task 1'], working: [] });
+});
+
+test('an ended task hides its chat, unless that chat does something', () => {
+  const ended = task(1, { open: false });
+  expect(keys([ended], [chat('a', { task: 1 })])).toMatchObject({ older: ['task 1'] });
+  expect(keys([ended], [chat('a', { task: 1, state: 'working' })])).toMatchObject({ older: ['task 1'], working: ['a'] });
+});
+
+test('red comes first, then what waits longest', () => {
+  const tasks = [task(1, { alert: 'amber', changedAt: NOW - 50 }), task(2, { alert: 'red', changedAt: NOW - 10 })];
+  expect(keys(tasks, [chat('a', { state: 'waiting', since: NOW - 90 })])).toMatchObject({ needsYou: ['task 2', 'a', 'task 1'] });
+});
+
+test('a finished chat is news for a day, and is counted when it gets older', () => {
+  const old = chat('old', { state: 'finished', since: NOW - 25 * 3_600_000 });
+  expect(keys([], [chat('new', { state: 'finished' }), old])).toMatchObject({ finished: ['new'], older: ['old'] });
+  expect(groupWork([], [old], NOW).olderUnseen).toBe(1);
+});
+
+test('a chat without words shows only while something happens', () => {
+  const quiet = (state: SessionLine['state']) => chat('q', { title: '', state });
+  expect(keys([], [quiet('idle')])).toMatchObject({ older: [] });
+  expect(keys([], [quiet('waiting')])).toMatchObject({ needsYou: ['q'] });
+});
+
+test('older work is by project, the last used project first', () => {
+  const rows = [chat('a1', { project: 'a', since: 5 }), chat('b1', { project: 'b', since: 9 }), chat('a2', { project: 'a', since: 7 }), chat('b2', { project: 'b', since: 1 })];
+  expect(keys([], rows)).toMatchObject({ older: ['b1', 'b2', 'a2', 'a1'] });
+});
+
+test('rows keep their place while you point at the list, and new ones come last', () => {
+  const rows = (...names: string[]) => names.map((key) => ({ key }));
+  expect(keepOrder(rows('a', 'b', 'c'), rows('new', 'c', 'a'))).toEqual(rows('a', 'c', 'new'));
+});
+
+test('the line shows the question at the end of a message, without Markdown', () => {
+  const said = '## Plan\n\n**Two** ways.\n\n- Should I also delete the `old` table?\n\n---';
+  expect(lineOf(chat('a', { state: 'waiting', said }))).toEqual({ label: 'Waits for you', text: 'Should I also delete the old table?' });
+  expect(lineOf(chat('a', { state: 'finished', said })).text).toBe('Two ways.');
+  expect(lineOf(chat('a', { said: '# Plan' })).text).toBe('Plan');
+});

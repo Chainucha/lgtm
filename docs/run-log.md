@@ -1,0 +1,34 @@
+# Run log, started 2026-12-25
+
+The user's order: keep working until the board is finished. After that, build features that are useful.
+Done means: every item below is ticked, tests, types and build pass, and each screen was looked at in a browser.
+
+Limits: no push. The user approves gamerank parts on the page, nobody else. Gamerank's `.env` stays closed and no server runs against its real database.
+
+## Items
+
+- [x] 1. Gamerank task 1 (slice 5b, the follow-ups) goes through lgtm up to "ready for you to check"
+- [x] 2. Fix what that run shows about lgtm
+- [x] 3. The page shows all current work in Orca
+- [x] 4. The review page compares designs: before and after, and versions side by side
+- [x] 5. `ux-ui-designer` reviews the pages, with github.com/21ar/open-ui as reference, and the fixes are in
+- [ ] 6. One more useful feature
+- [ ] 7. Keep using lgtm for real work on gamerank, and fix what gets in the way (the user, 02:50: "just keep working, you can also test the lgtm flow")
+- [ ] 8. README, skill, plan and wiki are up to date
+
+## What happened
+
+| When | What | Result |
+|---|---|---|
+| 02:25 | lgtm no longer copies `.env` files or starts a site that has them | 174 tests pass |
+| 02:27 | Gamerank task 1 started, plan by `tech-lead` in about 6 minutes | five parts, one high risk |
+| 02:45 | Do: five commits on `lgtm/task-1`, tests first | 56 mod tests, types and lint pass |
+| 02:52 | Gamerank task 1 checked by lgtm: 568 tests, types and lint pass, all five decisions proven | waits for the user's approval |
+| 03:05 | `ux-ui-designer` wrote docs/ui-spec.md | dropped my slider, one list for all work |
+| 03:40 | Home shows all Orca work, review compares designs, approve bar as rows | 224 tests, a walk through every screen in Chrome without errors |
+
+## Found in lgtm
+
+- Fixed: the word "postgres" showed as "[hidden]", because gamerank's `.env` has it as a value.
+- Fixed: text you typed but did not save was lost when you went to another decision.
+- Fixed: a double click on the first approve button could also approve the high-risk part.

@@ -1,3 +1,5 @@
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { suggestChecks } from '../checks/suggest.ts';
 import { NotAllowed, type Task } from '../core/task.ts';
 import { projectFolderOf, samePath } from '../folders/copy.ts';
@@ -27,6 +29,16 @@ export function createProjects(home: string, openTasks: () => Task[]) {
 
   return {
     get,
+    all: () => readProjects(home),
+
+    /** The secrets of any folder, also one that lgtm has no project for. It looks only at the top, because this runs often. */
+    secretsIn(folder: string): string[] {
+      try {
+        return readSecrets(readdirSync(folder).filter((name) => /^\.env/.test(name) && name !== '.env.example').map((name) => join(folder, name)));
+      } catch {
+        return [];
+      }
+    },
 
     secretsOf(id: string): string[] {
       const copies = openTasks().flatMap((task) => (task.project === id && task.place.kind === 'copy' && task.placeReady ? [task.place.folder] : []));
