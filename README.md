@@ -15,7 +15,9 @@ lgtm opens in a tab in Orca. Run `npm start` again to open another tab. Press Ct
 
 ## Font
 
-The page uses [Anakotmai](https://peoplesparty.or.th/font-anakotmai/). Its licence does not allow passing the file on, so install it in Windows yourself. Without it, the page uses Segoe UI.
+The page uses [Anakotmai](https://peoplesparty.or.th/font-anakotmai/) by Cadson Demak, included in `src/web/fonts`.
+
+Settle the licence before you share lgtm. The download page offers the font free for any use, but the licence text inside the font file forbids embedding it and giving it away.
 
 ## Access
 
