@@ -1,8 +1,9 @@
 import { readResult } from '../core/answer.ts';
 import { brief } from '../core/brief.ts';
-import { LGTM, MAIN, YOU } from '../core/loop.ts';
+import { isCheckedNext, LGTM, MAIN, YOU } from '../core/loop.ts';
+import { type Evidence, readShows, whatFailed } from '../core/proof.ts';
 import { type Limits, waitsFor } from '../core/schedule.ts';
-import { stepOf, type Task } from '../core/task.ts';
+import { isOpen, stepOf, type Task } from '../core/task.ts';
 import type { Agent, Answer, Host } from '../host/host.ts';
 import { limitEnds } from '../host/usage-limit.ts';
 import type { Store } from '../store/store.ts';
@@ -12,6 +13,8 @@ type Options = {
   host: Host;
   limits: Limits;
   makePlace: (task: Task) => Promise<void>;
+  check: (task: Task, run: number, signal: AbortSignal) => Promise<Evidence>;
+  versionOf: (folder: string) => Promise<string>;
   /** For the cheap model in tests. */
   model?: string;
 };
@@ -20,12 +23,55 @@ const START_LIMIT_MS = 60_000;
 
 const AGAIN = 'Send the whole result again. Start with "LGTM: passed - why" or "LGTM: failed - why", and stay under 7,000 characters.';
 
+/** Short lines for the history. The whole output is in the log. */
+const checkLines = ({ checks, shows }: Evidence) => [
+  ...checks.map(({ name, ok, seconds, tests, end }) => {
+    const count = tests ? `, ${tests.passed} tests passed and ${tests.failed} failed` : '';
+    return `${name} ${ok ? 'passed' : 'failed'} in ${Math.round(seconds)} s${count}${ok ? '' : `:\n${end}`}`;
+  }),
+  ...shows.filter(({ result }) => result !== 'passed').map(({ what, note }) => `${what}: ${note}`),
+];
+
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Moves every open task on by one step at a time. It keeps nothing itself, so a new server continues from the store. */
-export function createDriver({ store, host, limits, makePlace, model }: Options) {
+export function createDriver({ store, host, limits, makePlace, check, versionOf, model }: Options) {
   const busy = new Set<number>();
   const reminded = new Set<string>();
+  const checking = new Map<number, AbortController>();
+  let lastChecks: Promise<unknown> = Promise.resolve();
+
+  /** One set of checks at a time, because two test runs together slow the PC down and disturb each other. */
+  function takeTurn(work: () => Promise<void>): Promise<void> {
+    const turn = lastChecks.then(work);
+    lastChecks = turn.catch(() => {});
+    return turn;
+  }
+
+  async function runChecks(id: number): Promise<void> {
+    // The task may have changed while other checks ran.
+    let task = store.task(id);
+    if (!isOpen(task) || stepOf(task).who !== LGTM) return;
+    if (task.state.kind !== 'running') {
+      if (waitsFor(task, store.openTasks(), limits, Date.now())) return;
+      task = store.record(id, { kind: 'started' });
+    }
+    if (task.state.kind !== 'running') return;
+    const { run } = task.state;
+    const stopper = new AbortController();
+    checking.set(id, stopper);
+    try {
+      const evidence = await check(task, run, stopper.signal);
+      store.saveEvidence(id, evidence);
+      const failed = whatFailed(evidence);
+      const why = failed ?? (evidence.checks.length ? 'All checks passed' : 'The project file lists no checks');
+      store.record(id, { kind: failed ? 'failed' : 'passed', run, why, proof: checkLines(evidence) });
+    } catch (error) {
+      if (!stopper.signal.aborted) store.record(id, { kind: 'failed', run, why: message(error), proof: [] });
+    } finally {
+      checking.delete(id);
+    }
+  }
 
   async function giveToMain(task: Task, run: number): Promise<void> {
     await host.wake(task.terminal, `lgtm task ${task.id}: ${stepOf(task).name}`, `Run: lgtm history ${task.id}`);
@@ -35,8 +81,9 @@ export function createDriver({ store, host, limits, makePlace, model }: Options)
   async function launch(task: Task, run: number): Promise<void> {
     const { who, name } = stepOf(task);
     const title = `lgtm ${task.id} ${name}`;
+    const version = await versionOf(task.place.folder);
     const agent = await host.startAgent({ role: who, folder: task.place.folder, title, ...(model && { model }) });
-    const { state } = store.record(task.id, { kind: 'launched', run, agent });
+    const { state } = store.record(task.id, { kind: 'launched', run, agent, version });
     // The task may have been abandoned while the agent was opening.
     if (state.kind !== 'running' || state.run !== run) await host.stopAgent(agent);
   }
@@ -70,7 +117,15 @@ export function createDriver({ store, host, limits, makePlace, model }: Options)
       if (result.passed && result.parts.length && !task.parts.length) {
         store.record(task.id, { kind: 'parts-set', parts: result.parts });
       }
-      store.record(task.id, { kind: result.passed ? 'passed' : 'failed', run, why: result.why, proof: [text] });
+      const checked = isCheckedNext(task.loop, task.step);
+      if (checked) {
+        const shows = result.shows.flatMap((line) => readShows(line, task.decisions) ?? []);
+        store.record(task.id, { kind: 'shows-set', shows });
+      }
+      const before = task.state.kind === 'running' ? task.state.version : undefined;
+      const touched = !checked && before !== undefined && before !== (await versionOf(task.place.folder));
+      const why = touched ? `${result.why} (Files in the folder changed while ${stepOf(task).who} worked)` : result.why;
+      store.record(task.id, { kind: result.passed ? 'passed' : 'failed', run, why, proof: [text] });
     }
     await host.stopAgent(agent).catch(() => {});
   }
@@ -89,6 +144,9 @@ export function createDriver({ store, host, limits, makePlace, model }: Options)
 
   async function moveOn(task: Task): Promise<void> {
     const { state } = task;
+    if (stepOf(task).who === LGTM && task.placeReady && (state.kind === 'ready' || state.kind === 'running')) {
+      return takeTurn(() => runChecks(task.id));
+    }
     if (state.kind === 'ready' && !task.placeReady) {
       try {
         await makePlace(task);
@@ -100,9 +158,7 @@ export function createDriver({ store, host, limits, makePlace, model }: Options)
     }
 
     if (state.kind === 'ready' || state.kind === 'paused') {
-      const { who } = stepOf(task);
-      // TODO(L5): lgtm runs the checks here.
-      if (who === LGTM || who === YOU) return;
+      if (stepOf(task).who === YOU) return;
       if (waitsFor(task, store.openTasks(), limits, Date.now())) return;
       return moveOn(store.record(task.id, { kind: 'started' }));
     }
@@ -119,6 +175,12 @@ export function createDriver({ store, host, limits, makePlace, model }: Options)
   }
 
   return {
+    /** Ends the work on a step that no longer counts. Without this an agent or a test run would go on unseen. */
+    async stop({ id, state }: Task): Promise<void> {
+      checking.get(id)?.abort();
+      if (state.kind === 'running' && state.agent) await host.stopAgent(state.agent).catch(() => {});
+    },
+
     /** One round over all open tasks. A task that is still busy from an earlier round is left alone. */
     async round(): Promise<void> {
       const free = store.openTasks().filter((task) => !busy.has(task.id));

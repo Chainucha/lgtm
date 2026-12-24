@@ -1,5 +1,6 @@
 import { isAgent, type Loop, type Step, YOU } from './loop.ts';
 import type { Place } from './place.ts';
+import type { Shows } from './proof.ts';
 
 export type Risk = 'low' | 'medium' | 'high';
 export type Part = { id: string; name: string; risk: Risk; changesDatabase: boolean };
@@ -11,7 +12,7 @@ export type AgentRef = { terminal: string; pane: string };
 export type TaskState =
   | { kind: 'ready' }
   /** `given` is false until the work has reached whoever does the step. `waiting` means the agent needs a person. */
-  | { kind: 'running'; run: number; given: boolean; agent?: AgentRef; heardAt?: number; waiting?: boolean }
+  | { kind: 'running'; run: number; given: boolean; agent?: AgentRef; version?: string; heardAt?: number; waiting?: boolean }
   | { kind: 'paused'; until: number }
   | { kind: 'your-turn'; approved: string[] }
   | { kind: 'needs-you'; why: string }
@@ -24,6 +25,8 @@ export type Task = {
   title: string;
   decisions: Decision[];
   parts: Part[];
+  /** What the last worker says will show each decision. */
+  shows: Shows[];
   /** A copy, so editing a team never changes a running task. */
   loop: Loop;
   step: string;
@@ -50,12 +53,13 @@ export type TaskEvent =
   | { kind: 'place-ready' }
   | { kind: 'place-failed'; why: string }
   | { kind: 'started' }
-  | { kind: 'launched'; run: number; agent: AgentRef }
+  | { kind: 'launched'; run: number; agent: AgentRef; version?: string }
   | { kind: 'given'; run: number }
   | ({ kind: 'passed'; run: number } & Outcome)
   | ({ kind: 'failed'; run: number } & Outcome)
   | { kind: 'limit-hit'; run: number; until: number }
   | { kind: 'parts-set'; parts: Part[] }
+  | { kind: 'shows-set'; shows: Shows[] }
   | { kind: 'asked'; question: string }
   | { kind: 'decided'; text: string }
   | { kind: 'approved'; parts: string[] }
@@ -91,6 +95,7 @@ export function createTask(id: number, input: NewTask, at: number): Task {
     state: { kind: 'ready' },
     runs: 0,
     fails: {},
+    shows: [],
     placeReady: input.place.kind === 'normal',
   };
   return withParts(task, input.parts, at);
@@ -154,7 +159,7 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
     case 'launched':
     case 'given':
       if (state.kind !== 'running' || state.run !== event.run) return task;
-      return { ...task, state: { ...state, ...(event.kind === 'given' ? { given: true } : { agent: event.agent }) } };
+      return { ...task, state: { ...state, ...(event.kind === 'given' ? { given: true } : { agent: event.agent, ...(event.version && { version: event.version }) }) } };
     case 'passed':
     case 'failed':
     case 'limit-hit':
@@ -166,6 +171,8 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
     case 'parts-set':
       if (!isOpen(task) || state.kind === 'your-turn') return refuse();
       return withParts(task, event.parts, at);
+    case 'shows-set':
+      return isOpen(task) ? { ...task, shows: event.shows } : refuse();
     case 'asked':
       if (!isOpen(task)) return refuse();
       return task.question === event.question ? task : { ...task, question: event.question };
@@ -208,6 +215,7 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
   switch (event.kind) {
     case 'launched':
     case 'given':
+    case 'shows-set':
       return null;
     case 'place-ready':
       return line('The copy of the folder is ready');

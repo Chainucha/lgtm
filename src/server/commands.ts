@@ -1,12 +1,12 @@
 import { parseArgs } from 'node:util';
 import { brief, historyText } from '../core/brief.ts';
-import { MAIN, quick } from '../core/loop.ts';
+import { isCheckedNext, MAIN, quick } from '../core/loop.ts';
+import { judge, readShows } from '../core/proof.ts';
 import type { Place } from '../core/place.ts';
 import { type Limits, waitsFor } from '../core/schedule.ts';
 import { apply, NotAllowed, type Part, type Risk, stepOf, type Task, type TaskEvent } from '../core/task.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type Project, readTeam } from '../store/files.ts';
-import type { Agent } from '../host/host.ts';
 import type { Store } from '../store/store.ts';
 
 export type Call = { args: string[]; cwd: string; terminal: string | null };
@@ -15,7 +15,8 @@ type Options = {
   home: string;
   store: Store;
   limits: Limits;
-  stopAgent: (agent: Agent) => Promise<void>;
+  stopWork: (task: Task) => Promise<void>;
+  versionOf: (folder: string) => Promise<string>;
   findProject: (cwd: string) => Promise<{ id: string; project: Project; isNew: boolean }>;
   choosePlace: (task: { id: number; project: string; projectFolder: string }) => Promise<Place>;
 };
@@ -23,7 +24,7 @@ type Options = {
 const USAGE = `lgtm start "title" [--decision "text"]... [--part "low|medium|high[, database] | name"]... [--quick] [--team name] [--project folder]
 lgtm decide <task> "what the user decided"
 lgtm ask <task> "question for the user"
-lgtm done <task> --run <number> --why "text" [--proof "text"]... [--failed]
+lgtm done <task> --run <number> --why "text" [--proof "text"]... [--shows "1 | test | title"]... [--shows "2 | page | /path"]... [--failed]
 lgtm history <task> [--all]
 lgtm retry <task> [--why "text"]
 lgtm abandon <task> --why "text"
@@ -39,7 +40,7 @@ function readPart(input: string, index: number): Part {
   return { id: `p${index + 1}`, name: found[3]!.trim(), risk: found[1]!.toLowerCase() as Risk, changesDatabase: !!found[2] };
 }
 
-export function createCommands({ home, store, limits, stopAgent, findProject, choosePlace }: Options) {
+export function createCommands({ home, store, limits, stopWork, versionOf, findProject, choosePlace }: Options) {
   /** Give the terminal only for a command that does the task's work, because lgtm wakes that terminal from then on. */
   function taskFrom(input: string | undefined, terminal: string | null = null): Task {
     if (!input || !/^\d+$/.test(input)) throw new NotAllowed('Give the number of the task, for example: lgtm history 3');
@@ -73,9 +74,7 @@ export function createCommands({ home, store, limits, stopAgent, findProject, ch
   async function change(task: Task, event: TaskEvent, said: string): Promise<string> {
     const changes = apply(task, event, Date.now()) !== task;
     const after = store.record(task.id, event);
-    // lgtm no longer follows a step that a command ended, so its agent would run on unseen.
-    const { state } = task;
-    if (state.kind === 'running' && state.agent && after.state.kind !== 'running') await stopAgent(state.agent).catch(() => {});
+    if (task.state.kind === 'running' && after.state.kind !== 'running') await stopWork(task);
     return `${changes ? said : 'Nothing changed.'} Task ${task.id}: ${where(after)}.`;
   }
 
@@ -127,7 +126,7 @@ export function createCommands({ home, store, limits, stopAgent, findProject, ch
 
     done(args, { terminal }) {
       const { values, positionals } = parseArgs({
-        args, allowPositionals: true, options: { run: text, why: text, proof: texts, failed: flag },
+        args, allowPositionals: true, options: { run: text, why: text, proof: texts, shows: texts, failed: flag },
       });
       const task = taskFrom(positionals[0], terminal);
       const run = Number(values.run);
@@ -135,16 +134,30 @@ export function createCommands({ home, store, limits, stopAgent, findProject, ch
       if (task.state.kind === 'running' && task.state.run === run && stepOf(task).who !== MAIN) {
         throw new NotAllowed(`${stepOf(task).name} is the work of ${stepOf(task).who}, not of this terminal`);
       }
+      const shows = (values.shows ?? []).map((line) => {
+        const found = readShows(line, task.decisions);
+        if (!found) throw new NotAllowed(`Write --shows as "1 | test | title of the test" or "1 | page | /path", with a number from 1 to ${task.decisions.length}, not "${line}"`);
+        return found;
+      });
+      if (task.state.kind === 'running' && task.state.run === run && isCheckedNext(task.loop, task.step)) {
+        store.record(task.id, { kind: 'shows-set', shows });
+      }
       return change(task, { kind: values.failed ? 'failed' : 'passed', run, why: values.why, proof: values.proof ?? [] }, 'Saved.');
     },
 
-    history(args) {
+    async history(args) {
       const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { all: flag } });
       const task = taskFrom(positionals[0]);
       const history = store.history(task.id);
       if (values.all) return `Task ${task.id}: ${task.title}\n${historyText(history, Infinity)}`;
       if (task.state.kind === 'running' && stepOf(task).who === MAIN) return brief(task, history);
-      return `Task ${task.id}: ${task.title}\nNow: ${where(task)}\n${historyText(history)}`;
+      const evidence = store.evidence(task.id);
+      const judged = evidence ? judge(task.decisions, evidence, await versionOf(task.place.folder)) : [];
+      const proof = judged.map(({ decision, verdict, outOfDate, shows }, i) => {
+        const by = shows.map(({ what, note }) => (note ? `${what}: ${note}` : what)).join('; ');
+        return `${i + 1}. ${decision.text}: ${verdict}${outOfDate ? ', out of date' : ''}${by ? ` (${by})` : ''}`;
+      });
+      return [`Task ${task.id}: ${task.title}`, `Now: ${where(task)}`, ...proof, historyText(history)].join('\n');
     },
 
     retry(args, { terminal }) {

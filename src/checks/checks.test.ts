@@ -1,0 +1,81 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { beforeEach, expect, test } from 'vitest';
+import type { Shows } from '../core/proof.ts';
+import { versionOf } from '../folders/version.ts';
+import { runChecks } from './checks.ts';
+import { runCommand } from './run-command.ts';
+import { suggestChecks } from './suggest.ts';
+
+let folder: string;
+const git = (...args: string[]) => execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8' });
+const write = (file: string, text: string) => writeFileSync(join(folder, file), text);
+
+beforeEach(() => {
+  folder = mkdtempSync(join(tmpdir(), 'lgtm-checks-'));
+  git('init', '-q');
+  git('config', 'user.email', 'test@example.com');
+  git('config', 'user.name', 'Test');
+  write('package.json', JSON.stringify({ type: 'module', scripts: { test: 'node --test' } }));
+  mkdirSync(join(folder, 'test'));
+  write('test/a.test.js', "import { test } from 'node:test';\ntest('says hello', () => console.log('key s3cret-value'));\ntest('counts', () => { throw new Error('off by one'); });");
+  git('add', '.');
+  git('commit', '-qm', 'start');
+});
+
+const run = (shows: Shows[], checks = suggestChecks(folder).checks) =>
+  runChecks({
+    run: 1, folder, checks, shows, proofFolder: `${folder}-proof`,
+    clean: (text) => text.replaceAll('s3cret-value', '[hidden]'), signal: new AbortController().signal,
+  });
+
+test('runs the tests of a real project and looks up the named ones', async () => {
+  const evidence = await run([
+    { decision: 'd1', kind: 'test', what: 'says hello' },
+    { decision: 'd2', kind: 'test', what: 'counts' },
+    { decision: 'd3', kind: 'test', what: 'made up' },
+    { decision: 'd4', kind: 'page', what: '/' },
+  ]);
+  expect(evidence.checks).toMatchObject([{ name: 'Tests', ok: false, tests: { passed: 1, failed: 1 } }]);
+  expect(evidence.shows.map(({ result }) => result)).toEqual(['passed', 'failed', 'missing', 'missing']);
+  expect(evidence.steady).toBe(true);
+  const log = readFileSync(join(`${folder}-proof`, evidence.checks[0]!.log), 'utf8');
+  expect(log).toContain('off by one');
+  expect(log + JSON.stringify(evidence)).not.toContain('s3cret-value');
+});
+
+test('notices code that changes while the checks run', async () => {
+  const evidence = await run([], [{ name: 'Writes', run: 'node -e "fs.writeFileSync(\'new.txt\',\'x\')"', minutes: 1 }]);
+  expect(evidence).toMatchObject({ steady: false, checks: [{ ok: true }] });
+});
+
+test('the version follows the content, not the commit', async () => {
+  const first = await versionOf(folder);
+  write('new.txt', 'one');
+  const changed = await versionOf(folder);
+  expect(changed).not.toBe(first);
+  expect(git('status', '--short').trim()).toBe('?? new.txt');
+  git('add', '.');
+  git('commit', '-qm', 'more');
+  expect(await versionOf(folder)).toBe(changed);
+});
+
+test('stops a command that takes too long, with everything it started', async () => {
+  const { ok, output, seconds } = await runCommand('node -e "setInterval(()=>{},1000)"', folder, { minutes: 0.02, signal: new AbortController().signal });
+  expect(ok).toBe(false);
+  expect(output).toContain('Stopped by lgtm');
+  expect(seconds).toBeLessThan(10);
+});
+
+test.each([
+  [{ scripts: { test: 'vitest', lint: 'eslint' }, devDependencies: { vitest: '5' } }, ['Lint', 'Tests'], undefined],
+  [{ scripts: { dev: 'next dev' }, dependencies: { next: '16' } }, [], 'http://localhost:3000'],
+  [{ scripts: { test: 'echo "Error: no test specified" && exit 1' } }, [], undefined],
+])('suggests checks from the scripts of a project', (file, names, address) => {
+  write('package.json', JSON.stringify(file));
+  const { checks, site } = suggestChecks(folder);
+  expect(checks.map(({ name }) => name)).toEqual(names);
+  expect(site?.address).toBe(address);
+});

@@ -20,6 +20,9 @@ export type Team = Loop & { name: string };
 
 export const isAgent = (step: Step) => ![MAIN, LGTM, YOU].includes(step.who);
 
+/** lgtm checks this step's work next, so the worker says what shows each decision. */
+export const isCheckedNext = ({ steps }: Loop, id: string) => steps[steps.findIndex((step) => step.id === id) + 1]?.who === LGTM;
+
 /** Quick skips the plan, the adviser and everything after your review. */
 export function quick(team: Loop): Loop {
   const yours = team.steps.findIndex((step) => step.who === YOU);

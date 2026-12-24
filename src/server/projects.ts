@@ -1,7 +1,8 @@
+import { suggestChecks } from '../checks/suggest.ts';
 import { NotAllowed, type Task } from '../core/task.ts';
 import { projectFolderOf, samePath } from '../folders/copy.ts';
 import { findEnvFiles } from '../folders/env-files.ts';
-import { addProject, readProjects } from '../store/files.ts';
+import { addProject, type Project, readProjects } from '../store/files.ts';
 import { readSecrets } from '../store/secrets.ts';
 
 const LOOK_AGAIN_MS = 60_000;
@@ -18,18 +19,18 @@ export function createProjects(home: string, openTasks: () => Task[]) {
     return files;
   }
 
-  function folderOf(id: string): string {
+  function get(id: string): Project {
     const project = readProjects(home)[id];
     if (!project) throw new NotAllowed(`There is no project "${id}" any more`);
-    return project.folder;
+    return project;
   }
 
   return {
-    folderOf,
+    get,
 
     secretsOf(id: string): string[] {
       const copies = openTasks().flatMap((task) => (task.project === id && task.place.kind === 'copy' && task.placeReady ? [task.place.folder] : []));
-      return readSecrets([folderOf(id), ...copies].flatMap(envFilesIn));
+      return readSecrets([get(id).folder, ...copies].flatMap(envFilesIn));
     },
 
     async find(cwd: string) {
@@ -37,7 +38,7 @@ export function createProjects(home: string, openTasks: () => Task[]) {
       if (!folder) throw new NotAllowed(`${cwd} is not in a Git project. Go to the project or give --project folder`);
       const known = Object.entries(readProjects(home)).find(([, project]) => samePath(project.folder, folder));
       if (known) return { id: known[0], project: known[1], isNew: false };
-      return { ...addProject(home, folder), isNew: true };
+      return { ...addProject(home, folder, suggestChecks(folder)), isNew: true };
     },
   };
 }

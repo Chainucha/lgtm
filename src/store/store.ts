@@ -3,6 +3,7 @@ import { type Limits, projectIsFull, waitsFor } from '../core/schedule.ts';
 import {
   apply, createTask, describe, type HistoryLine, isOpen, type NewTask, NotAllowed, type Task, type TaskEvent,
 } from '../core/task.ts';
+import type { Evidence } from '../core/proof.ts';
 import { blankOut } from './secrets.ts';
 
 const SCHEMA = [
@@ -25,6 +26,12 @@ const SCHEMA = [
      proof TEXT NOT NULL
    ) STRICT;
    CREATE INDEX history_by_task ON history (task_id, id);`,
+  `CREATE TABLE evidence (
+     task_id INTEGER NOT NULL REFERENCES tasks (id),
+     run INTEGER NOT NULL,
+     body TEXT NOT NULL,
+     PRIMARY KEY (task_id, run)
+   ) STRICT;`,
 ];
 
 // Only free text is blanked. A secret can equal a project name or a step id, and those must stay whole.
@@ -48,6 +55,8 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
       return { ...event, why: clean(event.why) };
     case 'parts-set':
       return { ...event, parts: event.parts.map((part) => ({ ...part, name: clean(part.name) })) };
+    case 'shows-set':
+      return { ...event, shows: event.shows.map((shows) => ({ ...shows, what: clean(shows.what) })) };
     case 'asked':
       return { ...event, question: clean(event.question) };
     case 'decided':
@@ -106,6 +115,9 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     'SELECT at, step, what, went, why, proof FROM history WHERE task_id = ? ORDER BY id',
   );
 
+  const saveEvidence = db.prepare('INSERT OR REPLACE INTO evidence (task_id, run, body) VALUES (?, ?, ?)');
+  const lastEvidence = db.prepare('SELECT body FROM evidence WHERE task_id = ? ORDER BY run DESC LIMIT 1');
+
   const parse = (row: Record<string, unknown>) => JSON.parse(row.body as string) as Task;
   const save = (task: Task, at: number) => {
     saveTask.run(task.id, task.project, Number(isOpen(task)), JSON.stringify(task), at);
@@ -162,6 +174,14 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
         const current = task(id);
         if (current.state.kind === 'running') save({ ...current, state: { ...current.state, heardAt: at, waiting } }, at);
       });
+    },
+
+    /** What lgtm itself saw. The check runner has already taken the secrets out. */
+    saveEvidence: (id: number, evidence: Evidence) => void saveEvidence.run(id, evidence.run, JSON.stringify(evidence)),
+
+    evidence(id: number): Evidence | null {
+      const row = lastEvidence.get(id);
+      return row ? (JSON.parse(row.body as string) as Evidence) : null;
     },
 
     /** Orca can give the same chat a new terminal, so the last one that gave a command counts. */

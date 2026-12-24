@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { alertOf } from '../core/alert.ts';
+import type { CheckResult, Evidence, ShowsResult } from '../core/proof.ts';
+import type { Task } from '../core/task.ts';
 import type { Place } from '../core/place.ts';
 import { fakeHost } from '../host/fake.ts';
 import { addReadyMadeTeams } from '../store/files.ts';
@@ -18,21 +20,23 @@ let store: Store;
 let orca: ReturnType<typeof fakeHost>;
 let place: Place;
 let makePlace: () => Promise<void>;
+let check: (task: Task, run: number, signal: AbortSignal) => Promise<Evidence>;
+let version: string;
 let round: () => Promise<void>;
 let lgtm: (...args: string[]) => Promise<string>;
 let from: (terminal: string, ...args: string[]) => Promise<string>;
 
 function connect() {
   store = openStore(join(home, 'lgtm.db'), { limits, secretsOf: () => [] });
-  const driver = createDriver({ store, host: orca.host, limits, makePlace: () => makePlace() });
+  const driver = createDriver({ store, host: orca.host, limits, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version });
   // One round launches an agent and the next one gives it the work.
   round = async () => {
     await driver.round();
     if (store.openTasks().some(({ state }) => state.kind === 'running' && state.agent && !state.given)) await driver.round();
   };
   const command = createCommands({
-    home, store, limits, stopAgent: orca.host.stopAgent,
-    findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build' }, isNew: false }),
+    home, store, limits, stopWork: driver.stop, versionOf: async () => version,
+    findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [] }, isNew: false }),
     choosePlace: async () => place,
   });
   from = (terminal, ...args) => command({ args, cwd: 'C:/shop', terminal });
@@ -45,12 +49,19 @@ beforeEach(() => {
   orca = fakeHost();
   place = { kind: 'normal', folder: 'C:/shop' };
   makePlace = async () => {};
+  version = 'v1';
+  check = async (task, run) => seen(run, task.shows.map((shows) => ({ ...shows, result: 'passed', note: '', pictures: [] })));
   connect();
 });
 afterEach(() => {
   store.close();
   vi.useRealTimers();
 });
+
+const seen = (run: number, shows: ShowsResult[] = [], ok = true): Evidence => {
+  const tests: CheckResult = { name: 'Tests', command: 'npm test', ok, seconds: 1, log: '1-tests.log', end: ok ? 'all good' : 'expected 1, got 2' };
+  return { run, at: 0, version, steady: true, checks: [tests], shows };
+};
 
 const begin = () => lgtm('start', 'Filter the list', '--decision', 'Keep the filter in the link');
 
@@ -143,6 +154,105 @@ test('abandoning a task while its agent opens closes that agent too', async () =
   await round();
   await round();
   expect(orca.newest().closed).toBe(true);
+});
+
+async function untilCheck(...shows: string[]) {
+  await begin();
+  await round();
+  orca.says(PLAN);
+  await round();
+  await round();
+  await lgtm('done', '1', '--run', '2', '--why', 'it works', ...shows.flatMap((line) => ['--shows', line]));
+}
+
+test('lgtm runs the checks itself, and only then it is your turn', async () => {
+  await untilCheck('1 | test | keeps the filter');
+  await round();
+  expect(store.task(1).state.kind).toBe('your-turn');
+  expect(await lgtm('history', '1')).toContain('1. Keep the filter in the link: proven (keeps the filter)');
+});
+
+test('proof is out of date as soon as the code changes', async () => {
+  await untilCheck('1 | test | keeps the filter');
+  await round();
+  version = 'v2';
+  expect(await lgtm('history', '1')).toContain('proven, out of date');
+});
+
+test('without a pointer the decision stays a claim, whatever the worker says', async () => {
+  await untilCheck();
+  await round();
+  expect(await lgtm('history', '1')).toContain('1. Keep the filter in the link: claim only');
+});
+
+test('a failed check sends the work back with the output, and the second one stops the task', async () => {
+  check = async (_task, run) => seen(run, [], false);
+  await untilCheck();
+  await round();
+  expect(store.task(1).step).toBe('do');
+  await round();
+  expect(await lgtm('history', '1')).toContain('expected 1, got 2');
+  await lgtm('done', '1', '--run', '4', '--why', 'fixed');
+  await round();
+  expect(store.task(1).state).toMatchObject({ kind: 'needs-you', why: 'Failed: Tests' });
+});
+
+test.each(['9 | test | x', '1 | guess | x', '1 | page | https://example.com', '1 | page | //example.com', 'x'])('refuses to be pointed at %s', async (line) => {
+  await expect(untilCheck(line)).rejects.toThrow('Write --shows as');
+});
+
+test('abandoning a task stops its checks', async () => {
+  let stopped = false;
+  check = (_task, _run, signal) =>
+    new Promise((_, reject) => signal.addEventListener('abort', () => {
+      stopped = true;
+      reject(new Error('stopped'));
+    }));
+  await untilCheck();
+  const working = round();
+  await vi.waitFor(() => expect(store.task(1).state.kind).toBe('running'));
+  await lgtm('abandon', '1', '--why', 'not needed');
+  await working;
+  expect(stopped).toBe(true);
+  expect(store.task(1).state.kind).toBe('abandoned');
+});
+
+test('checks of two tasks run one after the other', async () => {
+  let now = 0;
+  let most = 0;
+  check = async (_task, run) => {
+    most = Math.max(most, ++now);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    now--;
+    return seen(run);
+  };
+  for (const title of ['One', 'Two']) await lgtm('start', title, '--quick');
+  await round();
+  for (const id of ['1', '2']) await lgtm('done', id, '--run', '1', '--why', 'ok');
+  await round();
+  expect(most).toBe(1);
+  expect(store.openTasks().map(({ state }) => state.kind)).toEqual(['your-turn', 'your-turn']);
+});
+
+test('a new server runs checks again that were cut off', async () => {
+  check = () => new Promise(() => {});
+  await untilCheck();
+  void round();
+  await vi.waitFor(() => expect(store.task(1).state.kind).toBe('running'));
+  store.close();
+  check = async (_task, run) => seen(run);
+  connect();
+  await round();
+  expect(store.task(1).state.kind).toBe('your-turn');
+});
+
+test('says when an agent that should only read changed files', async () => {
+  await begin();
+  await round();
+  version = 'v2';
+  orca.says(PLAN);
+  await round();
+  expect(await lgtm('history', '1', '--all')).toContain('Files in the folder changed while tech-lead worked');
 });
 
 test('a new server goes on with the agent that was already at work', async () => {

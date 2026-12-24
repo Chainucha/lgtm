@@ -1,10 +1,13 @@
 import { join } from 'node:path';
 import { serve } from '@hono/node-server';
+import { runChecks } from '../checks/checks.ts';
 import { HOME, PORT } from '../config.ts';
 import { makeCopy } from '../folders/copy.ts';
 import { choosePlace } from '../folders/place.ts';
+import { versionOf } from '../folders/version.ts';
 import { orcaHost } from '../host/orca.ts';
 import { addReadyMadeTeams, readSettings } from '../store/files.ts';
+import { blankOut } from '../store/secrets.ts';
 import { openStore } from '../store/store.ts';
 import { APP_HEADER, cliHost, pageHost } from './access.ts';
 import { createApp } from './app.ts';
@@ -29,7 +32,23 @@ function start() {
     host,
     limits,
     makePlace: async (task) => {
-      if (task.place.kind === 'copy') await makeCopy(projects.folderOf(task.project), task.place);
+      if (task.place.kind === 'copy') await makeCopy(projects.get(task.project).folder, task.place);
+    },
+    versionOf,
+    check: (task, run, signal) => {
+      const { checks, site } = projects.get(task.project);
+      const { place } = task;
+      const address = place.kind === 'copy' ? `http://${place.address}:${place.firstPort}` : site?.address;
+      return runChecks({
+        run,
+        folder: place.folder,
+        checks,
+        ...(site && address && { site: { run: site.run, address } }),
+        shows: task.shows,
+        proofFolder: join(HOME, 'proof', String(task.id), String(run)),
+        clean: (text) => blankOut(text, projects.secretsOf(task.project)),
+        signal,
+      });
     },
     ...(process.env.LGTM_MODEL && { model: process.env.LGTM_MODEL }),
   });
@@ -37,7 +56,8 @@ function start() {
     home: HOME,
     store,
     limits,
-    stopAgent: host.stopAgent,
+    stopWork: driver.stop,
+    versionOf,
     findProject: projects.find,
     choosePlace: (task) => choosePlace(task, store.openTasks()),
   });

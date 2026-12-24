@@ -22,13 +22,23 @@ const teamFile = z.strictObject({
   adviser: z.boolean().default(true),
   steps: z.array(stepFile).min(1, 'needs at least one step'),
 });
-const projectFile = z.strictObject({ name: text, folder: text, team: id });
+const checkFile = z.strictObject({ name: text, run: text, minutes: z.number().positive().default(10) });
+const siteFile = z.strictObject({ run: text, address: z.url({ protocol: /^https?$/ }) });
+const projectFile = z.strictObject({
+  name: text,
+  folder: text,
+  team: id,
+  checks: z.array(checkFile).default([]),
+  site: siteFile.optional(),
+});
 const settingsFile = z.strictObject({
   agents_at_once: z.int().min(1).default(2),
   open_tasks_per_project: z.int().min(1).default(3),
   silent_minutes: z.number().positive().default(10),
 });
 
+export type Check = z.infer<typeof checkFile>;
+export type Site = z.infer<typeof siteFile>;
 export type Project = z.infer<typeof projectFile>;
 export type Settings = z.infer<typeof settingsFile>;
 
@@ -86,12 +96,12 @@ export function readProjects(home: string): Record<string, Project> {
 }
 
 /** Adds a project the first time a task starts in its folder. */
-export function addProject(home: string, folder: string): { id: string; project: Project } {
+export function addProject(home: string, folder: string, suggested: Pick<Project, 'checks' | 'site'>): { id: string; project: Project } {
   const known = readProjects(home);
   const base = basename(folder).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'project';
   let id = base;
   for (let n = 2; known[id]; n++) id = `${base}-${n}`;
-  const project = { name: basename(folder), folder, team: 'build' };
+  const project: Project = { name: basename(folder), folder, team: 'build', ...suggested };
   writeFileSync(join(home, 'projects', `${id}.yaml`), stringify(project), { flag: 'wx' });
   return { id, project };
 }

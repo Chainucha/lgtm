@@ -1,4 +1,4 @@
-import { MAIN } from './loop.ts';
+import { isCheckedNext, MAIN } from './loop.ts';
 import { type HistoryLine, stepOf, type Task } from './task.ts';
 
 const LAST_LINES = 12;
@@ -13,6 +13,8 @@ export function historyText(history: HistoryLine[], most = LAST_LINES): string {
   const older = history.length - lines.length;
   return list(older > 0 ? [`(${older} older lines left out)`, ...lines] : lines);
 }
+
+const numbered = (items: string[]) => (items.length ? items.map((item, i) => `${i + 1}. ${item}`).join('\n') : '- none');
 
 const parts = (task: Task) =>
   task.parts.map((part) => `${part.name} (${part.risk} risk${part.changesDatabase ? ', changes the database' : ''})`);
@@ -36,14 +38,18 @@ This task has its own copy of the project on branch ${where.branch}, so another 
 Its site runs on http://${where.address}:${where.firstPort}. Start it with PORT=${where.firstPort} (Vite needs --port ${where.firstPort} --strictPort). Ports ${where.firstPort} to ${where.firstPort + 9} belong to this task.`;
 }
 
+const SHOWS_RULE = `lgtm runs the project's own checks after this step and looks for what you name. Use the number of the decision, and either the exact title of a test or the path of a page to take a picture of.
+A decision you name nothing for is shown to the user as your claim only. That is fine when it is true. Don't name a test that doesn't really test the decision.`;
+
 function forMain(task: Task, run: number): string {
   const move = task.place.kind === 'copy'
     ? `Work in the task's folder. If this session is not in it yet, call EnterWorktree with path ${task.place.folder} first.`
     : `Work on a branch. If the project is on its main branch, create lgtm/task-${task.id} first.`;
+  const checked = isCheckedNext(task.loop, task.step);
   return `This step is yours. ${move}
-Finished: lgtm done ${task.id} --run ${run} --why "why it is right, in one sentence" --proof "what shows it"
+Finished: lgtm done ${task.id} --run ${run} --why "why it is right, in one sentence" --proof "what you saw"${checked ? ' --shows "1 | test | title of the test" --shows "2 | page | /path"' : ''}
 Not possible: the same command with --failed, and the reason in --why
-You need the user: lgtm ask ${task.id} "question", ask it here too, then lgtm decide ${task.id} "the answer"`;
+You need the user: lgtm ask ${task.id} "question", ask it here too, then lgtm decide ${task.id} "the answer"${checked ? `\n\n${SHOWS_RULE}` : ''}`;
 }
 
 function forAgent(task: Task): string {
@@ -57,7 +63,7 @@ PART: high, database | name of a part that changes the database\n`
 Keep it under 7,000 characters, because the rest is cut off. Start it with exactly one of these lines:
 LGTM: passed - why, in one sentence
 LGTM: failed - why, in one sentence
-${planning}`;
+${planning}${isCheckedNext(task.loop, task.step) ? `\nThen one line for each decision you can show:\nSHOWS: 1 | test | title of the test\nSHOWS: 2 | page | /path\n${SHOWS_RULE}\n` : ''}`;
 }
 
 /** Everything the worker of the running step needs to know. */
@@ -69,7 +75,7 @@ Step: ${step.name}. Hand over: ${step.hands_over}
 ${step.extra ? `Also: ${step.extra}\n` : ''}${place(task)}
 
 Decided by the user:
-${list(task.decisions.map((decision) => decision.text))}
+${numbered(task.decisions.map((decision) => decision.text))}
 
 Parts:
 ${list(parts(task))}

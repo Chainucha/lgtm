@@ -1,0 +1,90 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { CheckResult, Evidence, Shows, ShowsResult } from '../core/proof.ts';
+import { versionOf } from '../folders/version.ts';
+import type { Check, Site } from '../store/files.ts';
+import { findTests, readJunit, type TestResult } from './junit.ts';
+import { takePictures, withSite } from './pictures.ts';
+import { runCommand } from './run-command.ts';
+
+const LAST_LINES = 40;
+const LONGEST_END = 4_000;
+
+type Work = {
+  run: number;
+  folder: string;
+  checks: Check[];
+  site?: Site;
+  shows: Shows[];
+  /** Where the logs and pictures go. */
+  proofFolder: string;
+  /** Removes secrets from everything that is kept. */
+  clean: (text: string) => string;
+  signal: AbortSignal;
+};
+
+const fileName = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
+async function runOne(check: Check, i: number, { folder, proofFolder, clean, signal }: Work): Promise<{ result: CheckResult; tests: TestResult[] }> {
+  const temp = mkdtempSync(join(tmpdir(), 'lgtm-results-'));
+  const list = join(temp, 'results.xml');
+  try {
+    const { ok, output, seconds } = await runCommand(check.run.replaceAll('{results}', `"${list}"`), folder, { minutes: check.minutes, signal });
+    const tests = existsSync(list) ? readJunit(readFileSync(list, 'utf8')) : [];
+    const text = clean(output);
+    const log = `${i + 1}-${fileName(check.name)}.log`;
+    writeFileSync(join(proofFolder, log), text);
+    const count = (result: TestResult['result']) => tests.filter((test) => test.result === result).length;
+    return {
+      tests,
+      result: {
+        name: check.name, command: check.run, ok, seconds, log,
+        end: text.trim().split(/\r?\n/).slice(-LAST_LINES).join('\n').slice(-LONGEST_END),
+        ...(tests.length && { tests: { passed: count('passed'), failed: count('failed') } }),
+      },
+    };
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+function lookUp(shows: Shows, tests: TestResult[]): ShowsResult {
+  const found = findTests(tests, shows.what);
+  if (found.some(({ result }) => result === 'failed')) return { ...shows, result: 'failed', note: 'This test failed', pictures: [] };
+  if (found.length && found.every(({ result }) => result === 'passed')) return { ...shows, result: 'passed', note: '', pictures: [] };
+  return { ...shows, result: 'missing', note: found.length ? 'This test was skipped' : 'No test with this name ran', pictures: [] };
+}
+
+async function lookAtPages(pages: Shows[], { site, folder, proofFolder, clean, signal }: Work): Promise<ShowsResult[]> {
+  if (!pages.length) return [];
+  const all = (result: ShowsResult['result'], note: string) => pages.map((page) => ({ ...page, result, note, pictures: [] }));
+  if (!site) return all('missing', 'The project file has no site, so lgtm could not open the page');
+  const paths = [...new Set(pages.map(({ what }) => what))];
+  try {
+    const pictures = await withSite({ ...site, folder, signal }, () => takePictures(site.address, paths, proofFolder, signal));
+    return pages.map((page) => {
+      const { ok, note, files } = pictures[paths.indexOf(page.what)]!;
+      return { ...page, result: ok ? 'passed' : 'failed', note: clean(note), pictures: files };
+    });
+  } catch (error) {
+    signal.throwIfAborted();
+    return all('failed', clean((error as Error).message));
+  }
+}
+
+/** Runs what the project file lists, one after the other, and looks up what the worker pointed at. */
+export async function runChecks(work: Work): Promise<Evidence> {
+  mkdirSync(work.proofFolder, { recursive: true });
+  const version = await versionOf(work.folder);
+  const checks: CheckResult[] = [];
+  const tests: TestResult[] = [];
+  for (const [i, check] of work.checks.entries()) {
+    const one = await runOne(check, i, work);
+    checks.push(one.result);
+    tests.push(...one.tests);
+  }
+  const pages = await lookAtPages(work.shows.filter(({ kind }) => kind === 'page'), work);
+  const shows = work.shows.map((item) => (item.kind === 'test' ? lookUp(item, tests) : pages.shift()!));
+  return { run: work.run, at: Date.now(), version, steady: version === (await versionOf(work.folder)), checks, shows };
+}
