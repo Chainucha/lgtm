@@ -16,8 +16,10 @@ export function suggestChecks(folder: string): { checks: Check[]; site?: Site } 
   const uses = (name: string) => name in dependencies || name in devDependencies;
 
   const checks: Check[] = [];
+  // A fresh copy of a Next.js project has no page types yet, and tsc fails without them.
+  const types = uses('next') ? 'npx next typegen && npx tsc --noEmit' : 'npx tsc --noEmit';
   if (scripts.typecheck) checks.push({ name: 'Types', run: 'npm run typecheck', minutes: 10 });
-  else if (uses('typescript') && existsSync(join(folder, 'tsconfig.json'))) checks.push({ name: 'Types', run: 'npx tsc --noEmit', minutes: 10 });
+  else if (uses('typescript') && existsSync(join(folder, 'tsconfig.json'))) checks.push({ name: 'Types', run: types, minutes: 10 });
   if (scripts.lint) checks.push({ name: 'Lint', run: 'npm run lint', minutes: 10 });
   if (scripts.test && !scripts.test.includes('no test specified')) {
     checks.push({ name: 'Tests', run: `npm test${TEST_LIST.find(([runner]) => runner.test(scripts.test!))?.[1] ?? ''}`, minutes: 10 });
