@@ -11,12 +11,11 @@ const loops = home && name
   ? { [`Custom, team ${name}`]: readTeam(home, name) }
   : { 'Quick, team build': quick(build), 'Standard, team build': build };
 
-const words: Record<TaskEvent['kind'], string> = {
+const words: Partial<Record<TaskEvent['kind'], string>> = {
   started: 'starts',
   passed: 'passes',
   failed: 'fails',
   'limit-hit': 'hits the usage limit',
-  'parts-set': 'gets its parts',
   approved: 'you approve',
   'changes-requested': 'you ask for changes',
   retried: 'you ask for another try',
@@ -27,6 +26,6 @@ for (const [title, loop] of Object.entries(loops)) {
   const moves = walk(loop);
   console.log(`\n${title}: ${moves.length} moves\n`);
   for (const { from, event, to } of moves) {
-    console.log(`  ${label(from).padEnd(42)} ${words[event.kind].padEnd(24)} ${label(to)}`);
+    console.log(`  ${label(from).padEnd(42)} ${(words[event.kind] ?? event.kind).padEnd(24)} ${label(to)}`);
   }
 }

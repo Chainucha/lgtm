@@ -48,7 +48,16 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
       return { ...event, why: clean(event.why) };
     case 'parts-set':
       return { ...event, parts: event.parts.map((part) => ({ ...part, name: clean(part.name) })) };
+    case 'asked':
+      return { ...event, question: clean(event.question) };
+    case 'decided':
+      return { ...event, text: clean(event.text) };
+    case 'place-failed':
+      return { ...event, why: clean(event.why) };
+    case 'place-ready':
     case 'started':
+    case 'launched':
+    case 'given':
     case 'limit-hit':
     case 'approved':
       return event;
@@ -114,6 +123,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
   return {
     task,
     openTasks,
+    nextId: () => nextId.get()!.id as number,
 
     create(input: NewTask, at = Date.now()): Task {
       const secrets = secretsOf(input.project);
@@ -140,16 +150,25 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
         const after = apply(before, clean, at);
         if (after === before) return before;
         save(after, at);
-        log(id, at, describe(before, clean, after));
+        const line = describe(before, clean, after);
+        if (line) log(id, at, line);
         return after;
       });
     },
 
     /** A sign of life from the agent on this step. It changes no history. */
-    heard(id: number, at = Date.now()): void {
+    heard(id: number, waiting = false, at = Date.now()): void {
       inOneGo(() => {
         const current = task(id);
-        if (current.state.kind === 'running') save({ ...current, state: { ...current.state, heardAt: at } }, at);
+        if (current.state.kind === 'running') save({ ...current, state: { ...current.state, heardAt: at, waiting } }, at);
+      });
+    },
+
+    /** Orca can give the same chat a new terminal, so the last one that gave a command counts. */
+    setTerminal(id: number, terminal: string, at = Date.now()): void {
+      inOneGo(() => {
+        const current = task(id);
+        if (current.terminal !== terminal) save({ ...current, terminal }, at);
       });
     },
 

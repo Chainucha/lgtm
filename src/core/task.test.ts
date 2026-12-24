@@ -7,7 +7,7 @@ import { apply, createTask, NotAllowed, type NewTask, type Part, type Task, type
 import { label, walk } from './walk.ts';
 
 const build = READY_MADE.build!;
-const input: NewTask = { project: 'shop', title: 'Filter the list', decisions: [], parts: [], loop: build };
+const input: NewTask = { project: 'shop', title: 'Filter the list', decisions: [], parts: [], loop: build, terminal: 'term', place: { kind: 'normal', folder: 'C:/shop' } };
 const limits = { agentsAtOnce: 2, openTasksPerProject: 3 };
 const MINUTE = 60_000;
 

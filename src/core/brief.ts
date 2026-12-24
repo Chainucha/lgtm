@@ -1,0 +1,81 @@
+import { MAIN } from './loop.ts';
+import { type HistoryLine, stepOf, type Task } from './task.ts';
+
+const LAST_LINES = 12;
+const LONGEST_WHY = 300;
+const LONGEST_HANDOVER = 20_000;
+
+const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}… (cut)` : text);
+const list = (items: string[]) => (items.length ? items.map((item) => `- ${item}`).join('\n') : '- none');
+
+export function historyText(history: HistoryLine[], most = LAST_LINES): string {
+  const lines = history.slice(-most).map(({ what, why }) => (why ? `${what}. ${cut(why, LONGEST_WHY)}` : what));
+  const older = history.length - lines.length;
+  return list(older > 0 ? [`(${older} older lines left out)`, ...lines] : lines);
+}
+
+const parts = (task: Task) =>
+  task.parts.map((part) => `${part.name} (${part.risk} risk${part.changesDatabase ? ', changes the database' : ''})`);
+
+/** The latest result of each earlier step, and what went wrong if this step has to be done again. */
+function handedOver(task: Task, history: HistoryLine[]): string {
+  const order = task.loop.steps.map((step) => step.id);
+  const sections = order.slice(0, order.indexOf(task.step)).flatMap((id) => {
+    const passed = history.findLast((line) => line.step === id && line.went === 'well' && line.proof.length > 0);
+    return passed ? [`${stepOf(task, id).name} handed over:\n${passed.proof.join('\n')}`] : [];
+  });
+  const latest = history.findLast((line) => line.went !== null);
+  if (latest?.went === 'badly') sections.push(`Sent back because: ${[latest.what, latest.why, ...latest.proof].join('\n')}`);
+  return sections.map((section) => `\n${cut(section, Math.floor(LONGEST_HANDOVER / sections.length))}\n`).join('');
+}
+
+function place({ place: where }: Task): string {
+  if (where.kind === 'normal') return `Folder: ${where.folder}`;
+  return `Folder: ${where.folder}
+This task has its own copy of the project on branch ${where.branch}, so another task's work stays untouched.
+Its site runs on http://${where.address}:${where.firstPort}. Start it with PORT=${where.firstPort} (Vite needs --port ${where.firstPort} --strictPort). Ports ${where.firstPort} to ${where.firstPort + 9} belong to this task.`;
+}
+
+function forMain(task: Task, run: number): string {
+  const move = task.place.kind === 'copy'
+    ? `Work in the task's folder. If this session is not in it yet, call EnterWorktree with path ${task.place.folder} first.`
+    : `Work on a branch. If the project is on its main branch, create lgtm/task-${task.id} first.`;
+  return `This step is yours. ${move}
+Finished: lgtm done ${task.id} --run ${run} --why "why it is right, in one sentence" --proof "what shows it"
+Not possible: the same command with --failed, and the reason in --why
+You need the user: lgtm ask ${task.id} "question", ask it here too, then lgtm decide ${task.id} "the answer"`;
+}
+
+function forAgent(task: Task): string {
+  const planning = !task.parts.length && task.loop.steps[0]!.id === task.step
+    ? `\nBefore the last line, split the work into parts, one line each, high when a mistake would be costly:
+PART: low | name of the part
+PART: medium | name of the part
+PART: high, database | name of a part that changes the database\n`
+    : '';
+  return `Do only this step. Don't change the project's files unless the step says so. Your whole reply is the result, and the next worker reads it.
+${planning}
+End your reply with exactly one of these lines:
+LGTM: passed - why, in one sentence
+LGTM: failed - why, in one sentence`;
+}
+
+/** Everything the worker of the running step needs to know. */
+export function brief(task: Task, history: HistoryLine[]): string {
+  const step = stepOf(task);
+  if (task.state.kind !== 'running') throw new Error(`Task ${task.id} has no running step`);
+  return `lgtm task ${task.id}: ${task.title}
+Step: ${step.name}. Hand over: ${step.hands_over}
+${step.extra ? `Also: ${step.extra}\n` : ''}${place(task)}
+
+Decided by the user:
+${list(task.decisions.map((decision) => decision.text))}
+
+Parts:
+${list(parts(task))}
+
+What happened so far:
+${historyText(history)}
+${handedOver(task, history)}
+${step.who === MAIN ? forMain(task, task.state.run) : forAgent(task)}`;
+}

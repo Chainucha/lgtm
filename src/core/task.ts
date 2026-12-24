@@ -1,12 +1,17 @@
 import { isAgent, type Loop, type Step, YOU } from './loop.ts';
+import type { Place } from './place.ts';
 
 export type Risk = 'low' | 'medium' | 'high';
 export type Part = { id: string; name: string; risk: Risk; changesDatabase: boolean };
 export type Decision = { id: string; text: string };
 
+/** Where an agent runs, in the words of the host. The core only keeps it. */
+export type AgentRef = { terminal: string; pane: string };
+
 export type TaskState =
   | { kind: 'ready' }
-  | { kind: 'running'; run: number; heardAt?: number }
+  /** `given` is false until the work has reached whoever does the step. `waiting` means the agent needs a person. */
+  | { kind: 'running'; run: number; given: boolean; agent?: AgentRef; heardAt?: number; waiting?: boolean }
   | { kind: 'paused'; until: number }
   | { kind: 'your-turn'; approved: string[] }
   | { kind: 'needs-you'; why: string }
@@ -27,19 +32,32 @@ export type Task = {
   fails: Record<string, number>;
   /** When this task first said it changes the database. The earliest task goes first. */
   databaseSince?: number;
+  /** The terminal where you decide and the coding happens. */
+  terminal: string;
+  place: Place;
+  /** False while the task's own copy of the folder is being made. */
+  placeReady: boolean;
+  /** A question that waits for your answer. */
+  question?: string;
 };
 
-export type NewTask = Pick<Task, 'project' | 'title' | 'decisions' | 'parts' | 'loop'>;
+export type NewTask = Pick<Task, 'project' | 'title' | 'decisions' | 'parts' | 'loop' | 'terminal' | 'place'>;
 
 type Outcome = { why: string; proof: string[] };
 
 /** `run` names the start that an answer belongs to, so a late answer from an older run is ignored. */
 export type TaskEvent =
+  | { kind: 'place-ready' }
+  | { kind: 'place-failed'; why: string }
   | { kind: 'started' }
+  | { kind: 'launched'; run: number; agent: AgentRef }
+  | { kind: 'given'; run: number }
   | ({ kind: 'passed'; run: number } & Outcome)
   | ({ kind: 'failed'; run: number } & Outcome)
   | { kind: 'limit-hit'; run: number; until: number }
   | { kind: 'parts-set'; parts: Part[] }
+  | { kind: 'asked'; question: string }
+  | { kind: 'decided'; text: string }
   | { kind: 'approved'; parts: string[] }
   | { kind: 'changes-requested'; why: string; to?: string }
   | { kind: 'retried'; why: string }
@@ -73,6 +91,7 @@ export function createTask(id: number, input: NewTask, at: number): Task {
     state: { kind: 'ready' },
     runs: 0,
     fails: {},
+    placeReady: input.place.kind === 'normal',
   };
   return withParts(task, input.parts, at);
 }
@@ -121,13 +140,21 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
   };
 
   switch (event.kind) {
+    case 'place-ready':
+      return { ...task, placeReady: true };
+    case 'place-failed':
+      return state.kind === 'ready' ? { ...task, state: { kind: 'needs-you', why: event.why } } : refuse();
     case 'started': {
       const due = state.kind === 'ready' || (state.kind === 'paused' && state.until <= at);
       if (!due) return refuse();
       const run = task.runs + 1;
       const heard = isAgent(stepOf(task)) ? { heardAt: at } : {};
-      return { ...task, runs: run, state: { kind: 'running', run, ...heard } };
+      return { ...task, runs: run, state: { kind: 'running', run, given: false, ...heard } };
     }
+    case 'launched':
+    case 'given':
+      if (state.kind !== 'running' || state.run !== event.run) return task;
+      return { ...task, state: { ...state, ...(event.kind === 'given' ? { given: true } : { agent: event.agent }) } };
     case 'passed':
     case 'failed':
     case 'limit-hit':
@@ -139,6 +166,17 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
     case 'parts-set':
       if (!isOpen(task) || state.kind === 'your-turn') return refuse();
       return withParts(task, event.parts, at);
+    case 'asked':
+      if (!isOpen(task)) return refuse();
+      return task.question === event.question ? task : { ...task, question: event.question };
+    case 'decided': {
+      if (!isOpen(task)) return refuse();
+      const known = task.decisions.some((decision) => decision.text === event.text);
+      if (known && task.question === undefined) return task;
+      const { question: _, ...rest } = task;
+      const added = { id: `d${task.decisions.length + 1}`, text: event.text };
+      return known ? rest : { ...rest, decisions: [...task.decisions, added] };
+    }
     case 'approved':
       return state.kind === 'your-turn' ? approve(task, state.approved, event.parts) : refuse();
     case 'changes-requested': {
@@ -162,12 +200,19 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
 
 export type HistoryLine = { step: string; what: string; went: 'well' | 'badly' | null; why: string; proof: string[] };
 
-export function describe(before: Task, event: TaskEvent, after: Task): HistoryLine {
+export function describe(before: Task, event: TaskEvent, after: Task): HistoryLine | null {
   const step = stepOf(before);
   const line = (what: string, went: HistoryLine['went'] = null, why = '', proof: string[] = []) => ({
     step: step.id, what, went, why, proof,
   });
   switch (event.kind) {
+    case 'launched':
+    case 'given':
+      return null;
+    case 'place-ready':
+      return line('The copy of the folder is ready');
+    case 'place-failed':
+      return line('The copy of the folder could not be made', 'badly', event.why);
     case 'started':
       return line(`${step.name} started, done by ${step.who}`);
     case 'passed':
@@ -178,6 +223,10 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
       return line(`${step.name} paused until ${new Date(event.until).toISOString()}`, null, 'Usage limit reached');
     case 'parts-set':
       return line(`Parts set: ${after.parts.map((part) => `${part.name} (${part.risk})`).join(', ') || 'none'}`);
+    case 'asked':
+      return line(`Question for you: ${event.question}`);
+    case 'decided':
+      return line(`You decided: ${event.text}`);
     case 'approved': {
       const names = before.parts.filter((part) => event.parts.includes(part.id)).map((part) => part.name);
       return line(names.length ? `You approved ${names.join(', ')}` : 'You approved the result', 'well');

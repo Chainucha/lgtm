@@ -1,0 +1,187 @@
+import { parseArgs } from 'node:util';
+import { brief, historyText } from '../core/brief.ts';
+import { MAIN, quick } from '../core/loop.ts';
+import type { Place } from '../core/place.ts';
+import { type Limits, waitsFor } from '../core/schedule.ts';
+import { apply, NotAllowed, type Part, type Risk, stepOf, type Task, type TaskEvent } from '../core/task.ts';
+import { portIsFree } from '../folders/place.ts';
+import { type Project, readTeam } from '../store/files.ts';
+import type { Store } from '../store/store.ts';
+
+export type Call = { args: string[]; cwd: string; terminal: string | null };
+
+type Options = {
+  home: string;
+  store: Store;
+  limits: Limits;
+  findProject: (cwd: string) => Promise<{ id: string; project: Project; isNew: boolean }>;
+  choosePlace: (task: { id: number; project: string; projectFolder: string }) => Promise<Place>;
+};
+
+const USAGE = `lgtm start "title" [--decision "text"]... [--part "low|medium|high[, database] | name"]... [--quick] [--team name] [--project folder]
+lgtm decide <task> "what the user decided"
+lgtm ask <task> "question for the user"
+lgtm done <task> --run <number> --why "text" [--proof "text"]... [--failed]
+lgtm history <task> [--all]
+lgtm retry <task> [--why "text"]
+lgtm abandon <task> --why "text"
+lgtm ports`;
+
+const text = { type: 'string' } as const;
+const texts = { type: 'string', multiple: true } as const;
+const flag = { type: 'boolean' } as const;
+
+function readPart(input: string, index: number): Part {
+  const found = /^\s*(low|medium|high)\s*(,\s*database)?\s*\|\s*(.+)$/i.exec(input);
+  if (!found) throw new NotAllowed(`Write a part as "low | name" or "high, database | name", not "${input}"`);
+  return { id: `p${index + 1}`, name: found[3]!.trim(), risk: found[1]!.toLowerCase() as Risk, changesDatabase: !!found[2] };
+}
+
+export function createCommands({ home, store, limits, findProject, choosePlace }: Options) {
+  function taskFrom(input: string | undefined, terminal: string | null): Task {
+    if (!input || !/^\d+$/.test(input)) throw new NotAllowed('Give the number of the task, for example: lgtm history 3');
+    const task = store.task(Number(input));
+    if (terminal) store.setTerminal(task.id, terminal);
+    return task;
+  }
+
+  function where(task: Task): string {
+    const { state } = task;
+    const step = stepOf(task);
+    switch (state.kind) {
+      case 'running':
+        return `${step.name} is being done by ${step.who === MAIN ? 'the main terminal' : step.who}${state.waiting ? ', which waits for you in its terminal' : ''}`;
+      case 'ready':
+      case 'paused': {
+        const wait = waitsFor(task, store.openTasks(), limits, Date.now());
+        return wait ? `${step.name} waits for ${wait}` : `${step.name} starts next`;
+      }
+      case 'your-turn':
+        return 'ready for you to check';
+      case 'needs-you':
+        return `stopped at ${step.name}, it needs you: ${state.why}`;
+      case 'done':
+        return 'done, ready for you to merge';
+      case 'abandoned':
+        return `abandoned: ${state.why}`;
+    }
+  }
+
+  function change(task: Task, event: TaskEvent, said: string): string {
+    const changes = apply(task, event, Date.now()) !== task;
+    const after = store.record(task.id, event);
+    return `${changes ? said : 'Nothing changed.'} Task ${task.id}: ${where(after)}.`;
+  }
+
+  const commands: Record<string, (args: string[], call: Call) => Promise<string> | string> = {
+    async start(args, { cwd, terminal }) {
+      const { values, positionals } = parseArgs({
+        args, allowPositionals: true, options: { decision: texts, part: texts, quick: flag, team: text, project: text },
+      });
+      const title = positionals.join(' ').trim();
+      if (!title) throw new NotAllowed('Give the task a title: lgtm start "title"');
+      if (!terminal) throw new NotAllowed('Start a task from a terminal inside Orca, so lgtm can wake it');
+
+      const { id: projectId, project, isNew } = await findProject(values.project ?? cwd);
+      const known = store.openTasks().find((task) => task.project === projectId && task.title === title);
+      if (known) return `Nothing changed. Task ${known.id} has this title already: ${where(known)}.`;
+
+      const team = readTeam(home, values.team ?? project.team);
+      const id = store.nextId();
+      const task = store.create({
+        project: projectId,
+        title,
+        decisions: (values.decision ?? []).map((decision, i) => ({ id: `d${i + 1}`, text: decision })),
+        parts: (values.part ?? []).map(readPart),
+        loop: values.quick ? quick(team) : { adviser: team.adviser, steps: team.steps },
+        terminal,
+        place: await choosePlace({ id, project: projectId, projectFolder: project.folder }),
+      });
+      return [
+        `Task ${task.id} started in ${project.name}${isNew ? ', a new project for lgtm' : ''}: ${where(task)}.`,
+        `Steps: ${task.loop.steps.map((step) => step.name).join(', ')}.`,
+        task.place.kind === 'copy' ? `Another task uses the normal folder, so this one gets its own copy: ${task.place.folder}` : '',
+        'lgtm wakes this terminal when there is something to do here.',
+      ].filter(Boolean).join('\n');
+    },
+
+    decide(args, { terminal }) {
+      const [id, ...words] = args;
+      const decision = words.join(' ').trim();
+      if (!decision) throw new NotAllowed('Say what was decided: lgtm decide 3 "text"');
+      return change(taskFrom(id, terminal), { kind: 'decided', text: decision }, 'Saved.');
+    },
+
+    ask(args, { terminal }) {
+      const [id, ...words] = args;
+      const question = words.join(' ').trim();
+      if (!question) throw new NotAllowed('Write the question: lgtm ask 3 "question"');
+      return change(taskFrom(id, terminal), { kind: 'asked', question }, 'Saved. Ask the user here too.');
+    },
+
+    done(args, { terminal }) {
+      const { values, positionals } = parseArgs({
+        args, allowPositionals: true, options: { run: text, why: text, proof: texts, failed: flag },
+      });
+      const task = taskFrom(positionals[0], terminal);
+      const run = Number(values.run);
+      if (!Number.isInteger(run) || !values.why?.trim()) throw new NotAllowed('Give --run and --why, as "lgtm history" shows them');
+      if (task.state.kind === 'running' && task.state.run === run && stepOf(task).who !== MAIN) {
+        throw new NotAllowed(`${stepOf(task).name} is the work of ${stepOf(task).who}, not of this terminal`);
+      }
+      return change(task, { kind: values.failed ? 'failed' : 'passed', run, why: values.why, proof: values.proof ?? [] }, 'Saved.');
+    },
+
+    history(args, { terminal }) {
+      const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { all: flag } });
+      const task = taskFrom(positionals[0], terminal);
+      const history = store.history(task.id);
+      if (values.all) return `Task ${task.id}: ${task.title}\n${historyText(history, Infinity)}`;
+      if (task.state.kind === 'running' && stepOf(task).who === MAIN) return brief(task, history);
+      return `Task ${task.id}: ${task.title}\nNow: ${where(task)}\n${historyText(history)}`;
+    },
+
+    retry(args, { terminal }) {
+      const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { why: text } });
+      const task = taskFrom(positionals[0], terminal);
+      if (task.state.kind !== 'needs-you') return `Nothing changed. Task ${task.id}: ${where(task)}.`;
+      return change(task, { kind: 'retried', why: values.why ?? '' }, 'Trying again.');
+    },
+
+    abandon(args, { terminal }) {
+      const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { why: text } });
+      const task = taskFrom(positionals[0], terminal);
+      if (task.state.kind === 'abandoned') return `Nothing changed. Task ${task.id} is already abandoned.`;
+      if (!values.why?.trim()) throw new NotAllowed('Say why, so the history keeps the reason: --why "text"');
+      return change(task, { kind: 'abandoned', why: values.why }, 'Abandoned. Its branch and folder are kept.');
+    },
+
+    async ports() {
+      const rows = await Promise.all(
+        store.openTasks().map(async (task) => {
+          const head = `${task.id}  ${task.title}`;
+          const { place } = task;
+          if (place.kind === 'normal') return `${head}\n   your normal address and ports\n   ${place.folder}`;
+          const free = await Promise.all(Array.from({ length: 10 }, (_, i) => portIsFree(place.firstPort + i)));
+          const running = free.flatMap((isFree, i) => (isFree ? [] : [place.firstPort + i]));
+          const site = running.length ? `running on ${running.join(', ')}` : 'not running';
+          return `${head}\n   http://${place.address}:${place.firstPort}  ${site}\n   ${place.folder}`;
+        }),
+      );
+      return rows.join('\n') || 'No open tasks';
+    },
+  };
+
+  return async (call: Call): Promise<string> => {
+    const [name = 'help', ...args] = call.args;
+    const command = Object.hasOwn(commands, name) ? commands[name] : undefined;
+    if (!command) return USAGE;
+    try {
+      return await command(args, call);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? '';
+      if (code.startsWith('ERR_PARSE_ARGS')) throw new NotAllowed(`${(error as Error).message}\n\n${USAGE}`);
+      throw error;
+    }
+  };
+}

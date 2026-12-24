@@ -1,0 +1,30 @@
+#!/usr/bin/env node
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { HOME, PORT } from '../config.ts';
+import { thisTerminal } from '../host/this-terminal.ts';
+
+const NOT_RUNNING = 'lgtm is not running. Start it with "npm start" in the lgtm folder.';
+
+async function run(): Promise<{ ok: boolean; text: string }> {
+  try {
+    const token = readFileSync(join(HOME, 'token'), 'utf8').trim();
+    const res = await fetch(`http://127.0.0.1:${PORT}/api/command`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), terminal: thisTerminal() }),
+    });
+    return { ok: res.ok, text: await res.text() };
+  } catch (error) {
+    const { code, cause } = error as NodeJS.ErrnoException & { cause?: NodeJS.ErrnoException };
+    if (code === 'ENOENT' || cause?.code === 'ECONNREFUSED') return { ok: false, text: NOT_RUNNING };
+    throw error;
+  }
+}
+
+const { ok, text } = await run();
+if (ok) console.log(text);
+else {
+  console.error(text);
+  process.exitCode = 1;
+}

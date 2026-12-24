@@ -2,8 +2,8 @@ import { exec, execFile } from 'node:child_process';
 import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import type { Place } from '../core/place.ts';
 import { findEnvFiles } from './env-files.ts';
-import type { Place } from './place.ts';
 
 const runFile = promisify(execFile);
 const runShell = promisify(exec);
@@ -32,7 +32,7 @@ async function baseBranch(project: string): Promise<string> {
   return git(project, 'rev-parse', '--abbrev-ref', 'HEAD');
 }
 
-const samePath = (a: string, b: string) => {
+export const samePath = (a: string, b: string) => {
   const [x, y] = [resolve(a), resolve(b)];
   return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y;
 };
@@ -40,6 +40,12 @@ const samePath = (a: string, b: string) => {
 async function isCopy(project: string, folder: string): Promise<boolean> {
   const list = await git(project, 'worktree', 'list', '--porcelain');
   return list.split(/\r?\n/).some((line) => line.startsWith('worktree ') && samePath(line.slice(9), folder));
+}
+
+/** The main folder of the project that a folder belongs to, also from inside a copy. */
+export async function projectFolderOf(folder: string): Promise<string | null> {
+  const shared = await gitSays(folder, 'rev-parse', '--path-format=absolute', '--git-common-dir');
+  return shared === null ? null : dirname(shared);
 }
 
 /** Can be run again after a crash. It continues with whatever is missing. */

@@ -85,6 +85,17 @@ export function readProjects(home: string): Record<string, Project> {
   );
 }
 
+/** Adds a project the first time a task starts in its folder. */
+export function addProject(home: string, folder: string): { id: string; project: Project } {
+  const known = readProjects(home);
+  const base = basename(folder).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'project';
+  let id = base;
+  for (let n = 2; known[id]; n++) id = `${base}-${n}`;
+  const project = { name: basename(folder), folder, team: 'build' };
+  writeFileSync(join(home, 'projects', `${id}.yaml`), stringify(project), { flag: 'wx' });
+  return { id, project };
+}
+
 export function readSettings(home: string): Settings {
   try {
     return readYaml(join(home, 'settings.yaml'), settingsFile);

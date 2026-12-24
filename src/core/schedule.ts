@@ -7,6 +7,7 @@ const agentAtWork = (task: Task) => task.state.kind === 'running' && isAgent(ste
 
 /** Why the task's next step can't start now, or null when it can. */
 export function waitsFor(task: Task, all: Task[], limits: Limits, at: number): string | null {
+  if (!task.placeReady) return 'its copy of the folder';
   if (task.state.kind === 'paused' && task.state.until > at) {
     return `the usage limit, until ${new Date(task.state.until).toISOString()}`;
   }

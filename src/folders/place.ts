@@ -1,9 +1,5 @@
 import { createServer } from 'node:net';
-
-/** Where a task's work happens. The first task of a project uses your normal folder and ports. */
-export type Place =
-  | { kind: 'normal'; folder: string }
-  | { kind: 'copy'; folder: string; branch: string; address: string; firstPort: number };
+import type { Place } from '../core/place.ts';
 
 export const FIRST_PORT = 4600;
 export const PORTS_EACH = 10;

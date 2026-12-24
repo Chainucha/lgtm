@@ -10,7 +10,7 @@ import { readSecrets } from './secrets.ts';
 import { openStore, type Store } from './store.ts';
 
 const limits = { agentsAtOnce: 2, openTasksPerProject: 3 };
-const input: NewTask = { project: 'shop', title: 'Filter', decisions: [], parts: [], loop: READY_MADE.build! };
+const input: NewTask = { project: 'shop', title: 'Filter', decisions: [], parts: [], loop: READY_MADE.build!, terminal: 'term', place: { kind: 'normal', folder: 'C:/shop' } };
 let home: string;
 let store: Store;
 let secrets: string[];

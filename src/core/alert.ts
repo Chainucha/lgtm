@@ -1,15 +1,16 @@
-import type { Task } from './task.ts';
+import { isOpen, type Task } from './task.ts';
 
 /** Red needs you now, amber is ready for you, grey is normal. */
 export type Alert = 'red' | 'amber' | 'grey';
 
 export function alertOf(task: Task, silentAfterMs: number, at: number): Alert {
+  if (task.state.kind === 'needs-you') return 'red';
+  if (task.question !== undefined && isOpen(task)) return 'amber';
   switch (task.state.kind) {
-    case 'needs-you':
-      return 'red';
     case 'your-turn':
       return 'amber';
     case 'running':
+      if (task.state.waiting) return 'amber';
       return task.state.heardAt !== undefined && at - task.state.heardAt > silentAfterMs ? 'red' : 'grey';
     default:
       return 'grey';

@@ -21,17 +21,20 @@ function host(answers: Record<string, unknown>) {
 }
 
 const created = { terminal: { processId: 1, handle: agent.terminal, paneKey: agent.pane, title: 't', surface: 'visible' } };
-const waited = (satisfied: boolean) => ({ wait: { handle: agent.terminal, condition: 'tui-idle', satisfied, status: 'running', exitCode: null } });
+const waited = (satisfied: boolean, more = {}) => ({ wait: { handle: agent.terminal, condition: 'tui-idle', satisfied, status: 'running', exitCode: null, ...more } });
 const sent = (...stages: string[]) => ({ send: { handle: agent.terminal, accepted: true, bytesWritten: 9, prompt: { requestId: 'r', stages } } });
 
 test('starting an agent gives back where it runs', async () => {
-  const { orca } = host({ 'terminal create': created, 'terminal wait': waited(true) });
+  const { orca } = host({ 'terminal create': created });
   expect(await orca.startAgent({ role: 'boss', folder: 'C:/a b', title: 't' })).toEqual(agent);
 });
 
-test('an agent that never gets ready is an error', async () => {
-  const { orca } = host({ 'terminal create': created, 'terminal wait': waited(false) });
-  await expect(orca.startAgent({ role: 'boss', folder: 'C:/a', title: 't' })).rejects.toThrow('boss did not start');
+test.each([
+  ['ready', waited(true)],
+  ['starting', waited(false)],
+  ['waiting', waited(false, { blockedReason: 'agent-trust-workspace' })],
+])('a new agent is %s', async (expected, answer) => {
+  expect(await host({ 'terminal wait': answer }).orca.isReady(agent)).toBe(expected);
 });
 
 test('a role or folder that would change the command never reaches Orca', async () => {

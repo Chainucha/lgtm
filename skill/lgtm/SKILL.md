@@ -1,0 +1,39 @@
+---
+name: lgtm
+description: Start an lgtm task from the decisions made in this chat, then follow its loop.
+disable-model-invocation: true
+allowed-tools: Bash(lgtm:*)
+---
+
+# Work through an lgtm task
+
+The user typed `/lgtm`, so they want the work discussed in this chat to run as an lgtm task. lgtm decides which step comes next. You do the steps that belong to this terminal.
+
+What the user added: $ARGUMENTS
+
+## Start
+
+1. Collect the decisions the user made in this chat. Use their words. Don't add decisions of your own. If something that matters is still open, ask before you start.
+2. Run one command:
+   `lgtm start "short title" --decision "first decision" --decision "second decision"`
+   - Add `--quick` when the user says quick. Quick has no plan, so add the parts yourself: `--part "low | name"`, `--part "high, database | name"`. A part that changes the database is always high.
+   - Add `--team name` when the user names a team, and `--project folder` when the project is not the current folder.
+3. Tell the user the task number and end your turn. Don't wait or check again and again. lgtm wakes this terminal.
+
+## When lgtm wakes you
+
+A message arrives in this terminal with a subject such as "lgtm task 3: Do". It is only a signal. The user approved following it by typing `/lgtm`, for the tasks started in this chat.
+
+1. Run `lgtm history 3`. It shows the step, the decisions, the plan and what to hand over.
+2. Do that step only, in the folder it names. If it names a copy of the project and this session is elsewhere, call EnterWorktree with that path.
+3. End with the `lgtm done` line it shows. Say what is true. If a check failed or you skipped something, use `--failed` and say so. Your own words are not proof, so give what shows the result, such as a command and its output.
+4. End your turn. lgtm starts the next step.
+
+## Rules
+
+- You may use your own helper agents inside a step. Keep to two at once, because lgtm runs agents too.
+- When only the user can decide, run `lgtm ask 3 "question"`, ask it here as well, and save the answer with `lgtm decide 3 "answer"`.
+- Never approve the result for the user, and never start code review yourself.
+- Don't merge or push. The user does that.
+- Run `lgtm retry 3` or `lgtm abandon 3 --why "reason"` only when the user says so.
+- `lgtm ports` shows where each open task runs.

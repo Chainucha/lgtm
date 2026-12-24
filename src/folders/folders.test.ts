@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { makeCopy, removeCopy } from './copy.ts';
-import { choosePlace, type Place, portIsFree } from './place.ts';
+import type { Place } from '../core/place.ts';
+import { choosePlace, portIsFree } from './place.ts';
 
 type Copy = Extract<Place, { kind: 'copy' }>;
 const allFree = async () => true;

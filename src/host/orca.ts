@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { type Agent, type AgentState, type Host, HostError } from './host.ts';
 
 const ORCA = process.platform === 'win32' ? 'orca.exe' : 'orca';
-const START_TIMEOUT_MS = 45_000;
+const READY_WAIT_MS = 2_000;
 // Windows refuses command lines over 32,767 characters.
 const LONGEST_TEXT = 30_000;
 
@@ -24,7 +24,7 @@ const envelope = z.union([
 ]);
 const anything = z.unknown();
 const createdTerminal = z.object({ terminal: z.object({ handle: z.string(), paneKey: z.string() }) });
-const waited = z.object({ wait: z.object({ satisfied: z.boolean() }) });
+const waited = z.object({ wait: z.object({ satisfied: z.boolean(), blockedReason: z.string().nullish() }) });
 const sent = z.object({ send: z.object({ accepted: z.boolean(), prompt: z.object({ stages: z.array(z.string()) }) }) });
 const agentList = z.object({
   agents: z.array(
@@ -79,14 +79,17 @@ export function orcaHost(run: RunOrca = runOrca): Host {
         [...(windows ? ['--shell=cmd.exe'] : []), `--title=${title}`, `--command=${command}`],
         createdTerminal,
       );
-      const agent = { terminal: terminal.handle, pane: terminal.paneKey };
+      return { terminal: terminal.handle, pane: terminal.paneKey };
+    },
+
+    async isReady(agent) {
       const { wait } = await ask(
         'terminal wait',
-        [`--terminal=${agent.terminal}`, '--for=tui-idle', `--timeout-ms=${START_TIMEOUT_MS}`],
+        [`--terminal=${agent.terminal}`, '--for=tui-idle', `--timeout-ms=${READY_WAIT_MS}`],
         waited,
       );
-      if (!wait.satisfied) throw new HostError(`${role} did not start. Look at the terminal "${title}" in Orca`);
-      return agent;
+      if (wait.satisfied) return 'ready';
+      return wait.blockedReason ? 'waiting' : 'starting';
     },
 
     async giveWork(agent, text) {

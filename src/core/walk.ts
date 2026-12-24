@@ -35,7 +35,7 @@ export function label(task: Task): string {
 
 /** Every move a task can make in a loop, each once. */
 export function walk(loop: Loop): Move[] {
-  const start = createTask(1, { project: 'p', title: 't', decisions: [], parts: [], loop }, AT);
+  const start = createTask(1, { project: 'p', title: 't', decisions: [], parts: [], loop, terminal: 't', place: { kind: 'normal', folder: 'f' } }, AT);
   const seen = new Set([label(start)]);
   const queue = [start];
   const moves: Move[] = [];

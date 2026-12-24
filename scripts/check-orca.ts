@@ -42,6 +42,14 @@ try {
   await step('see that it is running', async () => {
     if ((await orca.look(running)) === 'gone') throw new Error('Orca does not list the agent');
   });
+  await step('wait until it can take work', async () => {
+    for (let tries = 0; tries < 20; tries++) {
+      const ready = await orca.isReady(running);
+      if (ready === 'ready') return;
+      if (ready === 'waiting') throw new Error('Claude asks something first. Look at its terminal in Orca');
+    }
+    throw new Error('The agent did not start');
+  });
   await step('give it work', () => orca.giveWork(running, `${quietly}\nReply with the word MANGO.`));
   await step('read its answer', () => answer(running, 'MANGO'));
 } catch {

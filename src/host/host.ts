@@ -6,7 +6,10 @@ export type AgentState = 'working' | 'waiting' | 'idle' | 'gone';
 
 export type Host = {
   openTab(url: string): Promise<void>;
+  /** Opens the agent. It can take work once `isReady` says so. */
   startAgent(start: { role: string; folder: string; title: string; model?: string }): Promise<Agent>;
+  /** `waiting` means Claude asks you something first, for example whether you trust the folder. */
+  isReady(agent: Agent): Promise<'starting' | 'waiting' | 'ready'>;
   giveWork(agent: Agent, text: string): Promise<void>;
   look(agent: Agent): Promise<AgentState>;
   /** The agent's reply to the last thing it was told, or null while there is none. */

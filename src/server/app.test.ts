@@ -12,7 +12,7 @@ let app: ReturnType<typeof createApp>;
 beforeAll(() => {
   const webDir = mkdtempSync(join(tmpdir(), 'lgtm-web-'));
   writeFileSync(join(webDir, 'index.html'), '<title>lgtm</title>');
-  app = createApp({ token, port: 4517, webDir });
+  app = createApp({ token, port: 4517, webDir, command: async () => 'ran' });
 });
 
 const get = (path: string, headers: Record<string, string>) =>
@@ -45,6 +45,14 @@ test('the start address swaps its token for a cookie and leaves the address clea
   const opened = await get('/', { host: page, cookie: cookie.split(';')[0]! });
   expect(opened.status).toBe(200);
   expect(await opened.text()).toContain('<title>lgtm</title>');
+});
+
+test('a command needs the token too', async () => {
+  const body = JSON.stringify({ args: ['ports'], cwd: 'C:/', terminal: null });
+  const send = (headers: Record<string, string>) =>
+    app.request(`http://${cli}/api/command`, { method: 'POST', body, headers: { host: cli, ...headers } });
+  expect((await send({})).status).toBe(403);
+  expect(await (await send({ authorization: `Bearer ${token}` })).text()).toBe('ran');
 });
 
 test('the command line gets in with a bearer token', async () => {
