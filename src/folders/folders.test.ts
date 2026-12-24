@@ -1,0 +1,107 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, test } from 'vitest';
+import { makeCopy, removeCopy } from './copy.ts';
+import { choosePlace, type Place, portIsFree } from './place.ts';
+
+type Copy = Extract<Place, { kind: 'copy' }>;
+const allFree = async () => true;
+const normal = { project: 'shop', place: { kind: 'normal', folder: 'C:/shop' } as Place };
+const ask = (id: number, project = 'shop') => ({ id, project, projectFolder: `C:/${project}` });
+
+test('the first task uses the normal folder, and no two tasks share a folder, address or port', async () => {
+  const taken: { project: string; place: Place }[] = [];
+  for (const [id, project] of [[1, 'shop'], [2, 'shop'], [3, 'blog'], [4, 'blog'], [5, 'shop']] as const) {
+    taken.push({ project, place: await choosePlace(ask(id, project), taken, allFree) });
+  }
+  expect(taken.map(({ place }) => place.kind)).toEqual(['normal', 'copy', 'normal', 'copy', 'copy']);
+  const copies = taken.flatMap(({ place }) => (place.kind === 'copy' ? [place] : []));
+  expect(copies.map((copy) => copy.firstPort)).toEqual([4600, 4610, 4620]);
+  expect(new Set(copies.map((copy) => copy.address)).size).toBe(3);
+  expect(new Set(copies.map((copy) => copy.folder)).size).toBe(3);
+});
+
+test('ports of a finished task are used again, and ports of other programs are skipped', async () => {
+  const third: Place = { kind: 'copy', folder: 'x', branch: 'x', address: 'x', firstPort: 4610 };
+  expect(await choosePlace(ask(9), [normal, { project: 'shop', place: third }], allFree)).toMatchObject({ firstPort: 4600 });
+  expect(await choosePlace(ask(9), [normal], async (port) => port !== 4605)).toMatchObject({ firstPort: 4610 });
+});
+
+test.each(['127.0.0.1', '::1'])('a port in use on %s is not free', async (host) => {
+  const server = createServer();
+  const port = await new Promise<number>((resolve) => server.listen(0, host, () => resolve((server.address() as { port: number }).port)));
+  expect(await portIsFree(port)).toBe(false);
+  await new Promise((resolve) => server.close(resolve));
+  expect(await portIsFree(port)).toBe(true);
+});
+
+const git = (folder: string, ...args: string[]) => execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8' }).trim();
+const save = (folder: string, message: string) => {
+  git(folder, 'add', '.');
+  git(folder, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', message);
+};
+
+function newProject(): { project: string; copy: Copy } {
+  const project = join(mkdtempSync(join(tmpdir(), 'lgtm-folders-')), 'shop');
+  mkdirSync(join(project, 'api'), { recursive: true });
+  git(project, 'init', '-qb', 'main');
+  writeFileSync(join(project, '.gitignore'), '.env*\n');
+  writeFileSync(join(project, 'page.txt'), 'main');
+  save(project, 'first');
+  writeFileSync(join(project, '.env'), 'KEY=root');
+  writeFileSync(join(project, 'api/.env.local'), 'KEY=api');
+  const copy: Copy = { kind: 'copy', folder: `${project}.worktrees/task-2`, branch: 'lgtm/task-2', address: 'task-2.localhost', firstPort: 4600 };
+  return { project, copy };
+}
+
+describe.concurrent('copies', () => {
+test('a copy starts from main, not from the branch of the first task, and has the .env files', async () => {
+  const { project, copy } = newProject();
+  git(project, 'switch', '-qc', 'first-task');
+  writeFileSync(join(project, 'page.txt'), 'unreviewed');
+  save(project, 'work of the first task');
+  await makeCopy(project, copy);
+  expect(readFileSync(join(copy.folder, 'page.txt'), 'utf8')).toBe('main');
+  expect(git(copy.folder, 'branch', '--show-current')).toBe('lgtm/task-2');
+  expect(readFileSync(join(copy.folder, '.env'), 'utf8')).toBe('KEY=root');
+  expect(readFileSync(join(copy.folder, 'api/.env.local'), 'utf8')).toBe('KEY=api');
+});
+
+test('making a copy twice keeps the work in it', async () => {
+  const { project, copy } = newProject();
+  await makeCopy(project, copy);
+  writeFileSync(join(copy.folder, 'page.txt'), 'my work');
+  writeFileSync(join(copy.folder, '.env'), 'KEY=mine');
+  await makeCopy(project, copy);
+  expect(readFileSync(join(copy.folder, 'page.txt'), 'utf8')).toBe('my work');
+  expect(readFileSync(join(copy.folder, '.env'), 'utf8')).toBe('KEY=mine');
+});
+
+test.each([
+  ['a changed file', 'page.txt', () => {}],
+  ['a new file', 'new file.txt', () => {}],
+  ['a changed .env file', '.env', () => {}],
+  ['a staged file', 'staged.txt', (copy: Copy) => git(copy.folder, 'add', 'staged.txt')],
+])('a copy with %s is never deleted', async (_name, file, then) => {
+  const { project, copy } = newProject();
+  await makeCopy(project, copy);
+  writeFileSync(join(copy.folder, file), 'KEY=work');
+  then(copy);
+  await expect(removeCopy(project, copy)).rejects.toThrow(file);
+  expect(readFileSync(join(copy.folder, file), 'utf8')).toBe('KEY=work');
+});
+
+test('a clean copy is deleted, its commits stay on the branch', async () => {
+  const { project, copy } = newProject();
+  await makeCopy(project, copy);
+  writeFileSync(join(copy.folder, 'page.txt'), 'finished');
+  save(copy.folder, 'finished');
+  await removeCopy(project, copy);
+  expect(existsSync(copy.folder)).toBe(false);
+  expect(git(project, 'show', 'lgtm/task-2:page.txt')).toBe('finished');
+  await removeCopy(project, copy);
+});
+});

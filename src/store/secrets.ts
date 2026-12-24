@@ -1,21 +1,8 @@
-import { globSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 
-const SKIPPED_FOLDERS = ['node_modules', '.git', 'dist', 'build', '.next'];
-const EXAMPLE = /\.(example|sample|template)$/;
 const SHORTEST = 4;
 const PLAIN_WORDS = new Set(['true', 'false', 'null', 'none']);
-
-export function findEnvFiles(folder: string): string[] {
-  return globSync('**/.env*', {
-    cwd: folder,
-    withFileTypes: true,
-    exclude: (entry) => SKIPPED_FOLDERS.includes(entry.name),
-  })
-    .filter((entry) => entry.isFile() && !EXAMPLE.test(entry.name))
-    .map((entry) => join(entry.parentPath, entry.name));
-}
 
 /** Values found in the files, longest first, so a value inside a longer one can't leave a piece behind. */
 export function readSecrets(files: string[]): string[] {

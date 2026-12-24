@@ -2,10 +2,11 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
+import { findEnvFiles } from '../folders/env-files.ts';
 import { READY_MADE } from '../core/ready-made.ts';
 import type { NewTask } from '../core/task.ts';
 import { addReadyMadeTeams, FileMistake, readProjects, readSettings, readTeam } from './files.ts';
-import { findEnvFiles, readSecrets } from './secrets.ts';
+import { readSecrets } from './secrets.ts';
 import { openStore, type Store } from './store.ts';
 
 const limits = { agentsAtOnce: 2, openTasksPerProject: 3 };
