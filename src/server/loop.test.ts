@@ -20,6 +20,7 @@ let place: Place;
 let makePlace: () => Promise<void>;
 let round: () => Promise<void>;
 let lgtm: (...args: string[]) => Promise<string>;
+let from: (terminal: string, ...args: string[]) => Promise<string>;
 
 function connect() {
   store = openStore(join(home, 'lgtm.db'), { limits, secretsOf: () => [] });
@@ -30,11 +31,12 @@ function connect() {
     if (store.openTasks().some(({ state }) => state.kind === 'running' && state.agent && !state.given)) await driver.round();
   };
   const command = createCommands({
-    home, store, limits,
+    home, store, limits, stopAgent: orca.host.stopAgent,
     findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build' }, isNew: false }),
     choosePlace: async () => place,
   });
-  lgtm = (...args) => command({ args, cwd: 'C:/shop', terminal: 'main-1' });
+  from = (terminal, ...args) => command({ args, cwd: 'C:/shop', terminal });
+  lgtm = (...args) => from('main-1', ...args);
 }
 
 beforeEach(() => {
@@ -99,6 +101,50 @@ test('every command that is run twice changes nothing the second time', async ()
   expect(store.openTasks()).toEqual([]);
 });
 
+test('looking at a task from another terminal does not move it there', async () => {
+  await begin();
+  await round();
+  await from('other', 'history', '1');
+  await from('other', 'ports');
+  orca.says(PLAN);
+  await round();
+  await round();
+  expect(orca.wakes.map((wake) => wake.terminal)).toEqual(['main-1']);
+});
+
+test('trying again from another terminal moves the task there', async () => {
+  await lgtm('start', 'Fix a typo', '--quick');
+  orca.breaks('That terminal is closed');
+  await round();
+  await round();
+  expect(store.task(1).state.kind).toBe('needs-you');
+  orca.breaks(null);
+  await from('other', 'retry', '1');
+  await round();
+  expect(orca.wakes.map((wake) => wake.terminal)).toEqual(['other']);
+});
+
+test('abandoning a task closes the agent that works on it', async () => {
+  await begin();
+  await round();
+  expect(orca.newest().closed).toBe(false);
+  await lgtm('abandon', '1', '--why', 'not needed');
+  expect(orca.newest().closed).toBe(true);
+});
+
+test('abandoning a task while its agent opens closes that agent too', async () => {
+  await lgtm('start', 'Coupons', '--decision', 'one coupon per order');
+  const { startAgent } = orca.host;
+  orca.host.startAgent = async (options) => {
+    const agent = await startAgent(options);
+    await lgtm('abandon', '1', '--why', 'not needed');
+    return agent;
+  };
+  await round();
+  await round();
+  expect(orca.newest().closed).toBe(true);
+});
+
 test('a new server goes on with the agent that was already at work', async () => {
   await begin();
   await round();
@@ -157,6 +203,17 @@ test('an agent without a result is asked once more, then it counts as failed', a
   orca.says('Still looking.');
   await round();
   expect(store.history(1).at(-1)).toMatchObject({ went: 'badly', why: 'tech-lead gave no result', proof: ['Still looking.'] });
+});
+
+test('an answer that was cut off is asked for once more, shorter', async () => {
+  await begin();
+  await round();
+  orca.says(`LGTM: passed - ok\n${'x'.repeat(8000)}`, true);
+  await round();
+  expect(orca.newest().told[1]).toContain('too long');
+  orca.says(PLAN);
+  await round();
+  expect(store.task(1).step).toBe('do');
 });
 
 test('an agent that waits for a permission, and a question, are shown in amber', async () => {

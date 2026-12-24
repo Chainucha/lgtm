@@ -48,16 +48,16 @@ You need the user: lgtm ask ${task.id} "question", ask it here too, then lgtm de
 
 function forAgent(task: Task): string {
   const planning = !task.parts.length && task.loop.steps[0]!.id === task.step
-    ? `\nBefore the last line, split the work into parts, one line each, high when a mistake would be costly:
+    ? `\nAt the end, split the work into parts, one line each, high when a mistake would be costly:
 PART: low | name of the part
 PART: medium | name of the part
 PART: high, database | name of a part that changes the database\n`
     : '';
-  return `Do only this step. Don't change the project's files unless the step says so. Your whole reply is the result, and the next worker reads it.
-${planning}
-End your reply with exactly one of these lines:
+  return `Do only this step. Don't change the project's files unless the step says so. The next worker reads your last message, so put the whole result in it.
+Keep it under 7,000 characters, because the rest is cut off. Start it with exactly one of these lines:
 LGTM: passed - why, in one sentence
-LGTM: failed - why, in one sentence`;
+LGTM: failed - why, in one sentence
+${planning}`;
 }
 
 /** Everything the worker of the running step needs to know. */

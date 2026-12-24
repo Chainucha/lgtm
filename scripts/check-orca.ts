@@ -27,8 +27,8 @@ async function answer(agent: Agent, expected: string): Promise<void> {
     const state = await orca.look(agent);
     if (state === 'gone') throw new Error('The agent stopped');
     if (state === 'waiting') throw new Error('The agent waits for a person. Look at its terminal in Orca');
-    const text = state === 'idle' ? await orca.readAnswer(agent) : null;
-    if (text?.includes(expected)) return;
+    const reply = state === 'idle' ? await orca.readAnswer(agent) : null;
+    if (reply?.text.includes(expected)) return;
     await pause(1000);
   }
   throw new Error(`The answer did not contain ${expected} within 45 seconds`);
@@ -39,9 +39,6 @@ let agent: Agent | undefined;
 try {
   agent = await step(`start an agent (${role})`, () => orca.startAgent({ role, folder, title: 'lgtm check', model: 'claude-haiku-5-5' }));
   const running = agent;
-  await step('see that it is running', async () => {
-    if ((await orca.look(running)) === 'gone') throw new Error('Orca does not list the agent');
-  });
   await step('wait until it can take work', async () => {
     for (let tries = 0; tries < 20; tries++) {
       const ready = await orca.isReady(running);
@@ -50,7 +47,10 @@ try {
     }
     throw new Error('The agent did not start');
   });
-  await step('give it work', () => orca.giveWork(running, `${quietly}\nReply with the word MANGO.`));
+  await step('see that it is running', async () => {
+    if ((await orca.look(running)) === 'gone') throw new Error('Orca does not list the agent');
+  });
+  await step('give it work', () => orca.giveWork(running, `${quietly}\nWrite the numbers from 1 to 700 separated by spaces, all of them, and then the word MANGO.`));
   await step('read its answer', () => answer(running, 'MANGO'));
 } catch {
   // The step already said what is broken.

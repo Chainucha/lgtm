@@ -3,7 +3,7 @@ import { brief } from '../core/brief.ts';
 import { LGTM, MAIN, YOU } from '../core/loop.ts';
 import { type Limits, waitsFor } from '../core/schedule.ts';
 import { stepOf, type Task } from '../core/task.ts';
-import type { Agent, Host } from '../host/host.ts';
+import type { Agent, Answer, Host } from '../host/host.ts';
 import { limitEnds } from '../host/usage-limit.ts';
 import type { Store } from '../store/store.ts';
 
@@ -18,7 +18,7 @@ type Options = {
 
 const START_LIMIT_MS = 60_000;
 
-const NO_RESULT = 'Your last reply has no LGTM line. Reply again with the full result, and end with "LGTM: passed - why" or "LGTM: failed - why".';
+const AGAIN = 'Send the whole result again. Start with "LGTM: passed - why" or "LGTM: failed - why", and stay under 7,000 characters.';
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -36,7 +36,9 @@ export function createDriver({ store, host, limits, makePlace, model }: Options)
     const { who, name } = stepOf(task);
     const title = `lgtm ${task.id} ${name}`;
     const agent = await host.startAgent({ role: who, folder: task.place.folder, title, ...(model && { model }) });
-    store.record(task.id, { kind: 'launched', run, agent });
+    const { state } = store.record(task.id, { kind: 'launched', run, agent });
+    // The task may have been abandoned while the agent was opening.
+    if (state.kind !== 'running' || state.run !== run) await host.stopAgent(agent);
   }
 
   async function giveToAgent(task: Task, run: number, agent: Agent, launchedAt: number): Promise<void> {
@@ -52,13 +54,13 @@ export function createDriver({ store, host, limits, makePlace, model }: Options)
     store.heard(task.id);
   }
 
-  async function finish(task: Task, run: number, agent: Agent, text: string): Promise<void> {
+  async function finish(task: Task, run: number, agent: Agent, { text, cut }: Answer): Promise<void> {
     const until = limitEnds(text, Date.now());
     const result = readResult(text);
     const key = `${task.id}/${run}`;
-    if (until === null && !result && !reminded.has(key)) {
+    if (until === null && (!result || cut) && !reminded.has(key)) {
       reminded.add(key);
-      return host.giveWork(agent, NO_RESULT);
+      return host.giveWork(agent, `${cut ? 'Your last message was too long and was cut off.' : 'Your last message has no LGTM line.'} ${AGAIN}`);
     }
     reminded.delete(key);
 
@@ -81,8 +83,8 @@ export function createDriver({ store, host, limits, makePlace, model }: Options)
       return;
     }
     store.heard(task.id, state === 'waiting');
-    const text = state === 'idle' ? await host.readAnswer(agent) : null;
-    if (text !== null) await finish(task, run, agent, text);
+    const answer = state === 'idle' ? await host.readAnswer(agent) : null;
+    if (answer) await finish(task, run, agent, answer);
   }
 
   async function moveOn(task: Task): Promise<void> {

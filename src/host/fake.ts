@@ -1,8 +1,8 @@
-import { type Agent, type AgentState, type Host, HostError } from './host.ts';
+import { type Agent, type AgentState, type Answer, type Host, HostError } from './host.ts';
 
 /** Stands in for Orca in tests. Each agent stays at work until the test says what happens to it. */
 export function fakeHost() {
-  const agents = new Map<string, { role: string; folder: string; told: string[]; state: AgentState; answer: string | null; closed: boolean }>();
+  const agents = new Map<string, { role: string; folder: string; told: string[]; state: AgentState; answer: Answer | null; closed: boolean }>();
   const wakes: { terminal: string; subject: string; body: string }[] = [];
   let broken: string | null = null;
   let start: 'starting' | 'waiting' | 'ready' = 'ready';
@@ -42,7 +42,7 @@ export function fakeHost() {
     wakes,
     agents: () => [...agents.values()],
     newest,
-    says: (answer: string) => Object.assign(newest(), { state: 'idle', answer }),
+    says: (text: string, cut = false) => Object.assign(newest(), { state: 'idle', answer: { text, cut } }),
     becomes: (state: AgentState) => Object.assign(newest(), { state }),
     starts: (how: typeof start) => {
       start = how;

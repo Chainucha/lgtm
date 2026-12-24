@@ -37,6 +37,7 @@ function start() {
     home: HOME,
     store,
     limits,
+    stopAgent: host.stopAgent,
     findProject: projects.find,
     choosePlace: (task) => choosePlace(task, store.openTasks()),
   });

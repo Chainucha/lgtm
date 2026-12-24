@@ -6,6 +6,7 @@ import { type Limits, waitsFor } from '../core/schedule.ts';
 import { apply, NotAllowed, type Part, type Risk, stepOf, type Task, type TaskEvent } from '../core/task.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type Project, readTeam } from '../store/files.ts';
+import type { Agent } from '../host/host.ts';
 import type { Store } from '../store/store.ts';
 
 export type Call = { args: string[]; cwd: string; terminal: string | null };
@@ -14,6 +15,7 @@ type Options = {
   home: string;
   store: Store;
   limits: Limits;
+  stopAgent: (agent: Agent) => Promise<void>;
   findProject: (cwd: string) => Promise<{ id: string; project: Project; isNew: boolean }>;
   choosePlace: (task: { id: number; project: string; projectFolder: string }) => Promise<Place>;
 };
@@ -37,8 +39,9 @@ function readPart(input: string, index: number): Part {
   return { id: `p${index + 1}`, name: found[3]!.trim(), risk: found[1]!.toLowerCase() as Risk, changesDatabase: !!found[2] };
 }
 
-export function createCommands({ home, store, limits, findProject, choosePlace }: Options) {
-  function taskFrom(input: string | undefined, terminal: string | null): Task {
+export function createCommands({ home, store, limits, stopAgent, findProject, choosePlace }: Options) {
+  /** Give the terminal only for a command that does the task's work, because lgtm wakes that terminal from then on. */
+  function taskFrom(input: string | undefined, terminal: string | null = null): Task {
     if (!input || !/^\d+$/.test(input)) throw new NotAllowed('Give the number of the task, for example: lgtm history 3');
     const task = store.task(Number(input));
     if (terminal) store.setTerminal(task.id, terminal);
@@ -67,9 +70,12 @@ export function createCommands({ home, store, limits, findProject, choosePlace }
     }
   }
 
-  function change(task: Task, event: TaskEvent, said: string): string {
+  async function change(task: Task, event: TaskEvent, said: string): Promise<string> {
     const changes = apply(task, event, Date.now()) !== task;
     const after = store.record(task.id, event);
+    // lgtm no longer follows a step that a command ended, so its agent would run on unseen.
+    const { state } = task;
+    if (state.kind === 'running' && state.agent && after.state.kind !== 'running') await stopAgent(state.agent).catch(() => {});
     return `${changes ? said : 'Nothing changed.'} Task ${task.id}: ${where(after)}.`;
   }
 
@@ -132,9 +138,9 @@ export function createCommands({ home, store, limits, findProject, choosePlace }
       return change(task, { kind: values.failed ? 'failed' : 'passed', run, why: values.why, proof: values.proof ?? [] }, 'Saved.');
     },
 
-    history(args, { terminal }) {
+    history(args) {
       const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { all: flag } });
-      const task = taskFrom(positionals[0], terminal);
+      const task = taskFrom(positionals[0]);
       const history = store.history(task.id);
       if (values.all) return `Task ${task.id}: ${task.title}\n${historyText(history, Infinity)}`;
       if (task.state.kind === 'running' && stepOf(task).who === MAIN) return brief(task, history);
@@ -148,9 +154,9 @@ export function createCommands({ home, store, limits, findProject, choosePlace }
       return change(task, { kind: 'retried', why: values.why ?? '' }, 'Trying again.');
     },
 
-    abandon(args, { terminal }) {
+    abandon(args) {
       const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { why: text } });
-      const task = taskFrom(positionals[0], terminal);
+      const task = taskFrom(positionals[0]);
       if (task.state.kind === 'abandoned') return `Nothing changed. Task ${task.id} is already abandoned.`;
       if (!values.why?.trim()) throw new NotAllowed('Say why, so the history keeps the reason: --why "text"');
       return change(task, { kind: 'abandoned', why: values.why }, 'Abandoned. Its branch and folder are kept.');

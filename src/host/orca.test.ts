@@ -62,9 +62,21 @@ test('an agent that is no longer listed is gone', async () => {
 test('the answer is the reply to the last thing the agent was told', async () => {
   const read = (state: string, ...entries: unknown[]) =>
     host({ 'agent list': { agents: [row(state)] }, 'agent read': { entries, state } }).orca.readAnswer(agent);
-  expect(await read('done', said('user', 'go'), said('assistant', 'looking'), { kind: 'tool' }, said('assistant', 'MANGO'))).toBe('MANGO');
+  expect(await read('done', said('user', 'go'), said('assistant', 'looking'), { kind: 'tool' }, said('assistant', 'MANGO'))).toEqual({ text: 'MANGO', cut: false });
   expect(await read('done', said('assistant', 'old'), said('user', 'again'))).toBeNull();
   expect(await read('working', said('user', 'go'), said('assistant', 'looking'))).toBeNull();
+});
+
+test.each([
+  ['is read in full from the list', 'a'.repeat(5000), 'a'.repeat(5000), false],
+  ['is marked as cut at the limit of the list', 'a'.repeat(8000), 'a'.repeat(8000), true],
+  ['is marked as cut when the list has another message', 'older words', 'a'.repeat(1200), true],
+])('a long answer %s', async (_name, listed, text, cut) => {
+  const { orca } = host({
+    'agent list': { agents: [row('done', { lastAssistantMessage: listed })] },
+    'agent read': { entries: [said('user', 'go'), said('assistant', `${'a'.repeat(1200)}\n… (truncated)`)] },
+  });
+  expect(await orca.readAnswer(agent)).toEqual({ text, cut });
 });
 
 test('work that was typed but not started is an error', async () => {

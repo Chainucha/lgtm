@@ -4,6 +4,9 @@ export type Agent = { terminal: string; pane: string };
 /** `waiting` means the agent needs a person, for example to allow a command. `gone` means its process ended. */
 export type AgentState = 'working' | 'waiting' | 'idle' | 'gone';
 
+/** `cut` means the host kept only the start of a long reply. */
+export type Answer = { text: string; cut: boolean };
+
 export type Host = {
   openTab(url: string): Promise<void>;
   /** Opens the agent. It can take work once `isReady` says so. */
@@ -13,7 +16,7 @@ export type Host = {
   giveWork(agent: Agent, text: string): Promise<void>;
   look(agent: Agent): Promise<AgentState>;
   /** The agent's reply to the last thing it was told, or null while there is none. */
-  readAnswer(agent: Agent): Promise<string | null>;
+  readAnswer(agent: Agent): Promise<Answer | null>;
   stopAgent(agent: Agent): Promise<void>;
   /** Hands a message to a main terminal once it is idle, so it never lands in text you are typing. */
   wake(terminal: string, subject: string, body: string): Promise<void>;

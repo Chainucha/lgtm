@@ -6,6 +6,9 @@ const ORCA = process.platform === 'win32' ? 'orca.exe' : 'orca';
 const READY_WAIT_MS = 2_000;
 // Windows refuses command lines over 32,767 characters.
 const LONGEST_TEXT = 30_000;
+// "agent read" keeps about 1,200 characters of a reply and marks the cut. "agent list" keeps 8,000 and says nothing.
+const CUT_MARK = '… (truncated)';
+const LONGEST_MESSAGE = 8_000;
 
 /** Runs orca and returns what it printed. Orca prints its reason on stdout, also when it fails. */
 export type RunOrca = (args: string[]) => Promise<string>;
@@ -32,6 +35,7 @@ const agentList = z.object({
       paneKey: z.string().nullish(),
       orcaSessionId: z.string().nullable(),
       state: z.enum(['working', 'blocked', 'waiting', 'done']),
+      lastAssistantMessage: z.string().nullish(),
     }),
   ),
 });
@@ -112,7 +116,13 @@ export function orcaHost(run: RunOrca = runOrca): Host {
       if (!row?.orcaSessionId || row.state === 'working') return null;
       const { entries } = await ask('agent read', [`orca_session_id:${row.orcaSessionId}`], transcript);
       const last = entries.filter((entry) => entry.kind === 'message').at(-1);
-      return last?.role === 'assistant' ? (last.text ?? null) : null;
+      if (last?.role !== 'assistant' || !last.text) return null;
+      if (!last.text.endsWith(CUT_MARK)) return { text: last.text, cut: false };
+
+      const start = last.text.slice(0, -CUT_MARK.length).trim();
+      const longer = row.lastAssistantMessage?.trim();
+      if (!longer?.startsWith(start)) return { text: start, cut: true };
+      return { text: longer, cut: longer.length >= LONGEST_MESSAGE - 1 };
     },
 
     async stopAgent(agent) {
