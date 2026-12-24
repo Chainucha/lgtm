@@ -1,0 +1,25 @@
+import type { Task } from './task.ts';
+
+/** Red needs you now, amber is ready for you, grey is normal. */
+export type Alert = 'red' | 'amber' | 'grey';
+
+export function alertOf(task: Task, silentAfterMs: number, at: number): Alert {
+  switch (task.state.kind) {
+    case 'needs-you':
+      return 'red';
+    case 'your-turn':
+      return 'amber';
+    case 'running':
+      return task.state.heardAt !== undefined && at - task.state.heardAt > silentAfterMs ? 'red' : 'grey';
+    default:
+      return 'grey';
+  }
+}
+
+const SAME_ANSWERS = 3;
+
+/** Routine questions may stop after the same answer three times in a row. The review of proof never may. */
+export function mayOfferToStopAsking(question: 'routine' | 'proof', answers: string[]): boolean {
+  const last = answers.slice(-SAME_ANSWERS);
+  return question === 'routine' && last.length === SAME_ANSWERS && new Set(last).size === 1;
+}

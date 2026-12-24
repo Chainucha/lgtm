@@ -1,0 +1,166 @@
+import { expect, test } from 'vitest';
+import { alertOf, mayOfferToStopAsking } from './alert.ts';
+import { loopProblems, quick } from './loop.ts';
+import { READY_MADE } from './ready-made.ts';
+import { projectIsFull, waitsFor } from './schedule.ts';
+import { apply, createTask, NotAllowed, type NewTask, type Part, type Task, type TaskEvent } from './task.ts';
+import { label, walk } from './walk.ts';
+
+const build = READY_MADE.build!;
+const input: NewTask = { project: 'shop', title: 'Filter the list', decisions: [], parts: [], loop: build };
+const limits = { agentsAtOnce: 2, openTasksPerProject: 3 };
+const MINUTE = 60_000;
+
+const play = (task: Task, ...events: TaskEvent[]) => events.reduce((t, event) => apply(t, event, 0), task);
+const start: TaskEvent = { kind: 'started' };
+const pass = (run: number): TaskEvent => ({ kind: 'passed', run, why: 'it works', proof: ['test output'] });
+const fail = (run: number): TaskEvent => ({ kind: 'failed', run, why: 'a test broke', proof: [] });
+const make = (id: number, more: Partial<NewTask> = {}, at = 0) => createTask(id, { ...input, ...more }, at);
+const part = (id: string, more: Partial<Part> = {}): Part => ({ id, name: id, risk: 'low', changesDatabase: false, ...more });
+
+const atCheck = () => play(make(1), start, pass(1), start, pass(2), start);
+const atYou = (more: Partial<NewTask> = {}) => play(make(1, more), start, pass(1), start, pass(2), start, pass(3));
+
+test('the first failed check stays grey and goes back to Do, the second stops the task in red', () => {
+  const once = play(atCheck(), fail(3));
+  expect(once).toMatchObject({ step: 'do', state: { kind: 'ready' } });
+  expect(alertOf(once, MINUTE, 0)).toBe('grey');
+
+  const twice = play(once, start, pass(4), start, fail(5));
+  expect(twice.state).toEqual({ kind: 'needs-you', why: 'a test broke' });
+  expect(alertOf(twice, MINUTE, 0)).toBe('red');
+});
+
+test('a step with no earlier step to go back to is tried again itself', () => {
+  const once = play(make(1), start, fail(1));
+  expect(once).toMatchObject({ step: 'plan', state: { kind: 'ready' } });
+  expect(play(once, start, fail(2)).state.kind).toBe('needs-you');
+});
+
+test('a usage limit pauses the task, continues at the same step and is not a failed try', () => {
+  const until = 5 * MINUTE;
+  const paused = play(atCheck(), { kind: 'limit-hit', run: 3, until });
+  expect(alertOf(paused, MINUTE, 0)).toBe('grey');
+  expect(waitsFor(paused, [paused], limits, until - 1)).toContain('usage limit');
+  expect(() => apply(paused, start, until - 1)).toThrow(NotAllowed);
+  expect(waitsFor(paused, [paused], limits, until)).toBeNull();
+
+  const again = apply(paused, start, until);
+  expect(again).toMatchObject({ step: 'check', state: { kind: 'running' }, fails: {} });
+  expect(play(again, fail(4)).state.kind).toBe('ready');
+});
+
+test('a late or repeated answer from an older run changes nothing', () => {
+  const failed = play(atCheck(), fail(3));
+  expect(apply(failed, fail(3), 0)).toBe(failed);
+  const running = play(failed, start);
+  expect(apply(running, pass(3), 0)).toBe(running);
+  expect(() => apply(running, pass(99), 0)).toThrow(NotAllowed);
+});
+
+test('low and medium parts are approved together, each high part on its own', () => {
+  const parts = [part('text'), part('list', { risk: 'medium' }), part('login', { risk: 'high' }), part('prices', { changesDatabase: true })];
+  const task = atYou({ parts });
+  expect(alertOf(task, MINUTE, 0)).toBe('amber');
+  expect(() => play(task, { kind: 'approved', parts: ['text', 'prices'] })).toThrow('high-risk');
+  expect(() => play(task, { kind: 'approved', parts: [] })).toThrow(NotAllowed);
+
+  const some = play(task, { kind: 'approved', parts: ['text', 'list'] }, { kind: 'approved', parts: ['login'] });
+  expect(some.step).toBe('you');
+  expect(play(some, { kind: 'approved', parts: ['prices'] }).step).toBe('review');
+});
+
+test('a part that changes the database is always high risk, also when set later', () => {
+  const later = play(make(1), { kind: 'parts-set', parts: [part('prices', { changesDatabase: true })] });
+  expect(later.parts[0]!.risk).toBe('high');
+});
+
+test('asking for changes goes back to Do and needs a new approval of every part', () => {
+  const parts = [part('text'), part('login', { risk: 'high' })];
+  const back = play(atYou({ parts }), { kind: 'approved', parts: ['text'] }, { kind: 'changes-requested', why: 'wrong colour' });
+  expect(back).toMatchObject({ step: 'do', state: { kind: 'ready' } });
+  const again = play(back, start, pass(4), start, pass(5));
+  expect(again.state).toEqual({ kind: 'your-turn', approved: [] });
+});
+
+test('a running task keeps its old loop when the team is edited', () => {
+  const team = structuredClone(build);
+  const task = make(1, { loop: team });
+  team.steps.splice(0, 4);
+  expect(task.loop.steps.map((step) => step.id)).toEqual(['plan', 'do', 'check', 'you', 'review']);
+});
+
+test('at most two agents work at once across all projects, and the main terminal is not counted', () => {
+  const [one, two] = [play(make(1), start), play(make(2, { project: 'blog' }), start)];
+  const third = make(3, { project: 'app' });
+  expect(waitsFor(third, [one, third], limits, 0)).toBeNull();
+  expect(waitsFor(third, [one, two, third], limits, 0)).toContain('2 agents');
+  const inMain = play(two, pass(1), start);
+  expect(waitsFor(third, [one, inMain, third], limits, 0)).toBeNull();
+});
+
+test('tasks that change the database wait for each other inside one project', () => {
+  const parts = [part('prices', { changesDatabase: true })];
+  const second = make(2, { parts }, 1);
+  const first = play(make(3, {}, 0), { kind: 'parts-set', parts });
+  expect(waitsFor(second, [second, first], limits, 1)).toContain('task 3');
+  expect(waitsFor(first, [second, first], limits, 1)).toBeNull();
+  expect(waitsFor(second, [second, { ...first, project: 'blog' }], limits, 1)).toBeNull();
+  expect(waitsFor(second, [second, play(first, { kind: 'abandoned', why: '' })], limits, 1)).toBeNull();
+});
+
+test('a project takes three open tasks', () => {
+  const three = [make(1), make(2), make(3)];
+  expect(projectIsFull('shop', three, limits)).toContain('1, 2, 3');
+  expect(projectIsFull('blog', three, limits)).toBeNull();
+  expect(projectIsFull('shop', [make(1), make(2), play(make(3), { kind: 'abandoned', why: '' })], limits)).toBeNull();
+});
+
+test('an agent that is silent for too long turns the task red', () => {
+  const running = play(make(1), start);
+  expect(alertOf(running, 10 * MINUTE, 10 * MINUTE)).toBe('grey');
+  expect(alertOf(running, 10 * MINUTE, 10 * MINUTE + 1)).toBe('red');
+});
+
+test('lgtm may offer to stop a routine question, never the review of proof', () => {
+  expect(mayOfferToStopAsking('routine', ['no', 'yes', 'yes', 'yes'])).toBe(true);
+  expect(mayOfferToStopAsking('routine', ['yes', 'yes'])).toBe(false);
+  expect(mayOfferToStopAsking('routine', ['yes', 'no', 'yes'])).toBe(false);
+  expect(mayOfferToStopAsking('proof', ['yes', 'yes', 'yes', 'yes'])).toBe(false);
+});
+
+const custom = structuredClone(build);
+custom.steps[2]!.tries = 1;
+custom.steps.splice(1, 0, { id: 'copy', name: 'Copy', who: 'language-checker', hands_over: 'Text', tries: 2, if_fails: 'plan' });
+const loops = {
+  ...Object.fromEntries(Object.entries(READY_MADE).flatMap(([id, team]) => [[`${id}, standard`, team], [`${id}, quick`, quick(team)]])),
+  'a custom loop': custom,
+};
+
+test.each(Object.entries(loops))('%s: every path is safe', (_name, loop) => {
+  expect(loopProblems(loop)).toEqual([]);
+  const moves = walk(loop);
+  const order = loop.steps.map((step) => step.id);
+  const yours = order.indexOf('you');
+
+  for (const { from, event, to } of moves) {
+    if (from.step !== to.step && order.indexOf(from.step) <= yours && order.indexOf(to.step) > yours) {
+      expect(event.kind).toBe('approved');
+    }
+    for (const step of loop.steps) expect(to.fails[step.id] ?? 0).toBeLessThanOrEqual(step.tries);
+  }
+
+  const canEnd = new Set(['done']);
+  for (let size = 0; size !== canEnd.size; ) {
+    size = canEnd.size;
+    for (const { from, to } of moves) if (canEnd.has(label(to))) canEnd.add(label(from));
+  }
+  const stuck = moves.map(({ to }) => label(to)).filter((name) => !name.startsWith('abandoned') && !canEnd.has(name));
+  expect(stuck).toEqual([]);
+});
+
+test('Quick is Do, Check and your review, without the adviser', () => {
+  const loop = quick(build);
+  expect(loop.steps.map((step) => step.id)).toEqual(['do', 'check', 'you']);
+  expect(loop.adviser).toBe(false);
+});
