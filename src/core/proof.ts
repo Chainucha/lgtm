@@ -1,7 +1,10 @@
 import type { Decision } from './task.ts';
 
-/** What the worker says will show a decision. It is only a pointer. lgtm runs it and looks at the result itself. */
-export type Shows = { decision: string; kind: 'test' | 'page'; what: string };
+/**
+ * What the worker says will show a decision. It is only a pointer. lgtm runs it and looks at the result itself.
+ * A `design` is one of several versions to choose from, and `name` tells them apart.
+ */
+export type Shows = { decision: string; kind: 'test' | 'page' | 'design'; what: string; name?: string };
 
 export type CheckResult = { name: string; command: string; ok: boolean; seconds: number; log: string; end: string; isNew?: boolean; tests?: { passed: number; failed: number } };
 export type ShowsResult = Shows & { result: 'passed' | 'failed' | 'missing'; note: string; pictures: string[] };
@@ -15,7 +18,7 @@ export type Judged = { decision: Decision; verdict: Verdict; outOfDate: boolean;
 function verdictOf(shows: ShowsResult[]): Verdict {
   if (shows.some(({ result }) => result === 'failed')) return 'check failed';
   const found = shows.filter(({ result }) => result === 'passed');
-  if (found.some(({ kind }) => kind === 'page')) return 'yours to judge';
+  if (found.some(({ kind }) => kind !== 'test')) return 'yours to judge';
   // One missing pointer means that part of the decision was never shown.
   return found.length > 0 && found.length === shows.length ? 'proven' : 'claim only';
 }
@@ -32,20 +35,28 @@ export function judge(decisions: Decision[], evidence: Evidence | null, versionN
 export function whatFailed({ checks, shows }: Evidence): string | null {
   const failed = [
     ...checks.filter(({ ok }) => !ok).map(({ name }) => name),
-    ...shows.filter(({ kind, result }) => kind === 'page' && result === 'failed').map(({ what }) => `page ${what}`),
+    ...shows.filter(({ kind, result }) => kind !== 'test' && result === 'failed').map(({ kind, what }) => `${kind} ${what}`),
   ];
   return failed.length ? `Failed: ${failed.join(', ')}` : null;
 }
 
-const SHOWS = /^\s*(\d+)\s*\|\s*(test|page)\s*\|\s*(.+?)\s*$/i;
+const SHOWS = /^\s*(\d+)\s*\|\s*(test|page|design)\s*\|\s*(.+?)\s*$/i;
+const PATH = /^\/(?!\/)/;
+const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1|[\w.-]+\.localhost)(:\d+)?(\/|$)/i;
+const FILE = /\.(html?|png|jpe?g|webp)$/i;
 
-/** Reads "2 | test | name of the test". The number is the decision's place in the list. */
+/** Reads "2 | test | name of the test" or "2 | design | name | where". The number is the decision's place in the list. */
 export function readShows(input: string, decisions: Decision[]): Shows | null {
   const found = SHOWS.exec(input);
   const decision = found && decisions[Number(found[1]) - 1];
   if (!found || !decision) return null;
   const kind = found[2]!.toLowerCase() as Shows['kind'];
   const what = found[3]!;
-  if (kind === 'page' && !/^\/(?!\/)/.test(what)) return null;
+  if (kind === 'page' && !PATH.test(what)) return null;
+  if (kind === 'design') {
+    const [, name, where] = /^(.+?)\s*\|\s*(.+)$/.exec(what) ?? [];
+    if (!name || !where || !(PATH.test(where) || LOCAL.test(where) || (FILE.test(where) && !where.includes(':')))) return null;
+    return { decision: decision.id, kind, what: where, name };
+  }
   return { decision: decision.id, kind, what };
 }

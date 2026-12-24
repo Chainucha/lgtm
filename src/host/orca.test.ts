@@ -101,3 +101,17 @@ test('says in plain words that the terminal to wake is closed', async () => {
   const orca = orcaHost(async () => JSON.stringify({ ok: false, error: { code: 'x', message: 'Terminal t1 has no live pane or durable mailbox.' } }));
   await expect(orca.wake('t1', 'lgtm task 3: Do', '')).rejects.toThrow('The terminal of this task is closed');
 });
+
+test('lists every chat with what it needs from you', async () => {
+  const chat = (state: string, more = {}) => ({ paneKey: 'p', address: 't1', state, hasLivePty: true, stateStartedAt: 7, conversationName: 'Filters', prompt: 'go', ...more });
+  const agents = [
+    chat('working'), chat('blocked'), chat('waiting'), chat('done'),
+    chat('done', { activity: { unread: true } }), chat('done', { interrupted: true, hasLivePty: false }),
+  ];
+  const place = { repo: 'shop', path: 'C:/shop', branch: 'refs/heads/filters', displayName: 'filters', agents };
+  const { orca } = host({ 'worktree ps': { worktrees: [place, { ...place, isArchived: true }] } });
+  const sessions = await orca.sessions();
+  expect(sessions.map(({ state }) => state)).toEqual(['working', 'waiting', 'waiting', 'idle', 'finished', 'stopped']);
+  expect(sessions[0]).toMatchObject({ terminal: 't1', project: 'shop', branch: 'filters', title: 'Filters', asked: 'go', since: 7 });
+  expect(sessions[5]!.terminal).toBeNull();
+});

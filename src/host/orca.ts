@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { z } from 'zod';
-import { type Agent, type AgentState, type Host, HostError } from './host.ts';
+import { type Agent, type AgentState, type Host, HostError, type SessionState } from './host.ts';
 
 const ORCA = process.platform === 'win32' ? 'orca.exe' : 'orca';
 const READY_WAIT_MS = 2_000;
@@ -43,6 +43,39 @@ const transcript = z.object({
   entries: z.array(z.object({ kind: z.string(), role: z.string().optional(), text: z.string().optional() })),
 });
 
+const overview = z.object({
+  worktrees: z.array(
+    z.object({
+      repo: z.string(),
+      path: z.string(),
+      branch: z.string().nullish(),
+      displayName: z.string(),
+      isArchived: z.boolean().nullish(),
+      agents: z.array(
+        z.object({
+          paneKey: z.string(),
+          address: z.string().nullish(),
+          state: z.enum(['working', 'blocked', 'waiting', 'done']),
+          conversationName: z.string().nullish(),
+          prompt: z.string().nullish(),
+          interrupted: z.boolean().nullish(),
+          hasLivePty: z.boolean().nullish(),
+          stateStartedAt: z.number(),
+          activity: z.object({ unread: z.boolean().nullish(), title: z.string().nullish() }).nullish(),
+        }),
+      ),
+    }),
+  ),
+});
+
+type Row = z.infer<typeof overview>['worktrees'][number]['agents'][number];
+function sessionState({ state, interrupted, activity }: Row): SessionState {
+  if (state === 'working') return 'working';
+  if (state !== 'done') return 'waiting';
+  if (interrupted) return 'stopped';
+  return activity?.unread ? 'finished' : 'idle';
+}
+
 const STATES = { working: 'working', blocked: 'waiting', waiting: 'waiting', done: 'idle' } as const;
 
 export function orcaHost(run: RunOrca = runOrca): Host {
@@ -67,6 +100,28 @@ export function orcaHost(run: RunOrca = runOrca): Host {
   return {
     async openTab(url) {
       await ask('tab create', [`--url=${url}`, '--focus'], anything);
+    },
+
+    async sessions() {
+      const { worktrees } = await ask('worktree ps', [], overview);
+      return worktrees.filter(({ isArchived }) => !isArchived).flatMap((place) =>
+        place.agents.map((row) => ({
+          id: row.paneKey,
+          terminal: (row.hasLivePty && row.address) || null,
+          project: place.repo,
+          folder: place.path,
+          workspace: place.displayName,
+          branch: place.branch?.replace('refs/heads/', '') ?? '',
+          title: row.conversationName || row.activity?.title || '',
+          asked: row.prompt ?? '',
+          state: sessionState(row),
+          since: row.stateStartedAt,
+        })),
+      );
+    },
+
+    async show(terminal) {
+      await ask('terminal switch', [`--terminal=${terminal}`], anything);
     },
 
     async startAgent({ role, folder, title, model }) {

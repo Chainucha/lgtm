@@ -12,6 +12,9 @@ let app: ReturnType<typeof createApp>;
 const approved: string[][] = [];
 const reviews = { approve: async (_id: number, parts: string[]) => void approved.push(parts), list: () => [] } as unknown as Reviews;
 
+const shown: string[] = [];
+const sessions = { list: async () => [], show: async (id: string) => void shown.push(id) };
+
 beforeAll(() => {
   const webDir = mkdtempSync(join(tmpdir(), 'lgtm-web-'));
   writeFileSync(join(webDir, 'index.html'), '<title>lgtm</title>');
@@ -19,7 +22,7 @@ beforeAll(() => {
   mkdirSync(join(proofDir, '3', '2'), { recursive: true });
   writeFileSync(join(proofDir, '3', '2', '1-tests.log'), '<b>log</b>');
   writeFileSync(join(proofDir, 'secret.log'), 'no');
-  app = createApp({ token, port: 4517, webDir, proofDir, service: () => ({ command: async () => 'ran', reviews }) });
+  app = createApp({ token, port: 4517, webDir, proofDir, service: () => ({ command: async () => 'ran', reviews, sessions }) });
 });
 
 const get = (path: string, headers: Record<string, string>) =>
@@ -94,4 +97,12 @@ test('logs open as plain text, and nothing else in the folder opens', async () =
   for (const path of ['/proof/secret.log', '/proof/3/2/..%2f..%2fsecret.log', '/proof/3/../secret.log', '/proof/3/2/1-tests.LOG']) {
     expect((await get(path, { host: page, cookie })).status).toBe(404);
   }
+});
+
+test('only the page can bring a terminal to the front', async () => {
+  const show = (headers: Record<string, string>) =>
+    app.request(`http://${headers.host}/api/sessions/show`, { method: 'POST', body: JSON.stringify({ id: 'p1' }), headers });
+  expect((await show({ host: cli, authorization: `Bearer ${token}` })).status).toBe(403);
+  expect((await show({ host: page, cookie: `lgtm=${token}`, origin: `http://${page}` })).status).toBe(204);
+  expect(shown).toEqual(['p1']);
 });

@@ -1,14 +1,18 @@
 import { type Alert, alertOf } from '../core/alert.ts';
 import { type FileChange, sameLines } from '../core/changes.ts';
 import { YOU } from '../core/loop.ts';
-import { type CheckResult, judge, type Judged } from '../core/proof.ts';
+import { type CheckResult, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { type Limits, waitsFor } from '../core/schedule.ts';
 import { NotAllowed, type Part, stepOf, type Task } from '../core/task.ts';
 import { portIsFree } from '../folders/place.ts';
+import { type Before, findBefore } from './before.ts';
 import type { Project } from '../store/files.ts';
 import type { Comment, HistoryRow, Store } from '../store/store.ts';
 
 export type TaskLine = { id: number; title: string; project: string; now: string; alert: Alert; open: boolean; changedAt: number };
+
+/** A thing lgtm looked at, with how it looked before when lgtm has a picture of that. */
+export type Shown = ShowsResult & { before: Before | null };
 
 export type Review = TaskLine & {
   steps: { name: string; who: string; state: 'past' | 'now' | 'next' }[];
@@ -19,7 +23,7 @@ export type Review = TaskLine & {
   /** The content of the folder that this page shows. An approval names it, so it can't cover something newer. */
   version: string;
   run: number | null;
-  decisions: Judged[];
+  decisions: (Omit<Judged, 'shows'> & { shows: Shown[] })[];
   checks: CheckResult[];
   parts: (Part & { approved: boolean })[];
   comments: Comment[];
@@ -118,6 +122,8 @@ export function createReviews({ store, limits, silentAfterMs, projectOf, version
       const { version, files } = await changesOf(task);
       const [overlaps, site] = await Promise.all([overlapsOf(task, files), siteOf(task)]);
       const evidence = store.evidence(id);
+      const earlier = evidence?.shows.some(({ pictures }) => pictures.length) ? store.evidenceIn(task.project) : [];
+      const isDone = (other: number) => store.task(other).state.kind === 'done';
       const history = store.history(id);
       const at = task.loop.steps.findIndex((step) => step.id === task.step);
       const yours = task.loop.steps.findIndex((step) => step.who === YOU);
@@ -132,7 +138,10 @@ export function createReviews({ store, limits, silentAfterMs, projectOf, version
         question: task.question ?? null,
         version,
         run: evidence?.run ?? null,
-        decisions: judge(task.decisions, evidence, version),
+        decisions: judge(task.decisions, evidence, version).map((judged) => ({
+          ...judged,
+          shows: judged.shows.map((shows) => ({ ...shows, before: findBefore(shows, { task: id, evidence: evidence! }, earlier, isDone) })),
+        })),
         checks: evidence?.checks ?? [],
         parts: task.parts.map((part) => ({ ...part, approved: approved.includes(part.id) })),
         comments: store.comments(id),

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { beforeEach, expect, test } from 'vitest';
 import type { Shows } from '../core/proof.ts';
 import { versionOf } from '../folders/snapshot.ts';
@@ -20,6 +20,7 @@ beforeEach(() => {
   git('config', 'user.name', 'Test');
   write('package.json', JSON.stringify({ type: 'module', scripts: { test: 'node --test' } }));
   mkdirSync(join(folder, 'test'));
+  mkdirSync(join(folder, 'design'));
   write('test/a.test.js', "import { test } from 'node:test';\ntest('says hello', () => console.log('key s3cret-value'));\ntest('counts', () => { throw new Error('off by one'); });");
   git('add', '.');
   git('commit', '-qm', 'start');
@@ -45,6 +46,16 @@ test('runs the tests of a real project and looks up the named ones', async () =>
   expect(log).toContain('off by one');
   expect(log + JSON.stringify(evidence)).not.toContain('s3cret-value');
 });
+
+test('takes a picture of each design in the task folder, and of nothing outside it', async () => {
+  write('design/a.html', '<h1>calm</h1>');
+  write('design/b.html', '<h1>loud</h1>');
+  writeFileSync(`${folder}-outside.html`, 'x');
+  const design = (name: string, what: string) => ({ decision: 'd1', kind: 'design' as const, name, what });
+  const { shows } = await run([design('A', 'design/a.html'), design('B', 'design/b.html'), design('C', `../${basename(folder)}-outside.html`), design('D', 'design/none.html')], []);
+  expect(shows.map(({ result, pictures }) => [result, pictures.length])).toEqual([['passed', 2], ['passed', 2], ['missing', 0], ['missing', 0]]);
+  expect(shows[1]!.pictures).toEqual(['design-2-phone.png', 'design-2-desktop.png']);
+}, 30_000);
 
 test('notices code that changes while the checks run', async () => {
   const evidence = await run([], [{ name: 'Writes', run: 'node -e "fs.writeFileSync(\'new.txt\',\'x\')"', minutes: 1 }]);

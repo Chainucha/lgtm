@@ -65,7 +65,7 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
     case 'parts-set':
       return { ...event, parts: event.parts.map((part) => ({ ...part, name: clean(part.name) })) };
     case 'shows-set':
-      return { ...event, shows: event.shows.map((shows) => ({ ...shows, what: clean(shows.what) })) };
+      return { ...event, shows: event.shows.map((shows) => ({ ...shows, what: clean(shows.what), ...(shows.name && { name: clean(shows.name) }) })) };
     case 'asked':
       return { ...event, question: clean(event.question) };
     case 'decided':
@@ -131,6 +131,9 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
 
   const projectEvidence = db.prepare(
     'SELECT e.body FROM evidence e JOIN tasks t ON t.id = e.task_id WHERE t.project = ? ORDER BY e.rowid DESC LIMIT 1',
+  );
+  const allProjectEvidence = db.prepare(
+    'SELECT e.task_id, e.body FROM evidence e JOIN tasks t ON t.id = e.task_id WHERE t.project = ? ORDER BY e.rowid DESC LIMIT ?',
   );
   const allTasks = db.prepare('SELECT body, changed_at FROM tasks WHERE open = 1 OR id IN (SELECT id FROM tasks ORDER BY changed_at DESC LIMIT ?) ORDER BY id DESC');
   const addComment = db.prepare('INSERT INTO comments (task_id, at, decision, text) VALUES (?, ?, ?, ?)');
@@ -209,6 +212,10 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
       const row = projectEvidence.get(project);
       return row ? (JSON.parse(row.body as string) as Evidence) : null;
     },
+
+    /** What was seen in this project lately, newest first. */
+    evidenceIn: (project: string, most = 50): { task: number; evidence: Evidence }[] =>
+      allProjectEvidence.all(project, most).map((row) => ({ task: row.task_id as number, evidence: JSON.parse(row.body as string) as Evidence })),
 
     /** Open tasks and the ones that ended lately. */
     recentTasks: (most = 20): { task: Task; changedAt: number }[] =>

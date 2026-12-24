@@ -15,6 +15,7 @@ import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
 import { createReviews } from './review.ts';
 import { createProjects } from './projects.ts';
+import { createSessions } from './sessions.ts';
 import { loadToken } from './token.ts';
 
 const ROUND_MS = 3_000;
@@ -78,6 +79,7 @@ function start(): Service {
       last = answer.catch(() => {});
       return answer;
     },
+    sessions: createSessions({ host, openTasks: store.openTasks }),
     reviews: createReviews({
       store,
       limits,

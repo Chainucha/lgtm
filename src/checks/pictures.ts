@@ -62,29 +62,29 @@ async function openBrowser() {
 
 export type Picture = { ok: boolean; note: string; files: string[] };
 
-/** One picture of each page at phone width and one at desktop width. */
-export async function takePictures(address: string, paths: string[], folder: string, signal: AbortSignal): Promise<Picture[]> {
+/** One picture of each address at phone width and one at desktop width. */
+export async function takePictures(addresses: string[], prefix: string, folder: string, signal: AbortSignal): Promise<Picture[]> {
   const browser = await openBrowser();
   const close = () => void browser.close();
   signal.addEventListener('abort', close, { once: true });
   try {
     const all: Picture[] = [];
-    for (const [i, path] of paths.entries()) {
+    for (const [i, address] of addresses.entries()) {
       const picture: Picture = { ok: true, note: '', files: [] };
       for (const { name, ...viewport } of SIZES) {
         const page = await browser.newPage({ viewport });
         const crashes: string[] = [];
         page.on('pageerror', (error) => crashes.push(error.message));
         try {
-          const response = await page.goto(new URL(path, address).href, { timeout: PAGE_LIMIT_MS, waitUntil: 'load' });
+          const response = await page.goto(address, { timeout: PAGE_LIMIT_MS, waitUntil: 'load' });
           await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {});
-          const file = `page-${i + 1}-${name}.png`;
+          const file = `${prefix}-${i + 1}-${name}.png`;
           await page.screenshot({ path: join(folder, file), fullPage: true });
           picture.files.push(file);
           const status = response?.status() ?? 0;
           if (status >= 400) Object.assign(picture, { ok: false, note: `The page answered with ${status}` });
           else if (crashes.length) Object.assign(picture, { ok: false, note: `Error on the page: ${crashes[0]}` });
-          else if (new URL(page.url()).pathname !== new URL(path, address).pathname) picture.note = `The site moved on to ${new URL(page.url()).pathname}`;
+          else if (new URL(page.url()).pathname !== new URL(address).pathname) picture.note = `The site moved on to ${new URL(page.url()).pathname}`;
         } catch (error) {
           signal.throwIfAborted();
           Object.assign(picture, { ok: false, note: (error as Error).message.split('\n')[0] });

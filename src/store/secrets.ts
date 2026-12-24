@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 
 const SHORTEST = 4;
-const PLAIN_WORDS = new Set(['true', 'false', 'null', 'none']);
+// Common settings that are no secret. Hiding them would only spoil the text, for example every "postgres" in a plan.
+const PLAIN_WORDS = new Set(['true', 'false', 'null', 'none', 'postgres', 'mysql', 'root', 'admin', 'localhost', 'development', 'production', 'test', 'console']);
 
 /** Values found in the files, longest first, so a value inside a longer one can't leave a piece behind. */
 export function readSecrets(files: string[]): string[] {

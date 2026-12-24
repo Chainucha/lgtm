@@ -27,7 +27,7 @@ type Options = {
 const USAGE = `lgtm start "title" [--decision "text"]... [--part "low|medium|high[, database] | name"]... [--quick] [--team name] [--project folder]
 lgtm decide <task> "what the user decided"
 lgtm ask <task> "question for the user"
-lgtm done <task> --run <number> --why "text" [--proof "text"]... [--shows "1 | test | title"]... [--shows "2 | page | /path"]... [--failed]
+lgtm done <task> --run <number> --why "text" [--proof "text"]... [--shows "1 | test | title"]... [--shows "2 | page | /path"]... [--shows "3 | design | name | /path or file"]... [--failed]
 lgtm history <task> [--all]
 lgtm retry <task> [--why "text"]
 lgtm abandon <task> --why "text"
@@ -142,7 +142,7 @@ export function createCommands({ home, store, limits, stopWork, versionOf, remov
       }
       const shows = (values.shows ?? []).map((line) => {
         const found = readShows(line, task.decisions);
-        if (!found) throw new NotAllowed(`Write --shows as "1 | test | title of the test" or "1 | page | /path", with a number from 1 to ${task.decisions.length}, not "${line}"`);
+        if (!found) throw new NotAllowed(`Write --shows as "1 | test | title of the test", "1 | page | /path" or "1 | design | name | /path or file", with a number from 1 to ${task.decisions.length}, not "${line}"`);
         return found;
       });
       if (task.state.kind === 'running' && task.state.run === run && isCheckedNext(task.loop, task.step)) {

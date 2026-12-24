@@ -42,6 +42,7 @@ Its site runs on http://${where.address}:${where.firstPort}. Start it with PORT=
 }
 
 const SHOWS_RULE = `lgtm runs the project's own checks after this step and looks for what you name. Use the number of the decision, and either the exact title of a test or the path of a page to take a picture of.
+When the user should choose between designs, name each version: "1 | design | A: calm header | /page?look=a". A version can also be an .html file or a picture in the task's folder, or a page on localhost. The user compares them side by side.
 A decision you name nothing for is shown to the user as your claim only. That is fine when it is true. Don't name a test that doesn't really test the decision.`;
 
 function forMain(task: Task, run: number): string {

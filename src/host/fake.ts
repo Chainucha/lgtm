@@ -13,6 +13,8 @@ export function fakeHost() {
 
   const host: Host = {
     async openTab() {},
+    sessions: async () => [],
+    async show() {},
     async startAgent({ role, folder }) {
       works();
       const terminal = `agent-${agents.size + 1}`;

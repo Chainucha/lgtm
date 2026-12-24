@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import type { CheckResult, Evidence, Shows, ShowsResult } from '../core/proof.ts';
 import { versionOf } from '../folders/snapshot.ts';
 import type { Check, Site } from '../store/files.ts';
@@ -56,20 +57,36 @@ function lookUp(shows: Shows, tests: TestResult[]): ShowsResult {
   return { ...shows, result: 'missing', note: found.length ? 'This test was skipped' : 'No test with this name ran', pictures: [] };
 }
 
-async function lookAtPages(pages: Shows[], { site, folder, proofFolder, clean, signal }: Work): Promise<ShowsResult[]> {
-  if (!pages.length) return [];
-  const all = (result: ShowsResult['result'], note: string) => pages.map((page) => ({ ...page, result, note, pictures: [] }));
-  if (!site) return all('missing', 'The project file has no site, so lgtm could not open the page');
-  const paths = [...new Set(pages.map(({ what }) => what))];
+/** The address of a file in the task's folder, or null when it is not there. A link out of the folder counts as not there. */
+function fileAddress(folder: string, file: string): string | null {
+  const path = join(folder, file);
+  if (!existsSync(path)) return null;
+  const real = realpathSync(path);
+  const inside = relative(realpathSync(folder), real);
+  return inside.startsWith('..') || /^[a-z]:/i.test(inside) ? null : pathToFileURL(real).href;
+}
+
+/** Takes the pictures of all pages, or of all designs. The site runs only when one of them needs it. */
+async function lookAt(items: Shows[], { site, folder, proofFolder, clean, signal }: Work): Promise<ShowsResult[]> {
+  if (!items.length) return [];
+  const addressOf = ({ what }: Shows) => (what.startsWith('/') ? site && new URL(what, site.address).href : what.startsWith('http') ? what : fileAddress(folder, what));
+  const addresses = [...new Set(items.flatMap((item) => addressOf(item) ?? []))];
+  const take = () => takePictures(addresses, items[0]!.kind, proofFolder, signal);
+  const needsSite = site && items.some(({ what }) => what.startsWith('/'));
   try {
-    const pictures = await withSite({ ...site, folder, signal }, () => takePictures(site.address, paths, proofFolder, signal));
-    return pages.map((page) => {
-      const { ok, note, files } = pictures[paths.indexOf(page.what)]!;
-      return { ...page, result: ok ? 'passed' : 'failed', note: clean(note), pictures: files };
+    const pictures = addresses.length ? await (needsSite ? withSite({ ...site, folder, signal }, take) : take()) : [];
+    return items.map((item) => {
+      const address = addressOf(item);
+      if (!address) {
+        const note = item.what.startsWith('/') ? 'The project file has no site, so lgtm could not open the page' : 'This file is not in the task’s folder';
+        return { ...item, result: 'missing', note, pictures: [] };
+      }
+      const { ok, note, files } = pictures[addresses.indexOf(address)]!;
+      return { ...item, result: ok ? 'passed' : 'failed', note: clean(note), pictures: files };
     });
   } catch (error) {
     signal.throwIfAborted();
-    return all('failed', clean((error as Error).message));
+    return items.map((item) => ({ ...item, result: 'failed', note: clean((error as Error).message), pictures: [] }));
   }
 }
 
@@ -84,7 +101,8 @@ export async function runChecks(work: Work): Promise<Evidence> {
     checks.push(one.result);
     tests.push(...one.tests);
   }
-  const pages = await lookAtPages(work.shows.filter(({ kind }) => kind === 'page'), work);
-  const shows = work.shows.map((item) => (item.kind === 'test' ? lookUp(item, tests) : pages.shift()!));
+  const pages = await lookAt(work.shows.filter(({ kind }) => kind === 'page'), work);
+  const designs = await lookAt(work.shows.filter(({ kind }) => kind === 'design'), work);
+  const shows = work.shows.map((item) => (item.kind === 'test' ? lookUp(item, tests) : (item.kind === 'page' ? pages : designs).shift()!));
   return { run: work.run, at: Date.now(), version, steady: version === (await versionOf(work.folder)), checks, shows };
 }

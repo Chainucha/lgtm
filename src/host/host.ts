@@ -7,8 +7,28 @@ export type AgentState = 'working' | 'waiting' | 'idle' | 'gone';
 /** `cut` means the host kept only the start of a long reply. */
 export type Answer = { text: string; cut: boolean };
 
+/** `finished` means there is something new you have not looked at. `stopped` means it was interrupted halfway. */
+export type SessionState = 'waiting' | 'working' | 'finished' | 'stopped' | 'idle';
+
+/** One chat with an agent, whoever started it. `terminal` is null when its terminal is closed. */
+export type Session = {
+  id: string;
+  terminal: string | null;
+  project: string;
+  folder: string;
+  workspace: string;
+  branch: string;
+  title: string;
+  asked: string;
+  state: SessionState;
+  since: number;
+};
+
 export type Host = {
   openTab(url: string): Promise<void>;
+  sessions(): Promise<Session[]>;
+  /** Brings a terminal to the front. */
+  show(terminal: string): Promise<void>;
   /** Opens the agent. It can take work once `isReady` says so. */
   startAgent(start: { role: string; folder: string; title: string; model?: string }): Promise<Agent>;
   /** `waiting` means Claude asks you something first, for example whether you trust the folder. */
