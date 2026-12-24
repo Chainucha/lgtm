@@ -37,7 +37,7 @@ function connect() {
   };
   const command = createCommands({
     home, store, limits, stopWork: driver.stop, versionOf: async () => version, removeCopy: async () => removeCopy(),
-    findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [] }, isNew: false }),
+    findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const }, isNew: false }),
     choosePlace: async () => place,
   });
   from = (terminal, ...args) => command({ args, cwd: 'C:/shop', terminal });

@@ -34,7 +34,8 @@ function start(): Service {
     host,
     limits,
     makePlace: async (task) => {
-      if (task.place.kind === 'copy') await makeCopy(projects.get(task.project).folder, task.place);
+      const { folder, env_files } = projects.get(task.project);
+      if (task.place.kind === 'copy') await makeCopy(folder, task.place, env_files);
     },
     versionOf,
     commitOf,

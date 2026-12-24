@@ -38,7 +38,7 @@ function place({ place: where }: Task): string {
   if (where.kind === 'normal') return `Folder: ${where.folder}`;
   return `Folder: ${where.folder}
 This task has its own copy of the project on branch ${where.branch}, so another task's work stays untouched.
-Its site runs on http://${where.address}:${where.firstPort}. Start it with PORT=${where.firstPort} (Vite needs --port ${where.firstPort} --strictPort). Ports ${where.firstPort} to ${where.firstPort + 9} belong to this task.`;
+Its site runs on http://${where.address}:${where.firstPort}. Start it with PORT=${where.firstPort} (Vite needs --port ${where.firstPort} --strictPort). Ports ${where.firstPort} to ${where.firstPort + 9} belong to this task. The .env files may be missing on purpose. Follow the project's own rules for servers and databases.`;
 }
 
 const SHOWS_RULE = `lgtm runs the project's own checks after this step and looks for what you name. Use the number of the decision, and either the exact title of a test or the path of a page to take a picture of.
@@ -47,7 +47,7 @@ A decision you name nothing for is shown to the user as your claim only. That is
 function forMain(task: Task, run: number): string {
   const move = task.place.kind === 'copy'
     ? `Work in the task's folder. If this session is not in it yet, call EnterWorktree with path ${task.place.folder} first.`
-    : `Work on a branch. If the project is on its main branch, create lgtm/task-${task.id} first.`;
+    : `Work on the branch lgtm/task-${task.id}. If it does not exist yet, create it from the branch the folder is on.`;
   const checked = isCheckedNext(task.loop, task.step);
   return `This step is yours. ${move} Commit the work on that branch, and only files that belong to this task. Don't merge or push.
 Finished: lgtm done ${task.id} --run ${run} --why "why it is right, in one sentence" --proof "what you saw"${checked ? ' --shows "1 | test | title of the test" --shows "2 | page | /path"' : ''}

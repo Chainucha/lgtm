@@ -49,14 +49,14 @@ export async function projectFolderOf(folder: string): Promise<string | null> {
 }
 
 /** Can be run again after a crash. It continues with whatever is missing. */
-export async function makeCopy(project: string, place: Copy): Promise<void> {
+export async function makeCopy(project: string, place: Copy, envFiles: 'leave' | 'copy'): Promise<void> {
   if (!(await isCopy(project, place.folder))) {
     const hasBranch = (await gitSays(project, 'rev-parse', '--verify', `refs/heads/${place.branch}`)) !== null;
     const from = hasBranch ? [place.folder, place.branch] : ['--no-track', '-b', place.branch, place.folder, await baseBranch(project)];
     await git(project, 'worktree', 'add', ...from);
   }
 
-  for (const file of findEnvFiles(project)) {
+  for (const file of envFiles === 'copy' ? findEnvFiles(project) : []) {
     const target = join(place.folder, relative(project, file));
     if (existsSync(target)) continue;
     mkdirSync(dirname(target), { recursive: true });

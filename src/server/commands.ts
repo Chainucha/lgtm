@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { brief, historyText } from '../core/brief.ts';
 import { isCheckedNext, MAIN, quick } from '../core/loop.ts';
@@ -5,6 +6,7 @@ import { judge, readShows } from '../core/proof.ts';
 import type { Place } from '../core/place.ts';
 import { type Limits, waitsFor } from '../core/schedule.ts';
 import { apply, isOpen, NotAllowed, type Part, type Risk, stepOf, type Task, type TaskEvent } from '../core/task.ts';
+import { findEnvFiles } from '../folders/env-files.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type Project, readTeam } from '../store/files.ts';
 import type { Store } from '../store/store.ts';
@@ -107,6 +109,8 @@ export function createCommands({ home, store, limits, stopWork, versionOf, remov
       return [
         `Task ${task.id} started in ${project.name}${isNew ? ', a new project for lgtm' : ''}: ${where(task)}.`,
         `Steps: ${task.loop.steps.map((step) => step.name).join(', ')}.`,
+        isNew ? `Checks: ${project.checks.map((check) => check.name).join(', ') || 'none found'}. They are in ${join(home, 'projects', `${projectId}.yaml`)}.` : '',
+        isNew && findEnvFiles(project.folder).length ? 'This project has .env files. lgtm does not copy them and does not start the site, because they may belong to the real site. The project file can change that.' : '',
         task.place.kind === 'copy' ? `Another task uses the normal folder, so this one gets its own copy: ${task.place.folder}` : '',
         'lgtm wakes this terminal when there is something to do here.',
       ].filter(Boolean).join('\n');

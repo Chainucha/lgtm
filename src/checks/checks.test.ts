@@ -69,6 +69,12 @@ test('stops a command that takes too long, with everything it started', async ()
   expect(seconds).toBeLessThan(10);
 });
 
+test('never suggests starting the site of a project with .env files', () => {
+  write('package.json', JSON.stringify({ scripts: { dev: 'next dev' }, dependencies: { next: '16' } }));
+  write('.env', 'DB_PASSWORD=real');
+  expect(suggestChecks(folder).site).toBeUndefined();
+});
+
 test.each([
   [{ scripts: { test: 'vitest', lint: 'eslint' }, devDependencies: { vitest: '5' } }, ['Lint', 'Tests'], undefined],
   [{ scripts: { dev: 'next dev' }, dependencies: { next: '16' } }, [], 'http://localhost:3000'],

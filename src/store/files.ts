@@ -30,6 +30,8 @@ const projectFile = z.strictObject({
   team: id,
   checks: z.array(checkFile).default([]),
   site: siteFile.optional(),
+  /** "leave" is the safe choice, because .env files often hold the keys of the real site. */
+  env_files: z.enum(['leave', 'copy']).default('leave'),
 });
 const settingsFile = z.strictObject({
   agents_at_once: z.int().min(1).default(2),
@@ -96,7 +98,7 @@ export function readProjects(home: string): Record<string, Project> {
 }
 
 /** Adds a project the first time a task starts in its folder. */
-export function addProject(home: string, folder: string, suggested: Pick<Project, 'checks' | 'site'>): { id: string; project: Project } {
+export function addProject(home: string, folder: string, suggested: Pick<Project, 'checks' | 'site' | 'env_files'>): { id: string; project: Project } {
   const known = readProjects(home);
   const base = basename(folder).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'project';
   let id = base;

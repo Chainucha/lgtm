@@ -25,7 +25,7 @@ beforeEach(() => {
   files = {};
   reviews = createReviews({
     store, limits, silentAfterMs: 60_000,
-    projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [] }),
+    projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' }),
     versionOf: async () => version,
     changesSince: async (folder) => ({ version, files: files[folder] ?? [] }),
   });

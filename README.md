@@ -44,6 +44,8 @@ site:
   address: http://localhost:3000
 ```
 
+`env_files: leave` is the default, so a copy gets no `.env` files. In a project that has them, lgtm also doesn't start the site, because they may belong to the real site. Add `site`, or set `env_files: copy`, only when they point to a test database.
+
 A decision counts as proven only when a test that lgtm ran shows it by name. For that, the test command must write a JUnit list to `{results}`. lgtm takes pictures of pages with your installed Chrome or Edge, and starts the site for that when it is not running.
 
 Your teams, projects and settings are YAML files in `.lgtm` in your user folder.

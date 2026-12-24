@@ -59,12 +59,19 @@ function newProject(): { project: string; copy: Copy } {
 }
 
 describe.concurrent('copies', () => {
+test('a copy gets no .env files unless the project file says so', async () => {
+  const { project, copy } = newProject();
+  await makeCopy(project, copy, 'leave');
+  expect(existsSync(join(copy.folder, '.env'))).toBe(false);
+  expect(existsSync(join(copy.folder, 'api/.env.local'))).toBe(false);
+});
+
 test('a copy starts from main, not from the branch of the first task, and has the .env files', async () => {
   const { project, copy } = newProject();
   git(project, 'switch', '-qc', 'first-task');
   writeFileSync(join(project, 'page.txt'), 'unreviewed');
   save(project, 'work of the first task');
-  await makeCopy(project, copy);
+  await makeCopy(project, copy, 'copy');
   expect(readFileSync(join(copy.folder, 'page.txt'), 'utf8')).toBe('main');
   expect(git(copy.folder, 'branch', '--show-current')).toBe('lgtm/task-2');
   expect(readFileSync(join(copy.folder, '.env'), 'utf8')).toBe('KEY=root');
@@ -73,10 +80,10 @@ test('a copy starts from main, not from the branch of the first task, and has th
 
 test('making a copy twice keeps the work in it', async () => {
   const { project, copy } = newProject();
-  await makeCopy(project, copy);
+  await makeCopy(project, copy, 'copy');
   writeFileSync(join(copy.folder, 'page.txt'), 'my work');
   writeFileSync(join(copy.folder, '.env'), 'KEY=mine');
-  await makeCopy(project, copy);
+  await makeCopy(project, copy, 'copy');
   expect(readFileSync(join(copy.folder, 'page.txt'), 'utf8')).toBe('my work');
   expect(readFileSync(join(copy.folder, '.env'), 'utf8')).toBe('KEY=mine');
 });
@@ -88,7 +95,7 @@ test.each([
   ['a staged file', 'staged.txt', (copy: Copy) => git(copy.folder, 'add', 'staged.txt')],
 ])('a copy with %s is never deleted', async (_name, file, then) => {
   const { project, copy } = newProject();
-  await makeCopy(project, copy);
+  await makeCopy(project, copy, 'copy');
   writeFileSync(join(copy.folder, file), 'KEY=work');
   then(copy);
   await expect(removeCopy(project, copy)).rejects.toThrow(file);
@@ -97,7 +104,7 @@ test.each([
 
 test('a clean copy is deleted, its commits stay on the branch', async () => {
   const { project, copy } = newProject();
-  await makeCopy(project, copy);
+  await makeCopy(project, copy, 'copy');
   writeFileSync(join(copy.folder, 'page.txt'), 'finished');
   save(copy.folder, 'finished');
   await removeCopy(project, copy);
