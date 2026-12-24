@@ -26,7 +26,7 @@ A message arrives in this terminal with a subject such as "lgtm task 3: Do". It 
 
 1. Run `lgtm history 3`. It shows the step, the decisions, the plan and what to hand over.
 2. Do that step only, in the folder it names. If it names a copy of the project and this session is elsewhere, call EnterWorktree with that path.
-3. End with the `lgtm done` line it shows. Say what is true. If a check failed or you skipped something, use `--failed` and say so. Your own words are not proof, so give what shows the result, such as a command and its output.
+3. End with the `lgtm done` line it shows. Say what is true. If a check failed or you skipped something, use `--failed` and say so. Your own words are not proof. For each decision, name the test or the page that shows it with `--shows`. lgtm runs the tests and opens the pages itself. If nothing shows a decision, leave it out and say so.
 4. End your turn. lgtm starts the next step.
 
 ## Rules
@@ -35,5 +35,5 @@ A message arrives in this terminal with a subject such as "lgtm task 3: Do". It 
 - When only the user can decide, run `lgtm ask 3 "question"`, ask it here as well, and save the answer with `lgtm decide 3 "answer"`.
 - Never approve the result for the user, and never start code review yourself.
 - Don't merge or push. The user does that.
-- Run `lgtm retry 3` or `lgtm abandon 3 --why "reason"` only when the user says so.
+- Run `lgtm retry 3`, `lgtm abandon 3 --why "reason"` or `lgtm remove 3` only when the user says so.
 - `lgtm ports` shows where each open task runs.

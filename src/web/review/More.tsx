@@ -36,6 +36,12 @@ export function More({ review, reload }: { review: Review; reload: () => Promise
             <li key={i} className="break-words">
               <time className="mr-2 tabular-nums">{new Date(line.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
               {line.what}{line.why && `. ${line.why}`}
+              {line.proof.length > 0 && (
+                <details className="ml-4">
+                  <summary className="cursor-pointer text-primary">What was handed over</summary>
+                  <pre className="py-2 font-sans break-words whitespace-pre-wrap">{line.proof.join('\n')}</pre>
+                </details>
+              )}
             </li>
           ))}
         </ol>

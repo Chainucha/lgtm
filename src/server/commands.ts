@@ -4,7 +4,7 @@ import { isCheckedNext, MAIN, quick } from '../core/loop.ts';
 import { judge, readShows } from '../core/proof.ts';
 import type { Place } from '../core/place.ts';
 import { type Limits, waitsFor } from '../core/schedule.ts';
-import { apply, NotAllowed, type Part, type Risk, stepOf, type Task, type TaskEvent } from '../core/task.ts';
+import { apply, isOpen, NotAllowed, type Part, type Risk, stepOf, type Task, type TaskEvent } from '../core/task.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type Project, readTeam } from '../store/files.ts';
 import type { Store } from '../store/store.ts';
@@ -17,6 +17,7 @@ type Options = {
   limits: Limits;
   stopWork: (task: Task) => Promise<void>;
   versionOf: (folder: string) => Promise<string>;
+  removeCopy: (task: Task) => Promise<void>;
   findProject: (cwd: string) => Promise<{ id: string; project: Project; isNew: boolean }>;
   choosePlace: (task: { id: number; project: string; projectFolder: string }) => Promise<Place>;
 };
@@ -28,6 +29,7 @@ lgtm done <task> --run <number> --why "text" [--proof "text"]... [--shows "1 | t
 lgtm history <task> [--all]
 lgtm retry <task> [--why "text"]
 lgtm abandon <task> --why "text"
+lgtm remove <task>
 lgtm ports`;
 
 const text = { type: 'string' } as const;
@@ -40,7 +42,7 @@ function readPart(input: string, index: number): Part {
   return { id: `p${index + 1}`, name: found[3]!.trim(), risk: found[1]!.toLowerCase() as Risk, changesDatabase: !!found[2] };
 }
 
-export function createCommands({ home, store, limits, stopWork, versionOf, findProject, choosePlace }: Options) {
+export function createCommands({ home, store, limits, stopWork, versionOf, removeCopy, findProject, choosePlace }: Options) {
   /** Give the terminal only for a command that does the task's work, because lgtm wakes that terminal from then on. */
   function taskFrom(input: string | undefined, terminal: string | null = null): Task {
     if (!input || !/^\d+$/.test(input)) throw new NotAllowed('Give the number of the task, for example: lgtm history 3');
@@ -173,6 +175,18 @@ export function createCommands({ home, store, limits, stopWork, versionOf, findP
       if (task.state.kind === 'abandoned') return `Nothing changed. Task ${task.id} is already abandoned.`;
       if (!values.why?.trim()) throw new NotAllowed('Say why, so the history keeps the reason: --why "text"');
       return change(task, { kind: 'abandoned', why: values.why }, 'Abandoned. Its branch and folder are kept.');
+    },
+
+    async remove(args) {
+      const task = taskFrom(args[0]);
+      if (isOpen(task)) throw new NotAllowed(`Task ${task.id} is still open: ${where(task)}`);
+      if (task.place.kind === 'normal') return `Task ${task.id} used your normal folder, so there is nothing to remove.`;
+      try {
+        await removeCopy(task);
+      } catch (error) {
+        throw new NotAllowed((error as Error).message);
+      }
+      return `The folder ${task.place.folder} is gone. Its branch ${task.place.branch} is kept.`;
     },
 
     async ports() {

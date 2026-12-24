@@ -65,7 +65,7 @@ export function Decide({ review, seen, reload }: Props) {
       {review.parts.length === 0 && <Button variant={ready} disabled={busy} onClick={() => approve([])}>Looks right{after}</Button>}
       {together.length > 0 && (
         <Button variant={ready} disabled={busy} onClick={() => approve(together.map((part) => part.id))} title={together.map((part) => part.name).join(', ')}>
-          Looks right: {together.length === 1 ? together[0]!.name : `${together.length} low and medium-risk parts`}{alone.length ? '' : after}
+          {alone.length ? `Looks right: ${together.length === 1 ? together[0]!.name : `${together.length} low and medium-risk parts`}` : `Looks right${after}`}
         </Button>
       )}
       {alone.map((part) => (

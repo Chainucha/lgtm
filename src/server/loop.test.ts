@@ -22,6 +22,7 @@ let place: Place;
 let makePlace: () => Promise<void>;
 let check: (task: Task, run: number, signal: AbortSignal) => Promise<Evidence>;
 let version: string;
+let removeCopy: () => void;
 let round: () => Promise<void>;
 let lgtm: (...args: string[]) => Promise<string>;
 let from: (terminal: string, ...args: string[]) => Promise<string>;
@@ -35,7 +36,7 @@ function connect() {
     if (store.openTasks().some(({ state }) => state.kind === 'running' && state.agent && !state.given)) await driver.round();
   };
   const command = createCommands({
-    home, store, limits, stopWork: driver.stop, versionOf: async () => version,
+    home, store, limits, stopWork: driver.stop, versionOf: async () => version, removeCopy: async () => removeCopy(),
     findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [] }, isNew: false }),
     choosePlace: async () => place,
   });
@@ -50,6 +51,7 @@ beforeEach(() => {
   place = { kind: 'normal', folder: 'C:/shop' };
   makePlace = async () => {};
   version = 'v1';
+  removeCopy = () => {};
   check = async (task, run) => seen(run, task.shows.map((shows) => ({ ...shows, result: 'passed', note: '', pictures: [] })));
   connect();
 });
@@ -164,6 +166,19 @@ async function untilCheck(...shows: string[]) {
   await round();
   await lgtm('done', '1', '--run', '2', '--why', 'it works', ...shows.flatMap((line) => ['--shows', line]));
 }
+
+test('only the folder of an ended task can be removed, and unsaved work keeps it', async () => {
+  place = { kind: 'copy', folder: 'C:/shop.worktrees/task-1', branch: 'lgtm/task-1', address: 'task-1.localhost', firstPort: 4600 };
+  await begin();
+  await expect(lgtm('remove', '1')).rejects.toThrow('still open');
+  await lgtm('abandon', '1', '--why', 'not needed');
+  removeCopy = () => {
+    throw new Error('It has unsaved work and was kept: a.ts');
+  };
+  await expect(lgtm('remove', '1')).rejects.toThrow('unsaved work');
+  removeCopy = () => {};
+  expect(await lgtm('remove', '1')).toContain('Its branch lgtm/task-1 is kept');
+});
 
 test('a change request reaches the terminal, also when it was closed at first', async () => {
   await untilCheck();

@@ -65,7 +65,7 @@ export function createReviews({ store, limits, silentAfterMs, projectOf, version
         return wait ? `${step.name} waits for ${wait}` : `${step.name} starts next`;
       }
       case 'done':
-        return 'Done';
+        return 'Done, ready for you to merge';
       case 'abandoned':
         return `Abandoned. ${state.why}`;
     }

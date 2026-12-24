@@ -21,10 +21,30 @@ lgtm opens in a tab in Orca. Run `npm start` again to open another tab. Press Ct
 1. Talk the work through with Claude in an Orca terminal, inside the project.
 2. Type `/lgtm`. Add `quick` for a small change without a plan.
 3. lgtm starts the agents and wakes the terminal when it is Claude's turn to code.
+4. lgtm runs your project's checks. Then the task waits for you on the lgtm page, with the proof for each decision.
+5. Comment and ask for changes, or say it looks right. Code review starts after your yes. You merge the branch yourself.
 
 A Claude window where you never type `/lgtm` works as before.
 
 The first task of a project uses your normal folder. While it is open, each further task gets its own copy beside the project, with its own address and ports. `lgtm ports` lists them. Claude may ask once whether you trust a new copy, and the task waits for your answer.
+
+`lgtm remove 3` deletes the copy of an ended task. It keeps the branch, and it keeps the folder when there is unsaved work.
+
+### Checks
+
+The first task of a project writes `.lgtm/projects/<name>.yaml` with the checks it finds in `package.json`. lgtm runs only what this file lists, so change it when a check is missing or too slow:
+
+```yaml
+checks:
+  - name: Tests
+    run: npm test -- --reporter=junit --outputFile.junit={results}
+    minutes: 10
+site:
+  run: npm run dev -- --port {port}
+  address: http://localhost:3000
+```
+
+A decision counts as proven only when a test that lgtm ran shows it by name. For that, the test command must write a JUnit list to `{results}`. lgtm takes pictures of pages with your installed Chrome or Edge, and starts the site for that when it is not running.
 
 Your teams, projects and settings are YAML files in `.lgtm` in your user folder.
 
