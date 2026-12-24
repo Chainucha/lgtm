@@ -22,9 +22,18 @@ lgtm opens in a tab in Orca. Run `npm start` again to open another tab. Press Ct
 2. Type `/lgtm`. Add `quick` for a small change without a plan.
 3. lgtm starts the agents and wakes the terminal when it is Claude's turn to code.
 4. lgtm runs your project's checks. Then the task waits for you on the lgtm page, with the proof for each decision.
-5. Comment and ask for changes, or say it looks right. Code review starts after your yes. You merge the branch yourself.
+5. Comment and ask for changes, or say it looks right. Code review starts after your yes.
+6. You merge the branch yourself. The task stays under "Needs you" until its work is in your main branch, or until you delete the branch.
 
 A Claude window where you never type `/lgtm` works as before.
+
+The first page lists your tasks and all your other Claude chats in Orca, with what waits for you on top. Click a chat to open its terminal. Chats in your home folder may be private, so lgtm never shows their words.
+
+### Compare designs
+
+Ask Claude for a few versions of a page and run it as a task. The review shows the versions side by side or on top of each other, at desktop and phone width. **Use B** writes your choice as a comment, and you can add what should still change. For a page that changed, you see how it looked before and after.
+
+Keys: ← and → for the other version, 1 to 9 to pick one, W for the width, Esc to close.
 
 The first task of a project uses your normal folder. While it is open, each further task gets its own copy beside the project, with its own address and ports. `lgtm ports` lists them. Claude may ask once whether you trust a new copy, and the task waits for your answer.
 

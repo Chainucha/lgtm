@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { serve } from '@hono/node-server';
 import { runChecks } from '../checks/checks.ts';
 import { HOME, PORT } from '../config.ts';
-import { makeCopy, removeCopy } from '../folders/copy.ts';
+import { makeCopy, mergeStateOf, removeCopy } from '../folders/copy.ts';
 import { choosePlace } from '../folders/place.ts';
 import { changesSince, commitOf, versionOf } from '../folders/snapshot.ts';
 import { orcaHost } from '../host/orca.ts';
@@ -89,6 +89,7 @@ function start(): Service {
       projectOf: projects.get,
       versionOf,
       changesSince,
+      mergeStateOf,
     }),
   };
 }

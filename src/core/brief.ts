@@ -1,3 +1,4 @@
+import { branchOf } from './place.ts';
 import { isCheckedNext, MAIN, YOU } from './loop.ts';
 import { type HistoryLine, stepOf, type Task } from './task.ts';
 
@@ -48,7 +49,7 @@ A decision you name nothing for is shown to the user as your claim only. That is
 function forMain(task: Task, run: number): string {
   const move = task.place.kind === 'copy'
     ? `Work in the task's folder. If this session is not in it yet, call EnterWorktree with path ${task.place.folder} first.`
-    : `Work on the branch lgtm/task-${task.id}. If it does not exist yet, create it from the branch the folder is on.`;
+    : `Work on the branch ${branchOf(task.id)}. If it does not exist yet, create it from the branch the folder is on.`;
   const checked = isCheckedNext(task.loop, task.step);
   return `This step is yours. ${move} Commit the work on that branch, and only files that belong to this task. Don't merge or push.
 Finished: lgtm done ${task.id} --run ${run} --why "why it is right, in one sentence" --proof "what you saw"${checked ? ' --shows "1 | test | title of the test" --shows "2 | page | /path"' : ''}

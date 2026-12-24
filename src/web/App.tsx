@@ -26,7 +26,7 @@ export function App() {
   }, [needs]);
 
   const offline = tasks.problem instanceof Offline;
-  const next = tasks.value?.filter((task) => task.id !== open && task.open && task.alert !== 'grey').sort((a, b) => Number(b.alert === 'red') - Number(a.alert === 'red') || a.changedAt - b.changedAt)[0];
+  const next = tasks.value?.filter((task) => task.id !== open && task.alert !== 'grey').sort((a, b) => Number(b.alert === 'red') - Number(a.alert === 'red') || a.changedAt - b.changedAt)[0];
   return (
     <OfflineContext value={offline}>
       <div className="flex min-h-screen flex-col">

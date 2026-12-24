@@ -1,5 +1,6 @@
 import { type Alert, alertOf } from '../core/alert.ts';
 import { type FileChange, sameLines } from '../core/changes.ts';
+import { branchOf } from '../core/place.ts';
 import { YOU } from '../core/loop.ts';
 import { type CheckResult, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { type Limits, waitsFor } from '../core/schedule.ts';
@@ -46,6 +47,8 @@ export type Review = TaskLine & {
   history: HistoryRow[];
 };
 
+type MergeState = { state: 'merged' | 'waiting'; into: string } | { state: 'no-branch' };
+
 type Options = {
   proofFolder: string;
   store: Store;
@@ -53,17 +56,32 @@ type Options = {
   silentAfterMs: number;
   projectOf: (id: string) => Project;
   versionOf: (folder: string) => Promise<string>;
+  /** Asked only for a task that is done. */
+  mergeStateOf: (project: string, branch: string) => Promise<MergeState>;
   changesSince: (folder: string, commit: string) => Promise<{ version: string; files: FileChange[] }>;
 };
 
+/** The page asks for the list every few seconds. Git doesn't have to answer each time. */
+const MERGE_KEPT_MS = 15_000;
 const LONGEST_PATCH = 100_000;
 const shorten = (file: FileChange): FileChange =>
   file.patch.length > LONGEST_PATCH ? { ...file, patch: `${file.patch.slice(0, LONGEST_PATCH)}\n… (cut, see the file in your editor)` } : file;
 
 export type Reviews = ReturnType<typeof createReviews>;
 
-export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, versionOf, changesSince }: Options) {
-  function now(task: Task): string {
+export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, versionOf, changesSince, mergeStateOf }: Options) {
+  const merges = new Map<number, { at: number; state: Promise<MergeState | null> }>();
+  /** Null when git can't tell, for example because the project folder is gone. */
+  function mergeOf(task: Task): Promise<MergeState | null> {
+    if (task.state.kind !== 'done') return Promise.resolve(null);
+    const known = merges.get(task.id);
+    if (known && Date.now() - known.at < MERGE_KEPT_MS) return known.state;
+    const state = (async () => mergeStateOf(projectOf(task.project).folder, branchOf(task.id)))().catch(() => null);
+    merges.set(task.id, { at: Date.now(), state });
+    return state;
+  }
+
+  function now(task: Task, merge: MergeState | null): string {
     const { state } = task;
     const step = stepOf(task);
     switch (state.kind) {
@@ -80,21 +98,25 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         return wait ? `${step.name} waits for ${wait}` : `${step.name} starts next`;
       }
       case 'done':
-        return 'Done, ready for you to merge';
+        if (merge?.state === 'waiting') return `Done. Merge ${branchOf(task.id)} into ${merge.into} when you want it`;
+        return merge?.state === 'merged' ? `Done and merged into ${merge.into}` : 'Done';
       case 'abandoned':
         return `Abandoned. ${state.why}`;
     }
   }
 
-  const lineOf = (task: Task, changedAt: number): TaskLine => ({
-    id: task.id,
-    title: task.title,
-    project: task.project,
-    now: task.question ? `Question for you in Orca: ${task.question}` : now(task),
-    alert: alertOf(task, silentAfterMs, Date.now()),
-    open: task.state.kind !== 'done' && task.state.kind !== 'abandoned',
-    changedAt,
-  });
+  async function lineOf(task: Task, changedAt: number): Promise<TaskLine> {
+    const merge = await mergeOf(task);
+    return {
+      id: task.id,
+      title: task.title,
+      project: task.project,
+      now: task.question ? `Question for you in Orca: ${task.question}` : now(task, merge),
+      alert: merge?.state === 'waiting' ? 'amber' : alertOf(task, silentAfterMs, Date.now()),
+      open: task.state.kind !== 'done' && task.state.kind !== 'abandoned',
+      changedAt,
+    };
+  }
 
   const changesOf = async (task: Task) =>
     task.base && task.placeReady ? changesSince(task.place.folder, task.base) : { version: '', files: [] };
@@ -142,7 +164,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
   };
 
   return {
-    list: (): TaskLine[] => store.recentTasks().map(({ task, changedAt }) => lineOf(task, changedAt)),
+    list: (): Promise<TaskLine[]> => Promise.all(store.recentTasks().map(({ task, changedAt }) => lineOf(task, changedAt))),
 
     async read(id: number): Promise<Review> {
       const task = store.task(id);
@@ -157,7 +179,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const said = history.findLast((line) => line.step === work?.id && line.went === 'well');
       const approved = task.state.kind === 'your-turn' ? task.state.approved : [];
       return {
-        ...lineOf(task, store.recentTasks().find((row) => row.task.id === id)?.changedAt ?? 0),
+        ...(await lineOf(task, store.recentTasks().find((row) => row.task.id === id)?.changedAt ?? 0)),
         steps: task.loop.steps.map(({ name, who }, i) => ({ name, who, state: task.state.kind === 'done' || i < at ? 'past' : i === at ? 'now' : 'next' })),
         yourTurn: task.state.kind === 'your-turn',
         canRetry: task.state.kind === 'needs-you',

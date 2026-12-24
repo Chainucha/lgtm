@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { makeCopy, removeCopy } from './copy.ts';
+import { makeCopy, mergeStateOf, removeCopy } from './copy.ts';
 import type { Place } from '../core/place.ts';
 import { choosePlace, portIsFree } from './place.ts';
 
@@ -100,6 +100,36 @@ test.each([
   then(copy);
   await expect(removeCopy(project, copy)).rejects.toThrow(file);
   expect(readFileSync(join(copy.folder, file), 'utf8')).toBe('KEY=work');
+});
+
+test('knows when a branch is merged, also when it was squashed and main went on', async () => {
+  const { project } = newProject();
+  const branch = 'lgtm/task-1';
+  const state = async () => (await mergeStateOf(project, branch)).state;
+  expect(await state()).toBe('no-branch');
+  git(project, 'switch', '-qc', branch);
+  writeFileSync(join(project, 'one.txt'), '1');
+  save(project, 'one');
+  writeFileSync(join(project, 'two.txt'), '2');
+  save(project, 'two');
+  expect(await state()).toBe('waiting');
+  git(project, 'switch', '-q', 'main');
+  git(project, 'merge', '-q', '--squash', branch);
+  save(project, 'squashed');
+  writeFileSync(join(project, 'three.txt'), '3');
+  save(project, 'more on main');
+  expect(await mergeStateOf(project, branch)).toEqual({ state: 'merged', into: 'main' });
+});
+
+test('a branch that conflicts with main is not merged', async () => {
+  const { project } = newProject();
+  git(project, 'switch', '-qc', 'lgtm/task-1');
+  writeFileSync(join(project, 'page.txt'), 'task');
+  save(project, 'task');
+  git(project, 'switch', '-q', 'main');
+  writeFileSync(join(project, 'page.txt'), 'other');
+  save(project, 'other');
+  expect(await mergeStateOf(project, 'lgtm/task-1')).toEqual({ state: 'waiting', into: 'main' });
 });
 
 test('a clean copy is deleted, its commits stay on the branch', async () => {

@@ -18,17 +18,20 @@ let store: Store;
 let reviews: Reviews;
 let proofFolder: string;
 let version: string;
+let merge: 'merged' | 'waiting';
 let files: Record<string, ReturnType<typeof patch>>;
 
 beforeEach(() => {
   store = openStore(join(mkdtempSync(join(tmpdir(), 'lgtm-review-')), 'lgtm.db'), { limits, secretsOf: () => ['s3cret'] });
   version = 'v1';
+  merge = 'waiting';
   files = {};
   proofFolder = mkdtempSync(join(tmpdir(), 'lgtm-proof-'));
   reviews = createReviews({
     proofFolder, store, limits, silentAfterMs: 60_000,
     projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' }),
     versionOf: async () => version,
+    mergeStateOf: async () => ({ state: merge, into: 'main' }),
     changesSince: async (folder) => ({ version, files: files[folder] ?? [] }),
   });
 });
@@ -93,6 +96,21 @@ test('comments wait until you send them, and go out once as one request', () => 
   expect(store.comments(id).every(({ sent }) => sent)).toBe(true);
   reviews.dropComment(id, store.comments(id)[0]!.id);
   expect(store.comments(id)).toHaveLength(2);
+});
+
+test('a done task asks for you until its branch is merged', async () => {
+  const finish = async () => {
+    const id = toYourTurn();
+    await reviews.approve(id, [], 'v1');
+    store.record(id, { kind: 'started' });
+    store.record(id, { kind: 'passed', run: 4, why: 'ok', proof: [] });
+    return id;
+  };
+  const one = await finish();
+  expect(await reviews.list()).toMatchObject([{ id: one, open: false, alert: 'amber', now: `Done. Merge lgtm/task-${one} into main when you want it` }]);
+  merge = 'merged';
+  const two = await finish();
+  expect((await reviews.list()).find(({ id }) => id === two)).toMatchObject({ alert: 'grey', now: 'Done and merged into main' });
 });
 
 test('warns when two tasks change the same lines of a file', async () => {

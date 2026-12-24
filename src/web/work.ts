@@ -17,8 +17,8 @@ export function groupWork(tasks: TaskLine[], sessions: SessionLine[], now: numbe
     const own = sessions.filter((session) => session.task === task.id);
     const session = own.find(({ state }) => state === 'waiting') ?? own.find(({ open }) => open) ?? null;
     const item: Item = { kind: 'task', key: `task ${task.id}`, project: task.project, at: task.changedAt, task, session };
-    if (!task.open) groups.older.push(item);
-    else if (task.alert !== 'grey' || session?.state === 'waiting') groups.needsYou.push(item);
+    if (task.alert !== 'grey' || (task.open && session?.state === 'waiting')) groups.needsYou.push(item);
+    else if (!task.open) groups.older.push(item);
     else groups.working.push(item);
   }
 

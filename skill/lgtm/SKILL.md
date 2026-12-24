@@ -13,7 +13,7 @@ What the user added: $ARGUMENTS
 
 ## Start
 
-1. Collect the decisions the user made in this chat. Use their words. Don't add decisions of your own. If something that matters is still open, ask before you start.
+1. Collect the decisions the user made in this chat. Use their words. Don't add decisions of your own. Start each one with a line of at most 70 characters that says it all, and put details on the next lines. The page shows that line as the title. If something that matters is still open, ask before you start.
 2. Run one command:
    `lgtm start "short title" --decision "first decision" --decision "second decision"`
    - Add `--quick` when the user says quick. Quick has no plan, so add the parts yourself: `--part "low | name"`, `--part "high, database | name"`. A part that changes the database is always high.
@@ -27,6 +27,7 @@ A message arrives in this terminal with a subject such as "lgtm task 3: Do". It 
 1. Run `lgtm history 3`. It shows the step, the decisions, the plan and what to hand over.
 2. Do that step only, in the folder it names. If it names a copy of the project and this session is elsewhere, call EnterWorktree with that path.
 3. End with the `lgtm done` line it shows. Say what is true. If a check failed or you skipped something, use `--failed` and say so. Your own words are not proof. For each decision, name the test or the page that shows it with `--shows`. lgtm runs the tests and opens the pages itself. If nothing shows a decision, leave it out and say so.
+   When the user has to choose between designs, hand over one per version: `--shows "1 | design | A: calm header | /path"`. Instead of a site path, it can be an HTML or picture file in the folder, or a localhost address.
 4. End your turn. lgtm starts the next step.
 
 ## Rules

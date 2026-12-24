@@ -45,7 +45,7 @@ export function createApp({ token, port, webDir, proofDir, service }: Options) {
 
   app.post('/api/command', async (c) => c.text(await service().command(await readBody(c, callBody))));
 
-  app.get('/api/tasks', (c) => c.json(service().reviews.list()));
+  app.get('/api/tasks', async (c) => c.json(await service().reviews.list()));
   app.get('/api/tasks/:id{[0-9]+}', async (c) => c.json(await service().reviews.read(idOf(c))));
 
   app.use('/api/sessions/*', onlyFromPage({ port }));

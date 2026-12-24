@@ -26,6 +26,10 @@ test('an ended task hides its chat, unless that chat does something', () => {
   expect(keys([ended], [chat('a', { task: 1, state: 'working' })])).toMatchObject({ older: ['task 1'], working: ['a'] });
 });
 
+test('a finished task needs you until its branch is merged', () => {
+  expect(keys([task(1, { open: false, alert: 'amber' }), task(2, { open: false })], [])).toMatchObject({ needsYou: ['task 1'], older: ['task 2'] });
+});
+
 test('red comes first, then what waits longest', () => {
   const tasks = [task(1, { alert: 'amber', changedAt: NOW - 50 }), task(2, { alert: 'red', changedAt: NOW - 10 })];
   expect(keys(tasks, [chat('a', { state: 'waiting', since: NOW - 90 })])).toMatchObject({ needsYou: ['task 2', 'a', 'task 1'] });

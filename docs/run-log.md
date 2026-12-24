@@ -12,7 +12,7 @@ Limits: no push. The user approves gamerank parts on the page, nobody else. Game
 - [x] 3. The page shows all current work in Orca
 - [x] 4. The review page compares designs: before and after, and versions side by side
 - [x] 5. `ux-ui-designer` reviews the pages, with github.com/21ar/open-ui as reference, and the fixes are in
-- [ ] 6. One more useful feature
+- [x] 6. One more useful feature: a finished task stays under "Needs you" until its branch is merged
 - [ ] 7. Keep using lgtm for real work on gamerank, and fix what gets in the way (the user, 02:50: "just keep working, you can also test the lgtm flow")
 - [ ] 8. README, skill, plan and wiki are up to date
 
@@ -26,9 +26,12 @@ Limits: no push. The user approves gamerank parts on the page, nobody else. Game
 | 02:52 | Gamerank task 1 checked by lgtm: 568 tests, types and lint pass, all five decisions proven | waits for the user's approval |
 | 03:05 | `ux-ui-designer` wrote docs/ui-spec.md | dropped my slider, one list for all work |
 | 03:40 | Home shows all Orca work, review compares designs, approve bar as rows | 224 tests, a walk through every screen in Chrome without errors |
+| 04:10 | A finished task stays on top until its branch is merged, also with a squashed merge | 228 tests, walk through in Chrome |
+| 04:15 | Found two gamerank repos: `ranking-site` (last work of the user October 12) and `C:\Users\ACER\project` (December 23) | item 7 waits until the user says which one |
 
 ## Found in lgtm
 
 - Fixed: the word "postgres" showed as "[hidden]", because gamerank's `.env` has it as a value.
 - Fixed: text you typed but did not save was lost when you went to another decision.
 - Fixed: a double click on the first approve button could also approve the high-risk part.
+- My mistake: the first demo server used the real Orca and opened two review agents there. Both are closed, and the demo no longer starts agents.

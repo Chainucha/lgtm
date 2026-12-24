@@ -73,6 +73,22 @@ export async function makeCopy(project: string, place: Copy, envFiles: 'leave' |
   writeFileSync(ready, '');
 }
 
+/**
+ * Whether the work of a branch is in the main branch, here or on the server. A squashed merge counts too,
+ * because merging the branch once more would change nothing.
+ */
+export async function mergeStateOf(project: string, branch: string): Promise<{ state: 'merged' | 'waiting'; into: string } | { state: 'no-branch' }> {
+  const tip = await gitSays(project, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`);
+  if (tip === null) return { state: 'no-branch' };
+  const base = await baseBranch(project);
+  const here = base.replace(/^origin\//, '');
+  for (const into of new Set([here, base])) {
+    const files = await gitSays(project, 'rev-parse', '--verify', '--quiet', `${into}^{tree}`);
+    if (files !== null && (await gitSays(project, 'merge-tree', '--write-tree', into, tip)) === files) return { state: 'merged', into: here };
+  }
+  return { state: 'waiting', into: here };
+}
+
 /** What would be lost if the copy were deleted. Commits are safe, because the branch stays. */
 export async function unsavedWork(project: string, place: Copy): Promise<string[]> {
   const changed = await git(place.folder, 'ls-files', '--modified', '--deleted', '--others', '--exclude-standard');
