@@ -33,15 +33,15 @@ A Claude window where you never type `/lgtm` works as before.
 
 On a phone that is all of Work, and the four pages are in a bar at the bottom. A wide window has three forms, and opens in the one you used last.
 
-**Board** shows your tasks and all your other Claude chats, in Orca and outside it, as cards, by project, by team or all together. What waits for you is on the left. Click a card to open it in place. Drag cards where you want them, add notes, and press Ctrl+Z to undo. **View** has the groups and the sizes, with their keys. A chat in your home folder, or in no project, may be private, so lgtm never shows its words. lgtm can't bring a chat outside Orca to the front, so it tells you in which folder to look.
+**Board** shows your tasks and all your other Claude chats, in Orca and outside it, as cards, by project, by team or all together. What waits for you is on the left, the most urgent one large, as on the phone. The target beside a name shows its card. Click a card to open it in place. Drag cards where you want them, add notes, and press Ctrl+Z to undo. **View** has the groups and the sizes, with their keys. A chat in your home folder, or in no project, may be private, so lgtm never shows its words. lgtm can't bring a chat outside Orca to the front, so it tells you in which folder to look.
 
 **List** is the page from the phone. **Show as list** under **View** switches to it and back.
 
-**Order** shows which task waits for which, and what to do first. You see it only while a task waits for another.
+**Order** shows which task waits for which, and at the right what to do first, or the task you chose. **Show as text** under **View** draws the same without a canvas. You see it only while a task waits for another.
 
-**Agents** shows who works right now: each chat, the helpers it started, and the helpers those started. Finished helpers are one line, which you can open. While your mouse or the keyboard is in the list, nothing in it moves. It catches up a few seconds after you leave. Of a chat outside your projects you only see how many helpers it has.
+**Agents** shows who works right now: each chat, the helpers it started, and the helpers those started. Those that wait for you come first, with what they ask. You answer in the terminal on your computer. Finished helpers are one line, which you can open. While your mouse or the keyboard is in the list, nothing in it moves. It catches up a few seconds after you leave. Of a chat outside your projects you only see how many helpers it has.
 
-**Teams** shows the steps of a team and who does each one. Change the order, the agents or what happens when a step fails, then save. Running tasks keep their old steps. Changes you didn't save stay in your browser.
+**Teams** shows the steps of a team and who does each one. Change the order, the agents or what happens when a step fails, then save. On a phone, tap a step to change, move or remove it, and tap the name of the team for another one. Running tasks keep their old steps. Changes you didn't save stay in your browser.
 
 **Lessons** shows what earlier tasks taught, with a link to the task that shows it. Reject one and no agent gets it again.
 
@@ -71,7 +71,7 @@ A task also says how long it took, how long it waited for you and how often it c
 
 ### Messages on your phone
 
-lgtm can tell your phone when a task begins to need you. It is off until you open **Messages on this device** at the end of the list and turn it on. On an iPhone, first add lgtm to your Home Screen and open it from there.
+lgtm can tell your phone when a task begins to need you. It is off until you tap the bell at the top right of Work on your phone and turn on **Tell me on this device**. A browser that can't have messages shows no bell. On an iPhone, first add lgtm to your Home Screen and open it from there.
 
 You get one message when a task is ready for you, has a question or stopped, and none when work goes well. It names only the number of the task. It travels through Apple, Google, Mozilla or Microsoft, whoever made your browser. The text is encrypted, so they see that a message was sent, and not what it says. A device that you turn off, or that takes its permission back, is forgotten.
 

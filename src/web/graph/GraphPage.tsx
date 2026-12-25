@@ -25,6 +25,8 @@ type Canvas = { zoomTo: (level: Level) => void; showAll: () => void };
 const KIND: Record<Kind, string> = { ready: 'ready', open: 'not ready yet', never: 'abandoned' };
 const VIEWPORT = 'lgtm.graph.viewport';
 const nodeTypes = { card: TaskView, lane: LaneView, lines: LinesView };
+/** A few tasks fill the page only so far, or they would shout. */
+const LARGEST = 1.25;
 const keyOf = (id: number) => `task ${id}`;
 const inAddress = () => Number(/^#\/graph\/(\d+)$/.exec(location.hash)?.[1] ?? 0) || null;
 
@@ -78,12 +80,12 @@ function Loaded({ tasks, sessions }: { tasks: TaskLine[]; sessions: SessionLine[
 
   const panel = (
     <aside aria-label="Order of work" className="w-80 shrink-0 overflow-y-auto bg-panel p-4">
-      {task && !text
+      {task
         ? <ChosenTask key={task.id} task={task} graph={graph} cards={cards} onChoose={choose} heading={heading} />
         : (
           <>
             {chosen !== null && !task && <p role="status" className="mb-4 text-soft">No task waits for <a href={`#/task/${chosen}`} className="text-primary underline underline-offset-4">task {chosen}</a>, and it waits for none.</p>}
-            <Overview graph={graph} cards={cards} onFind={find} />
+            <Overview graph={graph} cards={cards} now={Date.now()} onFind={find} />
           </>
         )}
     </aside>
@@ -99,11 +101,11 @@ function Loaded({ tasks, sessions }: { tasks: TaskLine[]; sessions: SessionLine[
         </ViewMenu>
       </HeaderTools>
       <div className="flex min-h-0 flex-1">
-        {panel}
         <main className="relative min-h-0 min-w-0 flex-1 overflow-y-auto">
-          {text && <TextForm graph={graph} layout={layout} cards={cards} chosen={chosen} onChoose={choose} />}
+          {text && <TextForm graph={graph} cards={cards} chosen={chosen} onChoose={choose} />}
           {!text && <Drawing canvas={canvas} graph={graph} layout={layout} cards={cards} chosen={task?.id ?? null} found={found} onChoose={choose} toPanel={() => heading.current?.focus()} />}
         </main>
+        {panel}
       </div>
     </ReactFlowProvider>
   );
@@ -157,9 +159,10 @@ function Drawing({ canvas, graph, layout, cards, chosen, found, onChoose, toPane
 
   const start = useRef(() => ({ x: 0, y: 0, zoom: 1 }));
   start.current = () => {
-    const fits = Math.min(1, room.width / layout.right);
+    const fits = Math.min(LARGEST, room.width / layout.right);
     const zoom = levelAt(fits) === 'far' ? Math.max(ZOOM.far, Math.min(fits, room.height / layout.bottom)) : fits;
-    return { x: EDGE + Math.max(0, (room.width - layout.right * zoom) / 2), y: EDGE, zoom };
+    const middle = (free: number, taken: number) => EDGE + Math.max(0, (free - taken * zoom) / 2);
+    return { x: middle(room.width, layout.right), y: middle(room.height, layout.bottom), zoom };
   };
   useEffect(() => {
     const timer = setTimeout(() => {

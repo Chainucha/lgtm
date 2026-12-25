@@ -3,7 +3,8 @@ import { type RefObject, useRef } from 'react';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover.tsx';
 import { IconButton } from '../shell/IconButton.tsx';
 import { StatusMark } from '../shell/StatusMark.tsx';
-import { StepTrack } from '../shell/StepTrack.tsx';
+import { Steps } from '../shell/StepRow.tsx';
+import { steppedOf } from '../shell/WorkPicture.tsx';
 import { Time, Told } from '../SessionRow.tsx';
 import { heardFrom } from '../words.ts';
 import { agentsOfCard } from '../agents/agents.ts';
@@ -13,6 +14,9 @@ import { Actions } from './Actions.tsx';
 import { type Card, isPrivate } from './cards.ts';
 
 type Props = { card: Card; now: number; anchor: RefObject<{ getBoundingClientRect: () => DOMRect }>; height: number; onClose: () => void; onClosed: () => void; onMove: () => void };
+
+/** The width of the window without its edges, in px. */
+const ROOM = 470;
 
 /** The card, opened in its place with everything lgtm knows about it. */
 export function Details({ card, now, anchor, height, onClose, onClosed, onMove }: Props) {
@@ -37,7 +41,7 @@ export function Details({ card, now, anchor, height, onClose, onClosed, onMove }
           (actions.current?.querySelector<HTMLElement>('a, button') ?? (event.currentTarget as HTMLElement)).focus({ preventScroll: true });
         }}
         onCloseAutoFocus={(event) => (event.preventDefault(), onClosed())}
-        className="details-in max-h-[min(32rem,var(--radix-popover-content-available-height))] w-lg max-w-[calc(100vw-2rem)] space-y-3 overflow-y-auto rounded-xl border-line bg-popover p-5 shadow-float data-[state=open]:animate-none"
+        className="details-in max-h-[min(40rem,var(--radix-popover-content-available-height))] w-lg max-w-[calc(100vw-2rem)] space-y-3 overflow-y-auto rounded-xl border-line bg-popover p-5 shadow-float data-[state=open]:animate-none"
       >
         <div className="flex items-center gap-2">
           <StatusMark mark={mark} alert={alert} text={status} />
@@ -51,7 +55,7 @@ export function Details({ card, now, anchor, height, onClose, onClosed, onMove }
         {task && (
           <>
             <p className="break-words text-soft">{card.about}</p>
-            <StepTrack steps={task.steps} named />
+            <Steps task={steppedOf(card)!} room={ROOM} />
             <p className="text-small text-soft">
               {[`${item.project}, task ${task.id}, ${task.team}`, task.open && task.heardAt ? heardFrom(task.heardAt, now) : ''].filter(Boolean).join(', ')}
             </p>

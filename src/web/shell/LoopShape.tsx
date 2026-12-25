@@ -48,7 +48,7 @@ export function LoopShape({ steps, label, step, gap = () => null, note, lit, cam
   const room = 'pr-28 lg:pr-44';
   return (
     <div className={`relative w-full max-w-[39rem] ${ends ? 'mx-auto' : ''}`}>
-      {ends && <Cap>You decide in Orca</Cap>}
+      {ends && <Cap>You decide in your terminal</Cap>}
       <ol {...(list && { ref: list })} aria-label={label} className={room}>
         {steps.map(({ id }, i) => (
           <li key={id} data-row={id} className={dragged === i ? 'relative z-10' : ''}>
@@ -72,7 +72,7 @@ export function LoopShape({ steps, label, step, gap = () => null, note, lit, cam
   );
 }
 
-const Cap = ({ children }: { children: string }) => <p className="flex h-9 w-fit items-center rounded-full border border-input bg-well px-4 text-small text-soft">{children}</p>;
+export const Cap = ({ children }: { children: string }) => <p className="flex h-9 w-fit items-center rounded-full border border-input bg-well px-4 text-small text-soft">{children}</p>;
 
 /** In a plan the arrow stands at the left, because the words of what is handed over need the room. */
 const Gap = ({ look, solid, children }: { look: keyof typeof SIZE; solid: boolean; children: ReactNode }) => {

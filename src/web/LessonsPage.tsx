@@ -5,6 +5,7 @@ import type { LessonsAnswer } from '../server/adviser.ts';
 import { messageOf, send, useRepeated } from './api.ts';
 import { WAITS } from './SessionRow.tsx';
 import { EmptyState, GhostCards } from './shell/EmptyState.tsx';
+import { Fold } from './shell/Fold.tsx';
 import { useToast } from './shell/Toasts.tsx';
 import { count } from './words.ts';
 
@@ -53,10 +54,9 @@ export function LessonsPage() {
         </section>
       ))}
       {rest.length > 0 && (
-        <details>
-          <summary className="cursor-pointer py-3 text-soft hover:text-text">{count(rest.length, 'lesson')} no longer used</summary>
-          <ul className="space-y-4">{rest.map((lesson) => <Row key={lesson.id} lesson={lesson} {...(lesson.state === 'rejected' && { button: 'Use again', onPress: () => void act(() => choose(lesson.id, 'in use')) })} />)}</ul>
-        </details>
+        <div className="border-y border-faint">
+          <Fold title={`${count(rest.length, 'lesson')} no longer used`} className="space-y-4">{rest.map((lesson) => <Row key={lesson.id} lesson={lesson} {...(lesson.state === 'rejected' && { button: 'Use again', onPress: () => void act(() => choose(lesson.id, 'in use')) })} />)}</Fold>
+        </div>
       )}
     </main>
   );
@@ -76,12 +76,12 @@ function Reading({ value: { now, waiting, untold, wiki, lessonsAfter, lessons },
         <p>{said}</p>
         {works && now.asksInTerminal && <p className="text-amber">It asks for a permission in the terminal first.</p>}
         {now.kind === 'failed' && <p className="text-amber">The last reading stopped. {now.why}.</p>}
-        {some && !works && <p className="text-small text-dim">{lessonsAfter ? `By itself after ${lessonsAfter}.` : 'Only when you press the button, because it uses your Claude tokens.'}</p>}
+        {some && !works && <p className="text-small text-soft">{lessonsAfter ? `By itself after ${lessonsAfter}.` : 'Only when you press the button, because it uses your Claude tokens.'}</p>}
       </div>
       {!works && (some || untold > 0) && <ActButton busy={busy} onClick={onRead}>{!some ? 'Update the wiki' : waiting.length === 1 ? 'Read it now' : 'Read them now'}</ActButton>}
       {!wiki && (
-        <details className="basis-full text-small text-dim">
-          <summary className="w-fit cursor-pointer rounded-sm hover:text-text focus-visible:outline-2 focus-visible:outline-ring">Keep lessons in a wiki too</summary>
+        <details className="basis-full text-small text-soft">
+          <summary className="w-fit content-center hover:text-text pointer-coarse:min-h-11">Keep lessons in a wiki too</summary>
           <p className="mt-1">Add "wiki: folder" to .lgtm/settings.yaml. Until then lessons stay in lgtm.</p>
         </details>
       )}
@@ -91,11 +91,11 @@ function Reading({ value: { now, waiting, untold, wiki, lessonsAfter, lessons },
 
 function Row({ lesson, button, onPress }: { lesson: Lesson; button?: string; onPress?: () => void }) {
   return (
-    <li className="flex flex-wrap items-start gap-x-4 gap-y-2 group rounded-lg bg-raised p-4">
+    <li className="flex flex-wrap items-start gap-x-4 gap-y-3 group rounded-lg bg-raised p-4">
       <div className="min-w-0 flex-1 basis-72">
-        <p className="break-words"><b>{lesson.kind === 'keep' ? 'Keep:' : 'Avoid:'}</b> {lesson.text}</p>
-        {lesson.cause && <p className="mt-1 break-words text-soft">{lesson.cause}</p>}
-        <p className="mt-1 text-small text-dim">From <a href={`#/task/${lesson.task}`} className="rounded-sm underline underline-offset-4 hover:text-text focus-visible:outline-2 focus-visible:outline-ring">task {lesson.task}</a>{lesson.shownBy && `, "${lesson.shownBy}"`}{lesson.state !== 'in use' && `. ${lesson.state === 'rejected' ? 'Rejected' : 'Out of date'}`}</p>
+        <p className="break-words"><b className="font-bold">{lesson.kind === 'keep' ? 'Keep:' : 'Avoid:'}</b> {lesson.text}</p>
+        {lesson.cause && <p className="mt-1 text-label break-words text-soft">{lesson.cause}</p>}
+        <p className="mt-1 text-small text-soft">From <a href={`#/task/${lesson.task}`} className="rounded-sm underline underline-offset-4 hover:text-text focus-visible:outline-2 focus-visible:outline-ring">task {lesson.task}</a>{lesson.shownBy && `, "${lesson.shownBy}"`}{lesson.state !== 'in use' && `. ${lesson.state === 'rejected' ? 'Rejected' : 'Out of date'}`}</p>
       </div>
       {button && <Button variant="outline" size="sm" aria-label={`${button}: ${lesson.text}`} onClick={onPress} className={button === 'Reject' ? WAITS : ''}>{button}</Button>}
     </li>

@@ -14,10 +14,10 @@ import { OneOf, ShowAsList, ViewMenu } from '../shell/ViewMenu.tsx';
 import { groupWork, keepOrder, START } from '../work.ts';
 import { useLevel } from './AtLevel.tsx';
 import { type CardNode, CardView } from './Card.tsx';
-import { type Card, cardsOf, keepLanes, type Lane, lanesOf, layOut, type Level, NOTE, rowFor, sizeOf, startZoom, ZOOM } from './cards.ts';
+import { type Card, cardsOf, keepLanes, type Lane, lanesOf, layOut, type Level, NOTE, type Shape, shapeFor, sizeOf, startZoom, ZOOM } from './cards.ts';
 import { Details } from './Details.tsx';
 import { type LaneNode, LaneView } from './Lane.tsx';
-import { NeedsPanel } from './NeedsPanel.tsx';
+import { Queue } from './Queue.tsx';
 import { EDGE, FLY_MS, glide, MAX_ZOOM, MIN_ZOOM, useCanvas } from './useCanvas.ts';
 import { type NoteActions, type NoteNode, NoteView } from './Note.tsx';
 import { type Moves, noteCard, type Spot, useBoard } from './useBoard.ts';
@@ -73,13 +73,13 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
   const cards = useMemo(() => cardsOf(groupWork(tasks, sessions, now)), [tasks, sessions, now]);
   const movedKeys = Object.keys(board.places).filter((id) => !isNote(id));
   const next = useMemo(() => lanesOf(cards, view, unfolded, new Set(movedKeys)), [cards, view, unfolded, movedKeys.join()]);
-  const shown = useRef<{ view: BoardView; lanes: Lane[]; needs: Card[]; row: number | null; room: typeof room }>({ view, lanes: next, needs: [], row: null, room });
+  const shown = useRef<{ view: BoardView; lanes: Lane[]; needs: Card[]; shape: Shape | null; room: typeof room }>({ view, lanes: next, needs: [], shape: null, room });
   const lanes = held && shown.current.view === view ? keepLanes(shown.current.lanes, next) : next;
-  const row = rowFor(lanes, room, shown.current.view === view && shown.current.room === room ? shown.current.row : null);
+  const shape = shapeFor(lanes, room, shown.current.view === view && shown.current.room === room ? shown.current.shape : null);
   useEffect(() => {
-    shown.current = { view, lanes, needs, row, room };
+    shown.current = { view, lanes, needs, shape, room };
   });
-  const layout = layOut(lanes, row);
+  const layout = layOut(lanes, shape);
   const onBoard = lanes.flatMap((lane) => lane.cards);
   const nextNeeds = cards.filter(({ group }) => group === 'needsYou');
   const needs = held ? keepOrder(shown.current.needs, nextNeeds) : nextNeeds;
@@ -292,7 +292,7 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
       <div className="relative flex min-h-0 flex-1" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}>
         {!needs.length && <p className="sr-only">Nothing needs you</p>}
         {panelShown && (
-          <NeedsPanel needs={needs} now={now} loud={!opened} onFind={find} onHide={showPanel(false)} />
+          <Queue needs={needs} tasks={tasks} now={now} loud={!opened} onFind={find} onHide={showPanel(false)} />
         )}
         <main className="flex min-w-0 flex-1 flex-col">
           <h1 className="sr-only">Board</h1>

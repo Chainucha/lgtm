@@ -1,7 +1,7 @@
 import type { TaskLine } from '../api.ts';
 import { type Graph, type Link, reach } from './links.ts';
 
-export const NODE = { width: 288, height: 128 };
+export const NODE = { width: 288, height: 104 };
 export const HEAD = 52;
 const PAD = 16;
 const GAP = 16;
@@ -14,7 +14,6 @@ const FIRST_TRACK = 24;
 const ENDS = 12;
 const NUDGE = 8;
 const RADIUS = 8;
-const MIN_COLUMNS = 3;
 
 type Spot = { x: number; y: number };
 export type GraphLane = Spot & { name: string; width: number; height: number; tasks: TaskLine[] };
@@ -51,7 +50,7 @@ export function layOutGraph({ tasks, links }: Graph): GraphLayout {
     return { link, way: [...way, to] };
   });
 
-  const columns = Math.max(MIN_COLUMNS, ...[...cells.values()].map((cell) => cell.column + 1));
+  const columns = Math.max(...[...cells.values()].map((cell) => cell.column + 1));
   const names = [...new Set(tasks.map(({ project }) => project))].sort((a, b) => a.localeCompare(b));
 
   // Gaps between columns: every task whose lines pass one gets its own track.

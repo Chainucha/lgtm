@@ -17,6 +17,12 @@ function join(blocks: StepBlock[], state: 'past' | 'next'): StepBlock[] {
   return count < 2 ? blocks : blocks.flatMap((one, i): StepBlock[] => (i === first ? [{ kind: 'many', count, state }] : isThat(one) ? [] : [one]));
 }
 
+/** Where the work is, with the step before it and the step after it. */
+export function around(steps: StepLine[]): StepLine[] {
+  const at = steps.findIndex(({ state }) => state === 'now');
+  return at < 0 ? steps.slice(-1) : steps.slice(Math.max(0, at - 1), at + 2);
+}
+
 /** All steps in one row. Where that is too wide, first the steps behind you stand together, then those to come. */
 export function fitSteps(steps: StepLine[], room: number, widths: Widths): StepBlock[] {
   const all = steps.map((step): StepBlock => ({ kind: 'one', step }));

@@ -533,7 +533,168 @@ async function reviewDesk(demo) {
   await slow.context().close();
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk };
+// Slice 10: the pages beside the review.
+const SPOT = { x: 1210, y: 730 };
+async function board(demo) {
+  const page = await openPage(demo, WIDE);
+  await page.answer('/api/board', () => ({ places: [{ view: 'project', card: 'task 8', ...SPOT }], notes: [] }));
+  await page.go('');
+  const queue = page.getByRole('complementary', { name: 'Needs you' });
+  check(/^\d+ needs? you$/.test(await queue.getByRole('heading').first().textContent()) && (await queue.locator(CARD).count()) === 1, 'The board has not the queue of Home beside it');
+  const boxes = await page.locator('.react-flow__node-lane').evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ left, right, top, bottom }) => ({ left, right, top, bottom })));
+  const filled = Math.max((Math.max(...boxes.map(({ right }) => right)) - Math.min(...boxes.map(({ left }) => left))) / (WIDE.width - 360), (Math.max(...boxes.map(({ bottom }) => bottom)) - Math.min(...boxes.map(({ top }) => top))) / (WIDE.height - 96));
+  check(filled > 0.95, `The first look at the board fills only ${Math.round(filled * 100)} % of its room`);
+  for (const [key, level] of [['1', 'far'], ['2', 'middle'], ['3', 'close']]) {
+    await page.keyboard.press(key);
+    await page.waitForTimeout(500);
+    const at = await page.locator('[data-id="task 8"]').evaluate((node) => ({ place: node.style.transform, size: `${node.offsetWidth}x${node.offsetHeight}` }));
+    check(at.place === `translate(${SPOT.x}px, ${SPOT.y}px)` && at.size === '320x156', `${level}: a card you placed is at ${JSON.stringify(at)}`);
+    const cut = await page.locator('.react-flow__node-card article').evaluateAll((all) => all.filter((card) => card.scrollHeight > card.clientHeight + 1 || [...card.querySelectorAll('button, p, img, [role=img]')].some((part) => part.getBoundingClientRect().bottom > card.getBoundingClientRect().bottom)).map((card) => card.textContent.slice(0, 40)));
+    check(!cut.length, `${level}: the words of a card are cut off: ${cut.join(' | ')}`);
+    const drawn = await page.locator('.react-flow__node-card article').evaluateAll((all) => all.filter((card) => /border-(red|amber)/.test(card.className) && !card.querySelector('[data-picture]')).length);
+    check(!drawn, `${level}: ${drawn} cards that need you have no picture`);
+  }
+  await page.keyboard.press('0');
+  const row = queue.getByRole('listitem').filter({ hasText: 'Bigger prices' });
+  await row.hover();
+  await row.getByRole('button', { name: /^Find / }).click();
+  await page.waitForTimeout(600);
+  check(await page.locator('[data-id="task 12"] article').evaluate((card) => card.className.includes('found')), 'Find does not show the card');
+  await page.context().close();
+}
+
+/** More tasks that wait for each other than the demo has. */
+const AFTER = { 8: [10], 9: [5], 10: [4, 5], 11: [6], 13: [6, 11] };
+async function order(demo) {
+  for (const more of [false, true]) {
+    const page = await openPage(demo, WIDE);
+    if (more) await page.answer('/api/tasks', (all) => all.map((task) => ({ ...task, after: AFTER[task.id] ?? [] })));
+    await page.go('#/graph');
+    const boxOf = (what) => page.locator(what).evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ left, right, top, bottom }) => ({ left, right, top, bottom })));
+    const [canvas] = await boxOf('.react-flow');
+    const nodes = await boxOf('.react-flow__node-card, .react-flow__node-lane');
+    check(nodes.every(({ left, right, top, bottom }) => left >= canvas.left && right <= canvas.right && top >= canvas.top && bottom <= canvas.bottom), 'Order does not fit its room');
+    const zoom = await page.locator('.react-flow__viewport').evaluate((view) => new DOMMatrix(getComputedStyle(view).transform).a);
+    check(zoom <= 1.25, `Order is ${zoom} times its size`);
+    await page.locator('[data-id="task 6"] button').click();
+    const panel = page.getByRole('complementary', { name: 'Order of work' });
+    await panel.getByRole('heading', { name: 'Import the scores from the old site' }).waitFor();
+    const { x, width } = await panel.boundingBox();
+    check(width === 320 && x + width === WIDE.width, `The chosen task is not at the right: ${x}, ${width}`);
+    await page.getByRole('button', { name: 'View' }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Show as text' }).click();
+    check((await page.locator('main [data-task]').count()) === (more ? 8 : 2), 'Order as text has not each task once');
+    await page.context().close();
+  }
+}
+
+async function agents(demo) {
+  const [phone, desk] = await Promise.all([openPage(demo, PHONE, { away: true }), openPage(demo, WIDE)]);
+  await Promise.all([phone, desk].map((page) => page.go('#/agents')));
+  check(await phone.getByRole('heading', { name: 'Agents', level: 1 }).isVisible(), 'Agents on a phone does not say where you are');
+  const small = await smallTargets(phone);
+  check(!small.length, `Agents on a phone has targets below ${FINGER} px: ${small.join(' | ')}`);
+  check(!(await phone.getByText(/Show terminal|Look for the window|Copy folder/).count()), 'Away from the computer Agents offers what works only at the computer');
+  check((await phone.getByText('Answer it in the terminal on your computer.').count()) === 2 && (await phone.getByText('Should I also delete the old table?').isVisible()), 'On a phone Agents does not say what a chat asks, and where you answer');
+  check((await desk.getByRole('button', { name: /^Show terminal of/ }).count()) >= 2, 'At the computer Agents has no Show terminal');
+  for (const page of [phone, desk]) {
+    const waits = await page.locator('main h2').evaluateAll((all) => all.map((title) => title.parentElement.textContent.includes('Waits in the terminal')));
+    check(waits.lastIndexOf(true) < waits.indexOf(false), 'Agents does not begin with the chats that wait for you');
+    check(!page.errors.length, `Agents errors: ${page.errors.join(' | ')}`);
+    await page.context().close();
+  }
+}
+
+async function teams(demo) {
+  const page = await openPage(demo, PHONE);
+  await page.go('#/teams');
+  const loop = page.getByRole('list', { name: 'Steps of Build' });
+  const names = () => loop.locator('[data-step] span.font-medium').allTextContents();
+  const saved = await names();
+  const steps = await loop.locator('[data-step]').evaluateAll((all) => all.map((step) => step.getBoundingClientRect()).map(({ width, height }) => `${width}x${height}`));
+  check(steps.every((size) => size === '358x56'), `The steps of a team on a phone are ${steps.join(', ')}`);
+  check(!(await page.getByRole('button', { name: /^Add a step/ }).count()), 'Teams on a phone has plus circles');
+  const fingers = async (where) => {
+    const small = await smallTargets(page);
+    check(!small.length, `Teams, ${where}, has targets below ${FINGER} px: ${small.join(' | ')}`);
+  };
+  await fingers('the loop');
+  check(await page.locator('[data-bar=tab]').isVisible(), 'Teams without a change has no tab bar');
+  await loop.locator('[data-step]').first().tap();
+  const sheet = page.getByRole('dialog');
+  await fingers('a step');
+  await sheet.getByRole('button', { name: 'Move down' }).tap();
+  await sheet.getByRole('button', { name: 'Add step after' }).tap();
+  await sheet.getByLabel('Step name').fill('Look at it');
+  await sheet.getByLabel('What it hands over').fill('A picture');
+  await sheet.getByRole('button', { name: 'Close' }).tap();
+  await fingers('a change');
+  const wanted = [saved[1], saved[0], 'Look at it', ...saved.slice(2)].join();
+  check((await names()).join() === wanted, `Without dragging the steps became ${(await names()).join()}`);
+  check(!(await page.locator('[data-bar=tab]').isVisible()) && (await page.getByRole('button', { name: 'Save team' }).isVisible()), 'After a change Teams has not Save in place of the tabs');
+  await page.go('#/teams');
+  check((await names()).join() === wanted, 'A change to a team that is not saved is lost when the page loads again');
+  await page.getByRole('heading', { name: 'Build' }).getByRole('button').tap();
+  await page.getByRole('menuitem', { name: /^Design/ }).tap();
+  await page.getByRole('list', { name: 'Steps of Design' }).waitFor();
+  check(!page.errors.length, `Teams errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+async function lessons(demo) {
+  const page = await openPage(demo, PHONE);
+  await page.answer('/api/lessons', (now) => ({ ...now, lessons: now.lessons.map((lesson, i) => (i ? lesson : { ...lesson, state: 'rejected' })) }));
+  await page.go('#/lessons');
+  await page.getByText('1 lesson no longer used').tap();
+  await page.getByRole('button', { name: /^Use again/ }).waitFor();
+  const small = await smallTargets(page);
+  check(!small.length && (await page.getByRole('button', { name: /^Reject/ }).count()) >= 1, `Lessons has targets below ${FINGER} px: ${small.join(' | ')}`);
+  await page.context().close();
+}
+
+const otherPages = async (demo) => void (await Promise.all([board, order, agents, teams, lessons].map((one) => one(demo))));
+
+// Slice 11: the bell.
+async function bell(demo) {
+  const open = async (browser) => {
+    const page = await openPage(demo, PHONE);
+    await page.addInitScript(browser);
+    await page.go('');
+    return page;
+  };
+  const [able, iPhone, without] = await Promise.all([
+    open(() => {
+      window.asked = 0;
+      Object.defineProperty(Notification, 'permission', { get: () => 'default' });
+      Notification.requestPermission = async () => (window.asked++, 'default');
+    }),
+    open(() => {
+      delete window.PushManager;
+      Object.defineProperty(navigator, 'userAgent', { get: () => 'iPhone' });
+    }),
+    open(() => delete window.PushManager),
+  ]);
+  const bellOf = (page) => page.getByRole('main').getByRole('button', { name: /^Tell me on this device/ });
+  check((await bellOf(able).getAttribute('aria-label')) === 'Tell me on this device, off', 'The bell does not start as off');
+  const size = await bellOf(able).boundingBox();
+  check(size.width >= FINGER && size.height >= FINGER, `The bell is ${size.width}x${size.height}`);
+  await bellOf(able).tap();
+  const sheet = able.getByRole('dialog', { name: 'Messages' });
+  const own = sheet.getByRole('switch', { name: 'Tell me on this device' });
+  check(!(await own.isChecked()) && (await able.evaluate(() => window.asked)) === 0, 'The browser asks for permission before you turn messages on');
+  await sheet.locator('label').tap();
+  await able.waitForFunction(() => window.asked === 1, null, { timeout: 2_000 });
+  check(!(await own.isChecked()), 'Messages look on although the browser did not allow them');
+  await bellOf(iPhone).tap();
+  check((await iPhone.getByText('First add lgtm to your Home Screen').isVisible()) && (await iPhone.getByRole('switch').isDisabled()), 'An iPhone does not say that lgtm must be on the Home Screen first');
+  check(!(await bellOf(without).count()), 'A browser that can not have messages has a bell');
+  for (const page of [able, iPhone, without]) {
+    check(!page.errors.length, `The bell errors: ${page.errors.join(' | ')}`);
+    await page.context().close();
+  }
+}
+
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell };
 
 const [slice, port = '4543'] = process.argv.slice(2);
 const demo = await openDemo(Number(port));

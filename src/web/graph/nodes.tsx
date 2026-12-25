@@ -5,7 +5,7 @@ import { AtLevel, useLevel } from '../board/AtLevel.tsx';
 import { frameOf, newsOf } from '../board/Card.tsx';
 import { type Card, shortOf, ZOOM } from '../board/cards.ts';
 import { StatusMark } from '../shell/StatusMark.tsx';
-import { StepTrack } from '../shell/StepTrack.tsx';
+import { WorkPicture } from '../shell/WorkPicture.tsx';
 import { type GraphLane, HEAD, type Line, NODE } from './layout.ts';
 
 export type TaskNode = Node<{ task: TaskLine; card: Card; name: string; look: 'normal' | 'chosen' | 'linked' | 'faded'; stop: boolean; onPick: (id: number, byKey: boolean) => void }, 'card'>;
@@ -34,8 +34,11 @@ export const TaskView = memo(function TaskView({ data: { task, card, name, look,
           <StatusMark mark={card.mark} alert={card.alert} text={far ? shortOf(card) : card.status} />
           {!far && <span className="shrink-0 text-[13px] leading-[18px] text-dim">task {task.id}</span>}
         </span>
-        <span className={`-mt-0.5 line-clamp-2 pt-1 break-words ${title}`}>{task.title}</span>
-        {!far && <span className="mt-auto block w-full"><StepTrack steps={task.steps} named={level === 'close'} /></span>}
+        <span className="mt-1 flex w-full items-start gap-3">
+          {!far && card.group === 'needsYou' && <WorkPicture card={card} size="small" />}
+          <span className={`-mt-1 line-clamp-2 min-w-0 pt-1 break-words ${title}`}>{task.title}</span>
+        </span>
+        {level === 'close' && <span className="mt-2 line-clamp-1 text-[15px] leading-[21px] break-words text-soft">{card.about}</span>}
       </button>
     </AtLevel>
   );

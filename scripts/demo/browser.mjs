@@ -11,15 +11,25 @@ export async function openDemo(port) {
   return { base: `http://lgtm.localhost:${port}`, token, browser, close: () => browser.close() };
 }
 
-/** A page of its own, signed in, that remembers every error it saw. */
-export async function openPage({ base, token, browser }, viewport) {
+/** The name under which a phone finds the computer. Nothing on the network answers to it, so the demo does. */
+const AWAY = 'https://my-computer.example';
+
+/** A page of its own, signed in, that remembers every error it saw. `away` opens it as from another device. */
+export async function openPage({ base: here, token, browser }, viewport, { away = false } = {}) {
+  const base = away ? AWAY : here;
   const phone = viewport.width < 640;
   const context = await browser.newContext({ viewport, deviceScaleFactor: phone ? 2 : 1, hasTouch: phone, isMobile: phone });
   const page = await context.newPage();
   const errors = [];
   page.on('console', (line) => line.type() === 'error' && errors.push(line.text()));
   page.on('pageerror', (error) => errors.push(String(error)));
-  await page.goto(`${base}/?token=${token}`);
+  if (away) {
+    await context.route(`${AWAY}/**`, async (route) => {
+      const { origin: _, ...headers } = route.request().headers();
+      const answer = await route.fetch({ url: route.request().url().replace(AWAY, `http://127.0.0.1:${new URL(here).port}`), headers: { ...headers, authorization: `Bearer ${token}` } });
+      await route.fulfill({ response: answer });
+    });
+  } else await page.goto(`${base}/?token=${token}`);
   /** Loads the page anew, so nothing of the last one is left. */
   const go = async (hash) => {
     await page.goto('about:blank');

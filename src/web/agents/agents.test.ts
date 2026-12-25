@@ -4,7 +4,7 @@ import { Offline, type SessionLine, type TaskLine } from '../api.ts';
 import { cardsOf } from '../board/cards.ts';
 import { groupWork } from '../work.ts';
 import type { Tree } from '../shell/blocks.ts';
-import { agentsOf, atWorkIn, drawingOf, firstRows, freshChats, goneFrom, hiddenWords, hold, modelName, moreAbout, nobodyWords, overWords, type Part, type Row, timeWords } from './agents.ts';
+import { agentsOf, atWorkIn, drawingOf, firstRows, freshChats, goneFrom, hiddenWords, hold, howManyWords, modelName, moreAbout, nobodyWords, overWords, type Part, type Row, timeWords } from './agents.ts';
 
 const MIN = 60_000;
 const NOW = 100 * 24 * 60 * MIN;
@@ -36,6 +36,11 @@ test('open are the chats that wait, work, or have a helper at work, and the rest
   ]);
   expect(live.map(({ key, status, alert }) => `${key}: ${status}, ${alert}`)).toEqual(['waits: Waits in the terminal, amber', 'long: Working, grey', 'works: Working, grey', 'goes on: Waits for 1 helper, grey']);
   expect(earlier.map(({ key, status }) => `${key}: ${status}`)).toEqual(['finished: Finished, not looked at yet', 'looked at: Looked at', 'silent: Looked at']);
+});
+
+test('the page says how many wait and work', () => {
+  const words = (...states: SessionLine['state'][]) => howManyWords(view(states.map((state, i) => chat(`${i}`, { state }))).live);
+  expect([words('working', 'waiting', 'working'), words('waiting', 'waiting'), words('working')]).toEqual(['1 waits for you, 2 at work', '2 wait for you', '1 at work']);
 });
 
 test('a finished helper is folded, unless one below it goes on', () => {

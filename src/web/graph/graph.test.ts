@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest';
 import type { TaskLine } from '../api.ts';
 import { layOutGraph, NODE } from './layout.ts';
-import { firstUp, graphOf, heldBy, reach, waitingOf } from './links.ts';
+import type { Tree } from '../shell/blocks.ts';
+import { firstUp, graphOf, heldBy, type InOrder, reach, treesOf, waitingOf } from './links.ts';
 
 const task = (id: number, after: number[] = [], more: Partial<TaskLine> = {}): TaskLine => ({
   id, title: `t${id}`, project: 'shop', team: 'Build', now: '', alert: 'grey', open: true, changedAt: id, state: 'ready', steps: [], heardAt: null, asks: false, proven: null, decisions: 0, after, picture: null, ...more,
@@ -104,6 +105,11 @@ test('a change of status changes no place', () => {
   const tasks = many(20, 18);
   const places = (all: TaskLine[]) => [...layOutGraph(graphOf(all)).cards];
   expect(places(tasks.map((one) => ({ ...one, state: 'running', alert: 'red' })))).toEqual(places(tasks));
+});
+
+test('as blocks, a task stands once, below the last one it waits for', () => {
+  const drawn = ({ item: { task: { id }, also }, children }: Tree<InOrder>): unknown => [id, ...(also.length ? [{ also }] : []), ...children.map(drawn)];
+  expect(treesOf(graphOf([task(1), task(2, [1]), task(3, [1, 2]), task(4), task(5, [4, 2])])).map(drawn)).toEqual([[1, [2, [3, { also: [1] }], [5, { also: [4] }]]], [4]]);
 });
 
 test('60 tasks with 90 links are placed at once', () => {
