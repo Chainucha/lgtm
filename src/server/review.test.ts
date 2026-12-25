@@ -6,6 +6,7 @@ import { readPatch, sameLines } from '../core/changes.ts';
 import { READY_MADE } from '../core/ready-made.ts';
 import type { Part } from '../core/task.ts';
 import { openStore, type Store } from '../store/store.ts';
+import { readPictures } from './pictures.ts';
 import { createReviews, type Reviews } from './review.ts';
 
 const limits = { agentsAtOnce: 2, openTasksPerProject: 3 };
@@ -221,4 +222,13 @@ test('the page says when a task is held, and names one it could wait for only wh
   expect(await reviews.read(1)).toMatchObject({ waits: true, pausedUntil: until });
   store.record(1, { kind: 'abandoned', why: 'x' });
   expect((await reviews.read(1)).couldWaitFor).toBeNull();
+});
+
+test('a sharp picture stands as large on the page as what it shows', () => {
+  const start = Buffer.alloc(24);
+  start.writeUInt32BE(780, 16);
+  start.writeUInt32BE(1688, 20);
+  mkdirSync(join(proofFolder, '90', '1'), { recursive: true });
+  writeFileSync(join(proofFolder, '90', '1', 'page-1-phone-2x.png'), start);
+  expect(readPictures(proofFolder, 90, 1, ['page-1-phone-2x.png'])).toMatchObject([{ size: 'phone', width: 390, height: 844 }]);
 });
