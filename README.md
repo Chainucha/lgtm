@@ -100,7 +100,7 @@ When task 3 is abandoned, task 5 never starts by itself. It moves to "Needs you"
 
 ### When a program fails
 
-When a terminal closes, or Orca or Git fails, nobody has judged the work. So the task stays at its step, waits half a minute and tries that step once more. The page says what it waits for. The second time the task stops, and **Try again** repeats only that step. It never costs you a second yes.
+When a terminal closes, or Orca or Git fails, nobody has judged the work. So the task stays at its step, waits half a minute and tries that step once more. The page says what it waits for. The second time the task stops, and **Try again** repeats only that step. It never costs you a second yes. When you write what should be different, the work goes back to Do instead, and you check it again.
 
 ### When your terminal stops
 
