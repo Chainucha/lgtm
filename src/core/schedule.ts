@@ -20,7 +20,7 @@ export function waitsForTasks(task: Task, all: Task[]): string | null {
   const never = neverReady(task, all);
   if (never.length) {
     const [were, them] = never.length === 1 ? ['was', 'it'] : ['were', 'them'];
-    return `${namesOf(never)}, which ${were} abandoned. Run lgtm unlink ${task.id} ${never.map((id) => `--after ${id}`).join(' ')} to go on without ${them}`;
+    return `${namesOf(never)}, which ${were} abandoned. Run lgtm unlink ${task.id} ${never.map((id) => `--after ${id}`).join(' ')} to go on without ${them}, or abandon this one too`;
   }
   const waiting = task.after.filter((id) => all.find((other) => other.id === id)?.state.kind !== 'done');
   return waiting.length ? namesOf(waiting) : null;

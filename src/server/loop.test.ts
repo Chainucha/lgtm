@@ -159,7 +159,7 @@ test('a task after an abandoned one says how to go on, and starts when the link 
   await lgtm('abandon', '1', '--why', 'not needed');
   await round();
   expect(orca.wakes).toEqual([]);
-  expect(await lgtm('history', '2')).toContain('Do waits for task 1, which was abandoned. Run lgtm unlink 2 --after 1 to go on without it');
+  expect(await lgtm('history', '2')).toContain('Do waits for task 1, which was abandoned. Run lgtm unlink 2 --after 1 to go on without it, or abandon this one too');
   expect(await lgtm('unlink', '2', '--after', '1')).toBe('Saved. Task 2: Do starts next.');
   await round();
   expect(orca.wakes.map(({ subject }) => subject)).toEqual(['lgtm task 2: Do']);
@@ -536,7 +536,7 @@ test.each([
   [['link', '1'], 'lgtm link 5 --after 3'],
   [['unlink', '1'], 'lgtm unlink 5 --after 3'],
   [['link', '1', '--after', '9'], 'no task 9'],
-  [['link', '1', '--after', '1'], "can't wait for itself"],
+  [['link', '1', '--after', '1'], "can't wait for itself. Nothing changed"],
   [['start', 'x', '--part', 'huge | y'], 'Write a part as'],
 ])('lgtm %j explains the mistake', async (args, message) => {
   await begin();

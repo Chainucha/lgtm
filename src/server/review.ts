@@ -265,6 +265,15 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       store.sendComments(id);
     },
 
+    /** The page ends a wait only when it would never end by itself. Every other order is decided in the terminal. */
+    stopWaiting(id: number, other: number): void {
+      if (!store.task(id).after.includes(other)) throw new NotAllowed(`Task ${id} doesn't wait for task ${other}`);
+      if (store.task(other).state.kind !== 'abandoned') {
+        throw new NotAllowed(`Task ${other} was not abandoned, so the page keeps this link. To remove it anyway, run lgtm unlink ${id} --after ${other}`);
+      }
+      store.record(id, { kind: 'unlinked', after: [other] });
+    },
+
     retry(id: number, why: string): void {
       store.record(id, { kind: 'retried', why });
     },

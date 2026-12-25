@@ -102,6 +102,10 @@ export function createApp({ token, port, webDir, proofDir, service }: Options) {
     service().reviews.askForChanges(idOf(c));
     return c.body(null, 204);
   });
+  app.delete('/api/tasks/:id{[0-9]+}/after/:other{[0-9]+}', (c) => {
+    service().reviews.stopWaiting(idOf(c), Number(c.req.param('other')));
+    return c.body(null, 204);
+  });
   app.post('/api/tasks/:id{[0-9]+}/retry', async (c) => {
     service().reviews.retry(idOf(c), (await readBody(c, retryBody)).why);
     return c.body(null, 204);

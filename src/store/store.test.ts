@@ -85,7 +85,7 @@ test('a task can come after others from the start, and only after tasks that exi
 test('a link that makes a circle or names no task is refused and leaves no trace', () => {
   for (const after of [[], [1], [2]]) store.create({ ...input, after });
   const link = (id: number, ...after: number[]) => store.record(id, { kind: 'linked', after });
-  expect(() => link(1, 3)).toThrow("Task 1 can't wait for task 3, because task 3 waits for task 2 and task 2 waits for task 1");
+  expect(() => link(1, 3)).toThrow("Task 3 already waits for task 1 (3 after 2, 2 after 1), so task 1 can't wait for task 3");
   expect(() => link(1, 1)).toThrow("Task 1 can't wait for itself");
   expect(() => link(3, 1, 9)).toThrow('There is no task 9');
   expect(store.task(1).after).toEqual([]);

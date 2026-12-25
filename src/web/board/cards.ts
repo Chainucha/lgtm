@@ -35,7 +35,7 @@ function read(item: Item, group: Group): Card {
   const proof = provenOf(task.proven, task.decisions);
   if (asks) return { ...base, alert: 'amber', status: 'Waits for you in Orca', title: task.title, about: task.now };
   const status = () => {
-    if (task.alert === 'red') return task.state === 'running' ? 'Gone silent' : 'Stopped';
+    if (task.alert === 'red') return task.state === 'needs-you' ? 'Stopped' : 'Gone silent';
     if (task.state === 'your-turn') return 'Ready for you';
     if (task.state === 'done') return task.alert === 'amber' ? 'Ready to merge' : 'Done';
     if (task.alert === 'amber') return 'Waits for you in Orca';

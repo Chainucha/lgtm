@@ -5,8 +5,8 @@ import { isOpen, type Task } from './task.ts';
 export type Alert = 'red' | 'amber' | 'grey';
 
 export function alertOf(task: Task, silentAfterMs: number, at: number, all: Task[]): Alert {
-  if (task.state.kind === 'needs-you' || neverReady(task, all).length) return 'red';
-  if (task.question !== undefined && isOpen(task)) return 'amber';
+  if (task.state.kind === 'needs-you') return 'red';
+  if (neverReady(task, all).length || (task.question !== undefined && isOpen(task))) return 'amber';
   switch (task.state.kind) {
     case 'your-turn':
       return 'amber';

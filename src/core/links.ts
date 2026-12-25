@@ -16,8 +16,9 @@ export function circleProblem(task: number, after: number[], afterOf: (id: numbe
     if (first === task) return `Task ${task} can't wait for itself`;
     const way = wayTo(task, first, afterOf);
     if (!way) continue;
-    const links = way.slice(1).map((next, i) => `task ${way[i]} waits for task ${next}`);
-    return `Task ${task} can't wait for task ${first}, because ${links.join(' and ')}`;
+    const links = way.slice(1).map((next, i) => `${way[i]} after ${next}`);
+    const through = links.length > 1 ? ` (${links.join(', ')})` : '';
+    return `Task ${first} already waits for task ${task}${through}, so task ${task} can't wait for task ${first}`;
   }
   return null;
 }

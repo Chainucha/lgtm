@@ -176,7 +176,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     }
     if (clean.kind === 'linked') {
       const circle = circleProblem(id, clean.after, (other) => task(other).after);
-      if (circle) throw new NotAllowed(circle);
+      if (circle) throw new NotAllowed(`${circle}. Nothing changed.`);
     }
     const after = apply(before, clean, at);
     if (after === before) return before;

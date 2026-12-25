@@ -22,8 +22,8 @@ test('a circle is refused with the tasks in it', () => {
   const links: Record<number, number[]> = { 1: [], 2: [1], 3: [9, 2], 4: [1], 9: [] };
   const problem = (task: number, ...after: number[]) => circleProblem(task, after, (id) => links[id]!);
   expect(problem(1, 1)).toBe("Task 1 can't wait for itself");
-  expect(problem(1, 2)).toBe("Task 1 can't wait for task 2, because task 2 waits for task 1");
-  expect(problem(1, 9, 3)).toBe("Task 1 can't wait for task 3, because task 3 waits for task 2 and task 2 waits for task 1");
+  expect(problem(1, 2)).toBe("Task 2 already waits for task 1, so task 1 can't wait for task 2");
+  expect(problem(1, 9, 3)).toBe("Task 3 already waits for task 1 (3 after 2, 2 after 1), so task 1 can't wait for task 3");
   expect(problem(4, 3)).toBeNull();
   expect(problem(3, 1, 4)).toBeNull();
 });
@@ -36,11 +36,11 @@ test('a task waits until every task before it is done, and names the ones that a
   expect(wait(task, done(1), done(2), done(3))).toBeNull();
 });
 
-test('a task after an abandoned one turns red and says how to go on', () => {
+test('a task after an abandoned one needs you and says how to go on', () => {
   const task = make(5, [2, 3]);
   const others = [make(2), abandoned(3)];
-  expect(wait(task, ...others)).toBe('task 3, which was abandoned. Run lgtm unlink 5 --after 3 to go on without it');
-  expect(alertOf(task, 1000, 0, [task, ...others])).toBe('red');
+  expect(wait(task, ...others)).toBe('task 3, which was abandoned. Run lgtm unlink 5 --after 3 to go on without it, or abandon this one too');
+  expect(alertOf(task, 1000, 0, [task, ...others])).toBe('amber');
   expect(alertOf(task, 1000, 0, [task, make(2), make(3)])).toBe('grey');
 
   const free = play(task, { kind: 'unlinked', after: [3] });

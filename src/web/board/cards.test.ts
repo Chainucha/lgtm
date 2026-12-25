@@ -25,11 +25,11 @@ test('one set of work in three groupings', () => {
 });
 
 test('every card says its status in words, and only what needs you has colour', () => {
-  const cards = cardsOf(groupWork([...mixed, task(5, { alert: 'red', state: 'needs-you' }), task(6, { alert: 'red' }), task(7, { open: false, state: 'done', alert: 'amber' }), task(8, { alert: 'red', state: 'ready' })], [chat('b', { state: 'waiting' })], NOW));
+  const cards = cardsOf(groupWork([...mixed, task(5, { alert: 'red', state: 'needs-you' }), task(6, { alert: 'red' }), task(7, { open: false, state: 'done', alert: 'amber' })], [chat('b', { state: 'waiting' })], NOW));
   const found = Object.fromEntries(cards.map(({ key, status, alert }) => [key, `${alert}: ${status}`]));
   expect(found).toEqual({
     'task 1': 'grey: Working', 'task 2': 'amber: Ready for you', 'task 3': 'grey: Working', 'task 4': 'grey: Waiting',
-    'task 5': 'red: Stopped', 'task 6': 'red: Gone silent', 'task 7': 'amber: Ready to merge', 'task 8': 'red: Stopped', b: 'amber: Waits for you',
+    'task 5': 'red: Stopped', 'task 6': 'red: Gone silent', 'task 7': 'amber: Ready to merge', b: 'amber: Waits for you',
   });
   expect(cards.find(({ key }) => key === 'task 2')!.about).toBe('1 of 2 decisions proven');
 });

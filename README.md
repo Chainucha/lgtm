@@ -45,7 +45,7 @@ The first task of a project uses your normal folder. While it is open, each furt
 
 Task 5 goes on by itself as soon as task 3 is done, which means every step passed and you approved it. lgtm doesn't wait for the merge, so task 5 mostly starts without the code of task 3.
 
-When task 3 is abandoned, task 5 turns red and tells you how to go on without it.
+When task 3 is abandoned, task 5 never starts by itself. It moves to "Needs you" and tells you how to go on without task 3.
 
 ### Checks
 
