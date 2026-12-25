@@ -4,6 +4,7 @@ import { type Limits, projectIsFull, waitsFor } from '../core/schedule.ts';
 import {
   apply, createTask, describe, type HistoryLine, isOpen, type NewTask, NotAllowed, type Task, type TaskEvent,
 } from '../core/task.ts';
+import type { HistoryRow, LineKind } from '../core/path.ts';
 import type { Evidence } from '../core/proof.ts';
 import { BOARD_SCHEMA, createBoardStore } from './board.ts';
 import { createLessonStore, LESSON_SCHEMA } from './lessons.ts';
@@ -46,6 +47,8 @@ const SCHEMA = [
    CREATE INDEX comments_by_task ON comments (task_id, id);`,
   BOARD_SCHEMA,
   LESSON_SCHEMA,
+  // What a line is about. Older lines keep null, see core/path.ts.
+  'ALTER TABLE history ADD COLUMN kind TEXT;',
 ];
 
 // An open task, or one that an open task comes after.
@@ -99,7 +102,6 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
 
 /** `decision` is null for a comment about the whole task. `sent` means it went out with a change request. */
 export type Comment = { id: number; at: number; decision: string | null; text: string; sent: boolean };
-export type HistoryRow = HistoryLine & { at: number };
 
 type Options = { limits: Limits; secretsOf: (project: string) => string[] };
 
@@ -136,10 +138,10 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
      ON CONFLICT (id) DO UPDATE SET open = excluded.open, body = excluded.body, changed_at = excluded.changed_at`,
   );
   const addHistory = db.prepare(
-    'INSERT INTO history (task_id, at, step, what, went, why, proof) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO history (task_id, at, step, kind, what, went, why, proof) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
   );
   const readHistory = db.prepare(
-    'SELECT at, step, what, went, why, proof FROM history WHERE task_id = ? ORDER BY id',
+    'SELECT at, step, kind, what, went, why, proof FROM history WHERE task_id = ? ORDER BY id',
   );
 
   const saveEvidence = db.prepare('INSERT OR REPLACE INTO evidence (task_id, run, body) VALUES (?, ?, ?)');
@@ -162,8 +164,8 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
   const save = (task: Task, at: number) => {
     saveTask.run(task.id, task.project, Number(isOpen(task)), JSON.stringify(task), at);
   };
-  const log = (id: number, at: number, line: HistoryLine) =>
-    addHistory.run(id, at, line.step, line.what, line.went, line.why, JSON.stringify(line.proof));
+  const log = (id: number, at: number, kind: LineKind, line: HistoryLine) =>
+    addHistory.run(id, at, line.step, kind, line.what, line.went, line.why, JSON.stringify(line.proof));
 
   const task = (id: number): Task => {
     const row = oneTask.get(id);
@@ -189,7 +191,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     if (after === before) return before;
     save(after, at);
     const line = describe(before, clean, after);
-    if (line) log(id, at, line);
+    if (line) log(id, at, clean.kind, line);
     return after;
   }
 
@@ -211,7 +213,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
         for (const id of after) task(id);
         const created = createTask(nextId.get()!.id as number, clean, at);
         save(created, at);
-        log(created.id, at, { step: created.step, what: `Task created: ${created.title}`, went: null, why: '', proof: [] });
+        log(created.id, at, 'created', { step: created.step, what: `Task created: ${created.title}`, went: null, why: '', proof: [] });
         return change(created, { kind: 'linked', after }, at);
       });
     },

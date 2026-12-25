@@ -8,7 +8,6 @@ const toneOf = (line: string) => {
 };
 
 export function Changes({ review }: { review: Review }) {
-  if (!review.files.length) return <p className="text-soft">No files changed.</p>;
   return (
     <div className="space-y-2">
       <p className="text-soft">{count(review.files.length, 'file')} changed since the task started</p>

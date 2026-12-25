@@ -29,6 +29,13 @@ export function historyText(history: HistoryLine[], most = LAST_LINES): string {
 
 const numbered = (items: string[]) => (items.length ? items.map((item, i) => `${i + 1}. ${item}`).join('\n') : '- none');
 
+/** One text for each decision, in the order of their numbers. */
+export const decisionsText = ({ decisions }: Pick<Task, 'decisions'>) =>
+  decisions.map(({ text, after }) => {
+    const parent = decisions.findIndex(({ id }) => id === after) + 1;
+    return parent ? text.replace(/$/m, ` (follows from ${parent})`) : text;
+  });
+
 const parts = (task: Task) =>
   task.parts.map((part) => `${part.name} (${part.risk} risk${part.changesDatabase ? ', changes the database' : ''})`);
 
@@ -68,7 +75,7 @@ function forMain(task: Task, run: number): string {
   return `This step is yours. ${move} Commit the work on that branch, and only files that belong to this task. Don't merge or push.
 Finished: lgtm done ${task.id} --run ${run} --why "why it is right, in one sentence" --proof "what you saw"${checked ? ' --shows "1 | test | title of the test" --shows "2 | page | /path"' : ''}
 Not possible: the same command with --failed, and the reason in --why
-You need the user: lgtm ask ${task.id} "question", ask it here too, then lgtm decide ${task.id} "the answer"${checked ? `\n\n${SHOWS_RULE}` : ''}`;
+You need the user: lgtm ask ${task.id} "question", ask it here too, then lgtm decide ${task.id} "the answer"${task.decisions.length ? ' (with --under 1 when it follows from decision 1)' : ''}${checked ? `\n\n${SHOWS_RULE}` : ''}`;
 }
 
 function forAgent(task: Task): string {
@@ -94,7 +101,7 @@ Step: ${step.name}. Hand over: ${step.hands_over}
 ${step.extra ? `Also: ${step.extra}\n` : ''}${place(task)}
 
 Decided by the user:
-${numbered(task.decisions.map((decision) => decision.text))}
+${numbered(decisionsText(task))}
 
 Parts:
 ${list(parts(task))}

@@ -1,11 +1,11 @@
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { brief, historyText, type Known, knownText } from '../core/brief.ts';
+import { brief, decisionsText, historyText, type Known, knownText } from '../core/brief.ts';
 import { isCheckedNext, MAIN, quick } from '../core/loop.ts';
 import { judge, readShows } from '../core/proof.ts';
 import type { Place } from '../core/place.ts';
 import { isWaiting, type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
-import { apply, isOpen, NotAllowed, type Part, type Risk, stepOf, type Task, type TaskEvent } from '../core/task.ts';
+import { apply, type Decision, isOpen, NotAllowed, parentProblem, type Part, type Risk, stepOf, type Task, type TaskEvent } from '../core/task.ts';
 import { findEnvFiles } from '../folders/env-files.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type Project, readTeam } from '../store/files.ts';
@@ -28,10 +28,10 @@ type Options = {
   choosePlace: (task: { id: number; project: string; projectFolder: string }) => Promise<Place>;
 };
 
-const USAGE = `lgtm start "title" [--decision "text"]... [--part "low|medium|high[, database] | name"]... [--after <task>]... [--quick] [--team name] [--project folder]
+const USAGE = `lgtm start "title" [--decision "text"]... [--decision "under 1 | text"]... [--part "low|medium|high[, database] | name"]... [--after <task>]... [--quick] [--team name] [--project folder]
 lgtm link <task> --after <task>...
 lgtm unlink <task> --after <task>...
-lgtm decide <task> "what the user decided"
+lgtm decide <task> "what the user decided" [--under <number of an earlier decision>]
 lgtm ask <task> "question for the user"
 lgtm done <task> --run <number> --why "text" [--proof "text"]... [--shows "1 | test | title"]... [--shows "2 | page | /path"]... [--shows "3 | design | name | /path or file"]... [--failed]
 lgtm history <task> [--all] [--line <number>]
@@ -50,6 +50,29 @@ function readPart(input: string, index: number): Part {
   const found = /^\s*(low|medium|high)\s*(,\s*database)?\s*\|\s*(.+)$/i.exec(input);
   if (!found) throw new NotAllowed(`Write a part as "low | name" or "high, database | name", not "${input}"`);
   return { id: `p${index + 1}`, name: found[3]!.trim(), risk: found[1]!.toLowerCase() as Risk, changesDatabase: !!found[2] };
+}
+
+/** "under 1 | text" follows from the first --decision of the same command. */
+function readDecision(input: string, index: number): Decision {
+  const id = `d${index + 1}`;
+  const found = /^\s*under\s+(\S+)\s*\|\s*([\s\S]*)$/i.exec(input);
+  if (!found) return { id, text: input };
+  const under = Number(found[1]);
+  const text = found[2]!.trim();
+  if (!Number.isInteger(under) || !text) throw new NotAllowed(`Write a decision as "text" or "under 1 | text", not "${input}"`);
+  const problem = parentProblem(index + 1, under);
+  if (problem) throw new NotAllowed(`${problem}: "${input}"`);
+  return { id, text, after: `d${under}` };
+}
+
+/** Takes `--under 2` out of the words. Everything else belongs to the decision, also words that look like an option. */
+function readUnder(args: string[]): { words: string[]; under?: number } {
+  const at = args.findIndex((arg) => /^--under(=|$)/.test(arg));
+  if (at < 0) return { words: args };
+  const joined = args[at] !== '--under';
+  const number = joined ? args[at]!.slice('--under='.length) : args[at + 1];
+  if (!number || !/^\d+$/.test(number)) throw new NotAllowed('Give the number of an earlier decision: lgtm decide 3 "text" --under 2');
+  return { words: args.toSpliced(at, joined ? 1 : 2), under: Number(number) };
 }
 
 function readId(input: string | undefined, example: string): number {
@@ -130,13 +153,14 @@ export function createCommands({ home, store, limits, stopWork, versionOf, remov
       if (known) return `Nothing changed. Task ${known.id} has this title already: ${where(known)}.`;
 
       const after = readAfter(values.after);
+      const decisions = (values.decision ?? []).map(readDecision);
       const team = readTeam(home, values.team ? teamId(values.team) : project.team);
       const id = store.nextId();
       const task = store.create({
         project: projectId,
         team: team.name,
         title,
-        decisions: (values.decision ?? []).map((decision, i) => ({ id: `d${i + 1}`, text: decision })),
+        decisions,
         parts: (values.part ?? []).map(readPart),
         after,
         loop: values.quick ? quick(team) : { adviser: team.adviser, steps: team.steps },
@@ -158,10 +182,10 @@ export function createCommands({ home, store, limits, stopWork, versionOf, remov
     unlink: (args) => changeLinks('unlinked', args, 'lgtm unlink 5 --after 3'),
 
     decide(args, { terminal }) {
-      const [id, ...words] = args;
+      const { words: [id, ...words], under } = readUnder(args);
       const decision = words.join(' ').trim();
       if (!decision) throw new NotAllowed('Say what was decided: lgtm decide 3 "text"');
-      return change(taskFrom(id, terminal), { kind: 'decided', text: decision }, 'Saved.');
+      return change(taskFrom(id, terminal), { kind: 'decided', text: decision, ...(under !== undefined && { under }) }, 'Saved.');
     },
 
     ask(args, { terminal }) {
@@ -204,13 +228,14 @@ export function createCommands({ home, store, limits, stopWork, versionOf, remov
       if (values.all) return `Task ${task.id}: ${task.title}\n${historyText(history, Infinity)}`;
       if (task.state.kind === 'running' && stepOf(task).who === MAIN) return brief(task, history, knownFor(task));
       const evidence = store.evidence(task.id);
+      const decided = decisionsText(task);
       const judged = evidence ? judge(task.decisions, evidence, await versionOf(task.place.folder)) : [];
-      const proof = judged.map(({ decision, verdict, outOfDate, shows }, i) => {
+      const proof = judged.map(({ verdict, outOfDate, shows }, i) => {
         const by = shows.map(({ what, note }) => (note ? `${what}: ${note}` : what)).join('; ');
-        return `${i + 1}. ${decision.text}: ${verdict}${outOfDate ? ', out of date' : ''}${by ? ` (${by})` : ''}`;
+        return `${i + 1}. ${decided[i]}: ${verdict}${outOfDate ? ', out of date' : ''}${by ? ` (${by})` : ''}`;
       });
       const advice = task.advice?.kind === 'given' ? [`The adviser says:\n${task.advice.text}`] : [];
-      return [`Task ${task.id}: ${task.title}`, `Now: ${where(task)}`, ...proof, historyText(history), ...advice].join('\n');
+      return [`Task ${task.id}: ${task.title}`, `Now: ${where(task)}`, ...(evidence ? proof : decided.map((text, i) => `${i + 1}. ${text}`)), historyText(history), ...advice].join('\n');
     },
 
     retry(args, { terminal }) {

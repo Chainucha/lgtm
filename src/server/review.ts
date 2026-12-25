@@ -1,10 +1,12 @@
 import { type Alert, alertOf } from '../core/alert.ts';
 import { type FileChange, sameLines } from '../core/changes.ts';
 import { branchOf } from '../core/place.ts';
-import { YOU } from '../core/loop.ts';
+import { circleProblem } from '../core/links.ts';
+import { type Step, YOU } from '../core/loop.ts';
+import { type PathLine, pathOf } from '../core/path.ts';
 import { type CheckResult, judge, type Judged, type ShowsResult } from '../core/proof.ts';
-import { type Limits, neverReady, waitsFor, waitsForTasks } from '../core/schedule.ts';
-import { NotAllowed, type Part, stepOf, type Task } from '../core/task.ts';
+import { isWaiting, type Limits, neverReady, waitsFor, waitsForTasks } from '../core/schedule.ts';
+import { isOpen, NotAllowed, type Part, stepOf, type Task } from '../core/task.ts';
 import { TERMINAL_CLOSED } from '../host/host.ts';
 import { portIsFree } from '../folders/place.ts';
 import { join } from 'node:path';
@@ -12,7 +14,7 @@ import { type AdviceView, viewAdvice } from './adviser.ts';
 import { findBefore, type Seen } from './before.ts';
 import { type Picture, readPictures, sameFiles } from './pictures.ts';
 import type { Project } from '../store/files.ts';
-import type { Comment, HistoryRow, Store } from '../store/store.ts';
+import type { Comment, Store } from '../store/store.ts';
 
 export type StepLine = { name: string; who: string; state: 'past' | 'now' | 'next' };
 export type TaskLine = {
@@ -64,7 +66,16 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   /** What the worker says about the work. It is never proof. */
   summary: { who: string; why: string; proof: string[] } | null;
   advice: AdviceView | null;
-  history: HistoryRow[];
+  /** The steps with who does them, how many tries they have and where they go back to. */
+  loop: Step[];
+  /** What really happened, oldest first. The last line is where the task is now. */
+  path: PathLine[];
+  /** When the usage limit ends, while the task waits for that. */
+  pausedUntil: number | null;
+  /** The next step can't start yet, for example because of another task. */
+  waits: boolean;
+  /** An open task that this one could wait for, as an example in the command. */
+  couldWaitFor: number | null;
 };
 
 type MergeState = { state: 'merged' | 'waiting'; into: string } | { state: 'no-branch' };
@@ -117,7 +128,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       case 'ready': {
         const all = store.tasksInPlay();
         if (state.kind === 'paused' && state.until > Date.now() && !waitsForTasks(task, all)) {
-          return `Waits for the usage limit until ${new Date(state.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+          return `Waits for the usage limit until ${new Date(state.until).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
         }
         const wait = waitsFor(task, all, limits, Date.now());
         return wait ? `${step.name} waits for ${wait}` : `${step.name} starts next`;
@@ -191,6 +202,12 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     };
   }
 
+  /** The newest one, because work that waits for other work is often started right after it. */
+  const couldWaitFor = (task: Task): number | null =>
+    isOpen(task)
+      ? (store.openTasks().findLast((other) => !task.after.includes(other.id) && !circleProblem(task.id, [other.id], (id) => store.task(id).after))?.id ?? null)
+      : null;
+
   const yourTurn = (id: number) => {
     const task = store.task(id);
     if (task.state.kind !== 'your-turn') throw new NotAllowed('This task no longer waits for your check. Load the page again');
@@ -211,8 +228,10 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const work = task.loop.steps.slice(0, yours).findLast((step) => step.who !== 'lgtm');
       const said = history.findLast((line) => line.step === work?.id && line.went === 'well');
       const approved = task.state.kind === 'your-turn' ? task.state.approved : [];
+      const line = await lineOf(task, store.recentTasks().find((row) => row.task.id === id)?.changedAt ?? 0);
+      const waits = isWaiting(task) && waitsFor(task, store.tasksInPlay(), limits, Date.now()) !== null;
       return {
-        ...(await lineOf(task, store.recentTasks().find((row) => row.task.id === id)?.changedAt ?? 0)),
+        ...line,
         yourTurn: task.state.kind === 'your-turn',
         canRetry: task.state.kind === 'needs-you',
         asksInTerminal: !!task.question || neverReady(task, store.tasksInPlay()).length > 0 || task.state.kind === 'needs-you' || (task.state.kind === 'running' && !!task.state.waiting),
@@ -233,7 +252,11 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         folder: task.place.folder,
         summary: said ? { who: work!.who === 'main' ? 'Your terminal' : work!.who, why: said.why, proof: said.proof } : null,
         advice: viewAdvice(task),
-        history,
+        loop: task.loop.steps,
+        path: pathOf(task, history, line.now),
+        pausedUntil: waits && task.state.kind === 'paused' && task.state.until > Date.now() ? task.state.until : null,
+        waits,
+        couldWaitFor: couldWaitFor(task),
       };
     },
 
