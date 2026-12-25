@@ -15,7 +15,7 @@ import { TooltipProvider } from '@/components/ui/tooltip.tsx';
 import { LessonsPage } from './LessonsPage.tsx';
 import { ReviewPage } from './review/ReviewPage.tsx';
 import { tabTitle, WorkList } from './WorkList.tsx';
-import { groupWork, type Item, missingChats, titleOf } from './work.ts';
+import { chatOf, groupWork, type Item, missingChats, titleOf } from './work.ts';
 import { timeOf } from './words.ts';
 
 const BoardPage = later(() => import('./board/Board.tsx').then((file) => file.BoardPage));
@@ -104,7 +104,7 @@ export function App() {
         {open === 'agents' && <AgentsPage tasks={tasks} sessions={sessions} />}
         {open === 'lessons' && <LessonsPage />}
         {open === 'list' && <WorkList tasks={tasks} sessions={sessions} desk={desk} />}
-        {typeof open === 'number' && <ReviewPage key={open} id={open} changedAt={tasks.value?.find((task) => task.id === open)?.changedAt} next={next ?? null} tasks={tasks.value ?? []} />}
+        {typeof open === 'number' && <ReviewPage key={open} id={open} changedAt={tasks.value?.find((task) => task.id === open)?.changedAt} next={next ?? null} tasks={tasks.value ?? []} chat={chatOf(sessions.value ?? [], open)} />}
         <TabBar page={page} needs={needs} alert={alert} />
       </div>
       </Toasts>

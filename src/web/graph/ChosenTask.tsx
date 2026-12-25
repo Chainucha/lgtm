@@ -29,7 +29,7 @@ export function ChosenTask({ task, graph, cards, onChoose, heading, inList = fal
           </div>
         )}
         {!inList && card && <div className="mt-1"><StatusMark mark={card.mark} alert={card.alert} text={card.status} /></div>}
-        <p className="mt-1 text-small text-dim">{task.project}, task {task.id}, {task.team}</p>
+        <p className="mt-1 text-small text-soft">{task.project}, task {task.id}, {task.team}</p>
         {card?.about !== card?.status && <p className="mt-2 break-words text-soft">{card?.about}</p>}
         {card && <div className="mt-3 flex flex-wrap items-center gap-2"><Actions card={card} /></div>}
       </section>
@@ -54,9 +54,9 @@ function Linked({ title, more, moreText, children }: LinkedProps) {
   if (!children.flat().length) return null;
   return (
     <section>
-      <h3 className="text-small text-dim">{title}</h3>
+      <h3 className="text-small text-soft">{title}</h3>
       <ul className="-mx-2 mt-1">{children}</ul>
-      {more > 0 && <p className="text-small text-dim">and {more} more {moreText}</p>}
+      {more > 0 && <p className="text-small text-soft">and {more} more {moreText}</p>}
     </section>
   );
 }
@@ -64,6 +64,6 @@ function Linked({ title, more, moreText, children }: LinkedProps) {
 const TaskButton = ({ task, note, onChoose }: { task: TaskLine; note: string; onChoose: (id: number) => void }) => (
   <button type="button" onClick={() => onChoose(task.id)} className="block w-full cursor-pointer rounded-md px-2 py-1.5 text-left hover:bg-raised focus-visible:outline-2 focus-visible:outline-ring">
     <span className="block break-words">{task.title}</span>
-    <span className="block text-small text-dim">Task {task.id}. {note}</span>
+    <span className="block text-small text-soft">Task {task.id}. {note}</span>
   </button>
 );

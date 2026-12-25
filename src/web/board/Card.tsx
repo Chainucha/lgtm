@@ -40,8 +40,8 @@ export const newsOf = (card: Card) => (card.alert !== 'grey' || card.mark === 'f
 
 /** Other cards say "Waiting for task 39", so a task's number stands beside its time. */
 const When = ({ card: { item }, now, project = '' }: { card: Card; now: number; project?: string }) => (
-  <span className="shrink-0 text-[13px] leading-[18px] text-dim">
-    {project && `${project}, `}{item.kind === 'task' && `task ${item.task.id}, `}<Time at={item.at} now={now} className="text-dim" />
+  <span className="shrink-0 text-[13px] leading-[18px] text-soft">
+    {project && `${project}, `}{item.kind === 'task' && `task ${item.task.id}, `}<Time at={item.at} now={now} className="text-soft" />
   </span>
 );
 
@@ -71,7 +71,7 @@ function Live({ data, level }: { data: CardData; level: Level }) {
       <Title data={data} size={`${close ? 'text-[20px] leading-[26px]' : 'text-[17px] leading-[23px]'} ${newsOf(card)}`} cut="line-clamp-2" />
       {told
         ? <Said asked={session.asked} said={session.said} />
-        : <p className={`text-[15px] leading-[21px] break-words text-soft ${task && !close ? 'line-clamp-1' : 'line-clamp-2'}`}>{project && <span className="text-dim">{project}. </span>}{card.about}</p>}
+        : <p className={`text-[15px] leading-[21px] break-words text-soft ${task && !close ? 'line-clamp-1' : 'line-clamp-2'}`}>{project && <span className="text-soft">{project}. </span>}{card.about}</p>}
       <div className="mt-auto space-y-2">
         {task && <StepTrack steps={task.steps} named={close} />}
         {close && <div className="nodrag relative z-10 flex w-fit items-center gap-2"><Actions card={card} loud={false} brief /></div>}
@@ -82,8 +82,8 @@ function Live({ data, level }: { data: CardData; level: Level }) {
 
 const Said = ({ asked, said }: { asked: string; said: string }) => (
   <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[15px] leading-[21px] text-soft">
-    <dt className="text-dim">You asked</dt><dd className="line-clamp-1 break-words">{lines(asked).join(' ')}</dd>
-    <dt className="text-dim">It said</dt><dd className="line-clamp-2 break-words">{lines(said).slice(-2).join(' ')}</dd>
+    <dt className="text-soft">You asked</dt><dd className="line-clamp-1 break-words">{lines(asked).join(' ')}</dd>
+    <dt className="text-soft">It said</dt><dd className="line-clamp-2 break-words">{lines(said).slice(-2).join(' ')}</dd>
   </dl>
 );
 
@@ -94,7 +94,7 @@ function Older({ data, level }: { data: CardData; level: Level }) {
     return (
       <div className="flex h-full items-center justify-between gap-2 px-2.5">
         <Title data={data} size="min-w-0 text-[13px] leading-[17px] text-soft" cut="block truncate" />
-        <Time at={card.item.at} now={now} className="text-dim" />
+        <Time at={card.item.at} now={now} className="text-soft" />
       </div>
     );
   }
@@ -104,7 +104,7 @@ function Older({ data, level }: { data: CardData; level: Level }) {
         <Title data={data} size="min-w-0 text-[15px] leading-[21px] font-medium text-soft" cut="block truncate" />
         <When card={card} now={now} />
       </div>
-      <p className={`text-[13px] leading-[18px] break-words text-dim ${level === 'close' ? 'line-clamp-2' : 'line-clamp-1'}`}>{!inProject && `${card.item.project}. `}{status && <span className="text-soft">{status}. </span>}{card.about}</p>
+      <p className={`text-[13px] leading-[18px] break-words text-soft ${level === 'close' ? 'line-clamp-2' : 'line-clamp-1'}`}>{!inProject && `${card.item.project}. `}{status && <span className="text-soft">{status}. </span>}{card.about}</p>
     </div>
   );
 }

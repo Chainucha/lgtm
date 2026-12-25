@@ -12,13 +12,19 @@ export const chatsOf = (item: Item): SessionLine[] => (item.kind === 'task' ? it
 const newest = (a: Item, b: Item) => b.at - a.at;
 const urgency = (item: Item) => (item.kind === 'task' && item.task.alert === 'red' ? URGENCY.red : URGENCY.amber);
 
+/** The chat of a task that you would go to: the one that waits for you, else one that is still open. */
+export function chatOf(sessions: SessionLine[], task: number): SessionLine | null {
+  const own = sessions.filter((session) => session.task === task);
+  return own.find(({ state }) => state === 'waiting') ?? own.find(({ open }) => open) ?? null;
+}
+
 /** Puts tasks and chats into one list. A chat that works on a task has no row of its own, because the task stands for it. */
 export function groupWork(tasks: TaskLine[], sessions: SessionLine[], now: number): Groups {
   const groups: Groups = { needsYou: [], finished: [], working: [], older: [], olderUnseen: 0 };
 
   for (const task of tasks) {
     const own = sessions.filter((session) => session.task === task.id);
-    const session = own.find(({ state }) => state === 'waiting') ?? own.find(({ open }) => open) ?? null;
+    const session = chatOf(own, task.id);
     const item: Item = { kind: 'task', key: `task ${task.id}`, project: task.project, at: task.changedAt, task, session, chats: own };
     if (task.alert !== 'grey' || (task.open && session?.state === 'waiting')) groups.needsYou.push(item);
     else if (!task.open) groups.older.push(item);

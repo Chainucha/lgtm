@@ -10,7 +10,7 @@ export const ICON: Record<Mark, LucideIcon | null> = {
 /** A status in its colour. The words carry it, the icon and the colour only help. */
 export function StatusMark({ mark, alert, text }: { mark: Mark; alert: Alert; text: string }) {
   const Icon = ICON[mark];
-  const colour = alert !== 'grey' ? `${ALERT_TEXT[alert]} font-medium` : mark === 'finished' ? 'font-medium text-text' : mark === 'waiting' ? 'text-dim' : 'text-soft';
+  const colour = alert !== 'grey' ? `${ALERT_TEXT[alert]} font-medium` : mark === 'finished' ? 'font-medium text-text' : 'text-soft';
   return (
     <span className={`flex min-w-0 items-center gap-1.5 text-small ${colour}`}>
       {Icon && <Icon aria-hidden className="size-4 shrink-0" />}

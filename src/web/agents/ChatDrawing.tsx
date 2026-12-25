@@ -18,7 +18,7 @@ function HelperBlock({ helper, now, folded = false }: HelperProps) {
   const { type, about, state } = helper;
   const { hidden, text } = timeWords(helper, now, folded);
   const over = state === 'finished' || state === 'stopped';
-  const tone = state === 'silent' ? 'font-medium text-text' : state === 'waiting' ? 'font-medium text-amber' : 'text-dim';
+  const tone = state === 'silent' ? 'font-medium text-text' : state === 'waiting' ? 'font-medium text-amber' : 'text-soft';
   return (
     <button
       type="button"
@@ -26,7 +26,7 @@ function HelperBlock({ helper, now, folded = false }: HelperProps) {
       aria-expanded={open}
       aria-describedby={open ? more : undefined}
       onClick={() => setOpen(!open)}
-      className={`${PRESS} ${state === 'waiting' ? 'border-amber' : folded ? 'border-line' : 'border-input'} ${over ? 'text-dim' : ''}`}
+      className={`${PRESS} ${state === 'waiting' ? 'border-amber' : folded ? 'border-line' : 'border-input'} ${over ? 'text-soft' : ''}`}
     >
       <span className="flex flex-wrap items-baseline gap-x-3">
         <span className={`min-w-0 font-medium ${open ? 'break-words' : 'truncate'}`}>
@@ -35,7 +35,7 @@ function HelperBlock({ helper, now, folded = false }: HelperProps) {
         <span className={`ml-auto text-small tabular-nums ${tone}`}><span className="sr-only">, {hidden}</span>{text}</span>
       </span>
       <span className={`mt-0.5 text-small break-words ${over ? '' : 'text-soft'} ${open ? 'block' : 'line-clamp-2'}`}>{about}</span>
-      {open && <span id={more} className="mt-1 block text-small text-dim">{moreAbout(helper, now)}</span>}
+      {open && <span id={more} className="mt-1 block text-small text-soft">{moreAbout(helper, now)}</span>}
     </button>
   );
 }
@@ -101,7 +101,7 @@ export function ChatDrawing({ block, now, gone, head }: Props & { head: ReactNod
   );
 }
 
-const Counted = ({ counts }: { counts: { working: number; done: number } }) => <p className={`${BLOCK} border-input px-3 py-2 text-dim`}>{hiddenWords(counts)}</p>;
+const Counted = ({ counts }: { counts: { working: number; done: number } }) => <p className={`${BLOCK} border-input px-3 py-2 text-soft`}>{hiddenWords(counts)}</p>;
 
 /** The helpers in the details of a card. The Agents page has the rest. */
 export function CardHelpers({ block, now, gone }: Props) {

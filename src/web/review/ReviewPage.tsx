@@ -1,11 +1,12 @@
 import { ChevronDown, ChevronLeft } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
-import { isHere, type Review, type TaskLine, useReview, useSlow } from '../api.ts';
+import { isHere, type Review, type SessionLine, type TaskLine, useReview, useSlow } from '../api.ts';
 import { StopWaiting } from '../graph/StopWaiting.tsx';
 import { BLOCK } from '../shell/Blocks.tsx';
 import { Sheet } from '../shell/Sheet.tsx';
 import { StepRow } from '../shell/StepRow.tsx';
+import { Told } from '../SessionRow.tsx';
 import { ShowTaskTerminal } from '../ShowTerminal.tsx';
 import { ALERT_TEXT, count } from '../words.ts';
 import { Advice } from './Advice.tsx';
@@ -32,12 +33,18 @@ const TOP_BUTTON = 'text-label text-soft hover:text-text';
 
 const Back = () => <Button asChild variant="ghost" className={`-ml-3 h-11 gap-1 pr-3 pl-2 ${TOP_BUTTON}`}><a href="#/"><ChevronLeft aria-hidden className="size-5" />Work</a></Button>;
 
-type Props = { id: number; changedAt: number | undefined; next: TaskLine | null; tasks: TaskLine[] };
+type Around = {
+  /** What needs you after this one. */
+  next: TaskLine | null;
+  tasks: TaskLine[];
+  chat: SessionLine | null;
+};
+type Props = Around & { id: number; changedAt: number | undefined };
 
-export function ReviewPage({ id, changedAt, next, tasks }: Props) {
+export function ReviewPage({ id, changedAt, ...around }: Props) {
   const { review, problem, load } = useReview(id, changedAt);
   const slow = useSlow(!review && !problem);
-  if (review) return <Task review={review} problem={problem} next={next} tasks={tasks} reload={load} />;
+  if (review) return <Task review={review} problem={problem} reload={load} {...around} />;
   return (
     <main className={COLUMN}>
       <div className="flex h-12 items-center"><Back /></div>
@@ -57,7 +64,7 @@ export function ReviewPage({ id, changedAt, next, tasks }: Props) {
 type Open = 'steps' | 'decisions' | 'known' | Asking | null;
 
 /** One task. While it is your turn it is a walk from stop to stop, and else it says how it stands. */
-function Task({ review, problem, next, tasks, reload }: { review: Review; problem: string | null; next: TaskLine | null; tasks: TaskLine[]; reload: () => Promise<void> }) {
+function Task({ review, problem, next, tasks, chat, reload }: Around & { review: Review; problem: string | null; reload: () => Promise<void> }) {
   const walk = useWalk(review);
   const sending = useSending(reload);
   const changes = useChanges(review);
@@ -66,6 +73,8 @@ function Task({ review, problem, next, tasks, reload }: { review: Review; proble
   const [said, setSaid] = useState<Said | null>(null);
   const [told, setTold] = useState('');
   const { stop, stops } = walk;
+  // Its agent can ask something that the task itself doesn't know about.
+  const asker = review.open && review.alert === 'grey' && chat?.state === 'waiting' ? chat : null;
   const known = review.yourTurn ? thingsToKnow(review) : [];
   const now = Math.max(0, review.steps.findIndex(({ state }) => state === 'now'));
   const checked = review.yourTurn || review.canRetry || review.run !== null;
@@ -82,12 +91,12 @@ function Task({ review, problem, next, tasks, reload }: { review: Review; proble
             : <span aria-hidden className="w-16" />}
         </div>
         <h1 className="line-clamp-2 pt-1 text-title break-words" title={review.title}>{review.title}</h1>
-        <div className="pt-1"><StepRow task={review} says={stateOf(review, now, Date.now()).text} onOpen={() => setOpen('steps')} /></div>
+        <div className="pt-1"><StepRow task={asker ? { ...review, alert: 'amber', asks: true } : review} says={asker ? 'Waits for you' : stateOf(review, now, Date.now()).text} onOpen={() => setOpen('steps')} /></div>
         {known.length > 0 && stop?.shows !== 'all' && <HeadsUpRow known={known} onOpen={() => setOpen('known')} />}
         <p role="status" className="sr-only">{told}</p>
         <div className="space-y-6 pt-3">
           {problem && <p role="alert" className="text-red">{problem}</p>}
-          {!review.yourTurn && <Standing review={review} tasks={tasks} reload={reload} />}
+          {!review.yourTurn && <Standing review={review} tasks={tasks} asker={asker} hasTerminal={review.asksInTerminal || (review.open && !!chat?.open)} reload={reload} />}
           {stop && checked ? <StopView key={stop.key} {...props} stop={stop} /> : review.decisions.length > 0 && <NotYet review={review} />}
           {!review.decisions.length && <p className="text-soft">No decisions were written down for this task.{review.files.length > 0 && ' Look at the code below.'}</p>}
           {!review.yourTurn && checked && walk.next && stop && <Button size="lg" variant="outline" className="w-full" onClick={() => walk.go(stops[(stops.indexOf(stop) + 1) % stops.length]!)}>Next decision</Button>}
@@ -107,16 +116,18 @@ function Task({ review, problem, next, tasks, reload }: { review: Review; proble
 }
 
 /** How a task stands that you can't say yes to now, and what you can do about it. */
-function Standing({ review, tasks, reload }: { review: Review; tasks: TaskLine[]; reload: () => Promise<void> }) {
+type StandingProps = { review: Review; tasks: TaskLine[]; asker: SessionLine | null; hasTerminal: boolean; reload: () => Promise<void> };
+function Standing({ review, tasks, asker, hasTerminal, reload }: StandingProps) {
   const before = review.state === 'ready' ? tasks.filter(({ id, state }) => review.after.includes(id) && state !== 'done') : [];
-  const terminal = review.asksInTerminal && (isHere() ? <ShowTaskTerminal task={review.id} /> : !review.question && !review.canRetry && <p>Go on in the terminal on your computer.</p>);
+  const terminal = hasTerminal && (isHere() ? <ShowTaskTerminal task={review.id} /> : (asker || review.asksInTerminal) && !review.question && !review.canRetry && <p>Go on in the terminal on your computer.</p>);
   return (
     <div className="space-y-6">
       <div className="space-y-3">
-        {!review.question && <p role="status" className={`break-words ${ALERT_TEXT[review.alert]}`}>{review.now}</p>}
+        {!review.question && <p role="status" className={`break-words ${ALERT_TEXT[asker ? 'amber' : review.alert]}`}>{asker ? 'Waits for you in the terminal' : review.now}</p>}
+        {asker && <dl><Told label="It said" text={asker.said} /></dl>}
         {before.map(({ id, title, state }) => (
           <div key={id} className="space-y-3">
-            <p>Waits for <a href={`#/task/${id}`} className="text-primary underline underline-offset-4">task {id}, {title}</a></p>
+            <p><a href={`#/task/${id}`} className="text-primary underline underline-offset-4">Open task {id}, {title}</a></p>
             {state === 'abandoned' && <StopWaiting task={review.id} other={id} />}
           </div>
         ))}

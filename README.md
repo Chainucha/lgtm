@@ -29,21 +29,27 @@ A Claude window where you never type `/lgtm` works as before.
 
 ## The pages
 
-**Work** has three forms, and opens in the one you used last. On a phone it starts with List.
+**Work** says first how many things need you and in which projects. The most urgent one is large, with a picture of its page or its steps, and the rest stands below it. What is at work, finished or older is folded away. New work never moves what you may be about to tap: it waits behind a button.
+
+On a phone that is all of Work, and the four pages are in a bar at the bottom. A wide window has three forms, and opens in the one you used last.
 
 **Board** shows your tasks and all your other Claude chats, in Orca and outside it, as cards, by project, by team or all together. What waits for you is on the left. Click a card to open it in place. Drag cards where you want them, add notes, and press Ctrl+Z to undo. **View** has the groups and the sizes, with their keys. A chat in your home folder, or in no project, may be private, so lgtm never shows its words. lgtm can't bring a chat outside Orca to the front, so it tells you in which folder to look.
 
-**List** has the same work as a plain list.
+**List** is the page from the phone. **Show as list** under **View** switches to it and back.
 
 **Order** shows which task waits for which, and what to do first. You see it only while a task waits for another.
 
 **Agents** shows who works right now: each chat, the helpers it started, and the helpers those started. Finished helpers are one line, which you can open. While your mouse or the keyboard is in the list, nothing in it moves. It catches up a few seconds after you leave. Of a chat outside your projects you only see how many helpers it has.
 
-The other two pages are under **More**.
-
 **Teams** shows the steps of a team and who does each one. Change the order, the agents or what happens when a step fails, then save. Running tasks keep their old steps. Changes you didn't save stay in your browser.
 
 **Lessons** shows what earlier tasks taught, with a link to the task that shows it. Reject one and no agent gets it again.
+
+### A review
+
+A review is a short walk with one proof on each screen. What needs your eyes comes first, then all that tests proved in one, then each high-risk part, then your yes for the rest. The button goes on, and that counts as looked at. Your yes opens when you have passed everything before it. The numbers at the top right show all decisions, and the row of steps shows how the work went.
+
+What you want changed is kept until the end. While there is something to send, it takes the place of your yes.
 
 ## The adviser
 
@@ -60,9 +66,9 @@ lessons_after: 5   # leave this out to read only when you ask
 
 ### Compare designs
 
-Ask Claude for a few versions of a page and run it as a task. The review shows the versions side by side or on top of each other, at desktop and phone width. **Use B** writes your choice as a comment, and you can add what should still change. For a page that changed, you see how it looked before and after.
+Ask Claude for a few versions of a page and run it as a task. The review shows them small in a row and one of them large. Press the large one to compare them side by side or on top of each other, at desktop and phone width. **Use B** writes your choice as a comment, and you can add what should still change. For a page that changed, you see how it looked before and after.
 
-Keys: ← and → for the other version, 1 to 9 to pick one, W for the width, Esc to close.
+Keys there: ← and → for the other version, 1 to 9 to pick one, W for the width, Esc to close.
 
 The first task of a project uses your normal folder. While it is open, each further task gets its own copy beside the project, with its own address and ports. `lgtm ports` lists them. Claude may ask once whether you trust a new copy, and the task waits for your answer.
 

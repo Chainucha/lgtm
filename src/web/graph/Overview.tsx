@@ -29,7 +29,7 @@ export function Overview({ graph, cards, onFind }: Props) {
             {status(first.task.id)}
             <h3 className="mt-1 font-medium"><FindButton task={first.task} onFind={onFind} cut="line-clamp-2" /></h3>
             <p className="mt-1 text-soft">{waitText(first.held)}</p>
-            <p className="text-small text-dim">{first.task.project}, task {first.task.id}</p>
+            <p className="text-small text-soft">{first.task.project}, task {first.task.id}</p>
             {cards.get(first.task.id) && <div className="relative z-10 mt-3 w-fit"><Actions card={cards.get(first.task.id)!} both={false} /></div>}
           </div>
         </section>
@@ -42,14 +42,14 @@ export function Overview({ graph, cards, onFind }: Props) {
       )}
       {rows.length > 0 && (
         <section>
-          {frees ? <h2 className="text-small text-dim">Also needs you</h2> : <h2 className="flex items-center gap-2 text-title">Needs you<Count n={rows.length} alert={alert} /></h2>}
+          {frees ? <h2 className="text-small text-soft">Also needs you</h2> : <h2 className="flex items-center gap-2 text-title">Needs you<Count n={rows.length} alert={alert} /></h2>}
           {!frees && <p className="mt-2 text-soft">No other task waits for these.</p>}
           <ul className="-mx-3 mt-1">
             {rows.map(({ task, held }) => (
               <li key={task.id} className="relative rounded-md px-3 py-2 hover:bg-raised">
                 {status(task.id)}
                 <FindButton task={task} onFind={onFind} cut="block truncate" />
-                {held > 0 && <p className="text-small text-dim">{waitText(held)}</p>}
+                {held > 0 && <p className="text-small text-soft">{waitText(held)}</p>}
               </li>
             ))}
           </ul>

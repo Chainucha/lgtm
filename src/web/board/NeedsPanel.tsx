@@ -27,7 +27,7 @@ export function NeedsPanel({ needs, now, loud, onFind, onHide }: Props) {
             <li key={card.key} className="relative rounded-lg bg-raised p-3">
               <div className="flex items-center justify-between gap-3">
                 <StatusMark mark={card.mark} alert={card.alert} text={card.status} />
-                <Time at={card.item.at} now={now} className="text-dim" />
+                <Time at={card.item.at} now={now} className="text-soft" />
               </div>
               <h2 className={`mt-1 font-medium break-words ${unfolded ? 'line-clamp-2' : ''}`}>
                 {unfolded ? card.title : (
@@ -38,7 +38,7 @@ export function NeedsPanel({ needs, now, loud, onFind, onHide }: Props) {
               <div inert={!unfolded} className={`grid transition-[grid-template-rows] duration-180 ease-settle motion-reduce:transition-none ${unfolded ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}>
                 <div className="overflow-hidden">
                   <p className="mt-1 line-clamp-2 break-words text-soft">{card.about}</p>
-                  <p className="mt-1 truncate text-small text-dim">{card.item.project}{card.item.kind === 'task' && `, task ${card.item.task.id}`}</p>
+                  <p className="mt-1 truncate text-small text-soft">{card.item.project}{card.item.kind === 'task' && `, task ${card.item.task.id}`}</p>
                   <div className="mt-3 flex flex-wrap items-center gap-2 pb-0.5 pl-0.5">
                     <Actions card={card} loud={loud} both={false} />
                     <Button variant="outline" className="h-9" aria-label={`Find ${card.title} on the board`} onClick={() => onFind(card.key)}><LocateFixed aria-hidden />Find</Button>

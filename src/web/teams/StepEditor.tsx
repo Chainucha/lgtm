@@ -73,7 +73,7 @@ export function StepEditor({ team, at, roles, problems, savedWho, focus, onChang
     <div ref={form} className="space-y-5" onBlur={onLeaveField}>
       <div key={step.id} className="level-in space-y-5">
         <header>
-          <h3 className="text-small text-dim">Step {at + 1} of {team.steps.length}</h3>
+          <h3 className="text-small text-soft">Step {at + 1} of {team.steps.length}</h3>
           {problems.filter(({ field }) => !field).map(({ text }) => <p key={text} className="mt-1 text-small text-red">{text}</p>)}
         </header>
         <FieldRow label="Step name" problem={problem('name')}>
@@ -94,7 +94,7 @@ export function StepEditor({ team, at, roles, problems, savedWho, focus, onChang
                   <span className="block truncate font-medium">{whoIs(step.who)}</span>
                   <span className="block truncate text-small text-soft">{role?.description ?? (step.who === MAIN ? 'The Claude chat where you decided' : step.who === LGTM ? "Runs your project's checks" : 'No description')}</span>
                 </span>
-                <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-dim" />
+                <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-soft" />
               </button>
             )}
           </FieldRow>

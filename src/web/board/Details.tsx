@@ -41,7 +41,7 @@ export function Details({ card, now, anchor, height, onClose, onClosed, onMove }
       >
         <div className="flex items-center gap-2">
           <StatusMark mark={mark} alert={alert} text={status} />
-          <Time at={item.at} now={now} className="text-dim" />
+          <Time at={item.at} now={now} className="text-soft" />
           <span className="-my-2 -mr-2 ml-auto flex">
             <IconButton name="Move" onClick={onMove}><Move aria-hidden /></IconButton>
             <IconButton name="Close" onClick={onClose}><X aria-hidden /></IconButton>
@@ -52,7 +52,7 @@ export function Details({ card, now, anchor, height, onClose, onClosed, onMove }
           <>
             <p className="break-words text-soft">{card.about}</p>
             <StepTrack steps={task.steps} named />
-            <p className="text-small text-dim">
+            <p className="text-small text-soft">
               {[`${item.project}, task ${task.id}, ${task.team}`, task.open && task.heardAt ? heardFrom(task.heardAt, now) : ''].filter(Boolean).join(', ')}
             </p>
           </>
@@ -63,7 +63,7 @@ export function Details({ card, now, anchor, height, onClose, onClosed, onMove }
               <Told label="You asked" text={session.asked} />
               <Told label="It said" text={session.said} />
             </dl>
-            <p className="text-small break-words text-dim">{[item.project, session.workspace, session.branch].filter(Boolean).join(', ')}</p>
+            <p className="text-small break-words text-soft">{[item.project, session.workspace, session.branch].filter(Boolean).join(', ')}</p>
           </>
         ))}
         {view.live.map((block) => <CardHelpers key={block.key} block={block} now={now} gone={gone} />)}

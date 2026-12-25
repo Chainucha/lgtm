@@ -247,7 +247,7 @@ function Editor({ row: { id, line }, fresh, teams, taken, onGo, onCreate }: Edit
                     {deletable && <DropdownMenuSeparator />}
                     {deletable && (
                       <DropdownMenuItem aria-disabled={inUse || undefined} className="aria-disabled:opacity-60" onSelect={(event) => (inUse ? event.preventDefault() : setAsking(true))}>
-                        <span>Delete team{inUse && <span className="block text-small text-dim">{usedText(line!)}</span>}</span>
+                        <span>Delete team{inUse && <span className="block text-small text-soft">{usedText(line!)}</span>}</span>
                       </DropdownMenuItem>
                     )}
                   </DropdownMenuContent>
