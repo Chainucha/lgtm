@@ -17,7 +17,7 @@ export function HowMany({ needs }: { needs: Card[] }) {
   return <><span className={needs.some(({ alert }) => alert === 'red') ? 'text-red' : 'text-amber'}>{needs.length}</span> {needs.length === 1 ? 'needs' : 'need'} you</>;
 }
 
-const heldWords = (held: number) => (!held ? '' : held === 1 ? '1 task waits for this' : `${held} tasks wait for this`);
+export const heldWords = (held: number) => (!held ? '' : held === 1 ? '1 task waits for this' : `${held} tasks wait for this`);
 
 /** On a canvas, `onFind` shows where the card is. `loud` is false while another button is the next step. */
 type Props = { needs: Card[]; tasks: TaskLine[]; now: number; loud?: boolean; onFind?: (key: string) => void };

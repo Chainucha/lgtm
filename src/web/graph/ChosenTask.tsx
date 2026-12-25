@@ -10,10 +10,10 @@ import { StopWaiting } from './StopWaiting.tsx';
 
 const KIND: Record<Kind, string> = { ready: 'Ready', open: 'Not ready yet', never: 'Abandoned, will never be ready' };
 
-type Props = { task: TaskLine; graph: Graph; cards: Map<number, Card>; onChoose: (id: number | null) => void; heading?: Ref<HTMLHeadingElement>; inList?: boolean };
+type Props = { task: TaskLine; graph: Graph; cards: Map<number, Card>; onChoose: (id: number | null) => void; heading: Ref<HTMLHeadingElement> };
 
 /** Everything about one task that has to do with order: what it waits for, and what waits for it. */
-export function ChosenTask({ task, graph, cards, onChoose, heading, inList = false }: Props) {
+export function ChosenTask({ task, graph, cards, onChoose, heading }: Props) {
   const card = cards.get(task.id);
   const before = graph.links.filter(({ to }) => to === task.id);
   const after = graph.links.filter(({ from }) => from === task.id);
@@ -22,13 +22,11 @@ export function ChosenTask({ task, graph, cards, onChoose, heading, inList = fal
   return (
     <div className="card-in space-y-6">
       <section>
-        {!inList && (
-          <div className="flex items-start justify-between gap-2">
-            <h2 ref={heading} tabIndex={-1} className="text-title break-words outline-none">{task.title}</h2>
-            <IconButton name="Close" onClick={() => onChoose(null)}><X aria-hidden /></IconButton>
-          </div>
-        )}
-        {!inList && card && <div className="mt-1"><StatusMark mark={card.mark} alert={card.alert} text={card.status} /></div>}
+        <div className="flex items-start justify-between gap-2">
+          <h2 ref={heading} tabIndex={-1} className="text-title break-words outline-none">{task.title}</h2>
+          <IconButton name="Close" className="-mt-0.5 -mr-2" onClick={() => onChoose(null)}><X aria-hidden /></IconButton>
+        </div>
+        {card && <div className="mt-1"><StatusMark mark={card.mark} alert={card.alert} text={card.status} /></div>}
         <p className="mt-1 text-small text-soft">{task.project}, task {task.id}, {task.team}</p>
         {card?.about !== card?.status && <p className="mt-2 break-words text-soft">{card?.about}</p>}
         {card && <div className="mt-3 flex flex-wrap items-center gap-2"><Actions card={card} /></div>}

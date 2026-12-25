@@ -47,7 +47,7 @@ export function Opens({ card, className, label, children }: OpensProps) {
 type FindProps = { card: Card; onFind: (key: string) => void; className?: string };
 /** Shows where a card is on the canvas. It stands above the link that covers the whole row. */
 export const FindIt = ({ card, onFind, className = '' }: FindProps) => (
-  <IconButton name={`Find ${card.title} on the board`} className={`z-10 text-soft hover:text-text ${className}`} onClick={() => onFind(card.key)}><LocateFixed aria-hidden /></IconButton>
+  <IconButton name={`Find ${card.title}`} className={`z-10 text-soft hover:text-text ${className}`} onClick={() => onFind(card.key)}><LocateFixed aria-hidden /></IconButton>
 );
 
 type RowProps = { card: Card; now: number; rest?: string; onFind?: ((key: string) => void) | undefined };
@@ -66,8 +66,8 @@ export function WorkRow({ card, now, rest = '', onFind }: RowProps) {
           </Opens></p>
           <Time at={item.at} now={now} className="text-dim" />
         </div>
-        <p className="truncate text-label text-soft">
-          {item.project}{loud && <span className={`ml-2 ${ALERT_TEXT[alert]}`}>{status}</span>}{rest && <span className="ml-2 text-dim">{rest}</span>}
+        <p className={`text-label text-soft ${onFind ? '' : 'truncate'}`}>
+          {item.project}{loud && <span className={`ml-2 ${ALERT_TEXT[alert]}`}>{status}</span>}{rest && <span className={onFind ? 'block text-small' : 'ml-2 text-dim'}>{rest}</span>}
         </p>
       </div>
       {onFind && <FindIt card={card} onFind={onFind} className={`absolute right-0 bottom-1 bg-raised ${WAITS}`} />}

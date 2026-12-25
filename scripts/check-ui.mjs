@@ -279,7 +279,32 @@ async function board(demo) {
   await page.context().close();
 }
 
-const otherPages = async (demo) => void (await Promise.all([board].map((one) => one(demo))));
+/** More tasks that wait for each other than the demo has. */
+const AFTER = { 8: [10], 9: [5], 10: [4, 5], 11: [6], 13: [6, 11] };
+async function order(demo) {
+  for (const more of [false, true]) {
+    const page = await openPage(demo, WIDE);
+    if (more) await page.answer('/api/tasks', (all) => all.map((task) => ({ ...task, after: AFTER[task.id] ?? [] })));
+    await page.go('#/graph');
+    const boxOf = (what) => page.locator(what).evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ left, right, top, bottom }) => ({ left, right, top, bottom })));
+    const [canvas] = await boxOf('.react-flow');
+    const nodes = await boxOf('.react-flow__node-card, .react-flow__node-lane');
+    check(nodes.every(({ left, right, top, bottom }) => left >= canvas.left && right <= canvas.right && top >= canvas.top && bottom <= canvas.bottom), 'Order does not fit its room');
+    const zoom = await page.locator('.react-flow__viewport').evaluate((view) => new DOMMatrix(getComputedStyle(view).transform).a);
+    check(zoom <= 1.25, `Order is ${zoom} times its size`);
+    await page.locator('[data-id="task 6"] button').click();
+    const panel = page.getByRole('complementary', { name: 'Order of work' });
+    await panel.getByRole('heading', { name: 'Import the scores from the old site' }).waitFor();
+    const { x, width } = await panel.boundingBox();
+    check(width === 320 && x + width === WIDE.width, `The chosen task is not at the right: ${x}, ${width}`);
+    await page.getByRole('button', { name: 'View' }).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Show as text' }).click();
+    check((await page.locator('main [data-task]').count()) === (more ? 8 : 2), 'Order as text has not each task once');
+    await page.context().close();
+  }
+}
+
+const otherPages = async (demo) => void (await Promise.all([board, order].map((one) => one(demo))));
 
 const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 10: otherPages };
 
