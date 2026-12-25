@@ -43,7 +43,7 @@ export function StopView({ stop, ...props }: StopProps & { stop: Stop }) {
   return (
     <section data-stop={stop.key} aria-label="This stop" className="row-in space-y-4">
       {stop.shows === 'decision' && <Decision {...props} judged={judgedOf(stop.decision)} />}
-      {stop.shows === 'together' && <Together {...props} all={stop.decisions.map(judgedOf)} />}
+      {stop.shows === 'together' && <Together {...props} all={stop.decisions.map(judgedOf)} same={stop.same} />}
       {stop.shows === 'part' && <HighRisk {...props} part={review.parts.find(({ id }) => id === stop.part)!} />}
       {stop.shows === 'all' && <><Heading ref={walk.heading} text={props.changes.length ? `${count(props.changes.length, 'change')} to send` : 'Your yes'} /><Yes {...props} stop={stop} /></>}
       {last}
@@ -96,23 +96,25 @@ function Decision({ judged, ...props }: StopProps & { judged: Judged }) {
 
 const FOLDED = 5;
 
-function Together({ all, ...props }: StopProps & { all: Judged[] }) {
+/** Decisions that one look is enough for: tests prove them, or you saw exactly this before. */
+function Together({ all, same, ...props }: StopProps & { all: Judged[]; same: boolean }) {
   const { review, walk, sending } = props;
   const [whole, setWhole] = useState(false);
   const more = whole ? 0 : all.length - FOLDED;
   return (
     <>
-      <Heading ref={walk.heading} text={`${count(all.length, 'decision')}, all proven by tests`} />
+      <Heading ref={walk.heading} text={`${count(all.length, 'decision')}, ${same ? 'same as you saw' : 'all proven by tests'}`} />
       <ul data-proof className="space-y-2">
         {(more > 0 ? all.slice(0, FOLDED) : all).map((judged) => {
           const { id, text } = judged.decision;
           const tests = judged.shows.filter(({ kind }) => kind === 'test').length;
+          const Icon = MARK[judged.verdict];
           return (
             <li key={id} className="rounded-lg bg-raised">
               <details>
                 <summary className="flex list-none gap-3 rounded-lg px-4 py-3 [&::-webkit-details-marker]:hidden">
-                  <CircleCheck aria-hidden className="mt-0.5 size-5 shrink-0 text-soft" />
-                  <span className="min-w-0 flex-1"><span className="line-clamp-2 break-words">{splitDecision(text).title}</span><span className="block text-small text-soft">{count(tests, 'test')} passed</span></span>
+                  <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-soft" />
+                  <span className="min-w-0 flex-1"><span className="line-clamp-2 break-words">{splitDecision(text).title}</span><span className="block text-small text-soft">{isProven(judged) ? `${count(tests, 'test')} passed` : <VerdictText {...judged} calm={!lacksProof(judged)} />}</span></span>
                 </summary>
                 <div className="px-4 pb-4"><ProofOf {...props} judged={judged} within /></div>
               </details>
@@ -191,10 +193,12 @@ function Yes({ review, changes, sending, known, onAsk, stop }: StopProps & { sto
       </>
     );
   }
+  const { since } = review;
   const covers = review.parts.filter(({ id }) => stop.yes!.includes(id)).map(({ name }) => name);
   const unproven = review.decisions.filter(lacksProof).length;
   return (
     <div className="space-y-4">
+      {since?.approved && since.files.length > 0 && <p>The code changed after your yes, so it needs your yes again.</p>}
       <After review={review} />
       {stop.shows === 'all' && <div><p className="text-small text-soft">It covers</p><p className="break-words">{covers.join(', ') || 'The whole task'}</p></div>}
       {stop.shows === 'all' && <HeadsUp review={review} known={known} sending={sending} onAsk={onAsk} without={troubleIn(known)} />}

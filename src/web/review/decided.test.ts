@@ -5,7 +5,7 @@ import { type Decided, drawingOf, idOf, readDecisions } from './decided.ts';
 
 const P = 'proven', C = 'claim only';
 const make = (...list: [Verdict, number?][]) =>
-  list.map(([verdict, after], i) => ({ decision: { id: `d${i + 1}`, text: `t${i + 1}`, ...(after && { after: `d${after}` }) }, verdict, outOfDate: false, shows: [], look: '', looked: false }));
+  list.map(([verdict, after], i) => ({ decision: { id: `d${i + 1}`, text: `t${i + 1}`, ...(after && { after: `d${after}` }) }, verdict, outOfDate: false, shows: [], look: '', looked: false, same: false }));
 const ids = (list: Decided[]) => list.map(idOf).join(' ');
 const arrows = ({ key, children }: Tree<Decided | null>): string[] => children.flatMap((child) => [`${key} -> ${child.key}`, ...arrows(child)]);
 

@@ -17,8 +17,9 @@ export function comparisons(shows: Shown[]): Comparison[] {
   }
   const single = [...shows.filter(({ kind }) => kind === 'page'), ...(designs.length === 1 ? designs : [])];
   for (const { kind, what, name, note, pictures, before } of single) {
-    const after: Look = { key: before ? 'After' : (name ?? what), name: '', note, pictures };
-    const looks = before ? [{ key: 'Before', name: '', note: '', pictures: before.pictures }, after] : [after];
+    const [was, is] = before?.label === 'Last try' ? ['Last try', 'Now'] : ['Before', 'After'];
+    const after: Look = { key: before ? is! : (name ?? what), name: '', note, pictures };
+    const looks = before ? [{ key: was!, name: '', note: '', pictures: before.pictures }, after] : [after];
     all.push({ id: `${kind} ${name ?? ''} ${what}`, kind: before ? 'before' : 'one', looks, same: before?.same ?? false, title: name ?? what });
   }
   return all;
@@ -28,6 +29,8 @@ export const pictureOf = (look: Look, size: Picture['size']) => look.pictures.fi
 export const pickText = ({ key, name }: Look) => `Use version ${key}, "${name || key}". Drop the others.`;
 export const UNDO = 'Undo this change. Keep the page as it was before.';
 export const isPick = (text: string) => PICK.test(text) || text === UNDO;
+/** The version that a comment picks, or the old look of a page that it keeps. */
+export const pickedIn = ({ kind, looks }: Comparison, text: string) => (kind === 'before' ? (text === UNDO ? looks[0]!.key : null) : pickedKey(text));
 export const pickedKey = (text: string) => /^Use version (\S+), "/.exec(text)?.[1] ?? null;
 
 /** Goes round: after the last version comes the first. */

@@ -72,14 +72,17 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   /** The content of the folder that this page shows. An approval names it, so it can't cover something newer. */
   version: string;
   run: number | null;
-  /** `look` names what is shown for the decision. `looked` means you saw exactly that, on any of your devices. */
-  decisions: (Omit<Judged, 'shows'> & { shows: Shown[]; look: string; looked: boolean })[];
+  /**
+   * `look` names what is shown for the decision. `looked` means you saw exactly that since your last answer, on any of your devices.
+   * `same` means you saw exactly that before your last answer already.
+   */
+  decisions: (Omit<Judged, 'shows'> & { shows: Shown[]; look: string; looked: boolean; same: boolean })[];
   checks: CheckResult[];
   parts: (Part & { approved: boolean })[];
   comments: Comment[];
   files: FileChange[];
-  /** While you check again: what is different from the last time you said something about the result. */
-  since: { at: number; approved: boolean; files: FileChange[] } | null;
+  /** While you check again: what you asked for the last time, and what is different since then. */
+  since: { at: number; approved: boolean; asked: Pick<Comment, 'decision' | 'text'>[]; files: FileChange[] } | null;
   /** Tests that ran before this task began and do not run now. Null when lgtm has no list from then. */
   tests: TestChange | null;
   times: Times;
@@ -259,8 +262,14 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     return { task, approved: task.state.approved };
   };
 
-  async function sinceOf(task: Task, history: HistoryRow[], files: FileChange[]): Promise<Review['since']> {
-    const last = history.findLast(({ kind }) => kind === 'approved' || kind === 'changes-requested');
+  /** When you last sent the work on or back. A yes to one of several parts does neither. */
+  function answersOf(task: Task, path: PathLine[]): { at: number; approved: boolean }[] {
+    const yours = task.loop.steps.find(({ who }) => who === YOU)?.id;
+    return path.flatMap(({ go }) => (go && go.step === yours && go.went !== 'now' ? [{ at: go.to, approved: go.went === 'passed' }] : []));
+  }
+
+  async function sinceOf(task: Task, answers: { at: number; approved: boolean }[], files: FileChange[], comments: Comment[]): Promise<Review['since']> {
+    const [before, last] = [answers.at(-2), answers.at(-1)];
     if (!last) return null;
     const seen = store.allEvidence(task.id).findLast(({ at }) => at <= last.at);
     if (!seen?.commit) return null;
@@ -269,7 +278,8 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     if (!now) return null;
     // Newer work from the main branch is not a change of this task.
     const own = seen.base === task.base ? now.files : now.files.filter(({ path }) => files.some((file) => file.path === path));
-    return { at: last.at, approved: last.kind === 'approved', files: own.map(shorten) };
+    const asked = comments.filter(({ sent, at }) => sent && at <= last.at && at > (before?.at ?? 0)).map(({ decision, text }) => ({ decision, text }));
+    return { ...last, asked: last.approved ? [] : asked, files: own.map(shorten) };
   }
 
   async function testsOf(task: Task, evidence: Evidence | null): Promise<TestChange | null> {
@@ -315,8 +325,10 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const approved = task.state.kind === 'your-turn' ? task.state.approved : [];
       const line = await lineOf(task, store.recentTasks().find((row) => row.task.id === id)?.changedAt ?? 0);
       const isYours = task.state.kind === 'your-turn';
-      const [since, tests] = await Promise.all([isYours ? sinceOf(task, history, files) : null, isYours ? testsOf(task, evidence) : null]);
       const path = pathOf(task, history, line.now);
+      const answers = answersOf(task, path);
+      const answeredAt = answers.at(-1)?.at ?? 0;
+      const [since, tests] = await Promise.all([isYours ? sinceOf(task, answers, files, comments) : null, isYours ? testsOf(task, evidence) : null]);
       const waits = isWaiting(task) && waitsFor(task, store.tasksInPlay(), limits, Date.now()) !== null;
       return {
         ...line,
@@ -333,10 +345,13 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         run: evidence?.run ?? null,
         decisions: judge(task.decisions, evidence, version).map((judged) => {
           const look = lookOf(task, judged, evidence?.run, comments, version);
+          const seen = looks.get(judged.decision.id);
+          const isThis = seen?.proof === look;
           return {
             ...judged,
             look,
-            looked: looks.get(judged.decision.id) === look,
+            looked: isThis && seen.last > answeredAt,
+            same: isThis && seen.first <= answeredAt,
             shows: judged.shows.map((shows) => withPictures(shows, { task: id, evidence: evidence! }, earlier)),
           };
         }),

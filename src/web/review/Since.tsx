@@ -1,16 +1,38 @@
+import { ChevronRight } from 'lucide-react';
 import type { Review } from '../api.ts';
-import { count, lasted, timeOf } from '../words.ts';
-import { Changes } from './Changes.tsx';
+import { count, lasted, splitDecision, timeOf } from '../words.ts';
 
-/** For a second look: only what is new since the first one. */
-export function Since({ since }: { since: NonNullable<Review['since']> }) {
-  const when = `${since.approved ? 'your yes' : 'you asked for changes'}, ${timeOf(since.at)}`;
-  if (!since.files.length) return <p className="text-soft">No file changed since {when}.</p>;
+type AgainProps = { review: Review; since: NonNullable<Review['since']> };
+
+/** On a second look, one line that says what it was about. What you asked is in the sheet. */
+export function AgainRow({ review: { decisions }, since: { approved, asked }, onOpen }: AgainProps & { onOpen: () => void }) {
+  const fresh = decisions.filter(({ same }) => !same).length;
+  const says = approved ? 'New code since your yes' : asked.length === 1 ? `You asked: ${asked[0]!.text}` : `You asked for ${asked.length} changes`;
   return (
-    <details open>
-      <summary className="py-3 text-label">New since {when}: {count(since.files.length, 'file')}</summary>
-      <div className="pt-2"><Changes files={since.files} /></div>
-    </details>
+    <button type="button" onClick={onOpen} className="-mx-2 flex h-11 w-[calc(100%+1rem)] cursor-pointer items-center gap-2 rounded-md px-2 text-left text-label text-soft hover:bg-panel hover:text-text focus-visible:outline-2 focus-visible:outline-ring">
+      <span className="min-w-0 flex-1 truncate">{says}</span>
+      <span className="shrink-0">{fresh ? `${fresh} of ${decisions.length} to look at` : 'All as you saw it'}</span>
+      <ChevronRight aria-hidden className="size-4 shrink-0" />
+    </button>
+  );
+}
+
+export function Again({ review: { decisions }, since: { at, approved, asked, files } }: AgainProps) {
+  const about = (id: string | null) => decisions.find(({ decision }) => decision.id === id)?.decision.text;
+  return (
+    <div className="space-y-4">
+      <p className="text-small text-soft">{approved ? 'You said yes' : 'You asked'} on {timeOf(at)}. {files.length ? `${count(files.length, 'file')} changed since then.` : 'No file changed since then.'}</p>
+      {asked.length > 0 && (
+        <ul className="space-y-2">
+          {asked.map(({ decision, text }, i) => (
+            <li key={i} className="rounded-lg bg-raised px-4 py-3">
+              <p className="break-words whitespace-pre-wrap">{text}</p>
+              <p className="line-clamp-2 text-small break-words text-soft">{splitDecision(about(decision) ?? 'The whole task').title}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

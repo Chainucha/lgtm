@@ -406,7 +406,51 @@ async function states(demo) {
   await away.context().close();
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states };
+// Slice 8: the second look, after you asked for a change.
+async function secondLook(demo) {
+  const page = await openPage(demo, PHONE);
+  const sent = await sentBy(page);
+  const change = await page.answer('/api/tasks/5', (review) => ({ ...review, decisions: review.decisions.map((one) => ({ ...one, same: one.decision.id !== 'd1' })) }));
+  await page.go('#/task/5');
+  const stops = [];
+  for (let i = 0; i < 6; i++) {
+    stops.push(await page.locator('[data-stop]').getAttribute('data-stop'));
+    const next = bar(page).getByRole('button', { name: /^(Next|Look at)/ });
+    if (stops.at(-1).startsWith('part')) break;
+    const top = (await page.locator('[data-proof]').first().boundingBox()).y;
+    check(top <= 344, `On a second look the proof of ${stops.at(-1)} starts at ${top}`);
+    await page.waitForTimeout(AWAKE);
+    await next.click();
+    await page.waitForTimeout(100);
+  }
+  check(stops.join(', ') === 'decision d1, same, part p1', `On a second look the stops are ${stops.join(', ')}`);
+  check(!sent.some(isFor('/approve ')), 'On a second look something is approved by going on');
+
+  await page.go('#/task/5');
+  check(await page.getByRole('radio', { name: 'Last try' }).isVisible(), 'The last try is not named');
+  await page.getByRole('button', { name: /^You asked: .*1 of 5 to look at$/ }).click();
+  check(await page.getByRole('dialog').getByText('Put the menu beside the name, not under it').isVisible(), 'You can not read all of what you asked for');
+  await page.keyboard.press('Escape');
+  await page.getByText(/^Code, 5 files/).click();
+  check(await page.getByRole('radio', { name: 'New, 1 file' }).isChecked() && (await page.locator('details details').count()) === 1, 'The code does not start with what is new');
+  await page.getByRole('radio', { name: 'All, 5 files' }).click();
+  check((await page.locator('details details').count()) === 5, 'You can not see all of the code on a second look');
+  check(!(await smallTargets(page)).length, `The second look has small targets: ${(await smallTargets(page)).join(' | ')}`);
+
+  // Another device goes on where you stopped.
+  change((review) => ({ ...review, decisions: review.decisions.map((one) => ({ ...one, same: one.decision.id !== 'd1', looked: true })) }));
+  await page.go('#/task/5');
+  check((await page.locator('[data-stop]').getAttribute('data-stop')) === 'part p1', 'Another device starts again from the first stop');
+  await page.context().close();
+  const [one, two] = await Promise.all([openPage(demo, PHONE), openPage(demo, DESK)]);
+  const looked = (from) => from.evaluate(() => fetch('/api/tasks/12').then((got) => got.json()).then(({ decisions: [first] }) => first));
+  const { look } = await looked(one);
+  await one.evaluate((seen) => fetch('/api/tasks/12/looks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ decision: 'd1', look: seen }) }), look);
+  check((await looked(two)).looked, 'A second browser does not know what you looked at in the first');
+  await Promise.all([one, two].map((each) => each.context().close()));
+}
+
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook };
 
 const [slice, port = '4543'] = process.argv.slice(2);
 const demo = await openDemo(Number(port));

@@ -13,7 +13,7 @@ import { thingsToKnow } from './know.ts';
 import { More } from './More.tsx';
 import { StepsSheet } from './Path.tsx';
 import { AnswerBar, GoneNote, Question, useAnswer } from './Question.tsx';
-import { TimesLine } from './Since.tsx';
+import { Again, AgainRow, TimesLine } from './Since.tsx';
 import { Decided, Stands } from './Standing.tsx';
 import { standingOf } from './standing.ts';
 import { HintSheet, RetryBar, Stopped, useRetry } from './Stopped.tsx';
@@ -55,7 +55,7 @@ export function ReviewPage({ id, changedAt, ...around }: Props) {
   );
 }
 
-type Open = 'steps' | 'decisions' | 'known' | 'hint' | Asking | null;
+type Open = 'steps' | 'decisions' | 'known' | 'again' | 'hint' | Asking | null;
 
 /** One task. While it is your turn it is a walk from stop to stop, and else it says how it stands. */
 function Task({ review, problem, next, tasks, chat, reload }: Around & { review: Review; problem: string | null; reload: () => Promise<void> }) {
@@ -91,6 +91,7 @@ function Task({ review, problem, next, tasks, chat, reload }: Around & { review:
         <h1 className="line-clamp-2 pt-1 text-title break-words" title={review.title}>{review.title}</h1>
         <div className="pt-1"><StepRow task={asker ? { ...review, alert: 'amber', asks: true } : review} says={asker ? 'Waits for you' : stateOf(review, now, Date.now()).text} onOpen={() => setOpen('steps')} /></div>
         {known.length > 0 && stop?.shows !== 'all' && <HeadsUpRow known={known} onOpen={() => setOpen('known')} />}
+        {review.since && (stop?.shows === 'decision' || stop?.shows === 'together') && <AgainRow review={review} since={review.since} onOpen={() => setOpen('again')} />}
         <p role="status" className="sr-only">{told}</p>
         <div className="space-y-6 pt-3">
           {problem && <p role="alert" className="text-red">{problem}</p>}
@@ -112,6 +113,7 @@ function Task({ review, problem, next, tasks, chat, reload }: Around & { review:
       {open === 'steps' && <StepsSheet review={review} onClose={close} />}
       {open === 'decisions' && <DecisionsSheet review={review} walk={walk} changes={changes.length} onClose={close} />}
       {open === 'hint' && <HintSheet retry={retry} onClose={close} />}
+      {open === 'again' && review.since && <Sheet title={review.since.approved ? 'New code since your yes' : 'What you asked for'} onClose={close}><Again review={review} since={review.since} /></Sheet>}
       {open === 'known' && <Sheet title={`${count(known.length, 'thing')} to know before your yes`} onClose={close}><HeadsUp review={review} known={known} sending={sending} onAsk={setOpen} /></Sheet>}
       {typeof open === 'object' && open && <ChangeSheet review={review} asking={open} reload={reload} onClose={close} />}
     </>

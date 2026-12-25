@@ -8,7 +8,7 @@ import type { HistoryRow, LineKind } from '../core/path.ts';
 import type { Evidence } from '../core/proof.ts';
 import { BOARD_SCHEMA, createBoardStore } from './board.ts';
 import { createLessonStore, LESSON_SCHEMA } from './lessons.ts';
-import { createLookStore, LOOK_SCHEMA } from './looks.ts';
+import { createLookStore, LOOK_AGAIN, LOOK_SCHEMA } from './looks.ts';
 import { createPhoneStore, PHONE_SCHEMA } from './phones.ts';
 import { blankOut } from './secrets.ts';
 
@@ -55,6 +55,7 @@ const SCHEMA = [
   'SELECT 1;',
   `${LOOK_SCHEMA}
    ${PHONE_SCHEMA}`,
+  LOOK_AGAIN,
 ];
 
 // An open task, or one that an open task comes after.

@@ -322,16 +322,37 @@ function comeAgain(id: number, evidence: Partial<Evidence> = {}) {
   store.record(id, { kind: 'passed', run: 5, why: 'ok', proof: [] });
 }
 
-test('what you looked at stays looked at after a change, as long as the same proof passes', async () => {
+const sameAs = async (id: number) => (await reviews.read(id)).decisions.map(({ same }) => same);
+const later = () => new Promise((done) => setTimeout(done, 5));
+
+test('after your answer everything needs a look again, and the page knows what you saw before it', async () => {
   const id = toYourTurn();
   expect(await lookedAt(id)).toEqual([false]);
   await lookAtAll(id);
-  expect(await lookedAt(id)).toEqual([true]);
+  expect([await lookedAt(id), await sameAs(id)]).toEqual([[true], [false]]);
+  await later();
   reviews.comment(id, null, 'more room');
   reviews.askForChanges(id);
+  await later();
   version = 'v2';
   comeAgain(id);
-  expect(await lookedAt(id)).toEqual([true]);
+  expect([await lookedAt(id), await sameAs(id)]).toEqual([[false], [true]]);
+  // A look now does not make it new, so its place in the review stays.
+  await lookAtAll(id);
+  expect([await lookedAt(id), await sameAs(id)]).toEqual([[true], [true]]);
+});
+
+test('a decision whose proof changed after your answer is not the same as you saw, also when you looked at it', async () => {
+  const id = toYourTurn();
+  await lookAtAll(id);
+  await later();
+  reviews.comment(id, 'd1', 'shorter link');
+  reviews.askForChanges(id);
+  await later();
+  comeAgain(id);
+  expect(await sameAs(id)).toEqual([false]);
+  await lookAtAll(id);
+  expect([await lookedAt(id), await sameAs(id)]).toEqual([[true], [false]]);
 });
 
 test('a decision needs a new look when its proof changed, or when you asked to change it', async () => {
@@ -379,7 +400,7 @@ test('the second look shows only what changed since you asked for changes', asyn
   sinceCommit = { seen: patch('b.ts', 1) };
   comeAgain(id, { commit: 'new', base: 'c1' });
   const { since } = await reviews.read(id);
-  expect(since).toMatchObject({ approved: false, files: [{ path: 'b.ts' }] });
+  expect(since).toMatchObject({ approved: false, asked: [{ decision: null, text: 'more room' }], files: [{ path: 'b.ts' }] });
 });
 
 test('work that only came from the main branch is not shown as a change since your last look', async () => {

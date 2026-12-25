@@ -4,7 +4,8 @@ import { byNeed, isProven } from '../words.ts';
 /** One screen of a review, with one proof and one button. `yes` holds the parts that its button approves. It is null where the button only goes on, and empty where the task has no parts. */
 export type Stop = { key: string; yes: string[] | null } & (
   | { shows: 'decision'; decision: string }
-  | { shows: 'together'; decisions: string[] }
+  /** `same` means that you saw exactly these before your last answer. */
+  | { shows: 'together'; decisions: string[]; same: boolean }
   | { shows: 'part'; part: string }
   | { shows: 'all' }
 );
@@ -15,15 +16,22 @@ type Seen = ReadonlySet<string>;
 const isLastYes = (parts: Review['parts'], yes: string[]) => parts.every(({ id, approved }) => approved || yes.includes(id));
 
 /**
- * The way through a review: what needs your eyes, then all that is proven in one, then each high-risk part, then the yes for the rest.
- * While it is not your turn there is nothing to say yes to.
+ * The way through a review: what needs your eyes, then all that is proven in one, then what you saw already, then each high-risk part, then the yes for the rest.
+ * On a second look the decisions you asked about come first. While it is not your turn there is nothing to say yes to.
  */
-export function stopsOf({ decisions, parts, yourTurn }: Pick<Review, 'decisions' | 'parts' | 'yourTurn'>): Stop[] {
+export function stopsOf({ decisions, parts, yourTurn, since }: Pick<Review, 'decisions' | 'parts' | 'yourTurn' | 'since'>): Stop[] {
   const own = (id: string): Stop => ({ key: `decision ${id}`, shows: 'decision', decision: id, yes: null });
-  const proven = decisions.filter(isProven).map(({ decision }) => decision.id);
+  const inOne = (key: string, all: Review['decisions'], same: boolean): Stop[] => {
+    const ids = all.map(({ decision }) => decision.id);
+    return ids.length > 1 ? [{ key, shows: 'together', decisions: ids, same, yes: null }] : ids.map(own);
+  };
+  const isAsked = ({ decision }: Review['decisions'][number]) => !!since?.asked.some((one) => one.decision === decision.id);
+  const fresh = decisions.filter(({ same }) => !same);
+  const alone = byNeed(fresh.filter((one) => isAsked(one) || !isProven(one)));
   const looks: Stop[] = [
-    ...byNeed(decisions.filter((one) => !isProven(one))).map(({ decision }) => own(decision.id)),
-    ...(proven.length > 1 ? [{ key: 'together', shows: 'together', decisions: proven, yes: null } as const] : proven.map(own)),
+    ...[...alone.filter(isAsked), ...alone.filter((one) => !isAsked(one))].map(({ decision }) => own(decision.id)),
+    ...inOne('together', fresh.filter((one) => isProven(one) && !isAsked(one)), false),
+    ...inOne('same', decisions.filter(({ same }) => same), true),
   ];
   if (!yourTurn) return looks;
   const high = parts.filter(({ risk }) => risk === 'high').map(({ id }): Stop => ({ key: `part ${id}`, shows: 'part', part: id, yes: [id] }));

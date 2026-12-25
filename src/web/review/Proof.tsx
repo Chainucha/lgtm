@@ -7,7 +7,7 @@ import { isHere, type Picture, type Review, send, type Shown } from '../api.ts';
 import { useMedia } from '../shell/useMedia.ts';
 import { splitDecision } from '../words.ts';
 import { Compare } from './Compare.tsx';
-import { type Comparison, comparisons, isPick, type Look, pickedKey, pictureOf, UNDO } from './look.ts';
+import { type Comparison, comparisons, isPick, type Look, pickedIn, pictureOf } from './look.ts';
 import type { Sending } from './useSending.ts';
 
 export type Judged = Review['decisions'][number];
@@ -21,7 +21,7 @@ export const pickOf = (review: Review, { decision }: Judged) => review.comments.
 export function versionsOf(review: Review, judged: Judged) {
   const versions = comparisons(judged.shows).find(({ kind }) => kind === 'versions');
   const picked = pickOf(review, judged);
-  return versions && { ...versions, picked: picked ? pickedKey(picked.text) : null };
+  return versions && { ...versions, picked: picked ? pickedIn(versions, picked.text) : null };
 }
 
 /** A choice between versions is a comment for the worker. A new one takes the place of the last. */
@@ -53,15 +53,16 @@ export function Proof({ review, judged, at, onLook, onPick, sending, aside, with
 
   const tests = judged.shows.filter(({ kind }) => kind === 'test');
   const pages = judged.shows.filter(({ kind }) => kind !== 'test');
-  const picked = versionsOf(review, judged)?.picked ?? (pickOf(review, judged)?.text === UNDO ? 'Before' : null);
+  const pick = pickOf(review, judged);
+  const pickedOf = (comparison: Comparison) => (pick ? pickedIn(comparison, pick.text) : null);
   return (
     <div className="space-y-6">
       {judged.outOfDate && <p className={calm ? 'text-soft' : 'text-amber'}>The code changed after lgtm looked at this.</p>}
       {comparisons(judged.shows).map((comparison) => {
         const show = (index: number) => setOpen({ comparison, at: index });
         return comparison.kind === 'versions'
-          ? <Versions key={comparison.id} comparison={comparison} at={at} onLook={onLook} picked={picked} onOpen={show} aside={aside} />
-          : <Page key={comparison.id} comparison={comparison} picked={picked} onOpen={show} />;
+          ? <Versions key={comparison.id} comparison={comparison} at={at} onLook={onLook} picked={pickedOf(comparison)} onOpen={show} aside={aside} />
+          : <Page key={comparison.id} comparison={comparison} picked={pickedOf(comparison)} onOpen={show} />;
       })}
       {pages.filter(({ note, pictures }) => note && pictures.length > 0).map(({ what, name, note, result }) => (
         <p key={what} className={`break-words ${calm ? 'text-soft' : result === 'failed' ? 'text-red' : 'text-amber'}`}>{name ?? what}: {note}</p>
@@ -78,7 +79,7 @@ export function Proof({ review, judged, at, onLook, onPick, sending, aside, with
           start={{ at: open.at, way: 'flip' }}
           outOfDate={judged.outOfDate}
           mayPick={review.yourTurn}
-          picked={picked}
+          picked={pickedOf(open.comparison)}
           busy={sending.busy}
           onPick={(text, label) => {
             setOpen(null);
@@ -133,7 +134,7 @@ function Page({ comparison: { kind, looks, same, title }, picked, onOpen }: { co
         </div>
       )}
       <p className="text-small break-words text-soft">
-        {title.startsWith('/') ? `Page ${title}` : title}. {same && 'It looks exactly the same as before. '}{picked === 'Before' ? 'You keep the old one.' : 'Press to see all of it.'}
+        {title.startsWith('/') ? `Page ${title}` : title}. {same && 'It looks exactly the same as before. '}{picked ? 'You keep the old one.' : 'Press to see all of it.'}
       </p>
     </div>
   );

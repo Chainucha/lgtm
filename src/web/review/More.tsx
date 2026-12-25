@@ -1,13 +1,13 @@
-import { ChevronDown, Monitor } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button.tsx';
-import { isHere, type Review } from '../api.ts';
+import type { Review } from '../api.ts';
 import { count } from '../words.ts';
 import { Advice } from './Advice.tsx';
-import { Changes } from './Changes.tsx';
 import { Checks } from './Checks.tsx';
+import { Code, linesIn } from './Code.tsx';
 import { type Asking, Comments } from './Comments.tsx';
-import { LostTests, Since } from './Since.tsx';
+import { LostTests } from './Since.tsx';
 import type { Sending } from './useSending.ts';
 
 const Fold = ({ title, open = false, children }: { title: string; open?: boolean; children: ReactNode }) => (
@@ -25,19 +25,16 @@ export function More({ review, sending, reload, onAsk }: Props) {
   const checks = review.canRetry ? review.checks.filter(({ ok }) => ok) : review.checks;
   const failed = checks.filter(({ ok }) => !ok).length;
   const own = review.comments.filter((comment) => comment.decision === null).length;
-  const { files, site, overlaps, summary, since } = review;
+  const { files, site, summary } = review;
   return (
     <div className="divide-y divide-faint border-y border-faint empty:hidden">
-      {since && <div className="py-3"><Since since={since} /></div>}
       {!review.yourTurn && review.tests && <div className="py-3 empty:hidden"><LostTests tests={review.tests} /></div>}
       {checks.length > 0 && (
         <Fold title={failed ? `${count(failed, 'check')} failed` : `${count(checks.length, 'check')} passed`} open={failed > 0 || checks.some(({ isNew }) => isNew)}><Checks review={review} checks={checks} /></Fold>
       )}
       {(files.length > 0 || site) && (
-        <Fold title={files.length ? `Code, ${count(files.length, 'file')}, ${count(files.reduce((sum, { added, removed }) => sum + added + removed, 0), 'line')}` : 'Code'}>
-          {overlaps.map(({ task, title, files: same }) => <p key={task} className="break-words text-soft">Task {task}, {title}, changes the same lines in {same.join(', ')}. Merge one of them first.</p>)}
-          {site && <Site review={review} site={site} />}
-          <Changes files={files} />
+        <Fold title={files.length ? `Code, ${count(files.length, 'file')}, ${count(linesIn(files), 'line')}` : 'Code'}>
+          <Code review={review} />
         </Fold>
       )}
       {own > 0 && <Fold title={`Comments on the whole task, ${own}`} open><Comments review={review} about={null} sending={sending} /></Fold>}
@@ -51,10 +48,4 @@ export function More({ review, sending, reload, onAsk }: Props) {
       {review.yourTurn && <div className="py-3"><Advice review={review} reload={reload} /></div>}
     </div>
   );
-}
-
-function Site({ review, site }: { review: Review; site: NonNullable<Review['site']> }) {
-  if (!isHere()) return <p className="flex items-center gap-2 text-soft"><Monitor aria-hidden className="size-4 shrink-0" />The live site opens only on your computer.</p>;
-  if (!site.running) return <p className="break-words text-soft">This task’s site is not running. Start it in {review.folder} with <code className="font-mono text-text">{site.start}</code></p>;
-  return <p><a href={site.address} target="_blank" rel="noreferrer" className="rounded-md break-all text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">Open this task’s site, {site.address}</a></p>;
 }

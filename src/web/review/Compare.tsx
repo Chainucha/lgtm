@@ -89,7 +89,7 @@ export function Compare({ comparison, title, start, outOfDate, mayPick, picked, 
     if (kind === 'versions') {
       return <ActButton size="sm" busy={busy} variant={main ? 'default' : 'outline'} onClick={() => onPick(pickText(look), `Anything to change in ${look.key}?`)}>Use {look.key}</ActButton>;
     }
-    return look.key === 'Before' ? <ActButton size="sm" busy={busy} variant="outline" onClick={() => onPick(UNDO, '')}>Keep the old one</ActButton> : null;
+    return look === looks[0] ? <ActButton size="sm" busy={busy} variant="outline" onClick={() => onPick(UNDO, '')}>Keep the old one</ActButton> : null;
   };
 
   const shown = looks[at]!;
