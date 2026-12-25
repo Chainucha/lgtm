@@ -31,11 +31,13 @@ A Claude window where you never type `/lgtm` works as before.
 
 **Work** has three forms, and opens in the one you used last. On a phone it starts with List.
 
-**Board** shows your tasks and all your other Claude chats, in Orca and outside it, as cards, by project, by team or all together. What waits for you is on the left. Click a card to open it in place. Drag cards where you want them, add notes, and press Ctrl+Z to undo. **View** has the groups and the sizes, with their keys. Chats in your home folder may be private, so lgtm never shows their words.
+**Board** shows your tasks and all your other Claude chats, in Orca and outside it, as cards, by project, by team or all together. What waits for you is on the left. Click a card to open it in place. Drag cards where you want them, add notes, and press Ctrl+Z to undo. **View** has the groups and the sizes, with their keys. A chat in your home folder, or in no project, may be private, so lgtm never shows its words. lgtm can't bring a chat outside Orca to the front, so it tells you in which folder to look.
 
 **List** has the same work as a plain list.
 
 **Order** shows which task waits for which, and what to do first. You see it only while a task waits for another.
+
+**Agents** shows who works right now: each chat, the helpers it started, and the helpers those started. Finished helpers are one line, which you can open. While your mouse or the keyboard is in the list, nothing in it moves. It catches up a few seconds after you leave. Of a chat outside your projects you only see how many helpers it has.
 
 The other two pages are under **More**.
 

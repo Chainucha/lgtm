@@ -70,19 +70,6 @@ function useSteady(next: Groups) {
   return { groups, hold };
 }
 
-/** Says once that something new needs you, for people who hear the page. */
-function useNews(needsYou: Item[]) {
-  const known = useRef<Set<string> | null>(null);
-  const [news, setNews] = useState('');
-  const keys = needsYou.map(({ key }) => key).join('|');
-  useEffect(() => {
-    const fresh = known.current && needsYou.filter(({ key }) => !known.current!.has(key));
-    known.current = new Set(needsYou.map(({ key }) => key));
-    if (fresh?.length) setNews(fresh.map((item) => `${item.kind === 'task' ? item.task.title : titleOf(item.session)} needs you`).join('. '));
-  }, [keys]);
-  return news;
-}
-
 export function WorkList({ tasks, sessions }: { tasks: Loaded<TaskLine[]>; sessions: Loaded<SessionLine[]> }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -91,7 +78,6 @@ export function WorkList({ tasks, sessions }: { tasks: Loaded<TaskLine[]>; sessi
   }, []);
   const { groups, hold } = useSteady(groupWork(tasks.value ?? [], sessions.value ?? [], now));
   const { needsYou, finished, working, older, olderUnseen } = groups;
-  const news = useNews(needsYou);
   const cards = new Map(cardsOf(groups).map((card) => [card.key, card]));
   const both = { cards, now };
   if (!tasks.value) return <Main>{!tasks.problem && <Loading />}</Main>;
@@ -100,7 +86,6 @@ export function WorkList({ tasks, sessions }: { tasks: Loaded<TaskLine[]>; sessi
   return (
     <Main>
       <h1 className="sr-only">All work</h1>
-      <p aria-live="polite" className="sr-only">{news}</p>
       {empty && (sessions.value || sessions.problem) && <p className="text-soft">No work yet. {START}</p>}
       {!empty && !needsYou.length && <p className="px-4 text-[20px] leading-[26px] font-bold">Nothing needs you right now.</p>}
       <div className="space-y-8" {...hold}>

@@ -1,7 +1,9 @@
 import type { BoardView } from '../../store/board.ts';
 import type { Alert } from '../../core/alert.ts';
 import type { SessionLine, TaskLine } from '../api.ts';
+import { helpersAtWork } from '../agents/helpers.ts';
 import { waitingOf } from '../graph/links.ts';
+import { count } from '../words.ts';
 import { type Groups, type Item, keepOrder, lineOf, PRIVATE, titleOf } from '../work.ts';
 
 /** How much a card stands out. `old` is work that ended or that nobody touched lately. */
@@ -31,8 +33,17 @@ const CHAT = {
 /** lgtm doesn't know whether you looked at a chat outside Orca, only that it is still open. */
 const OUTSIDE = { waiting: ['Waits for you', 'Waits'], working: ['Working', 'Works'], open: ['Open', 'Open'] } as const;
 
+type Status = Pick<Card, 'alert' | 'mark' | 'status' | 'short'>;
+/** The chat itself is done, but not what it started. */
+export const waitsForHelpers = (helpers: number, where: SessionLine['where']): Status => ({
+  alert: 'grey', mark: 'working', status: `Waits for ${count(helpers, 'helper')}${where === 'orca' ? '' : ' outside Orca'}`, short: where === 'orca' ? 'Working' : 'Works outside Orca',
+});
+
 /** What a chat does. The words also say where, when that is not in Orca. */
-export function chatStatus({ state, where }: SessionLine): Pick<Card, 'alert' | 'mark' | 'status' | 'short'> {
+export function chatStatus(chat: SessionLine): Status {
+  const { state, where } = chat;
+  const helpers = helpersAtWork(chat);
+  if (helpers && state !== 'working' && state !== 'waiting') return waitsForHelpers(helpers, where);
   const [mark, word] = CHAT[state];
   const base = { alert: mark === 'asks' ? 'amber' : 'grey', mark } as const;
   if (where === 'orca') return { ...base, status: word };

@@ -55,6 +55,7 @@ export function SessionRow({ card, session, now, twin }: { card: Card; session: 
   const { label, text } = lineOf(session);
   const title = titleOf(session);
   const outside = session.where !== 'orca';
+  const waitsForHelpers = card.mark === 'working' && session.state !== 'working';
   // The heading says already that it waits for you.
   const said = session.private ? PRIVATE : session.state === 'waiting' && (text || outside) ? text : `${label}${label && text ? ': ' : ''}${text}`;
 
@@ -72,7 +73,7 @@ export function SessionRow({ card, session, now, twin }: { card: Card; session: 
         </button>
       }
       place={twin && session.workspace ? `${session.project}, ${session.workspace}` : session.project}
-      line={<>{outside ? <span className={ALERT_TEXT[card.alert]}>{card.status}. </span> : !session.open && 'Terminal closed. '}{said}</>}
+      line={<>{outside || waitsForHelpers ? <span className={ALERT_TEXT[card.alert]}>{card.status}. </span> : !session.open && 'Terminal closed. '}{said}</>}
       at={session.since}
       now={now}
       arrow={(outside || !session.private) && (

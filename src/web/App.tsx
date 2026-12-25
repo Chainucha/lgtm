@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Offline, OfflineContext, useKept, useSessions, useTasks } from './api.ts';
 import { BoardPage } from './board/Board.tsx';
 import { GraphPage } from './graph/GraphPage.tsx';
 import { graphOf } from './graph/links.ts';
+import { atWorkIn } from './agents/agents.ts';
+import { AgentsPage } from './agents/AgentsPage.tsx';
 import { AppHeader, type Form, FORMS, type Page } from './shell/AppHeader.tsx';
 import { Notice } from './shell/Notice.tsx';
 import { Toasts } from './shell/Toasts.tsx';
@@ -12,14 +14,29 @@ import { TeamsPage } from './teams/TeamsPage.tsx';
 import { LessonsPage } from './LessonsPage.tsx';
 import { ReviewPage } from './review/ReviewPage.tsx';
 import { tabTitle, WorkList } from './WorkList.tsx';
-import { groupWork, missingChats } from './work.ts';
+import { groupWork, type Item, missingChats, titleOf } from './work.ts';
 import { timeOf } from './words.ts';
 
 type Open = Exclude<Page, 'task'> | number;
+const STALE_MS = 60_000;
 const CANVAS: Open[] = ['board', 'graph', 'teams'];
 /** Null when the address names no page, as when lgtm has just opened. */
-const pageInAddress = (): Open | null => Number(/^#\/task\/(\d+)$/.exec(location.hash)?.[1] ?? 0) || (location.hash === '#/list' ? 'list' : location.hash === '#/lessons' ? 'lessons' : /^#\/graph(\/|$)/.test(location.hash) ? 'graph' : /^#\/teams(\/|$)/.test(location.hash) ? 'teams' : location.hash ? 'board' : null);
+const pageInAddress = (): Open | null => Number(/^#\/task\/(\d+)$/.exec(location.hash)?.[1] ?? 0) || (location.hash === '#/list' ? 'list' : location.hash === '#/agents' ? 'agents' : location.hash === '#/lessons' ? 'lessons' : /^#\/graph(\/|$)/.test(location.hash) ? 'graph' : /^#\/teams(\/|$)/.test(location.hash) ? 'teams' : location.hash ? 'board' : null);
 const isForm = (open: Open): open is Form => open in FORMS;
+
+/** Says once that something new needs you, for people who hear the page. */
+function useNews(needsYou: Item[], loaded: boolean) {
+  const known = useRef<Set<string> | null>(null);
+  const [news, setNews] = useState('');
+  const keys = needsYou.map(({ key }) => key).join('|');
+  useEffect(() => {
+    if (!loaded) return;
+    const fresh = known.current && needsYou.filter(({ key }) => !known.current!.has(key));
+    known.current = new Set(needsYou.map(({ key }) => key));
+    if (fresh?.length) setNews(fresh.map((item) => `${item.kind === 'task' ? item.task.title : titleOf(item.session)} needs you`).join('. '));
+  }, [keys, loaded]);
+  return news;
+}
 
 export function App() {
   const tasks = useTasks();
@@ -46,6 +63,11 @@ export function App() {
 
   const needsYou = groupWork(tasks.value ?? [], sessions.value ?? [], Date.now()).needsYou;
   const needs = needsYou.length;
+  const news = useNews(needsYou, !!tasks.value && (!!sessions.value || !!sessions.problem));
+  // Without an answer for a minute, a chat may have ended long ago. Those outside Orca are read apart.
+  const stale = sessions.problem && Date.now() - sessions.at > STALE_MS;
+  const known = (sessions.value ?? []).filter(({ where }) => !stale || (where !== 'orca' && !(sessions.problem instanceof Offline)));
+  const atWork = atWorkIn(groupWork(tasks.value ?? [], known, Date.now()));
   const alert = needsYou.some((item) => item.kind === 'task' && item.task.alert === 'red') ? 'red' : 'amber';
   useEffect(() => {
     document.title = tabTitle(needs);
@@ -58,10 +80,12 @@ export function App() {
       <TooltipProvider delayDuration={400}>
       <Toasts>
       <div className={`flex flex-col ${CANVAS.includes(open) ? 'h-dvh overflow-hidden' : 'min-h-screen'}`}>
-        <AppHeader page={typeof open === 'number' ? 'task' : open} form={form} forms={forms} needs={needs} alert={alert} />
+        <AppHeader page={typeof open === 'number' ? 'task' : open} form={form} forms={forms} needs={needs} alert={alert} atWork={atWork} />
+        <p aria-live="polite" className="sr-only">{news}</p>
         {tasks.problem && <Notice tone="red">{tasks.problem.message}{tasks.value && ` You see how it was at ${timeOf(tasks.at)}.`}</Notice>}
         {(open === 'board' || open === 'list') && !tasks.problem && missingChats(sessions).map((text) => <Notice key={text} tone="amber">{text}</Notice>)}
         {open === 'board' && <BoardPage tasks={tasks} sessions={sessions} />}
+        {open === 'agents' && <AgentsPage tasks={tasks} sessions={sessions} />}
         {open === 'lessons' && <LessonsPage />}
         {open === 'teams' && <TeamsPage />}
         {open === 'graph' && <GraphPage tasks={tasks} sessions={sessions} />}

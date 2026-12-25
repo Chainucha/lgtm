@@ -1,12 +1,14 @@
 import type { SessionLine, TaskLine } from './api.ts';
+import { isBusy } from './agents/helpers.ts';
 import { timeOf } from './words.ts';
 
-export type Item = { key: string; project: string; at: number } & ({ kind: 'task'; task: TaskLine; session: SessionLine | null } | { kind: 'session'; session: SessionLine });
+export type Item = { key: string; project: string; at: number } & ({ kind: 'task'; task: TaskLine; session: SessionLine | null; chats: SessionLine[] } | { kind: 'session'; session: SessionLine });
 export type Groups = { needsYou: Item[]; finished: Item[]; working: Item[]; older: Item[]; olderUnseen: number };
 
 const DAY_MS = 24 * 3_600_000;
 const URGENCY = { red: 0, amber: 1, grey: 2 };
-const atWork = ({ state }: SessionLine) => state === 'working' || state === 'waiting';
+/** For a task these are your terminal and the agent of its step. */
+export const chatsOf = (item: Item): SessionLine[] => (item.kind === 'task' ? item.chats : [item.session]);
 const newest = (a: Item, b: Item) => b.at - a.at;
 const urgency = (item: Item) => (item.kind === 'task' && item.task.alert === 'red' ? URGENCY.red : URGENCY.amber);
 
@@ -17,7 +19,7 @@ export function groupWork(tasks: TaskLine[], sessions: SessionLine[], now: numbe
   for (const task of tasks) {
     const own = sessions.filter((session) => session.task === task.id);
     const session = own.find(({ state }) => state === 'waiting') ?? own.find(({ open }) => open) ?? null;
-    const item: Item = { kind: 'task', key: `task ${task.id}`, project: task.project, at: task.changedAt, task, session };
+    const item: Item = { kind: 'task', key: `task ${task.id}`, project: task.project, at: task.changedAt, task, session, chats: own };
     if (task.alert !== 'grey' || (task.open && session?.state === 'waiting')) groups.needsYou.push(item);
     else if (!task.open) groups.older.push(item);
     else groups.working.push(item);
@@ -25,12 +27,12 @@ export function groupWork(tasks: TaskLine[], sessions: SessionLine[], now: numbe
 
   const openTasks = new Set(tasks.filter(({ open }) => open).map(({ id }) => id));
   for (const session of sessions) {
-    if (session.task !== null && (openTasks.has(session.task) || !atWork(session))) continue;
+    if (session.task !== null && (openTasks.has(session.task) || !isBusy(session))) continue;
     // Without words there is nothing to recognise it by, so it shows only while something happens.
-    if (!session.title && !session.asked && !atWork(session)) continue;
+    if (!session.title && !session.asked && !isBusy(session)) continue;
     const item: Item = { kind: 'session', key: session.id, project: session.project, at: session.since, session };
     if (session.state === 'waiting') groups.needsYou.push(item);
-    else if (session.state === 'working') groups.working.push(item);
+    else if (isBusy(session)) groups.working.push(item);
     else if (session.state === 'finished' && now - session.since < DAY_MS) groups.finished.push(item);
     else groups.older.push(item);
   }

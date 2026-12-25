@@ -132,6 +132,9 @@
   .lane-in {
     animation: appear 200ms var(--ease-settle) 120ms backwards;
   }
+  .row-in {
+    animation: appear 160ms var(--ease-settle);
+  }
   .card-in {
     animation: rise 160ms var(--ease-settle);
   }
