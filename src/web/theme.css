@@ -25,17 +25,22 @@
   --color-panel: #2a2d34;
   --color-added: #2c3a2e;
   --color-removed: #40302f;
-  /* Surfaces of the board, from calm to raised. */
-  --color-card: #2e3139;
-  --color-card-loud: #32353e;
-  --color-lane: #25282f;
-  --color-note: #3a3e48;
-  --shadow-card: 0 1px 2px #0006, 0 4px 12px #0003;
-  --shadow-lifted: 0 4px 8px #0006, 0 16px 40px #0006;
+  /* Depth, from low to high: a lane lies under the page, a card rises from it. */
+  --color-well: #1c1e23;
+  --color-quiet: #282b32;
+  --color-raised: #2e3139;
+  --color-lift: #343842;
+  --color-note: #3b3c2c;
+  --color-note-line: #6b6c48;
+  --shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 12px rgb(0 0 0 / 0.18);
+  --shadow-float: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 8px 16px rgb(0 0 0 / 0.3), 0 20px 48px rgb(0 0 0 / 0.4);
+  --ease-settle: cubic-bezier(0.2, 0.8, 0.2, 1);
   --color-line: #454955;
   --color-faint: #363943;
   --color-text: #f3f4f6;
   --color-soft: #c3c7d0;
+  /* Times, places and counts. */
+  --color-dim: #a9aebb;
   --color-wordmark: #eef25e;
 
   /* Colour is only for what needs you. */
@@ -45,6 +50,8 @@
   /* The names that shadcn/ui components use. */
   --color-background: #22242a;
   --color-foreground: #f3f4f6;
+  --color-popover: #2e3139;
+  --color-popover-foreground: #f3f4f6;
   --color-primary: #d2e4d2;
   --color-primary-foreground: #012205;
   --color-secondary: #3a3e48;
@@ -85,14 +92,57 @@
 /* The canvas has its own dark mode with another background. */
 .react-flow {
   --xy-background-color: transparent;
+  --xy-attribution-background-color: transparent;
+}
+.react-flow__attribution a {
+  color: var(--color-dim);
 }
 
-/* Cards fly to their new place, but follow the mouse without delay. */
-.board-moving .react-flow__node {
-  transition: transform 350ms cubic-bezier(0.2, 0.8, 0.2, 1);
+[data-picked] .react-flow__pane {
+  cursor: crosshair;
 }
-@media (prefers-reduced-motion: reduce) {
-  .board-moving .react-flow__node {
-    transition: none;
+
+@keyframes appear {
+  from { opacity: 0; }
+}
+@keyframes rise {
+  from { opacity: 0; transform: scale(0.96); }
+}
+@keyframes open {
+  from { opacity: 0; transform: scale(0.7); }
+}
+@keyframes found {
+  50% { outline-color: rgb(210 228 210 / 0.4); }
+}
+@keyframes count {
+  from { opacity: 0; transform: translateY(6px); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Only while cards fly to a new group. Dragging must follow the mouse without delay. */
+  [data-moving] .react-flow__node {
+    transition: transform 320ms var(--ease-settle);
+  }
+  [data-moving] .slot {
+    opacity: 0;
+  }
+  .lane-in {
+    animation: appear 200ms var(--ease-settle) 120ms backwards;
+  }
+  .card-in {
+    animation: rise 160ms var(--ease-settle);
+  }
+  .level-in {
+    animation: appear 120ms ease-out;
+  }
+  .details-in {
+    animation: open 180ms var(--ease-settle);
+    transform-origin: var(--radix-popover-content-transform-origin);
+  }
+  .found {
+    animation: found 400ms ease-in-out 320ms;
+  }
+  .count-in {
+    animation: count 160ms var(--ease-settle);
   }
 }

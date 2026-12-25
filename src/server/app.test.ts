@@ -117,7 +117,7 @@ test('only the page moves cards, and only to a real place', async () => {
   const moved = [{ card: 'task 1', x: 10, y: 20 }];
   expect((await put({ view: 'project', moved }, { host: cli, authorization: `Bearer ${token}` })).status).toBe(403);
   expect((await put({ view: 'nope', moved }, mine)).status).toBe(400);
-  expect((await put({ view: 'project', moved: [{ card: 'task 1', x: null, y: 1 }] }, mine)).status).toBe(400);
+  expect((await put({ view: 'project', moved: [{ card: 'task 1', x: 'left', y: 1 }] }, mine)).status).toBe(400);
   expect(places).toEqual([]);
   expect((await put({ view: 'project', moved }, mine)).status).toBe(204);
   expect(places).toEqual([{ view: 'project', card: 'task 1', x: 10, y: 20 }]);

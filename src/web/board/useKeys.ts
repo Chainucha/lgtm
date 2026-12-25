@@ -1,0 +1,51 @@
+import type { ReactFlowInstance } from '@xyflow/react';
+import type { KeyboardEvent } from 'react';
+import type { Level } from './cards.ts';
+
+const STEP = 24;
+const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+const LEVELS: Record<string, Level> = { 1: 'far', 2: 'middle', 3: 'close' };
+
+type Box = { id: string; x: number; y: number };
+
+/** The nearest one in a direction. Something straight ahead wins from something at the side. */
+export function nextIn(from: Box, all: Box[], [dx, dy]: [number, number]): Box | undefined {
+  const ahead = all.flatMap((one) => {
+    const [x, y] = [one.x - from.x, one.y - from.y];
+    const along = x * dx + y * dy;
+    const aside = Math.abs(x * dy + y * dx);
+    return along > 1 ? [{ one, far: along + aside * 2 }] : [];
+  });
+  return ahead.sort((a, b) => a.far - b.far)[0]?.one;
+}
+
+type Keys = {
+  flow: Pick<ReactFlowInstance<any>, 'getNodes'>;
+  needs: string[];
+  focus: (id: string) => void;
+  move: (id: string, by: { x: number; y: number }) => void;
+  zoom: (level: Level) => void;
+  showAll: () => void;
+};
+
+/** Keys on the canvas. Tab stops at one card, and the arrows go to the others. */
+export function boardKeys({ flow, needs, focus, move, zoom, showAll }: Keys) {
+  return (event: KeyboardEvent<HTMLElement>) => {
+    const target = event.target as HTMLElement;
+    if (target.closest('textarea, input') || event.ctrlKey || event.metaKey || event.altKey) return;
+    const all = flow.getNodes().filter(({ type }) => type !== 'lane').map(({ id, position, width = 0, height = 0 }) => ({ id, x: position.x + width / 2, y: position.y + height / 2 }));
+    const id = target.closest<HTMLElement>('.react-flow__node')?.dataset.id;
+    const here = all.find((one) => one.id === id);
+    const arrow = ARROWS[event.key];
+    const run = () => {
+      if (arrow && here && event.shiftKey) return move(here.id, { x: arrow[0] * STEP, y: arrow[1] * STEP });
+      if (arrow && here) return focus(nextIn(here, all, arrow)?.id ?? here.id);
+      if (event.key === 'Home' && all[0]) return focus(all[0].id);
+      if (event.key.toLowerCase() === 'n' && needs.length) return focus(needs[(needs.indexOf(id ?? '') + 1) % needs.length]!);
+      if (LEVELS[event.key]) return zoom(LEVELS[event.key]!);
+      if (event.key === '0') return showAll();
+      return 'nothing';
+    };
+    if (run() !== 'nothing') event.preventDefault();
+  };
+}

@@ -51,8 +51,10 @@ export function keepOrder<T extends { key: string }>(shown: T[], next: T[]): T[]
 }
 
 const plain = (line: string) => line.replace(/^\s*(#+|[-*>]|\d+\.)\s+/, '').replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').trim();
+/** The text of an agent without the signs of markdown. */
+export const readable = (text: string) => text.split('\n').map(plain).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 const isHeading = (line: string) => /^\s*#+\s/.test(line);
-const lines = (text: string) => text.split('\n').map(plain).filter((line) => /[\p{L}\p{N}]/u.test(line));
+export const lines = (text: string) => text.split('\n').map(plain).filter((line) => /[\p{L}\p{N}]/u.test(line));
 
 /** The line under a chat's title. A question to you is mostly at the end of what the agent said. */
 export function lineOf({ state, asked, said }: SessionLine): { label: string; text: string } {

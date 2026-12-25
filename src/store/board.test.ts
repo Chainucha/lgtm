@@ -30,6 +30,9 @@ test('tidying one view leaves notes and the other views alone, and a removed not
   for (const view of ['project', 'team'] as const) store.board.move({ view, card: 'task 1', x: 1, y: 1 });
   store.board.move({ view: 'project', card: 'note n', x: 7, y: 7 });
   store.board.saveNote({ id: 'n', text: 'x' });
+  store.board.move({ view: 'project', card: 'task 2', x: 3, y: 3 });
+  store.board.move({ view: 'project', card: 'task 2', x: null, y: null });
+  expect(store.board.read().places).toHaveLength(3);
   store.board.tidy('project');
   store.board.dropNote('n');
   expect(store.board.read()).toEqual({ places: expect.arrayContaining([{ view: 'team', card: 'task 1', x: 1, y: 1 }, { view: 'project', card: 'note n', x: 7, y: 7 }]), notes: [] });

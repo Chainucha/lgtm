@@ -4,11 +4,13 @@ import { type Groups, type Item, keepOrder, lineOf, titleOf } from '../work.ts';
 
 /** How much a card stands out. `old` is work that ended or that nobody touched lately. */
 export type Group = 'needsYou' | 'finished' | 'working' | 'older';
-export type Card = { key: string; item: Item; group: Group; alert: Alert; status: string; title: string; about: string };
-export type Lane = { key: string; name: string; note: string; cards: Card[]; hidden: number; canFold: boolean };
+export type Mark = 'ready' | 'asks' | 'merge' | 'stopped' | 'silent' | 'working' | 'waiting' | 'finished' | 'halfway' | 'done';
+/** `small` is how it is drawn. While you point at the board it can differ from the group, so nothing jumps. */
+export type Card = { key: string; item: Item; group: Group; alert: Alert; mark: Mark; status: string; title: string; about: string; small: boolean };
+export type Lane = { key: string; name: string; note: string; alert: Alert; cards: Card[]; older: number; hidden: number; canFold: boolean };
 
 const GROUPS: Group[] = ['needsYou', 'finished', 'working', 'older'];
-const STAGES = ['Needs you', 'Finished, not looked at yet', 'Working', 'Code review', 'Waiting', 'Older'];
+const STAGES = ['Needs you', 'Finished', 'Working', 'Code review', 'Waiting', 'Older'];
 export const NO_TEAM = 'No team';
 const NO_PROJECT = 'No project';
 /** A lane shows this much older work until you ask for the rest. */
@@ -16,32 +18,52 @@ export const OLDER_SHOWN = 3;
 
 const provenOf = (proven: number | null, all: number) => (proven === null ? '' : `${proven} of ${all} decisions proven`);
 
+const CHAT = {
+  waiting: ['asks', 'Waits for you'],
+  working: ['working', 'Working'],
+  finished: ['finished', 'Finished, not looked at yet'],
+  stopped: ['halfway', 'Stopped halfway'],
+  idle: ['done', 'Looked at'],
+} as const;
+const STATE = {
+  running: ['working', 'Working'],
+  ready: ['waiting', 'Waiting'],
+  paused: ['waiting', 'Waiting'],
+  'your-turn': ['ready', 'Ready for you'],
+  'needs-you': ['stopped', 'Stopped'],
+  done: ['done', 'Done'],
+  abandoned: ['done', 'Abandoned'],
+} as const;
+
+/** The words of a status where there is little room. */
+export const shortOf = ({ status }: Card) => ({ 'Waits for you in Orca': 'Waits for you', 'Finished, not looked at yet': 'Finished' })[status] ?? status;
+
+export const isPrivate = (item: Item) => item.kind === 'session' && !item.session.title && !item.session.asked;
+
 function read(item: Item, group: Group): Card {
-  const base = { key: item.key, item, group };
+  const base = { key: item.key, item, group, small: group === 'older' };
   if (item.kind === 'session') {
     const { label, text } = lineOf(item.session);
-    const status = { waiting: 'Waits for you', working: 'Working', finished: 'Finished, not looked at yet', stopped: 'Stopped halfway', idle: 'Looked at' }[item.session.state];
-    const hidden = !item.session.title && !item.session.asked;
+    const [mark, status] = CHAT[item.session.state];
     return {
       ...base,
-      alert: item.session.state === 'waiting' ? 'amber' : 'grey',
+      alert: mark === 'asks' ? 'amber' : 'grey',
+      mark,
       status,
-      title: hidden ? 'A chat outside your projects' : titleOf(item.session),
-      about: item.session.state === 'working' && text ? `${label}: ${text}` : text,
+      title: isPrivate(item) ? 'A chat outside your projects' : titleOf(item.session),
+      about: isPrivate(item) ? 'lgtm does not show what it is about.' : mark === 'working' && text ? `${label}: ${text}` : text,
     };
   }
   const { task, session } = item;
-  const asks = task.open && session?.state === 'waiting' && task.alert === 'grey';
-  const proof = provenOf(task.proven, task.decisions);
-  if (asks) return { ...base, alert: 'amber', status: 'Waits for you in Orca', title: task.title, about: task.now };
-  const status = () => {
-    if (task.alert === 'red') return task.state === 'needs-you' ? 'Stopped' : 'Gone silent';
-    if (task.state === 'your-turn') return 'Ready for you';
-    if (task.state === 'done') return task.alert === 'amber' ? 'Ready to merge' : 'Done';
-    if (task.alert === 'amber') return 'Waits for you in Orca';
-    return { running: 'Working', ready: 'Waiting', paused: 'Waiting', abandoned: 'Abandoned', 'needs-you': 'Stopped' }[task.state];
-  };
-  return { ...base, alert: task.alert, status: status(), title: task.title, about: task.state === 'your-turn' && proof ? proof : task.now };
+  const { alert, title } = task;
+  const about = task.state === 'your-turn' ? provenOf(task.proven, task.decisions) || task.now : task.now;
+  const asks = { ...base, alert: 'amber', mark: 'asks', status: 'Waits for you in Orca', title, about: task.now } as const;
+  if (alert === 'grey' && task.open && session?.state === 'waiting') return asks;
+  if (alert === 'red' && task.state !== 'needs-you') return { ...base, alert, mark: 'silent', status: 'Gone silent', title, about };
+  if (alert === 'amber' && task.state === 'done') return { ...base, alert, mark: 'merge', status: 'Ready to merge', title, about };
+  if (alert === 'amber' && task.state !== 'your-turn') return asks;
+  const [mark, status] = STATE[task.state];
+  return { ...base, alert, mark, status, title, about };
 }
 
 export const cardsOf = (groups: Groups): Card[] => GROUPS.flatMap((group) => groups[group].map((item) => read(item, group)));
@@ -62,21 +84,28 @@ const laneOf = (card: Card, view: BoardView) => {
 };
 
 function noteOf(cards: Card[]): string {
-  const needs = cards.filter(({ group }) => group === 'needsYou').length;
+  const count = (group: Group) => cards.filter((card) => card.group === group).length;
+  const needs = count('needsYou');
   if (needs) return needs === 1 ? '1 needs you' : `${needs} need you`;
-  const working = cards.filter(({ group }) => group === 'working').length;
-  return working ? `${working} at work` : 'Quiet';
+  if (count('working')) return `${count('working')} at work`;
+  if (count('finished')) return `${count('finished')} finished`;
+  return `${count('older')} older`;
 }
 
-/** Lanes and cards stay in the same order while nothing happens, so you find them by place. */
-export function lanesOf(cards: Card[], view: BoardView, unfolded: ReadonlySet<string>): Lane[] {
+const loudest = (cards: Card[]): Alert => (cards.some(({ alert }) => alert === 'red') ? 'red' : cards.some(({ alert }) => alert === 'amber') ? 'amber' : 'grey');
+const NOTHING: ReadonlySet<string> = new Set();
+
+/** Lanes and cards stay in the same order while nothing happens, so you find them by place. A card you moved is never folded away. */
+export function lanesOf(cards: Card[], view: BoardView, unfolded: ReadonlySet<string>, moved = NOTHING): Lane[] {
   const byLane = Map.groupBy(cards, (card) => laneOf(card, view));
   const lanes = [...byLane].map(([name, all]): Lane => {
-    const sorted = [...all].sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || (a.group === 'older' ? b.item.at - a.item.at : a.key.localeCompare(b.key, 'en', { numeric: true })));
-    const older = sorted.filter(({ group }) => group === 'older').length;
-    const canFold = older > OLDER_SHOWN;
-    const hidden = canFold && !unfolded.has(name) ? older - OLDER_SHOWN : 0;
-    return { key: name, name, note: view === 'overall' ? String(all.length) : noteOf(all), cards: sorted.slice(0, sorted.length - hidden), hidden, canFold };
+    const live = all.filter(({ small }) => !small).sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || a.key.localeCompare(b.key, 'en', { numeric: true }));
+    const older = all.filter(({ small }) => small).sort((a, b) => b.item.at - a.item.at);
+    const shown = unfolded.has(name) ? older : older.filter(({ key }, i) => i < OLDER_SHOWN || moved.has(key));
+    return {
+      key: name, name, note: view === 'overall' ? String(all.length) : noteOf(all), alert: loudest(all),
+      cards: [...live, ...shown], older: older.length, hidden: older.length - shown.length, canFold: older.length > OLDER_SHOWN,
+    };
   });
   if (view === 'overall') return lanes.sort((a, b) => STAGES.indexOf(a.name) - STAGES.indexOf(b.name));
   const last = (name: string) => Number(name === NO_TEAM || name === NO_PROJECT);
@@ -88,62 +117,94 @@ export function lanesOf(cards: Card[], view: BoardView, unfolded: ReadonlySet<st
 export function keepLanes(shown: Lane[], next: Lane[]): Lane[] {
   return keepOrder(shown, next).map((lane) => {
     const before = shown.find(({ key }) => key === lane.key);
-    return before ? { ...lane, cards: keepOrder(before.cards, lane.cards) } : lane;
+    if (!before) return lane;
+    const small = new Map(before.cards.map((card) => [card.key, card.small]));
+    return { ...lane, cards: keepOrder(before.cards, lane.cards).map((card) => ({ ...card, small: small.get(card.key) ?? card.small })) };
   });
 }
 
-export const CARD = { width: 320, height: 188 };
-export const NOTE = { width: 260, height: 170 };
+type Size = { width: number; height: number };
+export const CARD: Size = { width: 320, height: 188 };
+/** Two of these are as high as one live card. */
+export const SMALL: Size = { width: 320, height: 86 };
+export const NOTE: Size = { width: 260, height: 170 };
+export const sizeOf = ({ small }: Card) => (small ? SMALL : CARD);
+
 const GAP = 16;
-const PAD = 20;
-const HEAD = 60;
-const LANE_GAP = 40;
-/** The board area of a normal screen is about this much wider than high. */
-const SHAPE = 2.1;
+const PAD = 12;
+export const HEAD = 52;
+export const OLDER_HEAD = 48;
+const LANE_GAP = 24;
+/** Rows with room for 3 to 6 narrow lanes. The last one is a full screen at Far. */
+const ROWS = [1080, 1448, 1816, 2184];
+const WIDEST = ROWS.at(-1)!;
+const MANY = 24;
+const FEW = 16;
+/** Another row must be this much better, or lanes would jump for every new card. */
+const BETTER = 1.15;
 
 type Spot = { x: number; y: number };
-export type Layout = { lanes: Map<string, Spot & { width: number; height: number }>; cards: Map<string, Spot>; right: number; bottom: number };
+type Box = Spot & Size;
+/** `slots` are the places of the cards inside the lane, `olderAt` is the line above the older ones. */
+export type LaneBox = Box & { slots: Box[]; olderAt: number | null };
+export type Layout = { lanes: Map<string, LaneBox>; cards: Map<string, Spot>; right: number; bottom: number };
 
-const columnsFor = (cards: number) => (cards <= 1 ? 1 : cards <= 4 ? 2 : cards <= 9 ? 3 : 4);
+const fit = ({ right, bottom }: Layout, room: Size) => Math.min(1, room.width / right, room.height / bottom);
 
-/** Lanes side by side in rows, in the shape that fills a screen best, so cards are as big as they can be. */
-export function layOut(lanes: Lane[]): Layout {
-  const tries = Array.from({ length: 16 }, (_, i) => inRows(lanes, (i + 2) * (CARD.width + LANE_GAP)));
-  const size = ({ right, bottom }: Layout) => Math.max(right, bottom * SHAPE);
-  return tries.reduce((best, one) => (size(one) < size(best) ? one : best));
+/** How wide the lanes may run. Many cards need the full width, and fewer take the shape of the window. */
+export function rowFor(lanes: Lane[], room: Size, was: number | null): number {
+  const count = lanes.reduce((sum, { cards, hidden }) => sum + cards.length + hidden, 0);
+  if (count > (was === WIDEST ? FEW : MANY)) return WIDEST;
+  const best = ROWS.reduce((a, b) => (fit(layOut(lanes, b), room) > fit(layOut(lanes, a), room) ? b : a));
+  return was !== null && fit(layOut(lanes, best), room) < fit(layOut(lanes, was), room) * BETTER ? was : best;
 }
 
-function laneSize(cards: number) {
-  const columns = columnsFor(cards);
-  const rows = Math.ceil(cards / columns);
-  return { columns, width: PAD * 2 + columns * CARD.width + (columns - 1) * GAP, height: HEAD + rows * CARD.height + (rows - 1) * GAP + PAD };
+/** An older card counts half. Unfolding only adds rows, so no card changes its column. */
+function columnsOf({ cards }: Lane) {
+  const live = cards.filter(({ small }) => !small).length;
+  const room = live + Math.min(cards.length - live, OLDER_SHOWN) / 2;
+  return room <= 1.5 ? 1 : room <= 4 ? 2 : 3;
 }
 
-function inRows(lanes: Lane[], rowWidth: number): Layout {
+function boxOf(lane: Lane): Size & Pick<LaneBox, 'slots' | 'olderAt'> {
+  const columns = columnsOf(lane);
+  const slots = new Map<string, Box>();
+  let y = HEAD;
+  const put = (cards: Card[], size: Size) => {
+    cards.forEach(({ key }, i) => slots.set(key, { x: PAD + (i % columns) * (size.width + GAP), y: y + Math.floor(i / columns) * (size.height + GAP), ...size }));
+    y += Math.ceil(cards.length / columns) * (size.height + GAP);
+  };
+  const live = lane.cards.filter(({ small }) => !small);
+  const older = lane.cards.filter(({ small }) => small);
+  put(live, CARD);
+  const olderAt = live.length && older.length ? y - GAP : null;
+  if (olderAt !== null) y += OLDER_HEAD - GAP;
+  put(older, SMALL);
+  return { width: PAD * 2 + columns * CARD.width + (columns - 1) * GAP, height: y - GAP + PAD, slots: lane.cards.map(({ key }) => slots.get(key)!), olderAt };
+}
+
+/** Puts each lane in the highest free place, from the left. */
+export function layOut(lanes: Lane[], row = ROWS[0]!): Layout {
   const layout: Layout = { lanes: new Map(), cards: new Map(), right: 0, bottom: 0 };
-  let x = 0;
-  let y = 0;
-  let rowHeight = 0;
-  for (const { key, cards } of lanes) {
-    const { columns, width, height } = laneSize(cards.length);
-    if (x > 0 && x + width > rowWidth) {
-      x = 0;
-      y += rowHeight + LANE_GAP;
-      rowHeight = 0;
-    }
-    layout.lanes.set(key, { x, y, width, height });
-    cards.forEach((card, i) => {
-      layout.cards.set(card.key, { x: x + PAD + (i % columns) * (CARD.width + GAP), y: y + HEAD + Math.floor(i / columns) * (CARD.height + GAP) });
-    });
-    x += width + LANE_GAP;
-    rowHeight = Math.max(rowHeight, height);
-    layout.right = Math.max(layout.right, x - LANE_GAP);
-    layout.bottom = Math.max(layout.bottom, y + height);
+  for (const lane of lanes) {
+    const box = boxOf(lane);
+    const placed = [...layout.lanes.values()];
+    const spots = [0, ...placed.map(({ x, width }) => x + width + LANE_GAP)]
+      .filter((x) => x === 0 || x + box.width <= row)
+      .map((x) => ({ x, y: Math.max(0, ...placed.filter((one) => one.x < x + box.width + LANE_GAP && x < one.x + one.width + LANE_GAP).map((one) => one.y + one.height + LANE_GAP)) }));
+    const { x, y } = spots.reduce((best, one) => (one.y < best.y || (one.y === best.y && one.x < best.x) ? one : best));
+    layout.lanes.set(lane.key, { ...box, x, y });
+    lane.cards.forEach(({ key }, i) => layout.cards.set(key, { x: x + box.slots[i]!.x, y: y + box.slots[i]!.y }));
+    layout.right = Math.max(layout.right, x + box.width);
+    layout.bottom = Math.max(layout.bottom, y + box.height);
   }
   return layout;
 }
 
 export type Level = 'far' | 'middle' | 'close';
-export const ZOOM: Record<Level, number> = { far: 0.55, middle: 1, close: 1.6 };
+export const ZOOM: Record<Level, number> = { far: 0.5, middle: 1, close: 1.6 };
 /** A card shows more when you come closer. Its size stays the same, so nothing moves. */
-export const levelAt = (zoom: number): Level => (zoom < 0.7 ? 'far' : zoom < 1.3 ? 'middle' : 'close');
+export const levelAt = (zoom: number): Level => (zoom < 0.75 ? 'far' : zoom < 1.3 ? 'middle' : 'close');
+
+/** The first look: everything, as big as the window allows. A board too big for that starts from the top, at Far. */
+export const startZoom = (layout: Layout, room: Size) => Math.max(ZOOM.far, fit(layout, room));

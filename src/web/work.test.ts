@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { SessionLine, TaskLine } from './api.ts';
-import { groupWork, keepOrder, lineOf } from './work.ts';
+import { groupWork, keepOrder, lineOf, readable } from './work.ts';
 
 const NOW = 100 * 24 * 3_600_000;
 const task = (id: number, more: Partial<TaskLine> = {}): TaskLine => ({ id, title: `t${id}`, project: 'shop', now: '', alert: 'grey', open: true, changedAt: NOW - id, team: 'Build', state: 'running', steps: [], heardAt: null, proven: null, decisions: 0, ...more });
@@ -62,4 +62,8 @@ test('the line shows the question at the end of a message, without Markdown', ()
   expect(lineOf(chat('a', { state: 'waiting', said }))).toEqual({ label: 'Waits for you', text: 'Should I also delete the old table?' });
   expect(lineOf(chat('a', { state: 'finished', said })).text).toBe('Two ways.');
   expect(lineOf(chat('a', { said: '# Plan' })).text).toBe('Plan');
+});
+
+test('what an agent said reads as normal text', () => {
+  expect(readable('## Result\n\n\n\n**The filter works** and `rank.ts` is new.\n- See [the page](http://x)')).toBe('Result\n\nThe filter works and rank.ts is new.\nSee the page');
 });

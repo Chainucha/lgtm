@@ -17,7 +17,7 @@ const commentBody = z.object({ decision: z.string().nullable(), text: z.string()
 const approveBody = z.object({ parts: z.array(z.string()), version: z.string() });
 const showBody = z.object({ id: z.string() });
 const noteBody = z.object({ text: z.string().max(5_000) });
-const spot = z.number().min(-1e6).max(1e6);
+const spot = z.number().min(-1e6).max(1e6).nullable();
 const placesBody = z.object({ view: z.enum(BOARD_VIEWS), moved: z.array(z.object({ card: z.string().min(1).max(200), x: spot, y: spot })).max(500) });
 const retryBody = z.object({ why: z.string().trim().max(10_000) });
 

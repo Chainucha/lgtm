@@ -44,6 +44,8 @@ export function ago(since: number, now: number): string {
   return count(Math.floor(hours / 24), 'day');
 }
 
+export const heardFrom = (at: number, now: number) => (now - at < MINUTE ? 'heard from just now' : `heard from ${ago(at, now)} ago`);
+
 const clock = { hour: '2-digit', minute: '2-digit' } as const;
 export function timeOf(at: number, now = Date.now()): string {
   const date = new Date(at);

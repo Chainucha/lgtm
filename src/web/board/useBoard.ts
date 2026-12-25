@@ -4,13 +4,21 @@ import { messageOf, send } from '../api.ts';
 
 export type Spot = { x: number; y: number };
 export type Places = Record<string, Spot>;
+/** Without a spot, the card goes back to its lane. */
+export type Moves = Record<string, Spot | null>;
 
 const SAVE_TEXT_AFTER_MS = 500;
 export const noteCard = (id: string) => `note ${id}`;
 
 /** What you arranged yourself: moved cards and notes. The page shows a change at once and saves it behind it. */
 export function useBoard(view: BoardView) {
-  const [board, setBoard] = useState<Board | null>(null);
+  const [board, show] = useState<Board | null>(null);
+  // Two quick key presses come before the page draws again, so the newest state is kept here.
+  const latest = useRef(board);
+  const setBoard = useCallback((next: (last: Board | null) => Board | null) => {
+    latest.current = next(latest.current);
+    show(latest.current);
+  }, []);
   const [problem, setProblem] = useState<string | null>(null);
   const texts = useRef(new Map<string, { text: string; timer: ReturnType<typeof setTimeout> }>());
 
@@ -18,8 +26,10 @@ export function useBoard(view: BoardView) {
     try {
       await send(...call);
       setProblem(null);
+      return true;
     } catch (error) {
-      setProblem(`This change is not saved. ${messageOf(error)}`);
+      setProblem(`Your last change is not saved. ${messageOf(error)}`);
+      return false;
     }
   }, []);
 
@@ -30,7 +40,7 @@ export function useBoard(view: BoardView) {
         const answer = await fetch('/api/board');
         if (!answer.ok) throw new Error(await answer.text());
         const read = (await answer.json()) as Board;
-        if (!gone) setBoard(read);
+        if (!gone) setBoard(() => read);
       } catch (error) {
         if (!gone) setProblem(messageOf(error));
       }
@@ -58,23 +68,28 @@ export function useBoard(view: BoardView) {
     };
   }, [flush]);
 
-  const places: Places = {};
-  for (const { view: on, card, x, y } of board?.places ?? []) if (on === view) places[card] = { x, y };
+  const placesIn = (from: Board | null): Places => Object.fromEntries((from?.places ?? []).filter((one) => one.view === view).map(({ card, x, y }) => [card, { x, y }]));
+  const places = placesIn(board);
+  const placeOf = (card: string): Spot | null => placesIn(latest.current)[card] ?? null;
 
-  const place = (moved: Places) =>
+  const place = (moved: Moves) =>
     setBoard((last) => last && {
       ...last,
-      places: [...last.places.filter((one) => one.view !== view || !(one.card in moved)), ...Object.entries(moved).map(([card, spot]) => ({ view, card, ...spot }))],
+      places: [...last.places.filter((one) => one.view !== view || !(one.card in moved)), ...Object.entries(moved).flatMap(([card, spot]) => (spot ? [{ view, card, ...spot }] : []))],
     });
 
   return {
     loaded: board !== null,
     problem,
     places,
+    placeOf,
     notes: board?.notes ?? [],
-    move(moved: Places) {
+    /** Shows the move at once. When it can't be saved, the cards go back. */
+    async move(moved: Moves) {
+      const before = Object.fromEntries(Object.keys(moved).map((card) => [card, placeOf(card)]));
       place(moved);
-      void save('PUT', '/api/board/places', { view, moved: Object.entries(moved).map(([card, spot]) => ({ card, ...spot })) });
+      const saved = await save('PUT', '/api/board/places', { view, moved: Object.entries(moved).map(([card, spot]) => ({ card, x: spot?.x ?? null, y: spot?.y ?? null })) });
+      if (!saved) place(before);
     },
     tidy() {
       setBoard((last) => last && { ...last, places: last.places.filter((one) => one.view !== view || one.card.startsWith('note ')) });
@@ -83,7 +98,7 @@ export function useBoard(view: BoardView) {
     addNote(spot: Spot, note: BoardNote = { id: crypto.randomUUID(), text: '' }) {
       setBoard((last) => last && { ...last, notes: [...last.notes.filter(({ id }) => id !== note.id), note] });
       void save('PUT', `/api/board/notes/${note.id}`, { text: note.text });
-      this.move({ [noteCard(note.id)]: spot });
+      void this.move({ [noteCard(note.id)]: spot });
       return note.id;
     },
     write(id: string, text: string) {

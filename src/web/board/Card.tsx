@@ -1,61 +1,132 @@
-import { type Node, type NodeProps, useViewportStore } from '@xyflow/react';
+import type { Node, NodeProps } from '@xyflow/react';
+import { Lock } from 'lucide-react';
 import { memo } from 'react';
-import type { StepLine } from '../../server/review.ts';
-import { ShowSessionTerminal, ShowTaskTerminal } from '../ShowTerminal.tsx';
+import { StatusMark } from '../shell/StatusMark.tsx';
+import { StepTrack } from '../shell/StepTrack.tsx';
 import { Time } from '../SessionRow.tsx';
-import { ALERT_TEXT } from '../words.ts';
-import { type Card, type Level, levelAt } from './cards.ts';
+import { heardFrom } from '../words.ts';
+import { lines } from '../work.ts';
+import { Actions } from './Actions.tsx';
+import { AtLevel, useLevel } from './AtLevel.tsx';
+import { type Card, isPrivate, type Level, shortOf, sizeOf } from './cards.ts';
 
-export type CardNode = Node<{ card: Card; now: number; found: boolean; where: string }, 'card'>;
+export type CardData = { card: Card; now: number; found: boolean; opened: boolean; stop: boolean; inProject: boolean; onOpen: (key: string) => void };
+export type CardNode = Node<CardData, 'card'>;
 
-export const useLevel = (): Level => useViewportStore((state) => levelAt(state.transform[2]));
+/** The lane already says the project, so the card does not say it again. */
+export function placeOf({ item }: Card, inProject: boolean): string {
+  const own = item.kind === 'task' ? `task ${item.task.id}` : item.session.branch || item.session.workspace;
+  return [inProject ? '' : item.project, own].filter(Boolean).join(', ');
+}
 
-function StepTrack({ steps, close }: { steps: StepLine[]; close: boolean }) {
-  const at = steps.findIndex(({ state }) => state === 'now');
-  const step = steps[at];
+/** The space above the letters is for Thai vowels, which the cut-off would remove. */
+function Title({ data, size, cut }: { data: CardData; size: string; cut: string }) {
+  const { card, stop, onOpen } = data;
   return (
-    <div role="img" aria-label={step ? `Step ${at + 1} of ${steps.length}: ${step.name}` : 'All steps are done'}>
-      <ol aria-hidden className="flex gap-1">
-        {steps.map(({ name, state }) => (
-          <li key={name} className="min-w-0 flex-1">
-            <span className={`block h-1 rounded-full ${state === 'past' ? 'bg-input' : state === 'now' ? 'bg-text' : 'bg-faint'}`} />
-            {close && <span className={`mt-1 block truncate text-[10px] ${state === 'now' ? 'text-text' : 'text-soft'}`}>{name}</span>}
-          </li>
-        ))}
-      </ol>
+    <h3 className={size}>
+      <button
+        type="button"
+        data-title
+        tabIndex={stop ? 0 : -1}
+        aria-haspopup="dialog"
+        aria-expanded={data.opened}
+        aria-label={`${card.title}. ${card.status}. ${card.item.project}.`}
+        onClick={() => onOpen(card.key)}
+        className="block w-full cursor-pointer text-left outline-none after:absolute after:inset-0"
+      >
+        <span className={`-mt-1 pt-1 break-words ${cut}`}>
+          {isPrivate(card.item) && <Lock aria-hidden className="mr-1.5 inline size-3.5 align-[-2px]" />}
+          {card.title}
+        </span>
+      </button>
+    </h3>
+  );
+}
+
+const news = (card: Card) => (card.alert !== 'grey' || card.mark === 'finished' ? 'font-bold' : card.mark === 'waiting' ? 'font-medium text-soft' : 'font-medium');
+
+function Live({ data, level }: { data: CardData; level: Level }) {
+  const { card, now, inProject } = data;
+  const task = card.item.kind === 'task' ? card.item.task : null;
+  const session = card.item.kind === 'session' ? card.item.session : null;
+  if (level === 'far') {
+    return (
+      <div className="flex h-full flex-col px-2.5 py-1.5">
+        <StatusMark mark={card.mark} alert={card.alert} text={shortOf(card)} />
+        <Title data={data} size={`text-[13px] leading-[17px] ${news(card)}`} cut="line-clamp-3" />
+        {task && <div className="mt-auto pb-0.5"><StepTrack steps={task.steps} /></div>}
+      </div>
+    );
+  }
+  const close = level === 'close';
+  return (
+    <div className={`flex h-full flex-col gap-1.5 ${close ? 'p-5' : 'p-4'}`}>
+      <div className="flex items-center justify-between gap-3">
+        <StatusMark mark={card.mark} alert={card.alert} text={card.status} />
+        <Time at={card.item.at} now={now} className="text-dim" />
+      </div>
+      <Title data={data} size={`${close ? 'text-[20px] leading-[26px]' : 'text-[17px] leading-[23px]'} ${news(card)}`} cut="line-clamp-2" />
+      {close && session?.asked && session.said
+        ? <Said asked={session.asked} said={session.said} />
+        : <p className={`text-[15px] leading-[21px] break-words text-soft ${task && !close ? 'line-clamp-1' : 'line-clamp-3'}`}>{card.about}</p>}
+      <div className="mt-auto space-y-2">
+        {task && <StepTrack steps={task.steps} named={close} />}
+        {close && <div className="nodrag relative z-10 flex w-fit items-center gap-2"><Actions card={card} loud={card.alert !== 'grey'} /></div>}
+        {!close && (
+          <p className="flex justify-between gap-3 text-[13px] leading-[18px] text-dim">
+            <span className="truncate">{placeOf(card, inProject)}</span>
+            {task?.heardAt && task.open && <span className="shrink-0 first-letter:uppercase">{heardFrom(task.heardAt, now)}</span>}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
 
-export const CardView = memo(function CardView({ data: { card, now, found, where }, selected, dragging }: NodeProps<CardNode>) {
-  const level = useLevel();
-  const { item, alert, status, title, about, group } = card;
-  const loud = alert !== 'grey';
-  const task = item.kind === 'task' ? item.task : null;
-  const open = item.kind === 'session' ? item.session.open : task!.open && !!item.session?.open;
+const Said = ({ asked, said }: { asked: string; said: string }) => (
+  <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[15px] leading-[21px] text-soft">
+    <dt className="text-dim">You asked</dt><dd className="line-clamp-2 break-words">{lines(asked).join(' ')}</dd>
+    <dt className="text-dim">It said</dt><dd className="line-clamp-2 break-words">{lines(said).slice(-2).join(' ')}</dd>
+  </dl>
+);
+
+function Older({ data, level }: { data: CardData; level: Level }) {
+  const { card, now, inProject } = data;
+  // The lane says "older" once, so only a status with news shows here.
+  const status = card.status === 'Looked at' ? '' : shortOf(card);
+  if (level === 'far') {
+    return (
+      <div className="px-2.5 py-1">
+        <Title data={data} size="text-[13px] leading-[17px] text-soft" cut="block truncate" />
+        <p className="flex justify-between gap-2 text-[13px] leading-[17px] text-dim"><span className="truncate">{status}</span><Time at={card.item.at} now={now} className="text-dim" /></p>
+      </div>
+    );
+  }
   return (
-    <article
-      className={`flex size-full flex-col gap-2 rounded-xl border p-4 transition-shadow ${loud ? (alert === 'red' ? 'border-2 border-red bg-card-loud' : 'border-2 border-amber bg-card-loud') : group === 'older' ? 'border-faint bg-panel text-soft' : 'border-line bg-card'} ${selected || found ? 'outline-3 outline-offset-2 outline-ring' : ''} ${dragging ? 'shadow-lifted' : loud ? 'shadow-card' : ''}`}
-    >
-      <p className={`flex items-center gap-2 font-medium ${ALERT_TEXT[alert]} ${level === 'far' ? 'text-[22px]' : 'text-[13px]'}`}>
-        <span className="truncate">{status}</span>
-        {level !== 'far' && <span className="ml-auto"><Time at={item.at} now={now} /></span>}
-      </p>
-      <h3 className={`font-medium break-words ${group === 'older' ? 'text-soft' : 'text-text'} ${level === 'far' ? 'line-clamp-3 text-[27px] leading-[1.2]' : level === 'middle' ? 'line-clamp-2 text-[17px] leading-snug' : 'line-clamp-2 text-[14px] leading-snug'}`}>
-        {task ? <a href={`#/task/${task.id}`} draggable={false} className="focus-visible:outline-2 focus-visible:outline-ring">{title}</a> : title}
-      </h3>
-      {level !== 'far' && (
-        <>
-          <p className={`text-soft ${level === 'close' ? 'line-clamp-3 text-[11px]' : 'line-clamp-1 text-[13px]'}`}>{about}</p>
-          <div className="mt-auto space-y-2">
-            {task && <StepTrack steps={task.steps} close={level === 'close'} />}
-            <div className="flex items-center gap-2 text-[13px] text-soft">
-              <span className="truncate">{where}</span>
-              {open && <span className="nodrag ml-auto">{task ? <ShowTaskTerminal task={task.id} /> : <ShowSessionTerminal id={item.key} />}</span>}
-            </div>
-          </div>
-        </>
-      )}
-    </article>
+    <div className="px-4 py-2.5">
+      <div className="flex items-baseline justify-between gap-3">
+        <Title data={data} size="min-w-0 text-[15px] leading-[21px] font-medium text-soft" cut="block truncate" />
+        <Time at={card.item.at} now={now} className="text-dim" />
+      </div>
+      <p className="line-clamp-2 text-[13px] leading-[18px] break-words text-dim">{status && <span className="text-soft">{status}. </span>}{card.about}</p>
+      {level === 'close' && <p className="mt-2 truncate text-[13px] leading-[18px] text-dim">{placeOf(card, inProject)}</p>}
+    </div>
+  );
+}
+
+const frameOf = ({ alert, small }: Card) => (alert === 'red' ? 'border-2 border-red bg-raised shadow-card' : alert === 'amber' ? 'border-2 border-amber bg-raised shadow-card' : small ? 'border border-transparent bg-quiet' : 'border border-faint bg-raised shadow-card');
+
+export const CardView = memo(function CardView({ data, dragging }: NodeProps<CardNode>) {
+  const level = useLevel();
+  const { card, found, opened } = data;
+  const Inside = card.small ? Older : Live;
+  return (
+    <AtLevel {...sizeOf(card)}>
+      <article
+        className={`card-in relative size-full overflow-hidden rounded-lg transition-[background-color,box-shadow,scale] duration-120 hover:bg-lift has-[[data-title]:focus-visible]:outline-2 has-[[data-title]:focus-visible]:outline-offset-2 has-[[data-title]:focus-visible]:outline-ring ${frameOf(card)} ${opened ? 'bg-lift' : ''} ${found ? 'found outline-4 outline-ring' : ''} ${dragging ? 'scale-102 bg-lift shadow-float' : ''}`}
+      >
+        <Inside data={data} level={level} />
+      </article>
+    </AtLevel>
   );
 });

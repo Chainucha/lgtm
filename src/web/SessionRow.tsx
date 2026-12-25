@@ -3,19 +3,19 @@ import { Button } from '@/components/ui/button.tsx';
 import type { SessionLine } from './api.ts';
 import { useShow } from './ShowTerminal.tsx';
 import { ago } from './words.ts';
-import { lineOf, titleOf } from './work.ts';
+import { lineOf, readable, titleOf } from './work.ts';
 
-const Told = ({ label, text }: { label: string; text: string }) =>
+export const Told = ({ label, text }: { label: string; text: string }) =>
   text ? (
     <div>
       <dt className="text-soft">{label}</dt>
-      <dd className="max-h-40 overflow-y-auto break-words whitespace-pre-wrap">{text}</dd>
+      <dd className="max-h-40 overflow-y-auto break-words whitespace-pre-wrap">{readable(text)}</dd>
     </div>
   ) : null;
 
-export function Time({ at, now }: { at: number; now: number }) {
+export function Time({ at, now, className = 'text-soft' }: { at: number; now: number; className?: string }) {
   const date = new Date(at);
-  return <time dateTime={date.toISOString()} title={date.toLocaleString('en-GB')} className="shrink-0 text-[13px] text-soft tabular-nums">{ago(at, now)}</time>;
+  return <time dateTime={date.toISOString()} title={date.toLocaleString('en-GB')} className={`shrink-0 text-[13px] leading-[18px] tabular-nums ${className}`}>{ago(at, now)}</time>;
 }
 
 /** One chat in Orca. The row shows its terminal, and the arrow opens what was said. */

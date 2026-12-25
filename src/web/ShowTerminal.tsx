@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { SquareTerminal } from 'lucide-react';
+import { type ComponentProps, useEffect, useState } from 'react';
 import { ActButton } from './components/ActButton.tsx';
 import { messageOf, send } from './api.ts';
 
@@ -38,14 +39,15 @@ function ShowNote({ said, problem }: { said: string; problem: string }) {
   );
 }
 
-export const ShowTaskTerminal = ({ task }: { task: number }) => <ShowButton path={`/api/tasks/${task}/show`} />;
-export const ShowSessionTerminal = ({ id }: { id: string }) => <ShowButton path="/api/sessions/show" body={{ id }} />;
+type Look = Pick<ComponentProps<typeof ActButton>, 'variant' | 'size' | 'className'>;
+export const ShowTaskTerminal = ({ task, ...look }: { task: number } & Look) => <ShowButton path={`/api/tasks/${task}/show`} {...look} />;
+export const ShowSessionTerminal = ({ id, ...look }: { id: string } & Look) => <ShowButton path="/api/sessions/show" body={{ id }} {...look} />;
 
-function ShowButton({ path, body }: { path: string; body?: unknown }) {
+function ShowButton({ path, body, ...look }: { path: string; body?: unknown } & Look) {
   const { busy, show, note } = useShow(path, body);
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
-      <ActButton variant="outline" size="sm" busy={busy} aria-busy={busy} onClick={show}>Show terminal</ActButton>
+      <ActButton variant="outline" size="sm" {...look} busy={busy} aria-busy={busy} onClick={show}><SquareTerminal aria-hidden />Show terminal</ActButton>
       {note}
     </span>
   );
