@@ -1,7 +1,6 @@
 import { createCipheriv, createECDH, createPrivateKey, hkdfSync, randomBytes, sign } from 'node:crypto';
+import type { Device } from '../store/phones.ts';
 
-/** The address and keys that a browser gives when you allow notifications. */
-export type Device = { endpoint: string; p256dh: string; auth: string };
 /** lgtm's own keys, which show the push service that each message comes from the same sender. */
 export type SenderKeys = { publicKey: string; privateKey: string };
 

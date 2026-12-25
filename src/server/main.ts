@@ -152,7 +152,6 @@ function start(): Service {
   const messages = createMessages({ phones: store.phones, keys: loadSenderKeys(HOME), list: reviews.list });
   setInterval(driver.round, ROUND_MS);
   setInterval(adviser.round, ROUND_MS);
-
   setInterval(() => void messages.round().catch((error: Error) => console.error(`Messages: ${error.message}`)), ROUND_MS);
 
   // One at a time, so two tasks started together can't choose the same folder or ports.
