@@ -39,6 +39,14 @@ The first task of a project uses your normal folder. While it is open, each furt
 
 `lgtm remove 3` deletes the copy of an ended task. It keeps the branch, and it keeps the folder when there is unsaved work.
 
+### Let a task wait for another
+
+`lgtm start "title" --after 3` starts a task that waits for task 3. `lgtm link 5 --after 3` does the same for a task that exists, and `lgtm unlink 5 --after 3` ends it. A step that already runs goes on, and the next one waits.
+
+Task 5 goes on by itself as soon as task 3 is done, which means every step passed and you approved it. lgtm doesn't wait for the merge, so task 5 mostly starts without the code of task 3.
+
+When task 3 is abandoned, task 5 turns red and tells you how to go on without it.
+
 ### Checks
 
 The first task of a project writes `.lgtm/projects/<name>.yaml` with the checks it finds in `package.json`. lgtm runs only what this file lists, so change it when a check is missing or too slow:
