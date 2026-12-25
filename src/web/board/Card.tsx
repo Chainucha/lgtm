@@ -71,7 +71,7 @@ function Live({ data, level }: { data: CardData; level: Level }) {
         : <p className={`text-[15px] leading-[21px] break-words text-soft ${task && !close ? 'line-clamp-1' : 'line-clamp-3'}`}>{card.about}</p>}
       <div className="mt-auto space-y-2">
         {task && <StepTrack steps={task.steps} named={close} />}
-        {close && <div className="nodrag relative z-10 flex w-fit items-center gap-2"><Actions card={card} loud={card.alert !== 'grey'} /></div>}
+        {close && <div className="nodrag relative z-10 flex w-fit items-center gap-2"><Actions card={card} loud={false} /></div>}
         {!close && (
           <p className="flex justify-between gap-3 text-[13px] leading-[18px] text-dim">
             <span className="truncate">{placeOf(card, inProject)}</span>

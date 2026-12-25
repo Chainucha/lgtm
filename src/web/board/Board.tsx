@@ -11,10 +11,10 @@ import { HeaderTools, ToolButton } from '../shell/HeaderTools.tsx';
 import { Notice } from '../shell/Notice.tsx';
 import { useToast } from '../shell/Toasts.tsx';
 import { useMedia } from '../shell/useMedia.ts';
-import { groupWork } from '../work.ts';
+import { groupWork, keepOrder } from '../work.ts';
 import { useLevel } from './AtLevel.tsx';
 import { type CardNode, CardView } from './Card.tsx';
-import { cardsOf, keepLanes, type Lane, lanesOf, layOut, type Level, NOTE, rowFor, sizeOf, startZoom, ZOOM } from './cards.ts';
+import { type Card, cardsOf, keepLanes, type Lane, lanesOf, layOut, type Level, NOTE, rowFor, sizeOf, startZoom, ZOOM } from './cards.ts';
 import { Details } from './Details.tsx';
 import { type LaneNode, LaneView } from './Lane.tsx';
 import { NeedsPanel } from './NeedsPanel.tsx';
@@ -77,15 +77,19 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
   const cards = useMemo(() => cardsOf(groupWork(tasks, sessions, now)), [tasks, sessions, now]);
   const movedKeys = Object.keys(board.places).filter((id) => !isNote(id));
   const next = useMemo(() => lanesOf(cards, view, unfolded, new Set(movedKeys)), [cards, view, unfolded, movedKeys.join()]);
-  const shown = useRef<{ view: BoardView; lanes: Lane[]; row: number | null; room: typeof room }>({ view, lanes: next, row: null, room });
+  const shown = useRef<{ view: BoardView; lanes: Lane[]; needs: Card[]; row: number | null; room: typeof room }>({ view, lanes: next, needs: [], row: null, room });
   const lanes = held && shown.current.view === view ? keepLanes(shown.current.lanes, next) : next;
   const row = rowFor(lanes, room, shown.current.view === view && shown.current.room === room ? shown.current.row : null);
   useEffect(() => {
-    shown.current = { view, lanes, row, room };
+    shown.current = { view, lanes, needs, row, room };
   });
   const layout = layOut(lanes, row);
   const onBoard = lanes.flatMap((lane) => lane.cards);
-  const needs = cards.filter(({ group }) => group === 'needsYou');
+  const nextNeeds = cards.filter(({ group }) => group === 'needsYou');
+  const needs = held ? keepOrder(shown.current.needs, nextNeeds) : nextNeeds;
+  // The panel comes and goes only while you point somewhere else, or the board would slide under your click.
+  const [asks, setAsks] = useState(needs.length > 0);
+  if (!held && asks !== needs.length > 0) setAsks(needs.length > 0);
   const tabStop = onBoard.some(({ key }) => key === stop) || board.notes.some(({ id }) => noteCard(id) === stop) ? stop : (onBoard[0]?.key ?? null);
 
   const setUndos = (next: (() => void)[]) => {
@@ -268,15 +272,19 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
   const openedCard = onBoard.find(({ key }) => key === opened);
   const anchor = useRef({ getBoundingClientRect: () => new DOMRect() });
   anchor.current.getBoundingClientRect = () => element(opened ?? '')?.getBoundingClientRect() ?? new DOMRect();
-  const panelShown = roomy ? panel : over;
-  const showPanel = roomy ? setPanel : setOver;
+  const panelShown = asks && (roomy ? panel : over);
+  const showPanel = (shown: boolean) => (event: MouseEvent) => {
+    (roomy ? setPanel : setOver)(shown);
+    // The button you pressed is gone now, so the keyboard goes on at the one that takes it back.
+    if (event.detail === 0) setTimeout(() => document.querySelector<HTMLElement>(shown ? '[data-hide-panel]' : '#tools-first button')?.focus());
+  };
   const loudest = needs.some(({ alert }) => alert === 'red') ? 'red' : 'amber';
 
   return (
     <>
       {board.problem && <Notice tone="red">{board.problem}</Notice>}
       <HeaderTools first>
-        {!panelShown && <ToolButton name="Needs you" Icon={PanelLeftOpen} variant="outline" onClick={() => showPanel(true)}><Count n={needs.length} alert={loudest} /></ToolButton>}
+        {needs.length > 0 && !panelShown && <ToolButton name="Needs you" Icon={PanelLeftOpen} variant="outline" onClick={showPanel(true)}><Count n={needs.length} alert={loudest} /></ToolButton>}
       </HeaderTools>
       <HeaderTools>
         {undoable && <ToolButton name="Undo" Icon={Undo2} title="Ctrl+Z" onClick={undo} />}
@@ -288,10 +296,11 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
         </ViewMenu>
         <ToolButton name="Note" aria-label="Add note" Icon={StickyNote} disabled={offline} onClick={addNote} />
       </HeaderTools>
-      <div className="relative flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}>
+        {!needs.length && <p className="sr-only">Nothing needs you</p>}
         {panelShown && (
           <div className={roomy ? '' : 'absolute inset-y-0 left-0 z-20 shadow-float max-sm:inset-x-0'}>
-            <NeedsPanel cards={cards} tasks={tasks} now={now} onFind={find} onHide={() => showPanel(false)} />
+            <NeedsPanel needs={needs} now={now} loud={!opened} onFind={find} onHide={showPanel(false)} />
           </div>
         )}
         <main className="flex min-w-0 flex-1 flex-col" onPointerDown={() => setOver(false)}>
@@ -303,8 +312,6 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
             data-moving={moving || undefined}
             data-picked={picked ? true : undefined}
             className={`relative min-h-0 flex-1 ${ready ? '' : 'opacity-0'}`}
-            onPointerEnter={() => setHeld(true)}
-            onPointerLeave={() => setHeld(false)}
             onClickCapture={putDown}
             onFocus={(event) => {
               const id = (event.target as HTMLElement).closest<HTMLElement>('.react-flow__node')?.dataset.id;
