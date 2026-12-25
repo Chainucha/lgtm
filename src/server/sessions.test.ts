@@ -1,32 +1,43 @@
 import { expect, test, vi } from 'vitest';
 import type { Task } from '../core/task.ts';
 import { fakeHost } from '../host/fake.ts';
-import type { Session } from '../host/host.ts';
+import type { Chat, Helper, Session } from '../host/host.ts';
 import { createSessions } from './sessions.ts';
 
 const session = (more: Partial<Session>): Session => ({
-  id: 'p1', terminal: 't1', project: 'shop', folder: 'C:/code/shop', workspace: 'filters', branch: 'filters', title: 'Add filters', asked: 'make it blue', said: 'Done with key s3cret', state: 'idle', since: 5, ...more,
+  id: 'p1', terminal: 't1', project: 'shop', folder: 'C:/code/shop', workspace: 'filters', branch: 'filters', title: 'Add filters', asked: 'make it blue', said: 'Done with key s3cret', state: 'idle', since: 5, helperIds: [], ...more,
 });
-function sessions(rows: Session[], tasks: Partial<Task>[] = []) {
+const helper = (more: Partial<Helper> = {}): Helper => ({
+  id: 'h1', parent: null, type: 'Explore', about: 'Find the filters', model: 'haiku', startedAt: 1, heardAt: 2, state: 'working', ...more,
+});
+const chat = (more: Partial<Chat> = {}): Chat => ({
+  id: 'c1', folder: 'C:/code/shop', where: 'orca', title: 'Add filters', asked: '', said: '', state: 'idle', since: 5, helpers: [helper()], helpersUnreadable: false, ...more,
+});
+type Place = { top: string; project: string; branch: string };
+function sessions(rows: Session[], tasks: Partial<Task>[] = [], chats: Chat[] | Error = [], places: Record<string, Place> = {}) {
   const { host } = fakeHost();
   const ask = vi.fn(async () => rows);
   const show = vi.fn(async () => {});
+  const readChats = async () => {
+    if (chats instanceof Error) throw chats;
+    return chats;
+  };
   let now = 0;
   return {
     ask, show, wait: (ms: number) => (now += ms),
-    ...{ list: createSessions({ host: { ...host, sessions: ask, show }, openTasks: () => tasks as Task[], projects: () => ({ webshop: { folder: 'C:/code/webshop' } }), secretsIn: () => ['s3cret'], home: 'C:/Users/me', now: () => now }) },
+    ...{ list: createSessions({ host: { ...host, sessions: ask, show }, chats: readChats, placeOf: async (folder) => places[folder] ?? null, openTasks: () => tasks as Task[], projects: () => ({ webshop: { folder: 'C:/code/webshop' } }), secretsIn: (folder) => (folder === 'C:/code/api' ? ['top-s3cret'] : ['s3cret']), home: 'C:/Users/me', now: () => now }) },
   };
 }
 
 test.each(['C:/Users/me', 'C:\\Users\\me', 'C:/Users', 'C:/'])('the words of a chat in %s never reach the page', async (folder) => {
-  const { list } = sessions([session({ folder, project: '~', title: 'very personal', asked: 'something private', said: 'about something private' })]);
-  const lines = await list.list();
-  expect(JSON.stringify(lines)).not.toMatch(/personal|private/);
+  const { list } = sessions([session({ folder, project: '~', title: 'very personal', asked: 'something intimate', said: 'about something intimate' })]);
+  const lines = (await list.list()).sessions;
+  expect(JSON.stringify(lines)).not.toMatch(/personal|intimate/);
   expect(lines[0]).toMatchObject({ project: 'No project', workspace: 'filters', title: '' });
 });
 
 test.each(['C:/code/shop', 'D:/shop', 'C:/Users/me/code/shop', 'C:/Users/meg'])('a chat in the project %s has its title', async (folder) => {
-  expect((await sessions([session({ folder })]).list.list())[0]).toMatchObject({ project: 'shop', title: 'Add filters', asked: 'make it blue', said: 'Done with key [hidden]', open: true });
+  expect((await sessions([session({ folder })]).list.list()).sessions[0]).toMatchObject({ project: 'shop', title: 'Add filters', asked: 'make it blue', said: 'Done with key [hidden]', open: true });
 });
 
 test('a chat names the task it works on, as its terminal or as its agent', async () => {
@@ -34,15 +45,15 @@ test('a chat names the task it works on, as its terminal or as its agent', async
     [session({ id: 'main' }), session({ id: 'agent', terminal: 't2' }), session({ id: 'other', terminal: null })],
     [
       { id: 4, terminal: 't1', state: { kind: 'done' } as never },
-      { id: 5, terminal: 't9', state: { kind: 'running', run: 1, given: true, agent: { terminal: 't2', pane: 'agent' } } as never },
+      { id: 5, terminal: 't9', step: 'review', loop: { steps: [{ id: 'review', name: 'Code review' }] } as never, state: { kind: 'running', run: 1, given: true, agent: { terminal: 't2', pane: 'agent' } } as never },
     ],
   );
-  expect((await list.list()).map(({ id, task }) => [id, task])).toEqual([['main', 4], ['agent', 5], ['other', null]]);
+  expect((await list.list()).sessions.map(({ id, task, step }) => [id, task, step])).toEqual([['main', 4, null], ['agent', 5, 'Code review'], ['other', null, null]]);
 });
 
 test('every chat of a repository gets the name lgtm uses for that project', async () => {
   const { list } = sessions([session({ project: 'shop in Orca', folder: 'C:\\code\\webshop' }), session({ id: 'copy', project: 'shop in Orca', folder: 'C:/orca/filters' })]);
-  expect((await list.list()).map(({ project }) => project)).toEqual(['webshop', 'webshop']);
+  expect((await list.list()).sessions.map(({ project }) => project)).toEqual(['webshop', 'webshop']);
 });
 
 test('Orca is asked once for pages that look at the same time, and again later', async () => {
@@ -60,4 +71,80 @@ test('only an open terminal of a known chat can be shown', async () => {
   expect(show).toHaveBeenCalledWith('t1');
   await expect(list.show('closed')).rejects.toThrow('closed');
   await expect(list.show('t1')).rejects.toThrow('closed');
+});
+
+const only = async (made: ReturnType<typeof sessions>) => (await made.list.list()).sessions;
+
+test('a chat outside Orca is a line of its own, with its project, copy and branch from Git', async () => {
+  const outside = chat({ id: 'vs', folder: 'C:/code/webshop-copy/src', where: 'editor', title: 'Fix login', asked: 'fix it', said: 'Used s3cret', state: 'waiting', since: 9 });
+  const place = { top: 'C:/code/webshop-copy', project: 'C:/code/webshop', branch: 'login' };
+  const lines = await only(sessions([session({})], [], [outside], { 'C:/code/webshop-copy/src': place }));
+  expect(lines).toHaveLength(2);
+  expect(lines[0]).toMatchObject({ id: 'p1', where: 'orca', open: true, helpers: [] });
+  expect(lines[1]).toMatchObject({
+    id: 'vs', where: 'editor', open: false, project: 'webshop', workspace: 'webshop-copy', branch: 'login', folder: 'C:/code/webshop-copy/src',
+    title: 'Fix login', asked: 'fix it', said: 'Used [hidden]', state: 'waiting', since: 9, private: false, task: null, step: null, helperCount: { working: 1, done: 0 },
+  });
+});
+
+test('a chat outside Orca also hides the secrets of the project around its folder', async () => {
+  const outside = chat({ folder: 'C:/code/api/src', where: 'terminal', said: 'It is top-s3cret', helpers: [helper({ about: 'Try top-s3cret', type: 's3cret' })] });
+  const [line] = await only(sessions([], [], [outside], { 'C:/code/api/src': { top: 'C:/code/api', project: 'C:/code/api', branch: '' } }));
+  expect(line).toMatchObject({ project: 'api', said: 'It is [hidden]', helpers: [{ about: 'Try [hidden]', type: '[hidden]' }] });
+});
+
+test('a secret is hidden before a long text is cut, so no half of it is left', async () => {
+  const said = `${'a'.repeat(997)}s3cret${'b'.repeat(3_000)}`;
+  const [line] = await only(sessions([session({ said })]));
+  expect(line!.said).not.toContain('s3c');
+});
+
+test.each([
+  ['in Orca', [session({ folder: 'C:/Users/me', title: 'private title' })], chat({ folder: 'C:/Users/me', title: 'private title' })],
+  ['outside Orca', [], chat({ folder: 'C:/Users/me', where: 'terminal' })],
+  ['in a project terminal that went to the home folder', [session({ helperIds: ['private-1'] })], chat({ folder: 'C:/Users/me' })],
+] as [string, Session[], Chat][])('of a private chat %s only the number of helpers leaves', async (_name, rows, base) => {
+  const helpers = [helper({ id: 'private-1', type: 'private type', about: 'private work', model: 'private model' }), helper({ id: 'private-2', parent: 'private-1', state: 'finished', about: 'private' }), helper({ id: 'private-3', state: 'silent', about: 'private' })];
+  const secret = { ...base, title: 'private title', asked: 'private question', said: 'private answer', helpers, helpersUnreadable: true };
+  const lines = await only(sessions(rows, [], [secret], { 'C:/Users/me': { top: 'C:/Users/me', project: 'C:/Users/me', branch: 'private-branch' } }));
+  expect(lines).toHaveLength(1);
+  expect(JSON.stringify(lines).replace('"private":true', '')).not.toMatch(/private|Users/);
+  expect(lines[0]).toMatchObject({ project: 'No project', title: '', folder: '', private: true, helpers: [], helperCount: { working: 1, done: 1 }, helpersUnreadable: false });
+});
+
+test('a chat in a home folder that is a Git project stays private in every folder of that project', async () => {
+  const notes = chat({ folder: 'C:/Users/me/notes', where: 'terminal', title: 'personal', said: 'personal' });
+  const lines = await only(sessions([], [], [notes], { 'C:/Users/me/notes': { top: 'C:/Users/me', project: 'D:/dotfiles', branch: 'personal' } }));
+  expect(lines[0]).toMatchObject({ private: true, branch: '', workspace: '', folder: '' });
+  expect(JSON.stringify(lines)).not.toContain('personal');
+});
+
+test('a row in Orca gets the helpers of its chat by helper, by name, or as the only one left in the folder', async () => {
+  const rows = [
+    session({ id: 'by helper', title: 'Same name', helperIds: ['h1'] }),
+    session({ id: 'by name', title: 'Same name' }),
+    session({ id: 'left over', title: 'Old name' }),
+    session({ id: 'closed', title: 'New name', terminal: null }),
+    session({ id: 'other folder', title: 'New name', folder: 'C:/code/shop/copies/x' }),
+  ];
+  const chats = [
+    chat({ id: 'c3', title: 'New name', helpers: [helper({ id: 'h3' })] }),
+    chat({ id: 'c2', title: 'Same name', helpers: [helper({ id: 'h2' })] }),
+    chat({ id: 'c1', title: 'Same name', helpers: [helper({ id: 'h1' })] }),
+  ];
+  const lines = await only(sessions(rows, [], chats));
+  expect(lines.map(({ id, helpers }) => [id, helpers.map((one) => one.id)])).toEqual([['by helper', ['h1']], ['by name', ['h2']], ['left over', ['h3']], ['closed', []], ['other folder', []]]);
+});
+
+test('two chats in one folder that can not be told apart get no helpers, and no extra line', async () => {
+  const rows = [session({ id: 'a', title: 'Same' }), session({ id: 'b', title: 'Same' })];
+  const lines = await only(sessions(rows, [], [chat({ id: 'c1', title: 'Same' }), chat({ id: 'c2', title: 'Same' })]));
+  expect(lines.map(({ id, helpers, helperCount }) => [id, helpers, helperCount.working])).toEqual([['a', [], 0], ['b', [], 0]]);
+});
+
+test('without the files of Claude the chats in Orca are still there', async () => {
+  const { list } = sessions([session({ helperIds: ['h1'] }), session({ id: 'p2' })], [], new Error('no'));
+  const { sessions: lines, outsideRead } = await list.list();
+  expect(outsideRead).toBe(false);
+  expect(lines.map(({ id, title, helpersUnreadable }) => [id, title, helpersUnreadable])).toEqual([['p1', 'Add filters', true], ['p2', 'Add filters', false]]);
 });

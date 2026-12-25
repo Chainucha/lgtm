@@ -23,6 +23,44 @@ export type Session = {
   said: string;
   state: SessionState;
   since: number;
+  /** The ids of its helpers, as far as Orca knows them. They have the same ids in Claude's own files. */
+  helperIds: string[];
+};
+
+/** An agent that a chat, or another helper, started to do a part of the work. */
+export type Helper = {
+  id: string;
+  /** The helper that started it. Null when the chat did, or when Claude doesn't say which helper it was. */
+  parent: string | null;
+  type: string;
+  about: string;
+  model: string | null;
+  startedAt: number;
+  /** When it last wrote something down. */
+  heardAt: number;
+  /**
+   * `finished`: Claude marked it so, and it wrote nothing after that.
+   * `working`: not marked, and it, or a helper it started, wrote something in the last 10 minutes. That it works is likely, not sure.
+   * `silent`: not marked, and nothing was written for 10 minutes. It may have stopped, or run one long command.
+   */
+  state: 'working' | 'finished' | 'silent';
+};
+
+/** A Claude chat that runs now, read from Claude's own files. */
+export type Chat = {
+  id: string;
+  folder: string;
+  /** `elsewhere` means outside Orca, and Claude doesn't tell for sure where. */
+  where: 'orca' | 'terminal' | 'editor' | 'elsewhere';
+  title: string;
+  /** Both are empty for a chat in Orca, because Orca tells them. */
+  asked: string;
+  said: string;
+  state: 'working' | 'waiting' | 'idle';
+  since: number;
+  helpers: Helper[];
+  /** Some of its helpers could not be read, so there are more than `helpers` shows. */
+  helpersUnreadable: boolean;
 };
 
 export type Host = {

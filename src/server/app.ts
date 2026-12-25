@@ -28,6 +28,8 @@ const lessonBody = z.object({ state: z.enum(['in use', 'rejected']) });
 const retryBody = z.object({ why: z.string().trim().max(10_000) });
 
 export type Service = { command: (call: Call) => Promise<string>; reviews: Reviews; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore>; teams: Teams; adviser: Adviser };
+/** On the list of sessions: `read`, or `unreadable` when the list has only what Orca knows. */
+export const OUTSIDE_HEADER = 'x-lgtm-outside';
 type Options = { token: string; port: number; webDir: string; proofDir: string; service: () => Service };
 
 const idOf = (c: Context) => Number(c.req.param('id'));
@@ -61,7 +63,11 @@ export function createApp({ token, port, webDir, proofDir, service }: Options) {
   app.get('/api/tasks/:id{[0-9]+}', async (c) => c.json(await service().reviews.read(idOf(c))));
 
   app.use('/api/sessions/*', onlyFromPage({ port }));
-  app.get('/api/sessions', async (c) => c.json(await service().sessions.list()));
+  app.get('/api/sessions', async (c) => {
+    const { sessions, outsideRead } = await service().sessions.list();
+    c.header(OUTSIDE_HEADER, outsideRead ? 'read' : 'unreadable');
+    return c.json(sessions);
+  });
   app.post('/api/sessions/show', async (c) => {
     await service().sessions.show((await readBody(c, showBody)).id);
     return c.body(null, 204);
