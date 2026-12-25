@@ -1,8 +1,8 @@
 import type { BoardView } from '../../store/board.ts';
 import type { Alert } from '../../core/alert.ts';
-import type { TaskLine } from '../api.ts';
+import type { SessionLine, TaskLine } from '../api.ts';
 import { waitingOf } from '../graph/links.ts';
-import { type Groups, type Item, keepOrder, lineOf, titleOf } from '../work.ts';
+import { type Groups, type Item, keepOrder, lineOf, PRIVATE, titleOf } from '../work.ts';
 
 /** How much a card stands out. `old` is work that ended or that nobody touched lately. */
 export type Group = 'needsYou' | 'finished' | 'working' | 'older';
@@ -28,6 +28,18 @@ const CHAT = {
   stopped: ['halfway', 'Stopped halfway'],
   idle: ['done', 'Looked at'],
 } as const;
+/** lgtm doesn't know whether you looked at a chat outside Orca, only that it is still open. */
+const OUTSIDE = { waiting: ['Waits for you', 'Waits'], working: ['Working', 'Works'], open: ['Open', 'Open'] } as const;
+
+/** What a chat does. The words also say where, when that is not in Orca. */
+export function chatStatus({ state, where }: SessionLine): Pick<Card, 'alert' | 'mark' | 'status' | 'short'> {
+  const [mark, word] = CHAT[state];
+  const base = { alert: mark === 'asks' ? 'amber' : 'grey', mark } as const;
+  if (where === 'orca') return { ...base, status: word };
+  const [long, short] = OUTSIDE[state === 'waiting' || state === 'working' ? state : 'open'];
+  return { ...base, status: `${long} outside Orca`, short: `${short} outside Orca` };
+}
+
 const STATE = {
   running: ['working', 'Working'],
   ready: ['waiting', 'Waiting'],
@@ -50,21 +62,14 @@ export function wordsOf({ status, about, alert }: Pick<Card, 'status' | 'about' 
   return { word, rest: about.slice(word.length).trim() };
 }
 
-export const isPrivate = (item: Item) => item.kind === 'session' && !item.session.title && !item.session.asked;
+export const isPrivate = (item: Item) => item.kind === 'session' && item.session.private;
 
 function read(item: Item, group: Group, tasks: ReadonlyMap<number, TaskLine>): Card {
   const base = { key: item.key, item, group, small: group === 'older' };
   if (item.kind === 'session') {
     const { label, text } = lineOf(item.session);
-    const [mark, status] = CHAT[item.session.state];
-    return {
-      ...base,
-      alert: mark === 'asks' ? 'amber' : 'grey',
-      mark,
-      status,
-      title: isPrivate(item) ? 'A chat outside your projects' : titleOf(item.session),
-      about: isPrivate(item) ? 'lgtm does not show what it is about.' : mark === 'working' && text ? `${label}: ${text}` : text,
-    };
+    const about = item.session.state === 'working' && text ? `${label}: ${text}` : text;
+    return { ...base, ...chatStatus(item.session), title: titleOf(item.session), about: item.session.private ? PRIVATE : about };
   }
   const { task, session } = item;
   const { alert, title } = task;

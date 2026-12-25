@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { SessionLine, TaskLine } from '../api.ts';
 import { groupWork } from '../work.ts';
-import { cardsOf, keepLanes, type Lane, lanesOf, layOut, rowFor, sizeOf, startZoom, wordsOf } from './cards.ts';
+import { cardsOf, keepLanes, type Lane, lanesOf, layOut, rowFor, shortOf, sizeOf, startZoom, wordsOf } from './cards.ts';
 
 const NOW = 100 * 24 * 3_600_000;
 const steps = (at: number): TaskLine['steps'] => ['main', 'you', 'code-reviewer'].map((who, i) => ({ name: who, who, state: i < at ? 'past' : i === at ? 'now' : 'next' }));
@@ -42,8 +42,22 @@ test('in the list, red and amber come with their reason first', () => {
   expect(words('Working', 'Do, done by your terminal', 'grey')).toEqual(['', 'Do, done by your terminal']);
 });
 
-test('a chat without words says why it has none', () => {
-  expect(cardsOf(groupWork([], [chat('a', { title: '', project: 'No project', state: 'working' })], NOW))[0]!.title).toBe('A chat outside your projects');
+const cardOf = (more: Partial<SessionLine>) => cardsOf(groupWork([], [chat('a', more)], NOW))[0]!;
+
+test('only a private chat hides its words, and one without a title is not private', () => {
+  expect(cardOf({ title: '', project: 'No project', state: 'working', private: true })).toMatchObject({ title: 'Private chat', about: "It is not in one of your projects, so lgtm doesn't show what it is about." });
+  expect(cardOf({ title: '', where: 'terminal', state: 'working' })).toMatchObject({ title: 'shop', about: '' });
+});
+
+test('a chat outside Orca says so, and is amber only when it waits', () => {
+  const words = (more: Partial<SessionLine>) => {
+    const card = cardOf(more);
+    return [card.alert, card.status, shortOf(card)];
+  };
+  expect(words({ where: 'terminal', state: 'waiting' })).toEqual(['amber', 'Waits for you outside Orca', 'Waits outside Orca']);
+  expect(words({ where: 'editor', state: 'working' })).toEqual(['grey', 'Working outside Orca', 'Works outside Orca']);
+  expect(words({ where: 'elsewhere', state: 'idle' })).toEqual(['grey', 'Open outside Orca', 'Open outside Orca']);
+  expect(words({ state: 'finished' })).toEqual(['grey', 'Finished, not looked at yet', 'Finished']);
 });
 
 test('a lane shows a few older chats until you ask for the rest', () => {

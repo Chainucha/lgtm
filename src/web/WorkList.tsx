@@ -1,12 +1,12 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { type Loaded, Offline, type SessionLine, type TaskLine } from './api.ts';
+import type { Loaded, SessionLine, TaskLine } from './api.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { Loading } from './components/Loading.tsx';
 import { type Card, cardsOf, wordsOf } from './board/cards.ts';
 import { ListRow, SessionRow, WAITS, WHOLE_ROW } from './SessionRow.tsx';
 import { ShowTaskTerminal } from './ShowTerminal.tsx';
 import { ALERT_TEXT, count } from './words.ts';
-import { groupWork, type Groups, type Item, keepOrder, titleOf } from './work.ts';
+import { groupWork, type Groups, type Item, keepOrder, START, titleOf } from './work.ts';
 
 function TaskRow({ card, task, session, now }: { card: Card; task: TaskLine; session: SessionLine | null; now: number }) {
   const { word, rest } = wordsOf(card);
@@ -34,7 +34,7 @@ function Rows({ items, cards, now, limit = Infinity }: RowsProps) {
         {shown.map((item, i) =>
           item.kind === 'task'
             ? <TaskRow key={item.key} card={cards.get(item.key)!} task={item.task} session={item.session} now={now} />
-            : <SessionRow key={item.key} session={item.session} now={now} twin={names.indexOf(names[i]!) !== names.lastIndexOf(names[i]!)} />,
+            : <SessionRow key={item.key} card={cards.get(item.key)!} session={item.session} now={now} twin={names.indexOf(names[i]!) !== names.lastIndexOf(names[i]!)} />,
         )}
       </ul>
       {shown.length < items.length && <Button variant="ghost" size="sm" className="ml-1" onClick={() => setAll(true)}>Show {items.length - shown.length} more</Button>}
@@ -96,14 +96,12 @@ export function WorkList({ tasks, sessions }: { tasks: Loaded<TaskLine[]>; sessi
   const both = { cards, now };
   if (!tasks.value) return <Main>{!tasks.problem && <Loading />}</Main>;
 
-  const orcaSilent = sessions.problem && !(sessions.problem instanceof Offline);
   const empty = !needsYou.length && !finished.length && !working.length && !older.length;
   return (
     <Main>
       <h1 className="sr-only">All work</h1>
       <p aria-live="polite" className="sr-only">{news}</p>
-      {orcaSilent && <p className="text-amber">Orca does not answer, so you only see lgtm tasks. Is Orca open?</p>}
-      {empty && (sessions.value || orcaSilent) && <p className="text-soft">No work yet. Open a terminal in Orca and start with Claude. Type /lgtm when you want proof at the end.</p>}
+      {empty && (sessions.value || sessions.problem) && <p className="text-soft">No work yet. {START}</p>}
       {!empty && !needsYou.length && <p className="px-4 text-[20px] leading-[26px] font-bold">Nothing needs you right now.</p>}
       <div className="space-y-8" {...hold}>
         <Group title="Needs you" items={needsYou} {...both} />

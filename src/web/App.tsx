@@ -12,7 +12,7 @@ import { TeamsPage } from './teams/TeamsPage.tsx';
 import { LessonsPage } from './LessonsPage.tsx';
 import { ReviewPage } from './review/ReviewPage.tsx';
 import { tabTitle, WorkList } from './WorkList.tsx';
-import { groupWork } from './work.ts';
+import { groupWork, missingChats } from './work.ts';
 import { timeOf } from './words.ts';
 
 type Open = Exclude<Page, 'task'> | number;
@@ -60,9 +60,7 @@ export function App() {
       <div className={`flex flex-col ${CANVAS.includes(open) ? 'h-dvh overflow-hidden' : 'min-h-screen'}`}>
         <AppHeader page={typeof open === 'number' ? 'task' : open} form={form} forms={forms} needs={needs} alert={alert} />
         {tasks.problem && <Notice tone="red">{tasks.problem.message}{tasks.value && ` You see how it was at ${timeOf(tasks.at)}.`}</Notice>}
-        {open === 'board' && !tasks.problem && sessions.problem && (
-          <Notice tone="amber">{sessions.at ? `Orca does not answer. You see its chats as they were at ${timeOf(sessions.at)}. Is Orca open?` : 'Orca does not answer, so its chats are missing here. Is Orca open?'}</Notice>
-        )}
+        {(open === 'board' || open === 'list') && !tasks.problem && missingChats(sessions).map((text) => <Notice key={text} tone="amber">{text}</Notice>)}
         {open === 'board' && <BoardPage tasks={tasks} sessions={sessions} />}
         {open === 'lessons' && <LessonsPage />}
         {open === 'teams' && <TeamsPage />}

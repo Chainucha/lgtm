@@ -74,7 +74,7 @@ function Live({ data, level }: { data: CardData; level: Level }) {
         : <p className={`text-[15px] leading-[21px] break-words text-soft ${task && !close ? 'line-clamp-1' : 'line-clamp-2'}`}>{project && <span className="text-dim">{project}. </span>}{card.about}</p>}
       <div className="mt-auto space-y-2">
         {task && <StepTrack steps={task.steps} named={close} />}
-        {close && <div className="nodrag relative z-10 flex w-fit items-center gap-2"><Actions card={card} loud={false} /></div>}
+        {close && <div className="nodrag relative z-10 flex w-fit items-center gap-2"><Actions card={card} loud={false} brief /></div>}
       </div>
     </div>
   );

@@ -11,7 +11,7 @@ import { HeaderTools, ToolButton } from '../shell/HeaderTools.tsx';
 import { Notice } from '../shell/Notice.tsx';
 import { useToast } from '../shell/Toasts.tsx';
 import { useMedia } from '../shell/useMedia.ts';
-import { groupWork, keepOrder } from '../work.ts';
+import { groupWork, keepOrder, START } from '../work.ts';
 import { useLevel } from './AtLevel.tsx';
 import { type CardNode, CardView } from './Card.tsx';
 import { type Card, cardsOf, keepLanes, type Lane, lanesOf, layOut, type Level, NOTE, rowFor, sizeOf, startZoom, ZOOM } from './cards.ts';
@@ -346,7 +346,7 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
             />
             {!cards.length && !board.notes.length && (
               <div className="absolute inset-0 flex bg-page">
-                <EmptyState title="No work yet">Open a terminal in Orca and start with Claude. Type /lgtm when you want proof at the end.</EmptyState>
+                <EmptyState title="No work yet">{START}</EmptyState>
               </div>
             )}
             {picked && (

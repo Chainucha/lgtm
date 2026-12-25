@@ -1,4 +1,5 @@
 import type { SessionLine, TaskLine } from './api.ts';
+import { timeOf } from './words.ts';
 
 export type Item = { key: string; project: string; at: number } & ({ kind: 'task'; task: TaskLine; session: SessionLine | null } | { kind: 'session'; session: SessionLine });
 export type Groups = { needsYou: Item[]; finished: Item[]; working: Item[]; older: Item[]; olderUnseen: number };
@@ -59,10 +60,31 @@ export const lines = (text: string) => text.split('\n').map(plain).filter((line)
 /** The line under a chat's title. A question to you is mostly at the end of what the agent said. */
 export function lineOf({ state, asked, said }: SessionLine): { label: string; text: string } {
   if (state === 'waiting') return { label: 'Waits for you', text: lines(said).at(-1) ?? '' };
-  if (state === 'working') return { label: 'You asked', text: lines(asked)[0] ?? '' };
+  const [question = ''] = lines(asked);
+  if (state === 'working') return { label: question && 'You asked', text: question };
   // A heading such as "Result" says nothing on its own.
   const text = lines(said.split('\n').filter((line) => !isHeading(line)).join('\n'))[0] ?? lines(said)[0] ?? '';
-  return { label: state === 'stopped' ? 'Stopped halfway' : '', text: text || (lines(asked)[0] ? `You asked: ${lines(asked)[0]}` : '') };
+  return { label: state === 'stopped' ? 'Stopped halfway' : '', text: text || (question && `You asked: ${question}`) };
 }
 
-export const titleOf = ({ title, asked, workspace, project }: SessionLine) => title || lines(asked)[0] || workspace || project;
+export const titleOf = ({ private: hidden, title, asked, workspace, project }: SessionLine) => (hidden ? 'Private chat' : title || lines(asked)[0] || workspace || project);
+export const PRIVATE = "It is not in one of your projects, so lgtm doesn't show what it is about.";
+
+export const START = 'Start Claude in a project folder, in Orca or in any terminal. Type /lgtm when you want proof at the end.';
+
+const RUNS = { terminal: 'Runs in a terminal outside Orca', editor: 'Runs in an editor', elsewhere: 'Runs outside Orca' };
+/** lgtm can only show terminals in Orca. For any other chat it says where to look. */
+export function howToFind({ where, folder, branch }: Pick<SessionLine, 'folder' | 'branch'> & { where: Exclude<SessionLine['where'], 'orca'> }): string {
+  // A private chat has no folder, and then the program would tell nothing you could use.
+  const start = `${RUNS[folder ? where : 'elsewhere']}. lgtm can't bring it to the front.`;
+  if (!folder) return start;
+  return where === 'elsewhere' ? `${start} Its folder is ${folder}.` : `${start} Look for the window in ${folder}${branch && `, branch ${branch}`}.`;
+}
+
+/** What is missing from the list of chats, and why. `at` is when Orca last answered. */
+export function missingChats({ problem, at, outsideRead }: { problem: Error | null; at: number; outsideRead: boolean }): string[] {
+  return [
+    ...(problem ? [at ? `Orca does not answer. You see its chats as they were at ${timeOf(at)}. Is Orca open?` : 'Orca does not answer, so its chats are missing here. Is Orca open?'] : []),
+    ...(outsideRead ? [] : ["lgtm can't look for chats outside Orca right now."]),
+  ];
+}
