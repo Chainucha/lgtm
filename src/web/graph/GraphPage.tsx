@@ -1,14 +1,13 @@
 import { Background, ReactFlow, ReactFlowProvider } from '@xyflow/react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { DropdownMenuCheckboxItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu.tsx';
 import { type Loaded, type SessionLine, type TaskLine, useKept } from '../api.ts';
-import { useLevel } from '../board/AtLevel.tsx';
 import { type Card, cardsOf, levelAt, type Level, ZOOM } from '../board/cards.ts';
 import { EDGE, FLY_MS, glide, MAX_ZOOM, MIN_ZOOM, useCanvas } from '../board/useCanvas.ts';
-import { boardKeys } from '../board/useKeys.ts';
-import { ZoomTools } from '../board/ZoomTools.tsx';
-import { Choice } from '../components/Choice.tsx';
+import { boardKeys, usePageKeys } from '../board/useKeys.ts';
+import { SizeItems, ViewMenu } from '../board/ViewMenu.tsx';
 import { EmptyState, GhostCards } from '../shell/EmptyState.tsx';
-import { PageToolbar } from '../shell/PageToolbar.tsx';
+import { HeaderTools } from '../shell/HeaderTools.tsx';
 import { useMedia } from '../shell/useMedia.ts';
 import { groupWork } from '../work.ts';
 import { ChosenTask } from './ChosenTask.tsx';
@@ -21,7 +20,8 @@ import { TextForm } from './TextForm.tsx';
 
 type GraphNode = TaskNode | LaneNode | LinesNode;
 type Form = 'drawing' | 'text';
-const FORMS: { value: Form; text: string }[] = [{ value: 'drawing', text: 'Drawing' }, { value: 'text', text: 'Text' }];
+/** What the View menu can do with the drawing. */
+type Canvas = { zoomTo: (level: Level) => void; showAll: () => void };
 const KIND: Record<Kind, string> = { ready: 'ready', open: 'not ready yet', never: 'abandoned' };
 const VIEWPORT = 'lgtm.graph.viewport';
 const nodeTypes = { card: TaskView, lane: LaneView, lines: LinesView };
@@ -42,6 +42,7 @@ function Loaded({ tasks, sessions }: { tasks: TaskLine[]; sessions: SessionLine[
   const [found, setFound] = useState<{ id: number } | null>(null);
   const phone = useMedia('(max-width: 639px)');
   const heading = useRef<HTMLHeadingElement>(null);
+  const canvas = useRef<Canvas>(null);
 
   const graph = useMemo(() => graphOf(tasks), [tasks]);
   const all = useMemo(() => cardsOf(groupWork(tasks, sessions, Date.now())), [tasks, sessions]);
@@ -84,26 +85,31 @@ function Loaded({ tasks, sessions }: { tasks: TaskLine[]; sessions: SessionLine[
     </aside>
   );
   return (
-    <>
-      <h1 className="sr-only">Graph</h1>
-      {linked && !phone && <PageToolbar left={<Choice even label="Show as" value={form} options={FORMS} onChange={setForm} />} right={null} />}
+    <ReactFlowProvider>
+      <h1 className="sr-only">Order</h1>
+      {linked && !phone && (
+        <HeaderTools>
+          <ViewMenu>
+            {!text && <SizeItems onLevel={(level) => canvas.current?.zoomTo(level)} onShowAll={() => canvas.current?.showAll()} />}
+            {!text && <DropdownMenuSeparator />}
+            <DropdownMenuCheckboxItem checked={text} onCheckedChange={(on) => setForm(on ? 'text' : 'drawing')}>Show as text</DropdownMenuCheckboxItem>
+          </ViewMenu>
+        </HeaderTools>
+      )}
       <div className="flex min-h-0 flex-1 flex-col max-sm:overflow-y-auto lg:flex-row">
         {panel}
         <main className="relative min-h-0 min-w-0 flex-1 sm:overflow-y-auto">
           {!linked && <TaskTracks graph={graph} cards={cards} />}
           {linked && text && <TextForm graph={graph} layout={layout} cards={cards} chosen={chosen} onChoose={choose} />}
-          {linked && !text && (
-            <ReactFlowProvider>
-              <Drawing graph={graph} layout={layout} cards={cards} chosen={task?.id ?? null} found={found} onChoose={choose} toPanel={() => heading.current?.focus()} toggle={toggle} />
-            </ReactFlowProvider>
-          )}
+          {linked && !text && <Drawing canvas={canvas} graph={graph} layout={layout} cards={cards} chosen={task?.id ?? null} found={found} onChoose={choose} toPanel={() => heading.current?.focus()} toggle={toggle} />}
         </main>
       </div>
-    </>
+    </ReactFlowProvider>
   );
 }
 
 type DrawingProps = {
+  canvas: Ref<Canvas>;
   graph: Graph; layout: GraphLayout; cards: Map<number, Card>; chosen: number | null; found: { id: number } | null;
   onChoose: (id: number | null) => void; toPanel: () => void; toggle: (name: string) => void;
 };
@@ -114,9 +120,8 @@ function nameOf(graph: Graph, card: Card, id: number): string {
   return [`${card.title}, task ${id}, ${card.status}.`, before.length ? `Waits for: ${before.join('. ')}.` : '', held ? `${held} ${held === 1 ? 'task waits' : 'tasks wait'} for this.` : ''].filter(Boolean).join(' ');
 }
 
-function Drawing({ graph, layout, cards, chosen, found, onChoose, toPanel, toggle }: DrawingProps) {
+function Drawing({ canvas, graph, layout, cards, chosen, found, onChoose, toPanel, toggle }: DrawingProps) {
   const { flow, box, room, goTo, reveal, focus, showAll } = useCanvas<GraphNode>();
-  const level = useLevel();
   const [stop, setStop] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [moving, setMoving] = useState(false);
@@ -178,7 +183,8 @@ function Drawing({ graph, layout, cards, chosen, found, onChoose, toPanel, toggl
     const next = arrow === 'ArrowRight' ? graph.links.find((link) => link.from === from)?.to : arrow === 'ArrowLeft' ? graph.links.find((link) => link.to === from)?.from : undefined;
     return next === undefined ? null : keyOf(next);
   };
-  const onKeyDown = boardKeys({ flow, needs: firstUp(graph).map(({ task }) => keyOf(task.id)).filter((id) => layout.cards.has(Number(id.slice(5)))), focus: (id) => (setStop(id), focus(id)), along, zoom: zoomTo, showAll });
+  useImperativeHandle(canvas, () => ({ zoomTo, showAll }));
+  usePageKeys(boardKeys({ flow, needs: firstUp(graph).map(({ task }) => keyOf(task.id)).filter((id) => layout.cards.has(Number(id.slice(5)))), focus: (id) => (setStop(id), focus(id)), along, zoom: zoomTo, showAll }));
   const kinds = new Set(layout.lines.map(({ kind }) => kind));
 
   return (
@@ -188,10 +194,7 @@ function Drawing({ graph, layout, cards, chosen, found, onChoose, toPanel, toggl
       aria-label="Tasks, and which one waits for which"
       data-moving={moving || undefined}
       className={`absolute inset-0 ${ready ? '' : 'opacity-0'}`}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') onChoose(null);
-        onKeyDown(event);
-      }}
+      onKeyDown={(event) => event.key === 'Escape' && onChoose(null)}
     >
       <ReactFlow<GraphNode>
         nodes={nodes}
@@ -216,7 +219,6 @@ function Drawing({ graph, layout, cards, chosen, found, onChoose, toPanel, toggl
         <Background gap={24} size={1.5} color="var(--color-faint)" />
       </ReactFlow>
       <Legend kinds={kinds} />
-      <ZoomTools level={level} onLevel={zoomTo} onShowAll={showAll} />
       <p role="status" className="sr-only">{chosen !== null && chain.length > 1 ? `${chain.length} tasks belong to this chain.` : ''}</p>
     </div>
   );

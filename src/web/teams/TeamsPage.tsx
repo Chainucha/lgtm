@@ -12,7 +12,7 @@ import { useOffline } from '../api.ts';
 import { ActButton } from '../components/ActButton.tsx';
 import { Choice } from '../components/Choice.tsx';
 import { EmptyState, GhostCards } from '../shell/EmptyState.tsx';
-import { PageToolbar } from '../shell/PageToolbar.tsx';
+import { HeaderTools, ToolButton } from '../shell/HeaderTools.tsx';
 import { useToast } from '../shell/Toasts.tsx';
 import { useMedia } from '../shell/useMedia.ts';
 import { addStep, changeStep, type Field, type Mode, modeOf, moveStep, problemsOf, removeStep, sameTeam, withMode } from './edit.ts';
@@ -60,17 +60,15 @@ export function TeamsPage() {
   return (
     <>
       {!wide && (
-        <PageToolbar
-          left={
-            <label className="flex items-center gap-2 text-dim">Team
-              <NativeSelect value={row?.id ?? ''} onChange={(event) => go(event.target.value)}>
-                {!row && <NativeSelectOption value="">Choose a team</NativeSelectOption>}
-                {rows.map(({ id, name }) => <NativeSelectOption key={id} value={id}>{name}{drafts[id] ? ', not saved' : ''}</NativeSelectOption>)}
-              </NativeSelect>
-            </label>
-          }
-          right={<Button variant="ghost" size="sm" onClick={startNew}><Plus aria-hidden />New team</Button>}
-        />
+        <HeaderTools>
+          <label className="flex items-center gap-2 text-dim">Team
+            <NativeSelect size="sm" value={row?.id ?? ''} onChange={(event) => go(event.target.value)}>
+              {!row && <NativeSelectOption value="">Choose a team</NativeSelectOption>}
+              {rows.map(({ id, name }) => <NativeSelectOption key={id} value={id}>{name}{drafts[id] ? ', not saved' : ''}</NativeSelectOption>)}
+            </NativeSelect>
+          </label>
+          <ToolButton name="New team" Icon={Plus} onClick={startNew} />
+        </HeaderTools>
       )}
       <div className="flex min-h-0 flex-1">
         {wide && (
