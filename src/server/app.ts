@@ -115,6 +115,7 @@ export function createApp({ token, port, webDir, proofDir, service }: Options) {
       if (path.endsWith('.log')) c.header('content-type', 'text/plain; charset=utf-8');
     },
   }));
-  app.use(serveStatic({ root: webDir }));
+  // Without this, a browser keeps showing the page from before an update.
+  app.use(serveStatic({ root: webDir, onFound: (_path, c) => c.header('cache-control', 'no-cache') }));
   return app;
 }

@@ -122,3 +122,8 @@ test('only the page moves cards, and only to a real place', async () => {
   expect((await put({ view: 'project', moved }, mine)).status).toBe(204);
   expect(places).toEqual([{ view: 'project', card: 'task 1', x: 10, y: 20 }]);
 });
+
+test('the browser asks for a new page after an update', async () => {
+  const res = await get('/', { host: page, cookie: `lgtm=${token}` });
+  expect(res.headers.get('cache-control')).toBe('no-cache');
+});
