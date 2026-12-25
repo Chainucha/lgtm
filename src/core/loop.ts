@@ -13,6 +13,8 @@ export type Step = {
   if_fails?: string;
   /** How many failed tries stop the task. */
   tries: number;
+  /** Only in the steps that `withMerge` adds. Any other step of lgtm runs the checks. */
+  does?: 'test-together' | 'merge';
 };
 
 export type Loop = { adviser: boolean; steps: Step[] };
@@ -21,7 +23,24 @@ export type Team = Loop & { name: string };
 export const isAgent = (step: Pick<Step, 'who'>) => ![MAIN, LGTM, YOU].includes(step.who);
 
 /** lgtm checks this step's work next, so the worker says what shows each decision. */
-export const isCheckedNext = ({ steps }: Loop, id: string) => steps[steps.findIndex((step) => step.id === id) + 1]?.who === LGTM;
+export function isCheckedNext({ steps }: Loop, id: string): boolean {
+  const next = steps[steps.findIndex((step) => step.id === id) + 1];
+  return next?.who === LGTM && !next.does;
+}
+
+/** Your yes also means "merge it". Otherwise you merge the branch yourself. */
+export const isMergedByLgtm = ({ steps }: Loop) => steps.some(({ does }) => does === 'merge');
+
+/** The project decides about these steps and not the team, so no team file has them. Its ids can't hold a colon. */
+export function withMerge(loop: Loop): Loop {
+  const changes = loop.steps.find((step) => step.who === YOU)?.if_fails;
+  const together: Step = {
+    id: 'lgtm:together', name: 'Test together', who: LGTM, does: 'test-together', tries: 2,
+    hands_over: 'All checks passed on the newest main branch with this work in it', ...(changes !== undefined && { if_fails: changes }),
+  };
+  const merge: Step = { id: 'lgtm:merge', name: 'Merge', who: LGTM, does: 'merge', tries: 2, hands_over: 'The work in the main branch on this computer', if_fails: together.id };
+  return { ...loop, steps: [...loop.steps, together, merge] };
+}
 
 /** Quick skips the plan, the adviser and everything after your review. */
 export function quick(team: Loop): Loop {

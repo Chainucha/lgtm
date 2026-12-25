@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { readPatch, sameLines } from '../core/changes.ts';
+import { type Loop, withMerge } from '../core/loop.ts';
 import { READY_MADE } from '../core/ready-made.ts';
 import type { Part } from '../core/task.ts';
 import { openStore, type Store } from '../store/store.ts';
@@ -19,30 +20,36 @@ let store: Store;
 let reviews: Reviews;
 let proofFolder: string;
 let version: string;
+let commit: string | null;
+let leftOut: string[];
 let merge: 'merged' | 'waiting';
 let files: Record<string, ReturnType<typeof patch>>;
 
 beforeEach(() => {
   store = openStore(join(mkdtempSync(join(tmpdir(), 'lgtm-review-')), 'lgtm.db'), { limits, secretsOf: () => ['s3cret'] });
   version = 'v1';
+  commit = 'c1';
+  leftOut = [];
   merge = 'waiting';
   files = {};
   proofFolder = mkdtempSync(join(tmpdir(), 'lgtm-proof-'));
   reviews = createReviews({
     proofFolder, store, limits, silentAfterMs: 60_000,
-    projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' }),
+    projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave', merge: 'hand' }),
     teamOf: () => 'Build',
     versionOf: async () => version,
     mergeStateOf: async () => ({ state: merge, into: 'main' }),
+    newestCommit: async () => commit,
+    leftOut: async () => leftOut,
     changesSince: async (folder) => ({ version, files: files[folder] ?? [] }),
   });
 });
 afterEach(() => store.close());
 
-function toYourTurn(parts: Part[] = [], proven = true, folder = 'C:/shop') {
+function toYourTurn(parts: Part[] = [], proven = true, folder = 'C:/shop', loop: Loop = READY_MADE.build!) {
   const task = store.create({
     project: 'shop', title: 'Filter', decisions: [{ id: 'd1', text: 'in the link' }], parts, terminal: 't1',
-    loop: READY_MADE.build!, place: { kind: 'normal', folder },
+    loop, place: { kind: 'normal', folder },
   });
   const { id } = task;
   store.setBase(id, 'c1');
@@ -84,6 +91,23 @@ test('a high-risk part is approved on its own, never as part of a group', async 
   expect((await reviews.read(id)).parts.map(({ approved }) => approved)).toEqual([true, false]);
   await reviews.approve(id, ['p2'], 'v1');
   expect(store.task(id).step).toBe('review');
+});
+
+test('your yes covers the commit you saw, and an earlier yes to a part ends when the code changes', async () => {
+  const id = toYourTurn([LOW, HIGH]);
+  await reviews.approve(id, ['p1'], 'v1');
+  [version, commit] = ['v2', 'c2'];
+  await reviews.approve(id, ['p2'], 'v2');
+  expect(store.task(id).state).toEqual({ kind: 'your-turn', approved: ['p2'], commit: 'c2' });
+  expect(store.history(id).at(-1)!.why).toContain('your earlier approvals no longer count');
+  await reviews.approve(id, ['p1'], 'v2');
+  expect(store.task(id)).toMatchObject({ step: 'review', approvedCommit: 'c2' });
+});
+
+test('the page says that your yes merges, and which files that would leave out', async () => {
+  leftOut = ['new.ts'];
+  expect(await reviews.read(toYourTurn([], true, 'C:/shop', withMerge(READY_MADE.build!)))).toMatchObject({ mergedByLgtm: true, leftOut: ['new.ts'] });
+  expect(await reviews.read(toYourTurn())).toMatchObject({ mergedByLgtm: false, leftOut: [] });
 });
 
 test('comments wait until you send them, and go out once as one request', () => {

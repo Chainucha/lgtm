@@ -12,7 +12,7 @@ import { addReadyMadeTeams, readTeam } from '../store/files.ts';
 import { openStore, type Store } from '../store/store.ts';
 import { readTeamFiles, saveTeam } from '../store/teams.ts';
 import { createCommands } from './commands.ts';
-import { createDriver } from './driver.ts';
+import { createDriver, type TestedTogether } from './driver.ts';
 
 const limits = { agentsAtOnce: 2, openTasksPerProject: 3 };
 const PLAN = 'Use a query parameter.\n\nPART: low | Filter button\nPART: medium, database | Saved filters\n\n**LGTM: passed - covers both decisions**';
@@ -24,6 +24,10 @@ let place: Place;
 let makePlace: () => Promise<void>;
 let check: (task: Task, run: number, signal: AbortSignal) => Promise<Evidence>;
 let version: string;
+let mergeBy: 'lgtm' | 'hand';
+let leftOut: string[];
+let testTogether: (task: Task, commit: string, run: number) => Promise<TestedTogether>;
+let merge: (task: Task, tested: string) => Promise<string>;
 let removeCopy: () => void;
 let round: () => Promise<void>;
 let lgtm: (...args: string[]) => Promise<string>;
@@ -31,15 +35,15 @@ let from: (terminal: string, ...args: string[]) => Promise<string>;
 
 function connect() {
   store = openStore(join(home, 'lgtm.db'), { limits, secretsOf: () => [] });
-  const driver = createDriver({ store, host: orca.host, limits, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', knownFor: () => NOTHING_KNOWN });
+  const driver = createDriver({ store, host: orca.host, limits, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), knownFor: () => NOTHING_KNOWN });
   // One round launches an agent and the next one gives it the work.
   round = async () => {
     await driver.round();
     if (store.openTasks().some(({ state }) => state.kind === 'running' && state.agent && !state.given)) await driver.round();
   };
   const command = createCommands({
-    home, store, limits, stopWork: driver.stop, versionOf: async () => version, removeCopy: async () => removeCopy(),
-    findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const }, isNew: false }),
+    home, store, limits, stopWork: driver.stop, versionOf: async () => version, leftOut: async () => leftOut, removeCopy: async () => removeCopy(),
+    findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: mergeBy }, isNew: false }),
     choosePlace: async () => place,
     knownFor: () => NOTHING_KNOWN, askAdviser: (id) => store.record(id, { kind: 'advice-asked' }), readTasks: () => '',
   });
@@ -54,6 +58,10 @@ beforeEach(() => {
   place = { kind: 'normal', folder: 'C:/shop' };
   makePlace = async () => {};
   version = 'v1';
+  mergeBy = 'hand';
+  leftOut = [];
+  testTogether = async (task, commit, run) => ({ state: 'tested', into: 'main', commit: `${commit} on main ${task.id}`, evidence: seen(run) });
+  merge = async () => 'main';
   removeCopy = () => {};
   check = async (task, run) => seen(run, task.shows.map((shows) => ({ ...shows, result: 'passed', note: '', pictures: [] })));
   connect();
@@ -614,6 +622,142 @@ test.each([
   await begin();
   await round();
   await expect(lgtm(...args)).rejects.toThrow(message);
+});
+
+/** A quick task in a project where lgtm merges, up to your yes to the commit `c7`. */
+async function approveQuick(id = 1, title = 'Filter the list') {
+  mergeBy = 'lgtm';
+  await lgtm('start', title, '--quick');
+  await workAndApprove(id);
+}
+async function workAndApprove(id: number, commit = 'c7') {
+  await round();
+  await lgtm('done', String(id), '--run', String(store.task(id).runs), '--why', 'it works');
+  await round();
+  store.record(id, { kind: 'approved', parts: [], commit });
+}
+const went = (id: number) => store.history(id).flatMap(({ what, went }) => (went ? [what] : []));
+
+test('after your yes lgtm tests the work with the newest main branch and merges exactly what it tested', async () => {
+  const merged: string[] = [];
+  merge = async (_, tested) => {
+    merged.push(tested);
+    return 'main';
+  };
+  await approveQuick();
+  expect(merged).toEqual([]);
+  await round();
+  expect(merged).toEqual(['c7 on main 1']);
+  expect(store.task(1).state).toEqual({ kind: 'done' });
+  expect(went(1)).toEqual(['Do passed', 'Check passed', 'You approved the result', 'Test together passed', 'Merge passed']);
+  expect(store.history(1).at(-1)!.why).toBe('The work is in main on this computer. lgtm did not push it');
+});
+
+test('a project with "merge: hand" ends with your yes, and lgtm tests and merges nothing more', async () => {
+  testTogether = merge = async () => expect.fail('lgtm must not do this');
+  await lgtm('start', 'Filter the list', '--quick');
+  await workAndApprove(1);
+  await round();
+  expect(store.task(1)).toMatchObject({ state: { kind: 'done' }, loop: { steps: [{ id: 'do' }, { id: 'check' }, { id: 'you' }] } });
+  expect(await lgtm('history', '1')).toContain('Now: done. Merge lgtm/task-1 yourself');
+});
+
+test('work that fails together with main is not merged, goes back to Do and needs a new yes, and the second time it stops', async () => {
+  merge = async () => expect.fail('lgtm must not merge this');
+  testTogether = async (_task, commit, run) => ({ state: 'tested', into: 'main', commit, evidence: seen(run, [], false) });
+  await approveQuick();
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'do', state: { kind: 'ready' } });
+  await round();
+  const work = await lgtm('history', '1');
+  expect(work).toContain('It passed alone, and fails together with the newest main. Merge main into lgtm/task-1');
+  expect(work).toContain('expected 1, got 2');
+
+  testTogether = async () => ({ state: 'clash', into: 'main', files: ['src/list.ts'] });
+  await workAndApprove(1, 'c8');
+  await round();
+  expect(store.task(1).state).toMatchObject({ kind: 'needs-you', why: expect.stringContaining('change the same lines in src/list.ts') });
+});
+
+test('when main got other commits after the test, lgtm tests again before it merges', async () => {
+  let main = 1;
+  const tested: number[] = [];
+  testTogether = async (_task, _commit, run) => {
+    tested.push(main);
+    return { state: 'tested', into: 'main', commit: `on ${main}`, evidence: seen(run) };
+  };
+  merge = async (_, commit) => {
+    if (tested.length === 1) main = 2;
+    if (commit !== `on ${main}`) throw new Error('main got other commits after the test');
+    return 'main';
+  };
+  await approveQuick();
+  await round();
+  expect(store.task(1).state.kind).toBe('ready');
+  await round();
+  expect(tested).toEqual([1, 2]);
+  expect(store.task(1).state.kind).toBe('done');
+});
+
+test('two approved tasks are tested and merged one after the other', async () => {
+  const order: string[] = [];
+  testTogether = async ({ id }, commit, run) => {
+    order.push(`test ${id}`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return { state: 'tested', into: 'main', commit, evidence: seen(run) };
+  };
+  merge = async ({ id }) => {
+    order.push(`merge ${id}`);
+    return 'main';
+  };
+  await approveQuick(1, 'One');
+  mergeBy = 'lgtm';
+  await lgtm('start', 'Two', '--quick');
+  await Promise.all([round(), (async () => { while (store.task(2).state.kind !== 'running') await new Promise((resolve) => setTimeout(resolve, 1)); })()]);
+  order.length = 0;
+  await lgtm('start', 'Three', '--quick');
+  await round();
+  for (const id of [2, 3]) await lgtm('done', String(id), '--run', '1', '--why', 'ok');
+  await round();
+  for (const id of [2, 3]) store.record(id, { kind: 'approved', parts: [], commit: 'c' });
+  await round();
+  expect(order).toEqual(['test 2', 'merge 2', 'test 3', 'merge 3']);
+});
+
+test('a program that fails while lgtm tests approved work costs you no second yes', async () => {
+  testTogether = async () => {
+    throw new Error('npm ci failed');
+  };
+  await approveQuick();
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'lgtm:together', state: { kind: 'ready' }, approvedCommit: 'c7' });
+  await round();
+  expect(store.task(1).state).toMatchObject({ kind: 'needs-you', why: 'npm ci failed' });
+});
+
+test('a new server goes on with a merge that was cut off', async () => {
+  await approveQuick();
+  store.record(1, { kind: 'started' });
+  store.record(1, { kind: 'passed', run: 3, why: 'ok', proof: [], testedCommit: 'tested' });
+  store.record(1, { kind: 'started' });
+  store.close();
+  connect();
+  const merged: string[] = [];
+  merge = async (_, commit) => {
+    merged.push(commit);
+    return 'main';
+  };
+  await round();
+  expect(merged).toEqual(['tested']);
+  expect(store.task(1).state.kind).toBe('done');
+});
+
+test('Claude hears about files that no commit has, because a merge would leave them out', async () => {
+  mergeBy = 'lgtm';
+  await lgtm('start', 'Filter the list', '--quick');
+  await round();
+  leftOut = ['src/new.ts'];
+  expect(await lgtm('done', '1', '--run', '1', '--why', 'ok')).toContain('Not in a commit on lgtm/task-1, so they would not be merged: src/new.ts.');
 });
 
 test('an unknown command shows all commands', async () => {

@@ -115,7 +115,10 @@ function stageOf({ item, group }: Card): string {
   if (group === 'older') return STAGES[5]!;
   if (item.kind === 'session') return STAGES[2]!;
   if (item.task.state !== 'running') return STAGES[4]!;
-  return item.task.steps.some(({ who, state }) => who === 'you' && state === 'past') ? STAGES[3]! : STAGES[2]!;
+  const { steps } = item.task;
+  // After your yes lgtm also tests and merges, and that is no review.
+  const isReview = steps.some(({ who, state }) => who === 'you' && state === 'past') && steps.find(({ state }) => state === 'now')?.who !== 'lgtm';
+  return isReview ? STAGES[3]! : STAGES[2]!;
 }
 
 const laneOf = (card: Card, view: BoardView) => {

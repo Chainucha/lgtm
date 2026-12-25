@@ -32,7 +32,8 @@ export type TaskState =
   /** `given` is false until the work has reached whoever does the step. `waiting` means the agent needs a person. */
   | { kind: 'running'; run: number; given: boolean; agent?: AgentRef; version?: string; heardAt?: number; waiting?: boolean }
   | { kind: 'paused'; until: number }
-  | { kind: 'your-turn'; approved: string[] }
+  /** `commit` is the one that the parts in `approved` were approved at. */
+  | { kind: 'your-turn'; approved: string[]; commit?: string }
   | { kind: 'needs-you'; why: string }
   | { kind: 'done' }
   | { kind: 'abandoned'; why: string };
@@ -62,6 +63,10 @@ export type Task = {
   placeReady: boolean;
   /** The commit the work started from, so the page can show what changed since. */
   base?: string;
+  /** The newest commit on the task's branch when you approved. Only this is merged, never what came later. */
+  approvedCommit?: string;
+  /** The main branch with the approved work in it, as lgtm tested it. The main branch moves to exactly this commit. */
+  testedCommit?: string;
   /** A question that waits for your answer. */
   question?: string;
   /** The tasks that must be ready before this one starts its next step. */
@@ -82,7 +87,7 @@ export type TaskEvent =
   | { kind: 'started' }
   | { kind: 'launched'; run: number; agent: AgentRef; version?: string }
   | { kind: 'given'; run: number }
-  | ({ kind: 'passed'; run: number } & Outcome)
+  | ({ kind: 'passed'; run: number; testedCommit?: string } & Outcome)
   /** `outside` means a program around the work failed, such as a closed terminal. Nobody judged the work itself. */
   | ({ kind: 'failed'; run: number; outside?: true } & Outcome)
   | { kind: 'limit-hit'; run: number; until: number }
@@ -93,7 +98,7 @@ export type TaskEvent =
   | { kind: 'decided'; text: string; under?: number }
   | { kind: 'linked' | 'unlinked'; after: number[] }
   /** `unproven` holds the decisions that nothing showed when you approved. */
-  | { kind: 'approved'; parts: string[]; unproven?: string[] }
+  | { kind: 'approved'; parts: string[]; unproven?: string[]; commit?: string }
   | { kind: 'changes-requested'; why: string; to?: string }
   | { kind: 'retried'; why: string }
   | { kind: 'advice-asked' }
@@ -164,12 +169,17 @@ function failStep(task: Task, why: string, outside: boolean, at: number): Task {
   const step = stepOf(task);
   const count = (task.fails[step.id] ?? 0) + 1;
   const failed = { ...task, fails: { ...task.fails, [step.id]: count } };
-  if (count < step.tries) return enter(failed, step.if_fails ?? step.id);
+  // When a program failed while lgtm tested approved work, nobody judged the work. It needs no change and no second yes.
+  const back = outside && step.does === 'test-together' ? step.id : (step.if_fails ?? step.id);
+  if (count < step.tries) return enter(failed, back);
   const stopped: Task = { ...failed, state: { kind: 'needs-you', why } };
   return task.loop.adviser && !outside && count >= FAILS_BEFORE_ADVICE ? askAdviser(stopped, at) : stopped;
 }
 
-function approve(task: Task, already: string[], ids: string[]): Task {
+/** What you approved at another commit no longer counts, because you have not seen what will be merged. */
+const stillApproved = (state: Extract<TaskState, { kind: 'your-turn' }>, commit: string | undefined) => (state.commit === commit ? state.approved : []);
+
+function approve(task: Task, already: string[], ids: string[], commit: string | undefined): Task {
   const chosen = ids.map((id) => {
     const part = task.parts.find((p) => p.id === id);
     if (!part) throw new NotAllowed(`Task ${task.id} has no part "${id}"`);
@@ -181,7 +191,8 @@ function approve(task: Task, already: string[], ids: string[]): Task {
   if (task.parts.length > 0 && chosen.length === 0) throw new NotAllowed('Say which parts you approve');
   const approved = [...new Set([...already, ...ids])];
   const all = task.parts.every((part) => approved.includes(part.id));
-  return all ? finishStep(task) : { ...task, state: { kind: 'your-turn', approved } };
+  const { approvedCommit: _, ...rest } = task;
+  return all ? finishStep({ ...rest, ...(commit && { approvedCommit: commit }) }) : { ...task, state: { kind: 'your-turn', approved, ...(commit && { commit }) } };
 }
 
 /** The numbers are what people and agents type. A decision only follows from an earlier one, so there is never a circle. */
@@ -239,7 +250,11 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
     case 'limit-hit':
       if (event.run > task.runs) return refuse();
       if (state.kind !== 'running' || state.run !== event.run) return task;
-      if (event.kind === 'passed') return finishStep(task);
+      if (event.kind === 'passed') {
+        if (stepOf(task).does !== 'test-together') return finishStep(task);
+        const { testedCommit: _, ...rest } = task;
+        return finishStep({ ...rest, ...(event.testedCommit && { testedCommit: event.testedCommit }) });
+      }
       if (event.kind === 'failed') return failStep(task, event.why, !!event.outside, at);
       return { ...task, state: { kind: 'paused', until: event.until } };
     case 'parts-set':
@@ -261,7 +276,7 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       return isOpen(task) ? { ...task, after } : refuse();
     }
     case 'approved':
-      return state.kind === 'your-turn' ? approve(task, state.approved, event.parts) : refuse();
+      return state.kind === 'your-turn' ? approve(task, stillApproved(state, event.commit), event.parts, event.commit) : refuse();
     case 'changes-requested': {
       if (state.kind !== 'your-turn') return refuse();
       const to = event.to ?? stepOf(task).if_fails;
@@ -336,7 +351,10 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
       const names = before.parts.filter((part) => event.parts.includes(part.id)).map((part) => part.name);
       const what = names.length ? `You approved ${names.join(', ')}` : 'You approved the result';
       const unproven = event.unproven ?? [];
-      return unproven.length ? line(`${what}, without evidence`, 'well', `Nothing showed: ${unproven.join('; ')}`) : line(what, 'well');
+      const { state } = before;
+      const dropped = state.kind === 'your-turn' && state.approved.length > stillApproved(state, event.commit).length;
+      const why = [unproven.length && `Nothing showed: ${unproven.join('; ')}`, dropped && 'The code changed, so your earlier approvals no longer count'].filter(Boolean).join('. ');
+      return line(unproven.length ? `${what}, without evidence` : what, 'well', why);
     }
     case 'changes-requested':
       return line(`You asked for changes, back to ${stepOf(after).name}`, 'badly', event.why);

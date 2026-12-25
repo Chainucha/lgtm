@@ -33,6 +33,8 @@ const projectFile = z.strictObject({
   site: siteFile.optional(),
   /** "leave" is the safe choice, because .env files often hold the keys of the real site. */
   env_files: z.enum(['leave', 'copy']).default('leave'),
+  /** "lgtm": your yes also merges the work into the main branch on this computer. "hand": you merge it yourself. lgtm never pushes. */
+  merge: z.enum(['lgtm', 'hand']).default('lgtm'),
 });
 const settingsFile = z.strictObject({
   agents_at_once: z.int().min(1).default(2),
@@ -136,7 +138,7 @@ export function addProject(home: string, folder: string, suggested: Pick<Project
   const base = basename(folder).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'project';
   let id = base;
   for (let n = 2; known[id]; n++) id = `${base}-${n}`;
-  const project: Project = { name: basename(folder), folder, team: 'build', ...suggested };
+  const project: Project = { name: basename(folder), folder, team: 'build', merge: 'lgtm', ...suggested };
   writeFileSync(join(home, 'projects', `${id}.yaml`), stringify(project), { flag: 'wx' });
   return { id, project };
 }

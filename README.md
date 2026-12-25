@@ -22,8 +22,8 @@ lgtm opens in a tab in Orca. Run `npm start` again to open another tab. Press Ct
 2. Type `/lgtm`. Add `quick` for a small change without a plan.
 3. lgtm starts the agents and wakes the terminal when it is Claude's turn to code.
 4. lgtm runs your project's checks. Then the task waits for you on the lgtm page, with the proof for each decision.
-5. Comment and ask for changes, or say it looks right. Code review starts after your yes.
-6. You merge the branch yourself. The task stays under "Needs you" until its work is in your main branch, or until you delete the branch.
+5. Comment and ask for changes, or press **Approve and merge**. Code review starts after your yes, when the team has one.
+6. lgtm tests the work together with your newest main branch, and merges it when that passes. It never pushes.
 
 A Claude window where you never type `/lgtm` works as before.
 
@@ -76,9 +76,25 @@ The first task of a project uses your normal folder. While it is open, each furt
 
 `lgtm start "title" --after 3` starts a task that waits for task 3. `lgtm link 5 --after 3` does the same for a task that exists, and `lgtm unlink 5 --after 3` ends it. A step that already runs goes on, and the next one waits.
 
-Task 5 goes on by itself as soon as task 3 is done, which means every step passed and you approved it. lgtm doesn't wait for the merge, so task 5 mostly starts without the code of task 3.
+Task 5 goes on by itself as soon as task 3 is done, which means every step passed and you approved it. When lgtm merges task 3, task 5 starts with its code. In a project where you merge by hand, lgtm doesn't wait for that, so task 5 mostly starts without it.
 
 When task 3 is abandoned, task 5 never starts by itself. It moves to "Needs you" and tells you how to go on without task 3.
+
+### Test together and merge
+
+Every task ends with two steps that lgtm does itself.
+
+**Test together** puts the work on top of your newest main branch, in a folder of its own beside the project, and runs all checks there. Your own folder and your main branch stay as they are. One task goes after the other, so each is tested with the ones merged before it. When the work clashes or a check fails, it goes back to Do, and you check the solution again. The second failure stops the task.
+
+**Merge** moves your main branch to exactly what was tested, on this computer only. lgtm never pushes and never fetches, so get the newest work from your server yourself. When the main branch has other commits by then, lgtm tests again first. When you have unsaved work that the merge would overwrite, lgtm leaves everything as it is and tells you which files.
+
+Your yes covers the commit you looked at. What is committed later is not merged. The page warns you about files that are in no commit.
+
+To merge a project by hand, put this in `.lgtm/projects/<name>.yaml`. It counts for tasks you start from then on. A done task then stays under "Needs you" until its work is in your main branch, or until you delete the branch.
+
+```yaml
+merge: hand
+```
 
 ### Checks
 
