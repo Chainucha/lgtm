@@ -4,12 +4,12 @@ import { Count } from '../shell/Count.tsx';
 import { StatusMark } from '../shell/StatusMark.tsx';
 import { firstUp, type Graph, waitingOf } from './links.ts';
 
-type Props = { graph: Graph; cards: Map<number, Card>; onFind: (id: number) => void; short: boolean };
+type Props = { graph: Graph; cards: Map<number, Card>; onFind: (id: number) => void };
 
 const waitText = (held: number) => (held === 1 ? '1 task waits for it.' : `${held} tasks wait for it.`);
 
 /** What to do first. The Board can't say which of two amber cards frees more work. */
-export function Overview({ graph, cards, onFind, short }: Props) {
+export function Overview({ graph, cards, onFind }: Props) {
   const needs = firstUp(graph);
   const [first, ...others] = needs;
   const frees = !!first?.held;
@@ -21,9 +21,9 @@ export function Overview({ graph, cards, onFind, short }: Props) {
     return card && <StatusMark mark={card.mark} alert={card.alert} text={card.status} />;
   };
   return (
-    <div className="space-y-5 max-lg:sm:columns-2 max-lg:sm:gap-8">
+    <div className="space-y-6">
       {frees && (
-        <section className="break-inside-avoid">
+        <section>
           <h2 className="text-title">Do this first</h2>
           <div className="relative mt-3 rounded-lg bg-raised p-3 hover:bg-lift">
             {status(first.task.id)}
@@ -40,8 +40,8 @@ export function Overview({ graph, cards, onFind, short }: Props) {
           {waiting > 0 && <p className="mt-2 text-soft">{waiting === 1 ? '1 task waits. It starts by itself when the one before it is done.' : `${waiting} tasks wait. They start by themselves when the tasks before them are done.`}</p>}
         </section>
       )}
-      {rows.length > 0 && !(short && frees) && (
-        <section className="break-inside-avoid">
+      {rows.length > 0 && (
+        <section>
           {frees ? <h2 className="text-small text-dim">Also needs you</h2> : <h2 className="flex items-center gap-2 text-title">Needs you<Count n={rows.length} alert={alert} /></h2>}
           {!frees && <p className="mt-2 text-soft">No other task waits for these.</p>}
           <ul className="-mx-3 mt-1">

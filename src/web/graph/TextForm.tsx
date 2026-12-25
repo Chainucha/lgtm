@@ -6,7 +6,7 @@ import { type Graph, heldBy } from './links.ts';
 
 type Props = { graph: Graph; layout: GraphLayout; cards: Map<number, Card>; chosen: number | null; onChoose: (id: number | null) => void };
 
-/** The same links as a list. It is the only form on a phone, and the way around if a drawing does not work for you. */
+/** The same links as a list, for when a drawing does not work for you. */
 export function TextForm({ graph, layout, cards, chosen, onChoose }: Props) {
   const columnOf = (id: number) => layout.cards.get(id)!.column;
   return (

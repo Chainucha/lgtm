@@ -15,7 +15,7 @@ export function NeedsPanel({ needs, now, loud, onFind, onHide }: Props) {
   const open = needs.find(({ key }) => key === picked) ?? needs[0];
 
   return (
-    <aside aria-label="Needs you" className="flex h-full w-full shrink-0 flex-col bg-panel sm:w-80">
+    <aside aria-label="Needs you" className="flex w-80 shrink-0 flex-col bg-panel">
       <header className="flex h-14 shrink-0 items-center justify-between gap-2 px-4">
         <h1 className="text-title">{needs.length ? 'Needs you' : 'Nothing needs you'}</h1>
         <IconButton name="Hide this panel" data-hide-panel onClick={onHide}><PanelLeftClose aria-hidden /></IconButton>

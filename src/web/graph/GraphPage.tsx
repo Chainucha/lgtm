@@ -5,10 +5,10 @@ import { type Loaded, type SessionLine, type TaskLine, useKept } from '../api.ts
 import { type Card, cardsOf, levelAt, type Level, ZOOM } from '../board/cards.ts';
 import { EDGE, FLY_MS, glide, MAX_ZOOM, MIN_ZOOM, useCanvas } from '../board/useCanvas.ts';
 import { boardKeys, usePageKeys } from '../board/useKeys.ts';
-import { SizeItems, ViewMenu } from '../board/ViewMenu.tsx';
+import { SizeItems } from '../board/SizeItems.tsx';
 import { EmptyState, GhostCards } from '../shell/EmptyState.tsx';
 import { HeaderTools } from '../shell/HeaderTools.tsx';
-import { useMedia } from '../shell/useMedia.ts';
+import { ViewMenu } from '../shell/ViewMenu.tsx';
 import { groupWork } from '../work.ts';
 import { ChosenTask } from './ChosenTask.tsx';
 import { type GraphLayout, layOutGraph, NODE } from './layout.ts';
@@ -39,7 +39,6 @@ function Loaded({ tasks, sessions }: { tasks: TaskLine[]; sessions: SessionLine[
   const [form, setForm] = useKept<Form>('graph.form', 'drawing');
   const [chosen, setChosen] = useState(inAddress);
   const [found, setFound] = useState<{ id: number } | null>(null);
-  const phone = useMedia('(max-width: 639px)');
   const heading = useRef<HTMLHeadingElement>(null);
   const canvas = useRef<Canvas>(null);
 
@@ -56,7 +55,7 @@ function Loaded({ tasks, sessions }: { tasks: TaskLine[]; sessions: SessionLine[
     choose(id);
     setFound({ id });
   };
-  const text = phone || form === 'text';
+  const text = form === 'text';
   // The row you pressed may be gone now, so the keyboard goes on at the task itself.
   useEffect(() => {
     if (!found) return;
@@ -78,13 +77,13 @@ function Loaded({ tasks, sessions }: { tasks: TaskLine[]; sessions: SessionLine[
   }
 
   const panel = (
-    <aside aria-label="Order of work" className="shrink-0 bg-panel p-4 sm:max-lg:order-last sm:max-lg:h-64 sm:overflow-y-auto lg:w-80">
+    <aside aria-label="Order of work" className="w-80 shrink-0 overflow-y-auto bg-panel p-4">
       {task && !text
         ? <ChosenTask key={task.id} task={task} graph={graph} cards={cards} onChoose={choose} heading={heading} />
         : (
           <>
             {chosen !== null && !task && <p role="status" className="mb-4 text-soft">No task waits for <a href={`#/task/${chosen}`} className="text-primary underline underline-offset-4">task {chosen}</a>, and it waits for none.</p>}
-            <Overview graph={graph} cards={cards} onFind={find} short={phone} />
+            <Overview graph={graph} cards={cards} onFind={find} />
           </>
         )}
     </aside>
@@ -92,18 +91,16 @@ function Loaded({ tasks, sessions }: { tasks: TaskLine[]; sessions: SessionLine[
   return (
     <ReactFlowProvider>
       <h1 className="sr-only">Order</h1>
-      {!phone && (
-        <HeaderTools>
-          <ViewMenu>
-            {!text && <SizeItems onLevel={(level) => canvas.current?.zoomTo(level)} onShowAll={() => canvas.current?.showAll()} />}
-            {!text && <DropdownMenuSeparator />}
-            <DropdownMenuCheckboxItem checked={text} onCheckedChange={(on) => setForm(on ? 'text' : 'drawing')}>Show as text</DropdownMenuCheckboxItem>
-          </ViewMenu>
-        </HeaderTools>
-      )}
-      <div className="flex min-h-0 flex-1 flex-col max-sm:overflow-y-auto lg:flex-row">
+      <HeaderTools>
+        <ViewMenu>
+          {!text && <SizeItems onLevel={(level) => canvas.current?.zoomTo(level)} onShowAll={() => canvas.current?.showAll()} />}
+          {!text && <DropdownMenuSeparator />}
+          <DropdownMenuCheckboxItem checked={text} onCheckedChange={(on) => setForm(on ? 'text' : 'drawing')}>Show as text</DropdownMenuCheckboxItem>
+        </ViewMenu>
+      </HeaderTools>
+      <div className="flex min-h-0 flex-1">
         {panel}
-        <main className="relative min-h-0 min-w-0 flex-1 sm:overflow-y-auto">
+        <main className="relative min-h-0 min-w-0 flex-1 overflow-y-auto">
           {text && <TextForm graph={graph} layout={layout} cards={cards} chosen={chosen} onChoose={choose} />}
           {!text && <Drawing canvas={canvas} graph={graph} layout={layout} cards={cards} chosen={task?.id ?? null} found={found} onChoose={choose} toPanel={() => heading.current?.focus()} />}
         </main>

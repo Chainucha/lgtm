@@ -91,6 +91,9 @@
 /* lgtm has one look, so the dark styles of shadcn/ui always apply. */
 @custom-variant dark (&);
 
+/* A phone on its side has no room for bars that stay. */
+@custom-variant low (@media (height < 30rem));
+
 @layer base {
   * {
     @apply border-border;
@@ -101,6 +104,8 @@
     --fade: 150ms;
     --move: 240ms;
     --leave: 180ms;
+    /* The bar at the bottom, with its line. */
+    --bar: calc(4rem + 1px + env(safe-area-inset-bottom));
   }
   /* A phone is held closer, and is read in one column. */
   @media (width < 40rem) {
@@ -119,14 +124,18 @@
   html {
     color-scheme: dark;
     text-size-adjust: 100%;
-    /* The approve bar stays at the bottom, so what has focus must stop above it. */
-    scroll-padding-bottom: 12rem;
+    /* What has focus must stop above the bar. */
+    scroll-padding: 4rem 0 calc(var(--bar) + 1rem);
+  }
+  html:has(dialog[open]) {
+    overflow: hidden;
   }
   summary {
     @apply cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-ring;
   }
   body {
     @apply bg-page text-body text-text font-sans;
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   }
 }
 
@@ -153,6 +162,9 @@
 }
 @keyframes open {
   from { opacity: 0; transform: scale(0.7); }
+}
+@keyframes up {
+  from { opacity: 0; transform: translateY(24px); }
 }
 @keyframes slide {
   from { opacity: 0; transform: translateX(12px); }
@@ -187,6 +199,9 @@
   .details-in {
     animation: open 180ms var(--ease-settle);
     transform-origin: var(--radix-popover-content-transform-origin);
+  }
+  .sheet {
+    animation: up var(--move) var(--ease-settle);
   }
   .found {
     animation: found 400ms ease-in-out 320ms;

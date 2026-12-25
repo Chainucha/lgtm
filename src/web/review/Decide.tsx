@@ -195,7 +195,7 @@ export function Decide({ review, seen, drafts, next, terminalClosed, reload }: P
 
 function Bar({ problem, children }: { problem: string; children: ReactNode }) {
   return (
-    <section aria-label="Your decision" className="sticky bottom-0 border-t border-line bg-header py-3">
+    <section aria-label="Your decision" data-bar="action" className="sticky bottom-0 z-20 border-t border-line bg-header pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
       <div className="mx-auto max-w-6xl space-y-1 px-4 sm:px-6">
         {children}
         {problem && <p role="alert" className="text-red">{problem}</p>}

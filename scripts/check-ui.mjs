@@ -93,7 +93,33 @@ async function theme(demo) {
   await page.context().close();
 }
 
-const SLICES = { 1: theme };
+// Slice 2: the shell.
+async function shell(demo) {
+  const phone = await openPage(demo, PHONE);
+  for (const hash of ['', '#/board', '#/graph', '#/agents', '#/teams', '#/lessons', '#/task/8']) {
+    await phone.go(hash);
+    const tabs = await phone.locator('[data-bar=tab] a').evaluateAll((all) => all.map((tab) => tab.getBoundingClientRect()).map(({ width, height, bottom }) => ({ width, height, bottom })));
+    check(tabs.length === 4 && tabs.every(({ width, height, bottom }) => Math.min(width, height) >= FINGER && Math.round(bottom) === PHONE.height), `${hash} on a phone has no 4 tabs at the bottom: ${JSON.stringify(tabs)}`);
+    check(!(await phone.getByRole('link', { name: 'lgtm', exact: true }).isVisible()), `${hash} on a phone has the name of the app in it`);
+    if (hash === '#/board' || hash === '#/graph') check(!(await phone.locator('.react-flow').count()), `${hash} on a phone is not Home`);
+  }
+  await phone.go('#/graph/6');
+  check(phone.url().endsWith('#/task/6'), 'On a phone a link to a task in Order does not open the task');
+  await phone.route('**/api/**', (route) => route.abort());
+  await phone.getByText('lgtm is not running.').first().waitFor({ timeout: 10_000 });
+  await phone.context().close();
+
+  const wide = await openPage(demo, WIDE);
+  await wide.go('');
+  check(!(await wide.getByRole('button', { name: 'More', exact: true }).count()), 'The menu More is still there');
+  check((await wide.getByRole('navigation', { name: 'Pages' }).getByRole('link').count()) === 4, 'The header has no 4 pages');
+  await wide.getByRole('button', { name: 'View' }).click();
+  await wide.getByRole('menuitemcheckbox', { name: 'Show as list' }).click();
+  check(wide.url().endsWith('#/list') && !(await wide.locator('.react-flow').count()), 'Show as list does not show the list');
+  await wide.context().close();
+}
+
+const SLICES = { 1: theme, 2: shell };
 
 const [slice, port = '4543'] = process.argv.slice(2);
 const demo = await openDemo(Number(port));

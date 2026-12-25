@@ -1,0 +1,16 @@
+import { Bot, BriefcaseBusiness, GraduationCap, type LucideIcon, Users } from 'lucide-react';
+
+/** Ways to see the same work. A canvas needs room, so a window below 1024 px has only the list, as its Home. */
+export type Form = 'board' | 'list' | 'graph';
+export type Page = Form | 'agents' | 'teams' | 'lessons' | 'task';
+export const FORMS: Record<Form, { text: string; to: string }> = { board: { text: 'Board', to: '#/' }, list: { text: 'List', to: '#/list' }, graph: { text: 'Order', to: '#/graph' } };
+
+type Tab = { name: string; to: string; Icon: LucideIcon; holds: Page[] };
+export const TABS: Tab[] = [
+  { name: 'Work', to: '#/', Icon: BriefcaseBusiness, holds: ['board', 'list', 'graph', 'task'] },
+  { name: 'Agents', to: '#/agents', Icon: Bot, holds: ['agents'] },
+  { name: 'Teams', to: '#/teams', Icon: Users, holds: ['teams'] },
+  { name: 'Lessons', to: '#/lessons', Icon: GraduationCap, holds: ['lessons'] },
+];
+/** A task belongs to Work, but it is not that page. */
+export const currentOf = ({ holds }: Tab, page: Page) => (!holds.includes(page) ? undefined : page === 'task' ? 'true' : 'page');

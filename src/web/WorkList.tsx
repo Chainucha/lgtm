@@ -4,7 +4,9 @@ import { Button } from '@/components/ui/button.tsx';
 import { Loading } from './components/Loading.tsx';
 import { type Card, cardsOf, wordsOf } from './board/cards.ts';
 import { ListRow, SessionRow, WAITS, WHOLE_ROW } from './SessionRow.tsx';
+import { HeaderTools } from './shell/HeaderTools.tsx';
 import { PhoneMessages } from './shell/PhoneMessages.tsx';
+import { ShowAsList, ViewMenu } from './shell/ViewMenu.tsx';
 import { ShowTaskTerminal } from './ShowTerminal.tsx';
 import { ALERT_TEXT, count } from './words.ts';
 import { groupWork, type Groups, type Item, keepOrder, START, titleOf } from './work.ts';
@@ -71,7 +73,7 @@ function useSteady(next: Groups) {
   return { groups, hold };
 }
 
-export function WorkList({ tasks, sessions }: { tasks: Loaded<TaskLine[]>; sessions: Loaded<SessionLine[]> }) {
+export function WorkList({ tasks, sessions, desk }: { tasks: Loaded<TaskLine[]>; sessions: Loaded<SessionLine[]>; desk: boolean }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
@@ -86,6 +88,7 @@ export function WorkList({ tasks, sessions }: { tasks: Loaded<TaskLine[]>; sessi
   const empty = !needsYou.length && !finished.length && !working.length && !older.length;
   return (
     <Main>
+      {desk && <HeaderTools><ViewMenu><ShowAsList on /></ViewMenu></HeaderTools>}
       <h1 className="sr-only">All work</h1>
       {empty && (sessions.value || sessions.problem) && <p className="text-soft">No work yet. {START}</p>}
       {!empty && !needsYou.length && <p className="px-4 text-title">Nothing needs you right now.</p>}

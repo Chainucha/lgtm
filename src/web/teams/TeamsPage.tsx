@@ -12,11 +12,11 @@ import { ActButton } from '../components/ActButton.tsx';
 import { Choice } from '../components/Choice.tsx';
 import { EmptyState, GhostCards } from '../shell/EmptyState.tsx';
 import { HeaderTools, ToolButton } from '../shell/HeaderTools.tsx';
+import { Sheet } from '../shell/Sheet.tsx';
 import { useToast } from '../shell/Toasts.tsx';
 import { useMedia } from '../shell/useMedia.ts';
 import { addStep, changeStep, type Field, type Mode, modeOf, moveStep, problemsOf, removeStep, sameTeam, withMode } from './edit.ts';
 import { LoopView } from './Loop.tsx';
-import { Sheet } from './Sheet.tsx';
 import { StepEditor } from './StepEditor.tsx';
 import { isNew, type TeamsState, useTeams } from './useTeams.ts';
 
@@ -61,7 +61,7 @@ export function TeamsPage() {
       <h1 className="sr-only">Teams</h1>
       {!wide && (
         <HeaderTools>
-          <label className="flex items-center gap-2 text-dim">Team
+          <label className="flex min-w-0 items-center gap-2 text-dim max-sm:mr-auto">Team
             <NativeSelect size="sm" value={row?.id ?? ''} onChange={(event) => go(event.target.value)}>
               {!row && <NativeSelectOption value="">Choose a team</NativeSelectOption>}
               {rows.map(({ id, name }) => <NativeSelectOption key={id} value={id}>{name}{drafts[id] ? ', not saved' : ''}</NativeSelectOption>)}
@@ -270,15 +270,14 @@ function Editor({ row: { id, line }, fresh, teams, taken, onGo, onCreate }: Edit
         </section>
         {roomy && <aside aria-label="Step" className="w-80 shrink-0 overflow-y-auto bg-panel p-5 xl:w-88">{editor}</aside>}
         {!roomy && sheet && (
-          <Sheet full label={`Step ${at + 1}`} onClose={() => setSheet(false)}>
-            <div className="sticky top-0 z-10 flex h-14 items-center justify-between border-b border-faint bg-header px-4"><span className="truncate font-medium">{team.steps[at]?.name}</span><Button variant="outline" size="sm" onClick={() => setSheet(false)}>Done</Button></div>
-            <div className="p-4">{editor}</div>
+          <Sheet title={`Step ${at + 1}, ${team.steps[at]?.name}`} onClose={() => setSheet(false)}>
+            {editor}
             {live}
           </Sheet>
         )}
       </div>
       {(draft || justSaved) && (
-        <div className="bar-in flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 border-t border-line bg-header px-4 py-3 sm:px-6">
+        <div {...(draft && { 'data-bar': 'action' })} className="bar-in flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 border-t border-line bg-header px-4 py-3 sm:px-6">
           <div className="min-w-0 flex-1 basis-64">
             <SaveText justSaved={justSaved && !draft} failed={failed} offline={offline} outOfDate={teams.isOutOfDate(id)}>
               {wrong.length > 0 && (
@@ -344,12 +343,11 @@ function Ask({ title, text, yes, onYes, onNo }: { title: string; text: string; y
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   return (
-    <Sheet label={title} onClose={onNo}>
-      <h2 className="text-title">{title}</h2>
-      <p className="mt-2 text-soft">{text}</p>
+    <Sheet title={title} onClose={onNo}>
+      <p className="text-soft">{text}</p>
       {problem && <p role="alert" className="mt-2 text-red">{problem}</p>}
       <div className="mt-6 flex justify-end gap-2">
-        <Button autoFocus variant="outline" onClick={onNo}>Cancel</Button>
+        <Button data-first variant="outline" onClick={onNo}>Cancel</Button>
         <ActButton busy={busy} onClick={async () => {
           setBusy(true);
           setProblem((await onYes()) ?? '');

@@ -21,8 +21,8 @@ export function ChosenTask({ task, graph, cards, onChoose, heading, inList = fal
   const further = (way: 'before' | 'after', direct: number) => reach(graph.links, task.id, way).size - direct;
   const unknown = task.after.filter((id) => !graph.byId.has(id));
   return (
-    <div className="card-in space-y-5 max-lg:sm:columns-2 max-lg:sm:gap-8">
-      <section className="break-inside-avoid">
+    <div className="card-in space-y-6">
+      <section>
         {!inList && (
           <div className="flex items-start justify-between gap-2">
             <h2 ref={heading} tabIndex={-1} className="text-title break-words outline-none">{task.title}</h2>
@@ -54,7 +54,7 @@ type LinkedProps = { title: string; more: number; moreText: string; children: [R
 function Linked({ title, more, moreText, children }: LinkedProps) {
   if (!children.flat().length) return null;
   return (
-    <section className="break-inside-avoid">
+    <section>
       <h3 className="text-small text-dim">{title}</h3>
       <ul className="-mx-2 mt-1">{children}</ul>
       {more > 0 && <p className="text-small text-dim">and {more} more {moreText}</p>}
