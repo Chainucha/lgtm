@@ -1,4 +1,4 @@
-import { isAgent } from './loop.ts';
+import { isAgent, LGTM } from './loop.ts';
 import { isOpen, namesOf, stepOf, type Task } from './task.ts';
 
 export type Limits = {
@@ -58,6 +58,11 @@ export function waitsFor(task: Task, all: Task[], limits: Limits, at: number): s
         (other.databaseSince < since || (other.databaseSince === since && other.id < task.id)),
     );
     if (first) return `task ${first.id}, which also changes the database`;
+  }
+
+  if (stepOf(task).who === LGTM) {
+    const other = all.find((one) => one.id !== task.id && one.state.kind === 'running' && stepOf(one).who === LGTM);
+    if (other) return `the ${stepOf(other).does === 'merge' ? 'merge' : 'checks'} of task ${other.id}`;
   }
 
   if (isAgent(stepOf(task)) && agentsAtWork(all, limits) >= limits.agentsAtOnce) {

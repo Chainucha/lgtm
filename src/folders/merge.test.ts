@@ -106,7 +106,7 @@ test('unsaved work that the merge would overwrite stays, and is named. Other uns
   expect([read('page.txt'), read('notes.txt')]).toEqual(['work\n', 'my notes']);
 });
 
-test('before the yes you can see whether a merge would clash, and which unsaved files it would overwrite', async () => {
+test('before the yes you can see which unsaved files a merge would overwrite', async () => {
   const work = commitOn('lgtm/task-1', 'page.txt', 'mine\n');
   const folder = project.replaceAll('\\', '/');
   expect(await mergeTrouble(project, work)).toBeNull();
@@ -114,19 +114,20 @@ test('before the yes you can see whether a merge would clash, and which unsaved 
   writeFileSync(join(project, 'page.txt'), 'unsaved\n');
   writeFileSync(join(project, 'notes.txt'), 'my notes');
   expect(await mergeTrouble(project, work)).toEqual({ into: 'main', clash: [], unsaved: ['page.txt'], folder });
-  git(project, 'checkout', '-q', 'page.txt');
+  // Nobody has the main branch open, so there is no folder with unsaved work.
+  git(project, 'switch', '-q', '-c', 'elsewhere');
+  expect(await mergeTrouble(project, work)).toBeNull();
+});
 
+test('before the yes you can see whether a merge would clash, and nothing is changed for that', async () => {
+  const folder = project.replaceAll('\\', '/');
+  const work = commitOn('lgtm/task-1', 'page.txt', 'mine\n');
   const main = commitOn('main', 'page.txt', 'theirs\n');
   git(project, 'reset', '-q', '--hard');
   const before = git(project, 'status', '--porcelain');
   expect(await mergeTrouble(project, work)).toEqual({ into: 'main', clash: ['page.txt'], unsaved: [], folder });
   expect([at('main'), read('page.txt'), git(project, 'status', '--porcelain')]).toEqual([main, 'theirs\n', before]);
   expect(existsSync(togetherFolder(project))).toBe(false);
-
-  // Nobody has the main branch open, so there is no folder with unsaved work.
-  git(project, 'switch', '-q', '-c', 'elsewhere');
-  writeFileSync(join(project, 'page.txt'), 'unsaved\n');
-  expect(await mergeTrouble(project, work)).toEqual({ into: 'main', clash: ['page.txt'], unsaved: [], folder: null });
 });
 
 test('a new file in the place where the merge needs a folder is in the way too', async () => {

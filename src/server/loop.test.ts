@@ -478,6 +478,36 @@ test('checks of two tasks run one after the other', async () => {
   expect(store.openTasks().map(({ state }) => state.kind)).toEqual(['your-turn', 'your-turn']);
 });
 
+test('a task that waits behind the checks of another says so', async () => {
+  let finish = () => {};
+  check = (_task, run) => new Promise((resolve) => (finish = () => resolve(seen(run))));
+  for (const title of ['One', 'Two']) await lgtm('start', title, '--quick');
+  await round();
+  for (const id of ['1', '2']) await lgtm('done', id, '--run', '1', '--why', 'ok');
+  expect(await lgtm('history', '2')).toContain('Now: Check starts next');
+  const working = round();
+  await vi.waitFor(() => expect(store.task(1).state.kind).toBe('running'));
+  expect(await lgtm('history', '2')).toContain('Now: Check waits for the checks of task 1\n');
+  expect(await lgtm('history', '1')).toContain('Now: Check is being done by lgtm');
+  finish();
+  await vi.waitFor(() => expect(store.task(2).state.kind).toBe('running'));
+  finish();
+  await working;
+  expect(store.openTasks().map(({ state }) => state.kind)).toEqual(['your-turn', 'your-turn']);
+});
+
+test('checks that were cut off do not hold up the next task for ever', async () => {
+  for (const title of ['One', 'Two']) await lgtm('start', title, '--quick');
+  await round();
+  for (const id of ['2', '1']) await lgtm('done', id, '--run', '1', '--why', 'ok');
+  store.record(2, { kind: 'started' });
+  store.close();
+  connect();
+  await round();
+  await round();
+  expect(store.openTasks().map(({ state }) => state.kind)).toEqual(['your-turn', 'your-turn']);
+});
+
 test('a new server runs checks again that were cut off', async () => {
   check = () => new Promise(() => {});
   await untilCheck();

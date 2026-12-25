@@ -108,7 +108,7 @@ merge: hand
 
 ### Checks
 
-The first task of a project writes `.lgtm/projects/<name>.yaml` with the checks it finds in `package.json`. lgtm runs only what this file lists, so change it when a check is missing or too slow:
+The first task of a project writes `.lgtm/projects/<name>.yaml` with the checks it finds in `package.json`. lgtm runs the checks of one task at a time, over all projects, and a card that waits for that names the other task. lgtm runs only what this file lists, so change it when a check is missing or too slow:
 
 ```yaml
 checks:
