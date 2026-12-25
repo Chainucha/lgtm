@@ -155,7 +155,7 @@ test.each([
 });
 
 test('settings and projects have safe defaults', () => {
-  expect(readSettings(home)).toEqual({ agents_at_once: 2, open_tasks_per_project: 3, silent_minutes: 10 });
+  expect(readSettings(home)).toEqual({ agents_at_once: 2, tailscale: false, open_tasks_per_project: 3, silent_minutes: 10 });
   expect(readProjects(home)).toEqual({});
   writeFileSync(join(home, 'projects/shop.yaml'), 'name: Shop\nfolder: C:/project-code/shop\nteam: build\n');
   expect(readProjects(home).shop).toMatchObject({ name: 'Shop', team: 'build' });

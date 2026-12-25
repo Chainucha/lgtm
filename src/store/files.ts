@@ -42,6 +42,8 @@ const settingsFile = z.strictObject({
   wiki: text.optional(),
   /** The adviser reads ended tasks by itself once this many wait. Without it, only when you ask. */
   lessons_after: z.int().min(1).optional(),
+  /** Lets your own Tailscale account in from your other devices. `tailscale serve` must pass the requests on. */
+  tailscale: z.boolean().default(false),
 });
 
 export type Check = z.infer<typeof checkFile>;

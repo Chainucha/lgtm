@@ -20,6 +20,7 @@ import { createKnowledge } from './knowledge.ts';
 import { createReviews } from './review.ts';
 import { createProjects } from './projects.ts';
 import { createSessions } from './sessions.ts';
+import { createTailscale } from './tailscale.ts';
 import { createTeams } from './teams.ts';
 import { loadToken } from './token.ts';
 
@@ -135,6 +136,7 @@ let service: Service | undefined;
 const app = createApp({
   token,
   port: PORT,
+  tailscale: createTailscale(() => readSettings(HOME).tailscale),
   webDir: join(import.meta.dirname, '../../dist/web'),
   proofDir: PROOF,
   service: () => (service ??= start()),

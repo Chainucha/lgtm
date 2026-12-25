@@ -8,6 +8,8 @@ import type { Reviews } from './review.ts';
 const token = 'right-token';
 const page = 'lgtm.localhost:4517';
 const cli = '127.0.0.1:4517';
+const far = 'desk.tail1234.ts.net';
+let tailscaleOn = true;
 let app: ReturnType<typeof createApp>;
 const approved: string[][] = [];
 const unlinked: number[][] = [];
@@ -26,7 +28,7 @@ beforeAll(() => {
   mkdirSync(join(proofDir, '3', '2'), { recursive: true });
   writeFileSync(join(proofDir, '3', '2', '1-tests.log'), '<b>log</b>');
   writeFileSync(join(proofDir, 'secret.log'), 'no');
-  app = createApp({ token, port: 4517, webDir, proofDir, service: () => ({ command: async () => 'ran', reviews, sessions, task: () => null as never, board, teams: null as never, adviser: null as never }) });
+  app = createApp({ token, port: 4517, tailscale: async () => (tailscaleOn ? { host: far, login: 'me@example.com' } : null), webDir, proofDir, service: () => ({ command: async () => 'ran', reviews, sessions, task: () => null as never, board, teams: null as never, adviser: null as never }) });
 });
 
 const get = (path: string, headers: Record<string, string>) =>
@@ -138,4 +140,43 @@ test('only the page moves cards, and only to a real place', async () => {
 test('the browser asks for a new page after an update', async () => {
   const res = await get('/', { host: page, cookie: `lgtm=${token}` });
   expect(res.headers.get('cache-control')).toBe('no-cache');
+});
+
+const mine = { host: far, 'tailscale-user-login': 'me@example.com' };
+
+test('over Tailscale your own account opens the page without the token', async () => {
+  expect((await get('/', mine)).status).toBe(200);
+  expect((await get('/api/sessions', mine)).status).toBe(200);
+});
+
+test.each([
+  ['another account', { ...mine, 'tailscale-user-login': 'friend@example.com' }],
+  ['a device without an account, or the internet', { host: far }],
+  ['another computer in the network', { ...mine, host: 'other.tail1234.ts.net' }],
+  ['another website', { ...mine, origin: 'https://evil.example' }],
+  ['your account on the address of this computer', { ...mine, host: page }],
+  ['your account on the command-line host', { ...mine, host: cli }],
+  ['another account that has the token', { host: far, 'tailscale-user-login': 'friend@example.com', authorization: `Bearer ${token}` }],
+])('over Tailscale %s gets 403', async (_name, headers) => {
+  expect((await get('/', headers)).status).toBe(403);
+});
+
+test('while the Tailscale setting is off, nobody gets in that way', async () => {
+  tailscaleOn = false;
+  try {
+    expect((await get('/', mine)).status).toBe(403);
+  } finally {
+    tailscaleOn = true;
+  }
+});
+
+test('over Tailscale you can decide on the page, but not send commands', async () => {
+  const send = (path: string, headers: Record<string, string>, body: unknown) => app.request(`http://${far}${path}`, { method: 'POST', headers: { ...mine, ...headers }, body: JSON.stringify(body) });
+  const approve = (headers: Record<string, string>) => send('/api/tasks/3/approve', headers, { parts: ['far'], version: 'v' });
+  expect((await approve({})).status).toBe(403);
+  expect((await approve({ origin: 'https://evil.example' })).status).toBe(403);
+  expect(approved).not.toContainEqual(['far']);
+  expect((await approve({ origin: `https://${far}` })).status).toBe(204);
+  expect(approved).toContainEqual(['far']);
+  expect((await send('/api/command', { origin: `https://${far}`, authorization: `Bearer ${token}` }, { args: ['ports'], cwd: 'C:/', terminal: null })).status).toBe(403);
 });
