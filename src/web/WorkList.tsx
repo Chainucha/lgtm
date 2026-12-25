@@ -9,7 +9,7 @@ import { AtWorkCard } from './NowCard.tsx';
 import { WorkRow } from './SessionRow.tsx';
 import { Fold } from './shell/Fold.tsx';
 import { HeaderTools } from './shell/HeaderTools.tsx';
-import { PhoneMessages } from './shell/PhoneMessages.tsx';
+import { PhoneSwitch } from './shell/PhoneSwitch.tsx';
 import { useMedia } from './shell/useMedia.ts';
 import { ShowAsList, ViewMenu } from './shell/ViewMenu.tsx';
 import { count, timeOf } from './words.ts';
@@ -73,8 +73,7 @@ export function WorkList({ tasks, sessions, desk }: Props) {
     return (
       <Main>
         {tools}
-        {loaded && <><h1 className="text-headline">No work yet</h1><p className="text-soft">{START}</p></>}
-        <PhoneMessages />
+        {loaded && <><header className="flex items-start gap-3"><h1 className="flex-1 text-headline">No work yet</h1><PhoneSwitch /></header><p className="text-soft">{START}</p></>}
       </Main>
     );
   }
@@ -91,6 +90,7 @@ export function WorkList({ tasks, sessions, desk }: Props) {
         </div>
         {/* It stands beside the sentence, so it pushes nothing down. */}
         {fresh.length > 0 && <Button variant="outline" className="h-11 rounded-full" onClick={sortAgain}><ArrowUp aria-hidden />{fresh.length} new</Button>}
+        <PhoneSwitch />
       </header>
       <div className="space-y-8" {...hold}>
         {needsYou.length > 0 && <Needs needs={needsYou} tasks={tasks.value} now={now} />}
@@ -102,7 +102,6 @@ export function WorkList({ tasks, sessions, desk }: Props) {
           {older.length > 0 && (
             <Fold title={`Older, ${older.length}${next.olderUnseen ? `, of which ${next.olderUnseen} not looked at yet` : ''}`}>{older.map(row)}</Fold>
           )}
-          <PhoneMessages />
         </div>
       </div>
     </Main>

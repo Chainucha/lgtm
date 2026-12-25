@@ -370,7 +370,47 @@ async function lessons(demo) {
 
 const otherPages = async (demo) => void (await Promise.all([board, order, agents, teams, lessons].map((one) => one(demo))));
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 10: otherPages };
+// Slice 11: the bell.
+async function bell(demo) {
+  const open = async (browser) => {
+    const page = await openPage(demo, PHONE);
+    await page.addInitScript(browser);
+    await page.go('');
+    return page;
+  };
+  const [able, iPhone, without] = await Promise.all([
+    open(() => {
+      window.asked = 0;
+      Object.defineProperty(Notification, 'permission', { get: () => 'default' });
+      Notification.requestPermission = async () => (window.asked++, 'default');
+    }),
+    open(() => {
+      delete window.PushManager;
+      Object.defineProperty(navigator, 'userAgent', { get: () => 'iPhone' });
+    }),
+    open(() => delete window.PushManager),
+  ]);
+  const bellOf = (page) => page.getByRole('main').getByRole('button', { name: /^Tell me on this device/ });
+  check((await bellOf(able).getAttribute('aria-label')) === 'Tell me on this device, off', 'The bell does not start as off');
+  const size = await bellOf(able).boundingBox();
+  check(size.width >= FINGER && size.height >= FINGER, `The bell is ${size.width}x${size.height}`);
+  await bellOf(able).tap();
+  const sheet = able.getByRole('dialog', { name: 'Messages' });
+  const own = sheet.getByRole('switch', { name: 'Tell me on this device' });
+  check(!(await own.isChecked()) && (await able.evaluate(() => window.asked)) === 0, 'The browser asks for permission before you turn messages on');
+  await sheet.locator('label').tap();
+  await able.waitForFunction(() => window.asked === 1, null, { timeout: 2_000 });
+  check(!(await own.isChecked()), 'Messages look on although the browser did not allow them');
+  await bellOf(iPhone).tap();
+  check((await iPhone.getByText('First add lgtm to your Home Screen').isVisible()) && (await iPhone.getByRole('switch').isDisabled()), 'An iPhone does not say that lgtm must be on the Home Screen first');
+  check(!(await bellOf(without).count()), 'A browser that can not have messages has a bell');
+  for (const page of [able, iPhone, without]) {
+    check(!page.errors.length, `The bell errors: ${page.errors.join(' | ')}`);
+    await page.context().close();
+  }
+}
+
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 10: otherPages, 11: bell };
 
 const [slice, port = '4543'] = process.argv.slice(2);
 const demo = await openDemo(Number(port));
