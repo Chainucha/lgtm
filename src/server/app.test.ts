@@ -13,7 +13,8 @@ let tailscaleOn = true;
 let app: ReturnType<typeof createApp>;
 const approved: string[][] = [];
 const unlinked: number[][] = [];
-const reviews = { approve: async (_id: number, parts: string[]) => void approved.push(parts), stopWaiting: (...ids: number[]) => void unlinked.push(ids), list: () => [] } as unknown as Reviews;
+let tasks: unknown[] = [];
+const reviews = { approve: async (_id: number, parts: string[]) => void approved.push(parts), stopWaiting: (...ids: number[]) => void unlinked.push(ids), list: () => tasks } as unknown as Reviews;
 
 const shown: string[] = [];
 const sessions = { list: async () => ({ sessions: [], outsideRead: true, orcaProblem: null }), show: async (id: string) => void shown.push(id), showTask: async () => {} };
@@ -24,6 +25,8 @@ const board = { read: () => ({ places: [], notes: [] }), move: (place: unknown) 
 beforeAll(() => {
   const webDir = mkdtempSync(join(tmpdir(), 'lgtm-web-'));
   writeFileSync(join(webDir, 'index.html'), '<title>lgtm</title>');
+  mkdirSync(join(webDir, 'assets'));
+  writeFileSync(join(webDir, 'assets', 'index-abc123.js'), 'const same = 1;\n'.repeat(500));
   const proofDir = mkdtempSync(join(tmpdir(), 'lgtm-proof-'));
   mkdirSync(join(proofDir, '3', '2'), { recursive: true });
   writeFileSync(join(proofDir, '3', '2', '1-tests.log'), '<b>log</b>');
@@ -140,6 +143,37 @@ test('only the page moves cards, and only to a real place', async () => {
 test('the browser asks for a new page after an update', async () => {
   const res = await get('/', { host: page, cookie: `lgtm=${token}` });
   expect(res.headers.get('cache-control')).toBe('no-cache');
+});
+
+test('the app files are sent small and kept, because their names change with their content', async () => {
+  const file = await get('/assets/index-abc123.js', { host: page, cookie: `lgtm=${token}`, 'accept-encoding': 'gzip' });
+  expect(file.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
+  expect(file.headers.get('content-encoding')).toBe('gzip');
+  expect((await file.arrayBuffer()).byteLength).toBeLessThan(500);
+});
+
+test('a file that an update removed is not kept as missing', async () => {
+  const file = await get('/assets/index-old.js', { host: page, cookie: `lgtm=${token}` });
+  expect(file.status).toBe(404);
+  expect(file.headers.get('cache-control')).toBeNull();
+});
+
+test('the same list is not sent twice, a new one is', async () => {
+  const look = (known?: string) => get('/api/tasks', { host: page, cookie: `lgtm=${token}`, 'accept-encoding': 'gzip', ...(known && { 'if-none-match': known }) });
+  tasks = [{ id: 1, title: 'long enough to be made smaller '.repeat(100) }];
+  const first = await look();
+  expect(first.headers.get('content-encoding')).toBe('gzip');
+  expect(first.headers.get('cache-control')).toBe('private, no-cache');
+  const again = await look(first.headers.get('etag')!);
+  expect(again.status).toBe(304);
+  expect(await again.text()).toBe('');
+  tasks = [];
+  expect((await look(first.headers.get('etag')!)).status).toBe(200);
+});
+
+test('a kept answer never reaches someone without access', async () => {
+  const first = await get('/api/tasks', { host: page, cookie: `lgtm=${token}` });
+  expect((await get('/api/tasks', { host: page, 'if-none-match': first.headers.get('etag')! })).status).toBe(403);
 });
 
 const mine = { host: far, 'tailscale-user-login': 'me@example.com' };

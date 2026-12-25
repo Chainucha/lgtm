@@ -1,6 +1,8 @@
 import { serveStatic } from '@hono/node-server/serve-static';
 import { type Context, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { compress } from 'hono/compress';
+import { etag } from 'hono/etag';
 import { secureHeaders } from 'hono/secure-headers';
 import { z } from 'zod';
 import { NotAllowed, type Task } from '../core/task.ts';
@@ -46,7 +48,13 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
     }),
   );
   app.use(requireToken({ token, port, tailscale }));
+  app.use(compress());
   app.use('/api/*', bodyLimit({ maxSize: 1024 * 1024 }));
+  // The page asks every few seconds. "Nothing changed" is a much shorter answer than the same list again.
+  app.use('/api/*', etag(), async (c, next) => {
+    await next();
+    if (c.req.method === 'GET') c.header('cache-control', 'private, no-cache');
+  });
   app.onError((error, c) => {
     if (error instanceof BrokenTeam) return c.json({ problems: error.problems } satisfies TeamProblems, 400);
     if (error instanceof FileChanged) return c.text(error.message, 409);
@@ -152,7 +160,8 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
       if (path.endsWith('.log')) c.header('content-type', 'text/plain; charset=utf-8');
     },
   }));
-  // Without this, a browser keeps showing the page from before an update.
+  // The build puts a code of the content in the names under assets, so those never change. The page itself must be asked for each time, or an update would not show.
+  app.use('/assets/*', serveStatic({ root: webDir, onFound: (_path, c) => c.header('cache-control', 'private, max-age=31536000, immutable') }));
   app.use(serveStatic({ root: webDir, onFound: (_path, c) => c.header('cache-control', 'no-cache') }));
   return app;
 }

@@ -1,21 +1,24 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Offline, OfflineContext, useKept, useSessions, useTasks } from './api.ts';
-import { BoardPage } from './board/Board.tsx';
-import { GraphPage } from './graph/GraphPage.tsx';
 import { graphOf } from './graph/links.ts';
 import { atWorkIn, freshChats } from './agents/agents.ts';
 import { AgentsPage } from './agents/AgentsPage.tsx';
+import { Loading } from './components/Loading.tsx';
 import { AppHeader, type Form, FORMS, type Page } from './shell/AppHeader.tsx';
+import { later } from './shell/later.tsx';
 import { Notice } from './shell/Notice.tsx';
 import { Toasts } from './shell/Toasts.tsx';
 import { useMedia } from './shell/useMedia.ts';
 import { TooltipProvider } from '@/components/ui/tooltip.tsx';
-import { TeamsPage } from './teams/TeamsPage.tsx';
 import { LessonsPage } from './LessonsPage.tsx';
 import { ReviewPage } from './review/ReviewPage.tsx';
 import { tabTitle, WorkList } from './WorkList.tsx';
 import { groupWork, type Item, missingChats, titleOf } from './work.ts';
 import { timeOf } from './words.ts';
+
+const BoardPage = later(() => import('./board/Board.tsx').then((file) => file.BoardPage));
+const GraphPage = later(() => import('./graph/GraphPage.tsx').then((file) => file.GraphPage));
+const TeamsPage = later(() => import('./teams/TeamsPage.tsx').then((file) => file.TeamsPage));
 
 type Open = Exclude<Page, 'task'> | number;
 const CANVAS: Open[] = ['board', 'graph', 'teams'];
@@ -80,11 +83,13 @@ export function App() {
         <p aria-live="polite" className="sr-only">{news}</p>
         {tasks.problem && <Notice tone="red">{tasks.problem.message}{tasks.value && ` You see how it was at ${timeOf(tasks.at)}.`}</Notice>}
         {(open === 'board' || open === 'list') && !tasks.problem && missingChats(sessions).map((text) => <Notice key={text} tone="amber">{text}</Notice>)}
-        {open === 'board' && <BoardPage tasks={tasks} sessions={sessions} />}
+        <Suspense fallback={<Loading />}>
+          {open === 'board' && <BoardPage tasks={tasks} sessions={sessions} />}
+          {open === 'teams' && <TeamsPage />}
+          {open === 'graph' && <GraphPage tasks={tasks} sessions={sessions} />}
+        </Suspense>
         {open === 'agents' && <AgentsPage tasks={tasks} sessions={sessions} />}
         {open === 'lessons' && <LessonsPage />}
-        {open === 'teams' && <TeamsPage />}
-        {open === 'graph' && <GraphPage tasks={tasks} sessions={sessions} />}
         {open === 'list' && <WorkList tasks={tasks} sessions={sessions} />}
         {typeof open === 'number' && <ReviewPage key={open} id={open} changedAt={tasks.value?.find((task) => task.id === open)?.changedAt} next={next ?? null} />}
       </div>
