@@ -20,8 +20,8 @@ const canStart = (name: string) => fitsCommand(name) && /^\w/.test(name) && isAg
 
 const BUILT_IN: Role[] = [
   { name: 'general-purpose', description: 'Does any task. It has every tool.', canRunCommands: true, where: 'built-in' },
-  { name: 'Explore', description: "Searches a project and answers questions about it. It can't change files.", canRunCommands: true, where: 'built-in' },
-  { name: 'Plan', description: "Makes a plan for a change. It can't change files.", canRunCommands: true, where: 'built-in' },
+  { name: 'Explore', description: 'Searches a project and answers questions about it. It has no tools to edit files.', canRunCommands: true, where: 'built-in' },
+  { name: 'Plan', description: 'Makes a plan for a change. It has no tools to edit files.', canRunCommands: true, where: 'built-in' },
 ];
 
 /** Orca gives its terminals the same variable, so this is where a started agent is looked up. */
