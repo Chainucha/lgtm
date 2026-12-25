@@ -99,10 +99,10 @@ test('unsaved work that the merge would overwrite stays, and is named. Other uns
   const main = at('main');
   writeFileSync(join(project, 'page.txt'), 'unsaved\n');
   writeFileSync(join(project, 'notes.txt'), 'my notes');
-  await expect(moveMain(project, commit)).rejects.toThrow('unsaved work in page.txt');
+  expect(await moveMain(project, commit)).toEqual({ state: 'in the way', into: 'main', folder: project.replaceAll('\\', '/'), files: ['page.txt'] });
   expect([at('main'), read('page.txt')]).toEqual([main, 'unsaved\n']);
   git(project, 'checkout', '-q', 'page.txt');
-  await moveMain(project, commit);
+  expect((await moveMain(project, commit)).state).toBe('merged');
   expect([read('page.txt'), read('notes.txt')]).toEqual(['work\n', 'my notes']);
 });
 

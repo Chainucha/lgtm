@@ -44,9 +44,9 @@ const checkLines = ({ checks, shows }: Evidence) => [
   ...shows.filter(({ result }) => result !== 'passed').map(({ what, note }) => `${what}: ${note}`),
 ];
 
-function resultOf(evidence: Evidence): { passed: boolean; why: string } {
+function resultOf(evidence: Evidence): { kind: 'passed' | 'failed'; why: string } {
   const failed = whatFailed(evidence);
-  return { passed: !failed, why: failed ?? (evidence.checks.length ? 'All checks passed' : 'The project file lists no checks') };
+  return { kind: failed ? 'failed' : 'passed', why: failed ?? (evidence.checks.length ? 'All checks passed' : 'The project file lists no checks') };
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -65,9 +65,9 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
     return turn;
   }
 
-  type Result = Omit<Extract<TaskEvent, { kind: 'passed' }>, 'kind' | 'run'> & { passed: boolean };
+  type Ended = Extract<TaskEvent, { kind: 'passed' | 'failed' | 'broke' }>;
 
-  async function runChecks(task: Task, run: number, signal: AbortSignal): Promise<Result> {
+  async function runChecks(task: Task, run: number, signal: AbortSignal): Promise<Ended> {
     if (task.base) {
       const base = await baseOf(task.place.folder, task.base);
       if (base !== task.base) store.setBase(task.id, base);
@@ -78,32 +78,38 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
       ? { ...seen, checks: seen.checks.map((one) => (before.includes(one.command) ? one : { ...one, isNew: true })) }
       : seen;
     store.saveEvidence(task.id, evidence);
-    return { ...resultOf(evidence), proof: checkLines(evidence) };
+    return { ...resultOf(evidence), run, proof: checkLines(evidence) };
   }
 
   /** Its evidence goes into the history only. The page shows the one you approved. */
-  async function runTogether(task: Task, run: number, signal: AbortSignal): Promise<Result> {
+  async function runTogether(task: Task, run: number, signal: AbortSignal): Promise<Ended> {
     const branch = branchOf(task.id);
-    if (!task.approvedCommit) return { passed: true, why: `There is no branch ${branch}, so there is nothing to merge`, proof: [] };
+    if (!task.approvedCommit) return { kind: 'passed', run, why: `There is no branch ${branch}, so there is nothing to merge`, proof: [] };
     const seen = await testTogether(task, task.approvedCommit, run, signal);
     const { into } = seen;
-    if (seen.state === 'nothing') return { passed: true, why: `${into} has this work already`, proof: [] };
+    if (seen.state === 'nothing') return { kind: 'passed', run, why: `${into} has this work already`, proof: [] };
     if (seen.state === 'clash') {
-      return { passed: false, why: `This work and ${into} change the same lines in ${seen.files.join(', ')}. Merge ${into} into ${branch}, solve it there and commit`, proof: [] };
+      return { kind: 'failed', run, why: `This work and ${into} change the same lines in ${seen.files.join(', ')}. Merge ${into} into ${branch}, solve it there and commit`, proof: [] };
     }
-    const { passed, why } = resultOf(seen.evidence);
+    const { kind, why } = resultOf(seen.evidence);
     const proof = checkLines(seen.evidence);
-    return passed
-      ? { passed, why: `${why}, together with the newest ${into}`, proof, testedCommit: seen.commit }
-      : { passed, why: `${why}. It passed alone, and fails together with the newest ${into}. Merge ${into} into ${branch}, solve it there and commit`, proof };
+    return kind === 'passed'
+      ? { kind, run, why: `${why}, together with the newest ${into}`, proof, testedCommit: seen.commit }
+      : { kind, run, why: `${why}. It passed alone, and fails together with the newest ${into}. Merge ${into} into ${branch}, solve it there and commit`, proof };
   }
 
-  async function runMerge(task: Task): Promise<Result> {
-    if (!task.testedCommit) return { passed: true, why: 'There was nothing to merge', proof: [] };
-    const { state, into } = await merge(task, task.testedCommit);
-    return state === 'merged'
-      ? { passed: true, why: `The work is in ${into} on this computer. lgtm did not push it`, proof: [] }
-      : { passed: false, why: `${into} got other commits after the test, so lgtm tests again first`, proof: [] };
+  async function runMerge(task: Task, run: number): Promise<Ended> {
+    const ended = (kind: 'passed' | 'failed', why: string) => ({ kind, run, why, proof: [] });
+    if (!task.testedCommit) return ended('passed', 'There was nothing to merge');
+    const merged = await merge(task, task.testedCommit);
+    switch (merged.state) {
+      case 'merged':
+        return ended('passed', `The work is in ${merged.into} on this computer. lgtm did not push it`);
+      case 'moved':
+        return ended('failed', `${merged.into} got other commits after the test, so lgtm tests again first`);
+      case 'in the way':
+        return { kind: 'broke', stop: true, run, why: `${merged.folder} has unsaved work in ${merged.files.join(', ')}, and the merge would overwrite it. Commit it or undo it, and then try again`, proof: [] };
+    }
   }
 
   /** Does a step that is lgtm's own. */
@@ -121,9 +127,8 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
     checking.set(id, stopper);
     try {
       const { does } = stepOf(task);
-      const work = does === 'merge' ? runMerge(task) : does === 'test-together' ? runTogether(task, run, stopper.signal) : runChecks(task, run, stopper.signal);
-      const { passed, ...result } = await work;
-      store.record(id, { kind: passed ? 'passed' : 'failed', run, ...result });
+      const work = does === 'merge' ? runMerge(task, run) : does === 'test-together' ? runTogether(task, run, stopper.signal) : runChecks(task, run, stopper.signal);
+      store.record(id, await work);
     } catch (error) {
       if (!stopper.signal.aborted) store.record(id, { kind: 'broke', run, why: message(error), proof: [] });
     } finally {

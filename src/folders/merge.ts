@@ -7,7 +7,8 @@ export type Together =
   | { state: 'clash'; into: string; files: string[] }
   | { state: 'ready'; into: string; folder: string; commit: string };
 
-export type Merged = { state: 'merged' | 'moved'; into: string };
+/** `in the way` means unsaved files in the folder that has the main branch open. Nothing was changed then. */
+export type Merged = { state: 'merged' | 'moved'; into: string } | { state: 'in the way'; into: string; folder: string; files: string[] };
 
 export const togetherFolder = (project: string) => `${project}.worktrees/test-together`;
 
@@ -58,8 +59,18 @@ async function folderOn(project: string, branch: string): Promise<string | null>
   return folder && existsSync(folder) ? folder : null;
 }
 
-/** Git lists the files in the way with a tab in front. */
-const filesInTheWay = (error: unknown) => linesOf(String((error as { stderr?: string }).stderr ?? '')).flatMap((line) => (line.startsWith('\t') ? [line.trim()] : []));
+/** Files in this folder with unsaved work that a move from one commit to another would overwrite. It takes no lock, so it never disturbs your own Git commands. */
+async function filesInTheWay(folder: string, from: string, to: string): Promise<string[]> {
+  const list = async (...args: string[]) => (await git(folder, '--no-optional-locks', ...args)).split('\0').filter(Boolean);
+  const [moved, changed, added] = await Promise.all([
+    list('diff', '--name-only', '--no-renames', '-z', from, to),
+    list('diff', '--name-only', '--no-renames', '-z', 'HEAD'),
+    list('ls-files', '--others', '--exclude-standard', '--full-name', '-z'),
+  ]);
+  // A file can also stand where the merge needs a folder, or the other way round.
+  const within = (one: string, other: string) => one === other || one.startsWith(`${other}/`);
+  return [...changed, ...added].filter((file) => moved.some((other) => within(file, other) || within(other, file)));
+}
 
 /**
  * Moves the main branch to the commit that was tested, on this computer only. It answers `moved` when the main branch
@@ -79,8 +90,9 @@ export async function moveMain(project: string, tested: string): Promise<Merged>
   try {
     await git(folder, 'merge', '--ff-only', tested);
   } catch (error) {
-    const files = filesInTheWay(error);
-    throw files.length ? new Error(`${folder} has unsaved work in ${files.join(', ')}, and the merge would overwrite it. Commit it or undo it first`) : error;
+    const files = await filesInTheWay(folder, main, tested);
+    if (!files.length) throw error;
+    return { state: 'in the way', into, folder, files };
   }
   return { state: 'merged', into };
 }

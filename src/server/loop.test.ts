@@ -751,6 +751,28 @@ test('when main got other commits after the test, lgtm tests again before it mer
   expect(store.task(1).state.kind).toBe('done');
 });
 
+test('unsaved work in the way stops the merge at once, and another try merges what was tested, without new checks', async () => {
+  const tested: string[] = [];
+  const merged: string[] = [];
+  testTogether = async (_task, commit, run) => {
+    tested.push(commit);
+    return { state: 'tested', into: 'main', commit: `${commit} on main`, evidence: seen(run) };
+  };
+  merge = async () => ({ state: 'in the way', into: 'main', folder: 'C:/shop', files: ['src/list.ts', 'notes.md'] });
+  await approveQuick();
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'lgtm:merge', state: { kind: 'needs-you', why: expect.stringContaining('C:/shop has unsaved work in src/list.ts, notes.md') } });
+
+  merge = async (_, commit) => {
+    merged.push(commit);
+    return MERGED;
+  };
+  await lgtm('retry', '1');
+  await round();
+  expect(store.task(1).state.kind).toBe('done');
+  expect([tested, merged]).toEqual([['c7'], ['c7 on main']]);
+});
+
 test('two approved tasks are tested and merged one after the other', async () => {
   const order: string[] = [];
   testTogether = async ({ id }, commit, run) => {

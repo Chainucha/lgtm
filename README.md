@@ -90,7 +90,7 @@ Every task ends with two steps that lgtm does itself.
 
 **Test together** puts the work on top of your newest main branch, in a folder of its own beside the project, and runs all checks there. Your own folder and your main branch stay as they are. One task goes after the other, so each is tested with the ones merged before it. When the work clashes or a check fails, it goes back to Do, and you check the solution again. The second failure stops the task.
 
-**Merge** moves your main branch to exactly what was tested, on this computer only. lgtm never pushes and never fetches, so get the newest work from your server yourself. When the main branch has other commits by then, lgtm tests again first. When you have unsaved work that the merge would overwrite, lgtm leaves everything as it is and tells you which files.
+**Merge** moves your main branch to exactly what was tested, on this computer only. lgtm never pushes and never fetches, so get the newest work from your server yourself. When the main branch has other commits by then, lgtm tests again first. When you have unsaved work that the merge would overwrite, lgtm leaves everything as it is, stops and tells you which files. Commit or undo them and press **Try again**. lgtm then merges what it already tested, without new checks.
 
 Your yes covers the commit you looked at. What is committed later is not merged. The page warns you about files that are in no commit.
 
