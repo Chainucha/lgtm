@@ -74,6 +74,11 @@ test('each yes is for one high-risk part, and the last one says that it is the l
   expect(acts([J], [], [])).toEqual(['approve , the last']);
 });
 
+test('a look on another device does not take away the yes of a review with one stop', () => {
+  expect(acts([J], [], ['d1'])).toEqual(['approve , the last']);
+  expect(acts([P, P], [['low']], ['d1', 'd2'])).toEqual(['approve p1, the last']);
+});
+
 test('while something is to be sent there is no yes', () => {
   expect(acts([J], [], [], true)).toEqual(['send']);
   expect(acts([P], [['high'], ['low']], ['d1'], true)).toEqual(['next part p1', 'next yes', 'send']);

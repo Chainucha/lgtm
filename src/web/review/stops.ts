@@ -76,7 +76,8 @@ export function actOf(stops: Stop[], stop: Stop, { parts, passed, hasChanges }: 
   if (stop.yes && hasChanges && stops.at(-1)?.key === stop.key) return { does: 'send' };
   const missed = stop.yes && stops.slice(0, stops.findIndex(({ key }) => key === stop.key)).filter((one) => !passed(one));
   if (missed?.length) return { does: 'look', to: missed[0]!, left: missed.length };
-  if (stop.yes && !hasChanges && !passed(stop)) return { does: 'approve', parts: stop.yes, last: isLastYes(parts, stop.yes) };
+  // A look is not a yes. Only a part that has its yes needs no other.
+  if (stop.yes && !hasChanges && !(stop.shows === 'part' && passed(stop))) return { does: 'approve', parts: stop.yes, last: isLastYes(parts, stop.yes) };
   const to = nextStop(stops, stop, passed);
   return to && { does: 'next', to };
 }

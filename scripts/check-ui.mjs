@@ -447,6 +447,8 @@ async function secondLook(demo) {
   const { look } = await looked(one);
   await one.evaluate((seen) => fetch('/api/tasks/12/looks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ decision: 'd1', look: seen }) }), look);
   check((await looked(two)).looked, 'A second browser does not know what you looked at in the first');
+  await two.go('#/task/12');
+  check(await bar(two).getByRole('button', { name: 'Approve and merge' }).isVisible(), 'A look on one device takes the yes away on another');
   await Promise.all([one, two].map((each) => each.context().close()));
 }
 
