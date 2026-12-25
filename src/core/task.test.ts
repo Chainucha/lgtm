@@ -59,6 +59,8 @@ test('a program that fails keeps the task at its step: first a pause, then a sto
   expect(stopped).toMatchObject({ step: 'check', state: { kind: 'needs-you', why: 'Orca is closed' } });
   expect(stopped.advice).toBeUndefined();
   expect(play(stopped, { kind: 'retried', why: '' })).toMatchObject({ step: 'check', state: { kind: 'ready' } });
+  // Such as a package that can't be installed: repeating the step would stop there each time.
+  expect(play(stopped, { kind: 'retried', why: 'Take the old version', change: true })).toMatchObject({ step: 'do', state: { kind: 'ready' } });
 });
 
 test('another try of work that failed goes back to Do, also for a task that was saved before lgtm told the two apart', () => {

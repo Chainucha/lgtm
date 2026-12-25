@@ -3,10 +3,8 @@ import { ActButton } from '@/components/ActButton.tsx';
 import { Textarea } from '@/components/ui/textarea.tsx';
 import { ask, messageOf, type Review, useKept } from '../api.ts';
 
-const NOT_TOLD = 'Saved as a decision, but the terminal that asked could not be reached. It reads your answer when you tell it to go on.';
-
 /** The answer goes to the terminal that asked, so you don't have to be at the computer. */
-export function Question({ review, question, reload }: { review: Review; question: string; reload: () => Promise<void> }) {
+export function Question({ review, question, told, reload }: { review: Review; question: string; told: (reached: boolean) => void; reload: () => Promise<void> }) {
   const [text, setText] = useKept(`answer.${review.id}.${question}`, '');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -15,10 +13,10 @@ export function Question({ review, question, reload }: { review: Review; questio
     setBusy(true);
     try {
       const saved = await ask(`/api/tasks/${review.id}/answer`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question, text: words }) });
-      const { told } = (await saved.json()) as { told: boolean };
+      told(((await saved.json()) as { told: boolean }).told);
       setText('');
-      setProblem(told ? '' : NOT_TOLD);
-      if (told) await reload();
+      setProblem('');
+      await reload();
     } catch (error) {
       setProblem(messageOf(error));
     }

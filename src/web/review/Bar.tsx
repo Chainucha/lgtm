@@ -72,7 +72,7 @@ export function WalkBar({ review, walk, stop, sending, changes, looks, onAsk, on
       walk.look();
       const last = isLastYes(review.parts, yes);
       void run(async () => {
-        await send('POST', `/api/tasks/${review.id}/approve`, { parts: yes, version: review.version });
+        await send('POST', `/api/tasks/${review.id}/approve`, { parts: yes, version: review.version, commit: review.commit });
         // Before the page shows the new state, so a second press finds the bar asleep.
         if (last) onSaid({ text: saidYes(review), yes: true });
         else if (next) walk.go(next);

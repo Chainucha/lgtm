@@ -65,6 +65,14 @@ test('keeps the names of the tests under the content they ran on, and only when 
   expect(await versionsUpTo(folder, 'HEAD')).toHaveLength(2);
 });
 
+test('a secret in the name of a test is hidden in what lgtm keeps and says', async () => {
+  kept.length = 0;
+  write('test/a.test.js', "import { test } from 'node:test';\ntest('logs in with s3cret-value', () => {});");
+  const { shows } = await run([{ decision: 'd1', kind: 'test', what: 'logs in with value' }]);
+  expect(shows[0]!.note).toContain('logs in with [hidden]');
+  expect(kept[0]![1].ran).toEqual(['logs in with [hidden]']);
+});
+
 test('a wrong test name gets the closest names, and only when the checks list their tests', async () => {
   const wrong: Shows = { decision: 'd1', kind: 'test', what: 'hello is said' };
   const [listed] = (await run([wrong])).shows;

@@ -123,7 +123,8 @@ export type TaskEvent =
   /** `unproven` holds the decisions that nothing showed when you approved. */
   | { kind: 'approved'; parts: string[]; unproven?: string[]; commit?: string }
   | { kind: 'changes-requested'; why: string; to?: string }
-  | { kind: 'retried'; why: string }
+  /** `change` means the work must become different, so it goes back to the step that can change it. */
+  | { kind: 'retried'; why: string; change?: true }
   | { kind: 'advice-asked' }
   | { kind: 'advice-moved'; ask: number; errand: Errand }
   | { kind: 'advised'; ask: number; text: string }
@@ -209,9 +210,9 @@ export function mayAskForNames(task: Task): boolean {
   return !task.namesAsked && step.if_fails !== undefined && steps.indexOf(step) < steps.findIndex(({ who }) => who === YOU);
 }
 
-/** The step where another try of a stopped task begins. */
-export const retryStep = (task: Task): Step =>
-  stepOf(task, (task.state.kind === 'needs-you' && task.state.unjudged ? undefined : stepOf(task).if_fails) ?? task.step);
+/** The step where another try of a stopped task begins. A step that nobody judged is only repeated, unless you ask for a change. */
+export const retryStep = (task: Task, change = false): Step =>
+  stepOf(task, (task.state.kind === 'needs-you' && task.state.unjudged && !change ? undefined : stepOf(task).if_fails) ?? task.step);
 
 /** What you approved at another commit no longer counts, because you have not seen what will be merged. */
 const stillApproved = (state: Extract<TaskState, { kind: 'your-turn' }>, commit: string | undefined) => (state.commit === commit ? state.approved : []);
@@ -338,7 +339,7 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       return enter(triesFromZero(task), to);
     }
     case 'retried':
-      return state.kind === 'needs-you' ? enter(triesFromZero(task), retryStep(task).id) : refuse();
+      return state.kind === 'needs-you' ? enter(triesFromZero(task), retryStep(task, event.change).id) : refuse();
     case 'advice-asked':
       if (state.kind !== 'needs-you' && state.kind !== 'your-turn') return refuse();
       return task.advice?.kind === 'asked' ? task : askAdviser(task, at);

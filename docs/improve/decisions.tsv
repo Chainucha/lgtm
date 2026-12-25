@@ -11,3 +11,7 @@ ts	phase	decision	why	evidence	result
 2026-12-25T17:41:01Z	features	Messages name only the number of a task	They lie on a lock screen and pass through Apple	messages.test.ts	off until the person turns them on
 2026-12-25T17:41:02Z	scope	Left the gap analysis from the wiki out	The person asked for it and then took the request back	their message	nothing from it was added
 2026-12-25T17:41:02Z	ui	Specification first, then two builders after each other	One builder for eleven slices would lose track, two at once would edit the same files	docs/improve/ui-spec.md on task 9	slices 1 to 5 started
+2026-12-25T18:15:22Z	review	Fixed eight findings of a fresh reviewer, two of them serious	Both were proven by running	commit 9c024ab, 619 tests	a merge replaced files that Git ignores, and a broken install was a dead end
+2026-12-25T18:15:22Z	review	A yes now names the commit that the page showed	Older gap: files could look the same while the commit was another	review.test.ts	refused when the commit changed
+2026-12-25T18:15:23Z	review	Left one small finding open	New since your last look can miss a file that Claude put back, but only when main was merged into the task as well. The full list of changes is right	reviewer, read and not run	open
+2026-12-25T18:15:23Z	review	Asked Apple with a made-up device whether it takes the sender's contact	Tests can't show what Apple accepts	403 BadJwtToken before, past that check after	messages would never have arrived on an iPhone

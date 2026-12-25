@@ -88,7 +88,7 @@ test('the address is cleaned even when the browser already has the cookie', asyn
 
 const approve = (headers: Record<string, string>) =>
   app.request(`http://${headers.host}/api/tasks/3/approve`, {
-    method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ parts: ['p1'], version: 'v1' }),
+    method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ parts: ['p1'], version: 'v1', commit: 'c1' }),
   });
 
 test('only the page can approve, a command with the right token can not', async () => {
@@ -219,7 +219,7 @@ test('while the Tailscale setting is off, nobody gets in that way', async () => 
 
 test('over Tailscale you can decide on the page, but not send commands', async () => {
   const send = (path: string, headers: Record<string, string>, body: unknown) => app.request(`http://${far}${path}`, { method: 'POST', headers: { ...mine, ...headers }, body: JSON.stringify(body) });
-  const approve = (headers: Record<string, string>) => send('/api/tasks/3/approve', headers, { parts: ['far'], version: 'v' });
+  const approve = (headers: Record<string, string>) => send('/api/tasks/3/approve', headers, { parts: ['far'], version: 'v', commit: null });
   expect((await approve({})).status).toBe(403);
   expect((await approve({ origin: 'https://evil.example' })).status).toBe(403);
   expect(approved).not.toContainEqual(['far']);

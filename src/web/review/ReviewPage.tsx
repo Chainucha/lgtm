@@ -118,6 +118,8 @@ function Task({ review, problem, next, tasks, chat, reload }: Around & { review:
 /** How a task stands that you can't say yes to now, and what you can do about it. */
 type StandingProps = { review: Review; tasks: TaskLine[]; asker: SessionLine | null; hasTerminal: boolean; reload: () => Promise<void> };
 function Standing({ review, tasks, asker, hasTerminal, reload }: StandingProps) {
+  // Kept here, because the question itself is gone as soon as its answer is saved.
+  const [notTold, setNotTold] = useState(false);
   const before = review.state === 'ready' ? tasks.filter(({ id, state }) => review.after.includes(id) && state !== 'done') : [];
   const terminal = hasTerminal && (isHere() ? <ShowTaskTerminal task={review.id} /> : (asker || review.asksInTerminal) && !review.question && !review.canRetry && <p>Go on in the terminal on your computer.</p>);
   return (
@@ -133,7 +135,8 @@ function Standing({ review, tasks, asker, hasTerminal, reload }: StandingProps) 
         ))}
         {!review.question && terminal}
       </div>
-      {review.question && <><Question key={review.question} review={review} question={review.question} reload={reload} />{terminal}</>}
+      {review.question && <><Question key={review.question} review={review} question={review.question} told={(told) => setNotTold(!told)} reload={reload} />{terminal}</>}
+      {notTold && !review.question && <p role="alert" className="text-amber">Your answer is saved, but the terminal that asked could not be reached. It reads your answer when you tell it to go on.</p>}
       {review.canRetry && review.checks.some(({ ok }) => !ok) && <Checks review={review} />}
       <Advice review={review} reload={reload} />
       {review.canRetry && <RetryNote review={review} />}

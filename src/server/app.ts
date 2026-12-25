@@ -24,7 +24,7 @@ const answerBody = z.object({ question: z.string(), text: z.string().trim().min(
 const lookBody = z.object({ decision: z.string(), look: z.string().regex(/^[0-9a-f]{64}$/) });
 const phoneBody = z.object({ endpoint: z.string().max(2_000), keys: z.object({ p256dh: z.string().regex(/^[\w-]{87}=?$/), auth: z.string().regex(/^[\w-]{22}(==)?$/) }) });
 const endpointBody = z.object({ endpoint: z.string().max(2_000) });
-const approveBody = z.object({ parts: z.array(z.string()), version: z.string() });
+const approveBody = z.object({ parts: z.array(z.string()), version: z.string(), commit: z.string().nullable() });
 const showBody = z.object({ id: z.string() });
 const noteBody = z.object({ text: z.string().max(5_000) });
 const spot = z.number().min(-1e6).max(1e6).nullable();
@@ -166,8 +166,8 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
     return c.body(null, 204);
   });
   app.post('/api/tasks/:id{[0-9]+}/approve', async (c) => {
-    const { parts, version } = await readBody(c, approveBody);
-    await service().reviews.approve(idOf(c), parts, version);
+    const { parts, ...seen } = await readBody(c, approveBody);
+    await service().reviews.approve(idOf(c), parts, seen);
     return c.body(null, 204);
   });
   app.post('/api/tasks/:id{[0-9]+}/changes', (c) => {

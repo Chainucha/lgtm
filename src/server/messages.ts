@@ -12,8 +12,8 @@ const KEPT_FOR_S = 12 * 3600;
 const LONGEST_WAIT_MS = 10_000;
 /** The push services of the browsers. lgtm sends nowhere else, whatever address a page gives. */
 const SERVICES = /^https:\/\/([a-z0-9-]+\.)*(push\.apple\.com|fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)\//;
-/** The sender must name a contact. This one says nothing about you. */
-const CONTACT = 'https://lgtm.invalid';
+/** The sender must name a contact, and this one says nothing about you. Apple refuses an address that ends in `.invalid`. */
+const CONTACT = 'https://example.com';
 
 export function loadSenderKeys(home: string): SenderKeys {
   const file = join(home, 'message-keys.json');

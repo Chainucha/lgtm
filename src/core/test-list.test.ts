@@ -11,6 +11,7 @@ test('a test that was skipped before is no news, whether it stays skipped, runs 
   expect(compareTests(before, { ran: ['slow'], skipped: ['flaky'] })).toEqual({ gone: [], skipped: [], added: 0 });
 });
 
-test('two tests with one name count once', () => {
+test('two tests with one name are named once, also when only one of them is gone', () => {
+  expect(compareTests({ ran: ['same', 'same'], skipped: [] }, { ran: ['same'], skipped: [] }).gone).toEqual(['same']);
   expect(compareTests({ ran: ['same', 'same'], skipped: [] }, { ran: [], skipped: [] }).gone).toEqual(['same']);
 });

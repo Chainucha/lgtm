@@ -57,8 +57,12 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   /** The page may approve or ask for changes only while this is true. */
   yourTurn: boolean;
   canRetry: boolean;
+  /** The commit your yes would count for, or null when the project has no branch for the task. */
+  commit: string | null;
   /** The id of the step where another try would begin. */
   retryStep: string;
+  /** The same when you say what should be different. */
+  changeStep: string;
   /** The task waits for you in a terminal, not on this page. */
   asksInTerminal: boolean;
   terminalClosed: boolean;
@@ -294,6 +298,8 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
 
     async read(id: number): Promise<Review> {
       const task = store.task(id);
+      // Read before the code. A commit made in between then makes your yes fail, and never counts unseen.
+      const commit = await newestCommit(task);
       const { version, files } = await changesOf(task);
       const mergedByLgtm = isMergedByLgtm(task.loop);
       const willMerge = mergedByLgtm && task.state.kind === 'your-turn';
@@ -314,9 +320,11 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const waits = isWaiting(task) && waitsFor(task, store.tasksInPlay(), limits, Date.now()) !== null;
       return {
         ...line,
+        commit,
         yourTurn: isYours,
         canRetry: task.state.kind === 'needs-you',
         retryStep: retryStep(task).id,
+        changeStep: retryStep(task, true).id,
         asksInTerminal: !!task.question || !!stoppedTerminal(task) || neverReady(task, store.tasksInPlay()).length > 0 || task.state.kind === 'needs-you' || (task.state.kind === 'running' && !!task.state.waiting),
         terminalClosed: task.state.kind === 'needs-you' && task.state.why === TERMINAL_CLOSED,
         question: task.question ?? null,
@@ -379,11 +387,11 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
 
     dropComment: store.dropComment,
 
-    async approve(id: number, parts: string[], seen: string): Promise<void> {
+    async approve(id: number, parts: string[], seen: Pick<Review, 'version' | 'commit'>): Promise<void> {
       const { task } = yourTurn(id);
       const commit = await newestCommit(task);
       const version = await versionOf(task.place.folder);
-      if (version !== seen) throw new NotAllowed('The code changed after this page was loaded. Look at the new version first');
+      if (version !== seen.version || commit !== seen.commit) throw new NotAllowed('The code changed after this page was loaded. Look at the new version first');
       const unproven = judge(task.decisions, store.evidence(id), version)
         .filter(({ verdict, outOfDate }) => outOfDate || verdict === 'claim only' || verdict === 'check failed')
         .map(({ decision }) => decision.text);
@@ -413,7 +421,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     },
 
     retry(id: number, why: string): void {
-      store.record(id, { kind: 'retried', why });
+      store.record(id, { kind: 'retried', why, ...(why && { change: true }) });
     },
   };
 }

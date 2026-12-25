@@ -51,6 +51,24 @@ A review is a short walk with one proof on each screen. What needs your eyes com
 
 What you want changed is kept until the end. While there is something to send, it takes the place of your yes.
 
+### Questions
+
+When Claude needs a decision from you, the task page shows the question, with answers to choose from when Claude gave some. Answer there, or in the terminal. lgtm saves an answer from the page as a decision and wakes the terminal. When it can't reach the terminal, the page says so.
+
+### The second look
+
+After you asked for changes, the page shows which files are new since you last answered. A decision counts as looked at only while its proof is exactly what you saw, on any of your devices.
+
+lgtm keeps the names of the tests that ran. When a test from before the task is gone, or is skipped now, the page names it before you say yes. This needs a test command that writes to `{results}`, and one earlier run on the code the task began with.
+
+A task also says how long it took, how long it waited for you and how often it came to you. These are facts for you, not a score.
+
+### Messages on your phone
+
+lgtm can tell your phone when a task begins to need you. It is off until you open **Messages on this device** at the end of the list and turn it on. On an iPhone, first add lgtm to your Home Screen and open it from there.
+
+You get one message when a task is ready for you, has a question or stopped, and none when work goes well. It names only the number of the task. It travels through Apple, Google, Mozilla or Microsoft, whoever made your browser. The text is encrypted, so they see that a message was sent, and not what it says. A device that you turn off, or that takes its permission back, is forgotten.
+
 ## The adviser
 
 When a task fails twice, lgtm asks your `adviser` agent once what to do differently. The answer appears beside the task. It never starts the task again, that stays your choice. A closed terminal or an Orca error is no failed try. You can switch this off for a team in its **Team actions** menu, and Quick has it off. You can also press **Ask the adviser** on any task that waits for you.
@@ -88,7 +106,7 @@ When task 3 is abandoned, task 5 never starts by itself. It moves to "Needs you"
 
 ### When a program fails
 
-When a terminal closes, or Orca or Git fails, nobody has judged the work. So the task stays at its step, waits half a minute and tries that step once more. The page says what it waits for. The second time the task stops, and **Try again** repeats only that step. It never costs you a second yes.
+When a terminal closes, or Orca or Git fails, nobody has judged the work. So the task stays at its step, waits half a minute and tries that step once more. The page says what it waits for. The second time the task stops, and **Try again** repeats only that step. It never costs you a second yes. When you write what should be different, the work goes back to Do instead, and you check it again.
 
 ### When your terminal stops
 

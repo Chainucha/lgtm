@@ -11,8 +11,8 @@ const useReason = (review: Review) => useKept(`reason.${review.id}`, '');
 export function RetryNote({ review }: { review: Review }) {
   const [reason, setReason] = useReason(review);
   const field = useId();
-  const { loop, retryStep, steps } = review;
-  const at = loop.findIndex(({ id }) => id === retryStep);
+  const { loop, retryStep, changeStep, steps } = review;
+  const at = loop.findIndex(({ id }) => id === (reason.trim() ? changeStep : retryStep));
   const again = steps[at]?.state === 'past' ? loop[at] : undefined;
   return (
     <section aria-label="Another try" className="space-y-3">

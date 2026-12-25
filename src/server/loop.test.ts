@@ -693,6 +693,21 @@ test('when the terminal of the code reviewer closes after your yes, only the rev
   expect(went(1).filter((what) => /^(Do|You)/.test(what))).toEqual(['Do passed', 'You approved the result']);
 });
 
+test('another try with a wish goes back to Do, so a program that fails on the work itself is no dead end', async () => {
+  await lgtm('start', 'Filter the list');
+  await round();
+  orca.says('LGTM: passed - ok');
+  await round();
+  await workAndApprove(1);
+  for (let i = 0; i < 2; i++) {
+    await round();
+    orca.becomes('gone');
+    await round();
+    later(RETRY_AFTER_MS);
+  }
+  expect(await lgtm('retry', '1', '--why', 'Take the old version')).toContain('Task 1: Do starts next');
+});
+
 test('a task with its own copy starts when the copy is ready, and other tasks go on meanwhile', async () => {
   place = { kind: 'copy', folder: 'C:/shop.worktrees/task-1', branch: 'lgtm/task-1', address: 'task-1.localhost', firstPort: 4600 };
   let ready = () => {};

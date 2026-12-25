@@ -24,7 +24,7 @@ function choices(task: Task): TaskEvent[] {
     case 'your-turn':
       return [{ kind: 'approved', parts: [] }, { kind: 'changes-requested', why: '' }];
     case 'needs-you':
-      return [{ kind: 'retried', why: '' }, { kind: 'abandoned', why: '' }];
+      return [{ kind: 'retried', why: '' }, { kind: 'retried', why: '', change: true }, { kind: 'abandoned', why: '' }];
     case 'done':
     case 'abandoned':
       return [];

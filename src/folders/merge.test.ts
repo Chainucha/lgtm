@@ -106,6 +106,19 @@ test('unsaved work that the merge would overwrite stays, and is named. Other uns
   expect([read('page.txt'), read('notes.txt')]).toEqual(['work\n', 'my notes']);
 });
 
+test('a file that Git ignores in your folder is never replaced by one with the same name', async () => {
+  writeFileSync(join(project, '.gitignore'), 'own.json\n');
+  git(project, 'add', '.');
+  git(project, 'commit', '-qm', 'ignore');
+  writeFileSync(join(project, 'own.json'), 'my own values');
+  const work = commitOn('lgtm/task-1', '.gitignore', '');
+  commitOn('lgtm/task-1', 'own.json', 'values of the task');
+  expect((await mergeTrouble(project, at('lgtm/task-1')))?.unsaved).toEqual(['own.json']);
+  expect(await moveMain(project, ready(await together(at('lgtm/task-1'))).commit)).toMatchObject({ state: 'in the way', files: ['own.json'] });
+  expect(read('own.json')).toBe('my own values');
+  expect(work).not.toBe(at('main'));
+});
+
 test('before the yes you can see which unsaved files a merge would overwrite', async () => {
   const work = commitOn('lgtm/task-1', 'page.txt', 'mine\n');
   const folder = project.replaceAll('\\', '/');
