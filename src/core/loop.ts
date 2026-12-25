@@ -63,3 +63,13 @@ export function loopProblems({ steps }: Loop): Problem[] {
   });
   return problems;
 }
+
+/** What the page may not save. `loopProblems` leaves out the last rule, because older files that break it must stay readable. */
+export function savingProblems(loop: Loop): Problem[] {
+  const stuck = loop.steps.flatMap((step, i) =>
+    step.who === YOU && step.if_fails === undefined
+      ? [{ path: ['steps', i, 'if_fails'], message: 'say which step makes the changes you ask for' }]
+      : [],
+  );
+  return [...loopProblems(loop), ...stuck];
+}

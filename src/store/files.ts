@@ -5,9 +5,10 @@ import { z } from 'zod';
 import { loopProblems, type Problem, type Team } from '../core/loop.ts';
 import { READY_MADE } from '../core/ready-made.ts';
 
-const text = z.string().trim().min(1, 'must not be empty');
-const id = text.regex(/^[a-z0-9-]+$/, 'use only small letters, numbers and dashes');
+const text = z.string('must be text').trim().min(1, 'must not be empty');
+export const id = text.regex(/^[a-z0-9-]+$/, 'use only small letters, numbers and dashes');
 
+const TRIES = 'use a whole number, 1 to 5';
 const stepFile = z.strictObject({
   id,
   name: text,
@@ -15,12 +16,12 @@ const stepFile = z.strictObject({
   hands_over: text,
   extra: text.optional(),
   if_fails: id.optional(),
-  tries: z.int().min(1).max(5).default(2),
+  tries: z.int(TRIES).min(1, TRIES).max(5, TRIES).default(2),
 });
-const teamFile = z.strictObject({
+export const teamFile = z.strictObject({
   name: text,
   adviser: z.boolean().default(true),
-  steps: z.array(stepFile).min(1, 'needs at least one step'),
+  steps: z.array(stepFile, 'needs at least one step').min(1, 'needs at least one step'),
 });
 const checkFile = z.strictObject({ name: text, run: text, minutes: z.number().positive().default(10) });
 const siteFile = z.strictObject({ run: text, address: z.url({ protocol: /^https?$/ }) });
@@ -46,9 +47,9 @@ export type Settings = z.infer<typeof settingsFile>;
 
 export class FileMistake extends Error {}
 
-function readYaml<T>(file: string, schema: z.ZodType<T>, check: (value: T) => Problem[] = () => []): T {
+function parseYaml<T>(file: string, content: string, schema: z.ZodType<T>, check: (value: T) => Problem[] = () => []): T {
   const lines = new LineCounter();
-  const doc = parseDocument(readFileSync(file, 'utf8'), { lineCounter: lines });
+  const doc = parseDocument(content, { lineCounter: lines });
   if (doc.errors[0]) {
     throw new FileMistake(`${file}, line ${lines.linePos(doc.errors[0].pos[0]).line}: ${doc.errors[0].message.split('\n')[0]}`);
   }
@@ -66,11 +67,19 @@ function readYaml<T>(file: string, schema: z.ZodType<T>, check: (value: T) => Pr
     );
   };
 
-  const parsed = schema.safeParse(doc.toJS() ?? {});
+  let value: unknown;
+  try {
+    value = doc.toJS();
+  } catch (error) {
+    throw new FileMistake(`${file}: ${(error as Error).message}`);
+  }
+  const parsed = schema.safeParse(value ?? {});
   if (!parsed.success) return fail(parsed.error.issues);
   const problems = check(parsed.data);
   return problems.length ? fail(problems) : parsed.data;
 }
+
+const readYaml = <T>(file: string, schema: z.ZodType<T>): T => parseYaml(file, readFileSync(file, 'utf8'), schema);
 
 /** Writes the ready-made teams that are missing and leaves the ones you edited alone. */
 export function addReadyMadeTeams(home: string): void {
@@ -84,8 +93,12 @@ export function addReadyMadeTeams(home: string): void {
   }
 }
 
-export const readTeam = (home: string, team: string): Team =>
-  readYaml(join(home, 'teams', `${id.parse(team)}.yaml`), teamFile, loopProblems);
+export const parseTeam = (file: string, content: string): Team => parseYaml(file, content, teamFile, loopProblems);
+
+export function readTeam(home: string, team: string): Team {
+  const file = join(home, 'teams', `${id.parse(team)}.yaml`);
+  return parseTeam(file, readFileSync(file, 'utf8'));
+}
 
 export function readProjects(home: string): Record<string, Project> {
   const folder = join(home, 'projects');
