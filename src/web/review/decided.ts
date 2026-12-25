@@ -1,5 +1,6 @@
 import { type Branch, inOrder, treeOf } from '../../core/decisions.ts';
 import type { Review } from '../api.ts';
+import type { Tree } from '../shell/blocks.ts';
 import { byNeed, isProven } from '../words.ts';
 
 export type Decided = Branch<Review['decisions'][number]>;
@@ -27,3 +28,9 @@ export function readDecisions(decisions: Review['decisions']): Decisions {
 
 export const idOf = (branch: Decided) => branch.item.decision.id;
 export const isUnder = (branch: Decided, top: Decided): boolean => branch.parent !== null && (branch.parent === top || isUnder(branch.parent, top));
+
+/** The task with an arrow to each decision, and from those to the ones that follow from them. The item of the task itself is null. */
+export function drawingOf(tops: Decided[], isShut: (branch: Decided) => boolean = () => false): Tree<Decided | null> {
+  const below = (branches: Decided[]): Tree<Decided | null>[] => branches.map((branch) => ({ key: idOf(branch), item: branch, children: isShut(branch) ? [] : below(branch.answers) }));
+  return { key: 'task', item: null, children: below(tops) };
+}

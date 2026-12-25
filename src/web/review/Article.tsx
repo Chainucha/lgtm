@@ -25,18 +25,16 @@ export const isCalm = (review: Review) => !review.yourTurn && !review.canRetry;
 
 type Props = Pick<LayoutProps, 'review' | 'reload' | 'asking' | 'ask'> & {
   branch: Decided;
-  /** Shows the number of the decision, where no list does. */
+  /** Shows the number of the decision, where no drawing does. */
   numbered?: boolean;
   /** Goes to the decision this one follows from. */
   onParent: (parent: Decided) => void;
   headingRef?: Ref<HTMLHeadingElement>;
-  /** The list beside it says the verdict already on a wide screen. */
-  besideList?: boolean;
   looked: ReactNode;
 };
 
 /** One decision with its proof, and what you can say about it. */
-export function Article({ branch: { item: judged, number, parent }, numbered = false, onParent, review, reload, asking, ask, headingRef, besideList = false, looked }: Props) {
+export function Article({ branch: { item: judged, number, parent }, numbered = false, onParent, review, reload, asking, ask, headingRef, looked }: Props) {
   const { id, text, at } = judged.decision;
   const when = at === undefined ? '' : timeOf(at);
   return (
@@ -48,7 +46,7 @@ export function Article({ branch: { item: judged, number, parent }, numbered = f
           </button>
         )}
         <Heading {...(headingRef && { ref: headingRef })} {...(numbered && { number })} text={text} />
-        {!isProven(judged) && <p className={besideList ? 'lg:hidden' : ''}><VerdictText {...judged} calm={isCalm(review)} /></p>}
+        {!isProven(judged) && <p><VerdictText {...judged} calm={isCalm(review)} /></p>}
       </header>
       <Proof key={`proof ${id}`} judged={judged} review={review} reload={reload} goOn={(label) => ask(id, label)} />
       <div className="flex flex-wrap items-start gap-2 empty:hidden">
@@ -60,4 +58,4 @@ export function Article({ branch: { item: judged, number, parent }, numbered = f
   );
 }
 
-export const LookedButton = ({ children, onClick }: { children: string; onClick: () => void }) => <Button variant="outline" size="sm" onClick={onClick}>{children}</Button>;
+export const LookedButton = ({ children, onClick }: { children: string; onClick: () => void }) => <Button variant="outline" size="sm" className="max-sm:h-10" onClick={onClick}>{children}</Button>;

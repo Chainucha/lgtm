@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Loading } from '@/components/Loading.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { type Review, type TaskLine, useKept, useReview } from '../api.ts';
+import { BLOCK } from '../shell/Blocks.tsx';
 import { ShowTaskTerminal } from '../ShowTerminal.tsx';
 import { ALERT_TEXT } from '../words.ts';
 import { Advice } from './Advice.tsx';
@@ -9,7 +10,7 @@ import { isCalm } from './Article.tsx';
 import { draftsOf } from './Comments.tsx';
 import { Decide } from './Decide.tsx';
 import { readDecisions } from './decided.ts';
-import { DecisionList, DecisionWords } from './DecisionList.tsx';
+import { DecisionTree, DecisionWords } from './DecisionTree.tsx';
 import { More } from './More.tsx';
 import { Path } from './Path.tsx';
 import { Scan } from './Scan.tsx';
@@ -63,7 +64,7 @@ function NotYet({ review }: { review: Review }) {
     <div className="space-y-3">
       <p className="text-soft">Not checked yet. You don't need to do anything now.</p>
       <h2 className="text-[15px] leading-[21px] font-bold">What you decided</h2>
-      <DecisionList branches={tops} row={(one, depth) => <p className="flex max-w-[80ch] gap-1 py-1"><DecisionWords branch={one} depth={depth} numbered={isTree} whole /></p>} />
+      <DecisionTree title={review.title} tops={tops} draw={(one) => <p className={`${BLOCK} flex gap-2 border-input px-3 py-2`}><DecisionWords branch={one} numbered={isTree} whole /></p>} />
     </div>
   );
 }
@@ -92,6 +93,7 @@ export function ReviewPage({ id, changedAt, next }: { id: number; changedAt: num
       autoFocus={switched}
       variant="ghost"
       size="sm"
+      className="max-sm:h-10"
       onClick={() => {
         setSwitched(true);
         setLayout(all ? 'scan' : 'tour');

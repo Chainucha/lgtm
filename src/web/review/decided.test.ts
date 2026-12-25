@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import type { Verdict } from '../../core/proof.ts';
-import { idOf, isUnder, readDecisions } from './decided.ts';
+import type { Tree } from '../shell/blocks.ts';
+import { type Decided, drawingOf, idOf, isUnder, readDecisions } from './decided.ts';
 
 const P = 'proven', C = 'claim only';
 const make = (...list: [Verdict, number?][]) =>
@@ -23,6 +24,18 @@ test('from nine decisions on, a branch folds only when all of it is proven', () 
   expect(ids(folds)).toBe('d1');
   expect(all.filter((one) => isUnder(one, folds[0]!)).map(idOf)).toEqual(['d2', 'd3']);
   expect(readDecisions(nine.slice(0, 8)).folds).toEqual([]);
+});
+
+const arrows = ({ key, children }: Tree<Decided | null>): string[] => children.flatMap((child) => [`${key} -> ${child.key}`, ...arrows(child)]);
+
+test('the task has an arrow to each decision, and each decision to those that follow from it', () => {
+  expect(arrows(drawingOf(readDecisions(make([P], [C, 1], [P], [C, 2])).tops))).toEqual(['task -> d1', 'd1 -> d2', 'd2 -> d4', 'task -> d3']);
+  expect(arrows(drawingOf(readDecisions(make([P], [C])).tops))).toEqual(['task -> d2', 'task -> d1']);
+});
+
+test('a folded decision keeps its own arrow and hides those below it', () => {
+  const { tops } = readDecisions(make([P], [P, 1], [P, 2], [C]));
+  expect(arrows(drawingOf(tops, (one) => idOf(one) === 'd1'))).toEqual(['task -> d1', 'task -> d4']);
 });
 
 test('decisions that point at each other are all still there', () => {
