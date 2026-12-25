@@ -91,7 +91,7 @@ export function LoopView({ team, problems, chosen, onChoose, onOpen, onAdd, onMo
         onKeyDown={(event) => onKeyDown(event, i)}
         {...handlers(i)}
         style={{ transform: shiftOf(i) }}
-        className={`group flex h-16 w-full touch-pan-y items-center gap-3 rounded-lg border bg-raised px-3 text-left select-none hover:bg-lift focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${problem ? (problem.tone === 'red' ? 'border-red' : 'border-amber') : current ? 'border-ring' : 'border-transparent'} ${current ? 'bg-lift ring-1 ring-ring' : ''} ${drag ? (drag.from === i ? 'cursor-grabbing bg-lift shadow-float' : 'motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-settle') : 'cursor-pointer'}`}
+        className={`group flex h-16 w-full touch-pan-y items-center gap-3 rounded-lg border bg-raised px-3 text-left select-none hover:bg-lift focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${problem ? (problem.tone === 'red' ? 'border-red' : 'border-amber') : current ? 'border-ring' : 'border-input'} ${current ? 'bg-lift ring-1 ring-ring' : ''} ${drag ? (drag.from === i ? 'cursor-grabbing bg-lift shadow-float' : 'motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-settle') : 'cursor-pointer'}`}
       >
         <span aria-hidden className={`flex size-10 shrink-0 items-center justify-center rounded-lg ${step.who === YOU ? 'bg-primary text-primary-foreground' : 'bg-secondary'}`}><Icon className="size-5" /></span>
         <span className="min-w-0 flex-1">

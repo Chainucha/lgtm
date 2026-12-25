@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { quick, type Step } from '../../core/loop.ts';
 import type { Go, PathLine } from '../../core/path.ts';
 import { READY_MADE } from '../../core/ready-made.ts';
-import { type Route, sayLine, sayStep, stateOf, triesOf, wentBack, whyAgain } from './story.ts';
+import { cameTo, type Route, sayLine, sayStep, stateOf, triesOf, wentBack, whyAgain } from './story.ts';
 
 const MINUTE = 60_000;
 const NOW = new Date(2026, 11, 25, 14, 5).getTime();
@@ -45,6 +45,15 @@ test('a finished step says only what is not normal, and the line it went back ov
   expect(loop.map((_, i) => wentBack(failedOnce, i))).toEqual([false, true, false]);
   expect(wentBack(route(['do passed', 'check failed 2', 'check now']), 1)).toBe(false);
   expect(words(route(['do passed', 'check passed', 'you sent back do', 'do now']))).toEqual([['Now, 12 min', ''], ['', '2 tries'], ['', 'you asked once']]);
+});
+
+test('in the flowchart an arrow is solid where work went, also after it went back, and dashed where it can still go', () => {
+  const arrows = (one: Route) => loop.flatMap(({ name, if_fails }, i) => [
+    ...(i ? [`${loop[i - 1]!.name} to ${name}: ${cameTo(one, i) ? 'solid' : 'dashed'}`] : []),
+    ...(if_fails ? [`${name} back to ${loop.find(({ id }) => id === if_fails)!.name}: ${wentBack(one, i) ? 'solid' : 'dashed'}`] : []),
+  ]);
+  expect(arrows(route(['do passed', 'check failed 1 do', 'do now']))).toEqual(['Do to Check: solid', 'Check back to Do: solid', 'Check to You check: dashed', 'You check back to Do: dashed']);
+  expect(arrows(route(['do now']))).toEqual(['Do to Check: dashed', 'Check back to Do: dashed', 'Check to You check: dashed', 'You check back to Do: dashed']);
 });
 
 test.each<[Partial<Route>, string, string]>([

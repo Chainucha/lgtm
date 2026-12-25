@@ -3,6 +3,7 @@ import { type Form, GAP, INDENT, place, type Placed, type Tree } from './blocks.
 import { useWidth } from './useWidth.ts';
 
 export const BLOCK = 'rounded-lg border bg-raised';
+const TOP = 'max-w-120';
 const NONE: ReadonlySet<string> = new Set();
 const TURN = { down: '', right: '-rotate-90', left: 'rotate-90', up: 'rotate-180' };
 
@@ -13,7 +14,7 @@ export const Head = ({ to, className = 'text-input', style }: { to: keyof typeof
 
 /** Something that is over folds before it goes away. */
 export const Folds = ({ gone, children }: { gone: boolean; children: ReactNode }) => (
-  <div className={`row-in grid transition-[grid-template-rows] duration-180 ease-settle motion-reduce:transition-none ${gone ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]'}`}>
+  <div className={`grid transition-[grid-template-rows] duration-180 ease-settle motion-reduce:transition-none ${gone ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]'}`}>
     <div className="min-h-0 min-w-0 overflow-hidden">{children}</div>
   </div>
 );
@@ -29,11 +30,13 @@ type Props<T> = {
 /** Blocks with arrows from each one to those that come from it. In the page it is a list in a list, so the arrows can be heard too. */
 export function Blocks<T>({ tree, draw, gone = NONE }: Props<T>) {
   const { ref, width } = useWidth<HTMLUListElement>();
-  return <ul ref={ref}>{width > 0 && <li><Branch branch={place(tree, width)} width="max-w-120" draw={draw} gone={gone} /></li>}</ul>;
+  return <ul ref={ref}>{width > 0 && <li><Branch branch={place(tree, width)} width={TOP} draw={draw} gone={gone} /></li>}</ul>;
 }
 
 function Branch<T>({ branch: { item, form, children }, width, draw, gone }: { branch: Placed<T>; width: string } & Required<Omit<Props<T>, 'tree'>>) {
   const oneColumn = form?.kind === 'hanging' && form.columns === 1;
+  // In a chain every block is as wide as the one before it.
+  const next = form?.kind === 'hanging' ? '' : children.length === 1 && width !== TOP ? width : 'max-w-80';
   return (
     <>
       {/* A single line comes down at the left, so the block must reach that far. */}
@@ -41,9 +44,9 @@ function Branch<T>({ branch: { item, form, children }, width, draw, gone }: { br
       {form && (
         <ul className={`relative grid ${form.kind === 'hanging' ? 'grid-flow-col' : ''} ${form.kind === 'beside' ? 'pt-3' : oneColumn ? '' : 'pt-6'}`} style={gridOf(form)}>
           {children.map((child, i) => (
-            <li key={child.key} className={`relative min-w-0 transition-opacity duration-180 motion-reduce:transition-none ${gone.has(child.key) ? 'opacity-0' : ''} ${form.kind === 'beside' ? 'pt-4' : 'pt-3'}`} style={form.kind === 'hanging' ? { paddingLeft: INDENT } : {}}>
+            <li key={child.key} className={`row-in relative min-w-0 transition-opacity duration-180 motion-reduce:transition-none ${gone.has(child.key) ? 'opacity-0' : ''} ${form.kind === 'beside' ? 'pt-4' : 'pt-3'}`} style={form.kind === 'hanging' ? { paddingLeft: INDENT } : {}}>
               {form.kind === 'beside' ? <FromAbove first={i === 0} last={i === children.length - 1} /> : <FromTheSide last={i === children.length - 1 || (i + 1) % form.rows === 0} />}
-              <Folds gone={gone.has(child.key)}><Branch branch={child} width={form.kind === 'beside' ? 'max-w-80' : ''} draw={draw} gone={gone} /></Folds>
+              <Folds gone={gone.has(child.key)}><Branch branch={child} width={next} draw={draw} gone={gone} /></Folds>
             </li>
           ))}
           {!oneColumn && <Stem form={form} />}

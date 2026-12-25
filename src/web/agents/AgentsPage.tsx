@@ -61,7 +61,7 @@ function Agents({ tasks, chats, missing, nobody }: Props) {
 type BlockProps = { block: Block; now: number; gone: ReadonlySet<string>; loud: boolean };
 
 const ChatBlock = ({ block, now, gone, loud }: BlockProps) => (
-  <section aria-label={block.title} data-block={block.key} className="mb-10">
+  <section aria-label={block.title} data-block={block.key} className="row-in mb-10">
     <ChatDrawing block={block} now={now} gone={gone} head={<ChatHead block={block} now={now} loud={loud} />} />
   </section>
 );

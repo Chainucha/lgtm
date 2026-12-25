@@ -1,42 +1,39 @@
-import { Check } from 'lucide-react';
+import { Check, ChevronDown } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { YOU } from '../../core/loop.ts';
 import type { PathLine } from '../../core/path.ts';
-import type { Review } from '../api.ts';
-import { iconOf, LoopShape } from '../shell/LoopShape.tsx';
+import { type Review, useKept } from '../api.ts';
+import { rowOf } from '../shell/blocks.ts';
+import { BLOCK } from '../shell/Blocks.tsx';
+import { iconOf, LoopRow, LoopShape } from '../shell/LoopShape.tsx';
+import { useWidth } from '../shell/useWidth.ts';
 import { timeOf, whoIs } from '../words.ts';
 import { Marked } from './Advice.tsx';
 import { WaitHint } from './WaitHint.tsx';
-import { sayLine, sayStep, stateOf, triesOf, wentBack, whyAgain } from './story.ts';
+import { cameTo, sayLine, sayStep, stateOf, triesOf, wentBack, whyAgain } from './story.ts';
 
 const SHOWN = 8;
+const QUIET = 'text-soft max-sm:h-10';
 
-/** The steps of this task, and behind one button how they hang together and what really happened. */
+/** The steps of this task as a flowchart. What really happened, line by line, waits behind a button. */
 export function Path({ review }: { review: Review }) {
-  const [open, setOpen] = useState(false);
+  const [drawn, setDrawn] = useKept('flowchart', true);
+  const [story, setStory] = useState(false);
   const id = useId();
   const again = whyAgain(review);
   return (
-    <section aria-label="Steps">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-        <ol className="flex flex-wrap gap-x-5 gap-y-1">
-          {review.steps.map((step, i) => (
-            <li key={i} aria-current={step.state === 'now' ? 'step' : undefined} className={`flex items-center gap-1.5 ${step.state === 'now' ? 'font-bold' : 'text-soft'}`}>
-              {step.state === 'past' && <><Check aria-hidden className="size-4" /><span className="sr-only">Done: </span></>}{step.name}
-            </li>
-          ))}
-        </ol>
-        <Button variant="ghost" size="sm" className="max-sm:-ml-3" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>{open ? 'Hide the path' : 'Show the path'}</Button>
+    <section aria-label="Steps" className="space-y-1 pt-2">
+      {drawn ? <Flowchart review={review} /> : <StepNames review={review} />}
+      {again && <p className="pt-1 text-[13px] leading-[18px] text-dim">{again}</p>}
+      <div className="-ml-3 flex flex-wrap">
+        <Button variant="ghost" size="sm" className={QUIET} aria-expanded={story} aria-controls={story ? id : undefined} onClick={() => setStory(!story)}>What happened<ChevronDown aria-hidden className={story ? 'rotate-180' : ''} /></Button>
+        <Button variant="ghost" size="sm" className={QUIET} onClick={() => setDrawn(!drawn)}>{drawn ? 'Hide the flowchart' : 'Show the flowchart'}</Button>
       </div>
-      {again && <p className="text-[13px] leading-[18px] text-dim">{again}</p>}
-      {open && (
+      {story && (
         <div id={id} className="grid grid-rows-[1fr] transition-[grid-template-rows] duration-180 ease-settle motion-reduce:transition-none starting:grid-rows-[0fr]">
-          <div className="-mx-1 min-h-0 overflow-hidden px-1">
-            <div className="grid gap-8 pt-6 pb-2 lg:grid-cols-[39rem_minmax(0,1fr)]">
-              <Drawing review={review} />
-              <Happened review={review} />
-            </div>
+          <div className="-mx-1 min-h-0 overflow-hidden px-1 pt-2">
+            <Happened review={review} />
             {review.couldWaitFor !== null && <WaitHint command={`lgtm link ${review.id} --after ${review.couldWaitFor}`} />}
           </div>
         </div>
@@ -45,29 +42,50 @@ export function Path({ review }: { review: Review }) {
   );
 }
 
-function Drawing({ review }: { review: Review }) {
+const StepNames = ({ review }: { review: Review }) => (
+  <ol className="flex flex-wrap gap-x-5 gap-y-1">
+    {review.steps.map((step, i) => (
+      <li key={i} aria-current={step.state === 'now' ? 'step' : undefined} className={`flex items-center gap-1.5 ${step.state === 'now' ? 'font-bold' : 'text-soft'}`}>
+        {step.state === 'past' && <><Check aria-hidden className="size-4" /><span className="sr-only">Done: </span></>}{step.name}
+      </li>
+    ))}
+  </ol>
+);
+
+/** The border of the step it is on, by the colour of its words. */
+const NOW = { 'text-red': 'border-red', 'text-amber': 'border-amber', 'text-text': 'border-text', 'text-dim': 'border-text' };
+
+/** From left to right where all steps fit in one row, and from top to bottom where not. */
+function Flowchart({ review }: { review: Review }) {
+  const { ref, width } = useWidth<HTMLDivElement>();
   const { loop, steps } = review;
   const now = Date.now();
+  const row = rowOf(loop.length, width);
   const step = (i: number) => {
     const { name, who } = loop[i]!;
     const { text, tone } = stateOf(review, i, now);
     const Icon = iconOf(who);
     const { state } = steps[i]!;
+    const look = state === 'now' ? `border-2 bg-lift ${NOW[tone]}` : cameTo(review, i) ? 'border-input' : 'border-dashed border-input';
+    const said = <span aria-hidden className={`text-[13px] leading-[18px] ${tone} ${state === 'now' ? 'font-medium' : ''}`}>{text}</span>;
     return (
-      <div className={`flex h-16 items-center gap-3 rounded-lg px-3 ${state === 'now' ? 'bg-lift' : ''}`}>
-        <span aria-hidden className={`flex size-10 shrink-0 items-center justify-center rounded-lg ${state === 'next' ? 'bg-panel text-dim' : 'bg-secondary'}`}><Icon className="size-5" /></span>
-        <span className="min-w-0 flex-1">
-          <span className={`block truncate ${state === 'now' ? 'font-bold' : 'font-medium'} ${state === 'next' ? 'text-soft' : ''}`}>{name}</span>
-          <span className="block truncate text-[13px] leading-[18px] text-soft">{whoIs(who)}</span>
+      <div aria-current={state === 'now' ? 'step' : undefined} className={`${BLOCK} ${look} flex px-3 ${row ? 'flex-col justify-center py-2' : 'h-14 items-center gap-3'}`}>
+        <span className={`flex min-w-0 flex-1 items-center ${row ? 'flex-none gap-2' : 'gap-3'} ${state === 'next' ? 'text-soft' : ''}`}>
+          <Icon aria-hidden className="size-5 shrink-0" />
+          <span className="min-w-0 flex-1">
+            <span className={`${row ? 'line-clamp-2' : 'block truncate'} leading-[21px] ${state === 'now' ? 'font-bold' : 'font-medium'}`}>{name}</span>
+            {!row && <span className="block truncate text-[13px] leading-[18px] text-soft">{whoIs(who)}</span>}
+          </span>
+          {state === 'past' && <Check aria-hidden className="size-4 shrink-0 text-soft" />}
         </span>
-        <span aria-hidden className={`max-w-24 shrink-0 text-right text-[13px] leading-[18px] sm:max-w-none ${tone} ${state === 'now' ? 'font-medium' : ''}`}>
-          {text || (state === 'past' && <Check className="size-4 text-soft" />)}
-        </span>
+        {row && <span className="truncate text-[13px] leading-[18px] text-soft">{whoIs(who)}</span>}
+        {text && (row ? said : <span className="max-w-24 shrink-0 text-right leading-none">{said}</span>)}
         <span className="sr-only">{sayStep(review, i, now)}</span>
       </div>
     );
   };
-  return <LoopShape steps={loop} label="How the steps hang together" look="path" step={step} note={(i) => triesOf(review, i)} lit={(i) => wentBack(review, i)} />;
+  const parts = { steps: loop, label: 'How the steps hang together', step, note: (i: number) => triesOf(review, i), lit: (i: number) => wentBack(review, i), came: (i: number) => cameTo(review, i) };
+  return <div ref={ref}>{width > 0 && (row ? <LoopRow {...parts} {...row} /> : <LoopShape {...parts} look="path" />)}</div>;
 }
 
 function Happened({ review }: { review: Review }) {
@@ -78,7 +96,6 @@ function Happened({ review }: { review: Review }) {
   const ran = review.state !== 'ready' || path.some(({ go }) => go && go.went !== 'now');
   return (
     <div className="min-w-0 space-y-2">
-      <h2 className="text-[15px] leading-[21px] font-bold">What happened</h2>
       {!ran && <p className="text-soft">No step has run yet.</p>}
       {earlier > 0 && <Button variant="ghost" size="sm" className="-ml-3" aria-expanded={all} onClick={() => setAll(!all)}>{all ? `Hide ${earlier} earlier` : `Show ${earlier} earlier`}</Button>}
       <ol className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">

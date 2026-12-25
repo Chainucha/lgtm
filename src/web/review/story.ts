@@ -76,6 +76,9 @@ export const wentBack = ({ path, loop }: Pick<Route, 'path' | 'loop'>, i: number
   return goesOf(path).some((go) => go.step === id && 'back' in go && go.back !== null && go.back === if_fails);
 };
 
+/** Work was at this step, now or before it went back. */
+export const cameTo = ({ path, loop, steps }: Pick<Route, 'path' | 'loop' | 'steps'>, i: number) => steps[i]!.state !== 'next' || goesOf(path).some((go) => go.step === loop[i]!.id);
+
 /** All about one step in words, for whoever doesn't see the drawing. */
 export function sayStep(route: Route, i: number, now: number): string {
   const { path, loop, steps } = route;
