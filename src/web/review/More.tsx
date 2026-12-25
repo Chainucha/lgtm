@@ -32,7 +32,7 @@ export function More({ review, reload }: { review: Review; reload: () => Promise
       )}
       <Fold title="History">
         <ol className="space-y-1 text-soft">
-          {review.history.map((line, i) => (
+          {review.path.map((line, i) => (
             <li key={i} className="break-words">
               <time className="mr-2 tabular-nums">{timeOf(line.at)}</time>
               {line.what}{line.why && `. ${line.why}`}

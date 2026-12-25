@@ -190,3 +190,35 @@ test('a page shows how it looked in the last try, and says when nothing changed'
   save(6, 'new');
   expect((await shown()).before).toMatchObject({ same: true });
 });
+
+test('the page gets the loop, the path with its failed tries, and where the task is now', async () => {
+  const id = toYourTurn();
+  store.comment(id, null, 'more room');
+  reviews.askForChanges(id);
+  for (const [run, kind] of [[4, 'passed'], [5, 'failed']] as const) {
+    store.record(id, { kind: 'started' });
+    store.record(id, { kind, run, why: 'Failed: Tests', proof: ['log'] });
+  }
+  const { loop, path, waits, couldWaitFor } = await reviews.read(id);
+  expect(loop.map(({ id: step, who, tries, if_fails }) => [step, who, tries, if_fails])).toContainEqual(['check', 'lgtm', 2, 'do']);
+  expect(path.flatMap(({ go }) => (go ? [`${go.step} ${go.went}`] : []))).toEqual(['plan passed', 'do passed', 'check passed', 'you sent back', 'do passed', 'check failed', 'do now']);
+  expect(path.at(-2)).toMatchObject({ what: 'Check failed, try 1 of 2', why: 'Failed: Tests', proof: ['log'], go: { tryNo: 1, back: 'do' } });
+  expect(path.at(-1)!.what).toBe('Do starts next');
+  expect([waits, couldWaitFor]).toEqual([false, null]);
+});
+
+test('the page says when a task is held, and names one it could wait for only when that makes no circle', async () => {
+  const input = { project: 'shop', title: 'Filter', decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal' as const, folder: 'C:/shop' } };
+  store.create(input);
+  store.create({ ...input, after: [1] });
+  expect(await reviews.read(1)).toMatchObject({ couldWaitFor: null, waits: false, pausedUntil: null });
+  expect(await reviews.read(2)).toMatchObject({ couldWaitFor: null, waits: true, pausedUntil: null });
+  store.create(input);
+  expect((await reviews.read(1)).couldWaitFor).toBe(3);
+  const until = Date.now() + 60_000;
+  store.record(1, { kind: 'started' });
+  store.record(1, { kind: 'limit-hit', run: 1, until });
+  expect(await reviews.read(1)).toMatchObject({ waits: true, pausedUntil: until });
+  store.record(1, { kind: 'abandoned', why: 'x' });
+  expect((await reviews.read(1)).couldWaitFor).toBeNull();
+});
