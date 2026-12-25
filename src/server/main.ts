@@ -11,9 +11,12 @@ import { addReadyMadeTeams, readSettings, readTeam } from '../store/files.ts';
 import { blankOut } from '../store/secrets.ts';
 import { openStore } from '../store/store.ts';
 import { APP_HEADER, cliHost, pageHost } from './access.ts';
+import type { Limits } from '../core/schedule.ts';
+import { createAdviser } from './adviser.ts';
 import { createApp, type Service } from './app.ts';
 import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
+import { createKnowledge } from './knowledge.ts';
 import { createReviews } from './review.ts';
 import { createProjects } from './projects.ts';
 import { createSessions } from './sessions.ts';
@@ -29,9 +32,25 @@ const host = orcaHost();
 function start(): Service {
   addReadyMadeTeams(HOME);
   const settings = readSettings(HOME);
-  const limits = { agentsAtOnce: settings.agents_at_once, openTasksPerProject: settings.open_tasks_per_project };
+  const limits: Limits = {
+    agentsAtOnce: settings.agents_at_once,
+    openTasksPerProject: settings.open_tasks_per_project,
+    otherAgents: () => {
+      const run = store.lessons.learning();
+      return run?.kind === 'running' && run.agent ? 1 : 0;
+    },
+  };
   const projects = createProjects(HOME, () => store.openTasks());
   const store = openStore(join(HOME, 'lgtm.db'), { limits, secretsOf: projects.secretsOf });
+  const wiki = settings.wiki ?? null;
+  const model = process.env.LGTM_MODEL;
+  const knowledge = createKnowledge({ store, wiki });
+  const adviser = createAdviser({
+    store, host, limits, knowledge, wiki,
+    lessonsAfter: settings.lessons_after ?? null,
+    folderOf: (project) => projects.get(project).folder,
+    ...(model && { model }),
+  });
   const driver = createDriver({
     store,
     host,
@@ -57,13 +76,17 @@ function start(): Service {
         signal,
       });
     },
-    ...(process.env.LGTM_MODEL && { model: process.env.LGTM_MODEL }),
+    knownFor: knowledge.for,
+    ...(model && { model }),
   });
   const command = createCommands({
     home: HOME,
     store,
     limits,
     stopWork: driver.stop,
+    knownFor: knowledge.for,
+    askAdviser: adviser.ask,
+    readTasks: adviser.readTasks,
     removeCopy: async (task) => {
       if (task.place.kind === 'copy') await removeCopy(projects.get(task.project).folder, task.place);
     },
@@ -72,6 +95,7 @@ function start(): Service {
     choosePlace: (task) => choosePlace(task, store.openTasks()),
   });
   setInterval(driver.round, ROUND_MS);
+  setInterval(adviser.round, ROUND_MS);
 
   // One at a time, so two tasks started together can't choose the same folder or ports.
   let last: Promise<unknown> = Promise.resolve();
@@ -84,6 +108,7 @@ function start(): Service {
     sessions: createSessions({ host, openTasks: store.openTasks, projects: projects.all, secretsIn: projects.secretsIn }),
     task: store.task,
     board: store.board,
+    adviser,
     teams: createTeams({ home: HOME, projects: projects.all, claude: claudeFolder() }),
     reviews: createReviews({
       proofFolder: PROOF,

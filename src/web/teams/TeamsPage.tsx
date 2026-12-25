@@ -3,6 +3,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Button } from '@/components/ui/button.tsx';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.tsx';
 import { Input } from '@/components/ui/input.tsx';
+import { Switch } from '@/components/ui/switch.tsx';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select.tsx';
 import type { Team } from '../../core/loop.ts';
 import { READY_MADE } from '../../core/ready-made.ts';
@@ -256,6 +257,10 @@ function Editor({ row: { id, line }, fresh, teams, taken, onGo, onCreate }: Edit
               </div>
               <p className="text-[13px] text-soft">{line ? usedText(line) : 'Not saved yet'}</p>
               {doubled && <p className="text-[13px] text-amber">Another team has this name. The board shows them as one.</p>}
+              <label className="mt-2 flex w-fit cursor-pointer items-center gap-2 text-soft hover:text-text">
+                <Switch checked={team.adviser} onCheckedChange={(adviser) => edit({ ...team, adviser }, adviser ? 'The adviser is on.' : 'The adviser is off.')} />
+                Ask the adviser after two failed tries
+              </label>
               {line && !inUse && (
                 <details className="mt-1 text-[13px] text-soft">
                   <summary className="w-fit cursor-pointer rounded-sm hover:text-text focus-visible:outline-2 focus-visible:outline-ring">How to use it</summary>

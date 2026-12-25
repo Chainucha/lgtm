@@ -1,9 +1,18 @@
 import { isAgent } from './loop.ts';
 import { isOpen, namesOf, stepOf, type Task } from './task.ts';
 
-export type Limits = { agentsAtOnce: number; openTasksPerProject: number };
+export type Limits = {
+  agentsAtOnce: number;
+  openTasksPerProject: number;
+  /** Agents that work for no single task, such as the adviser when it reads ended ones. */
+  otherAgents?: () => number;
+};
 
 const agentAtWork = (task: Task) => task.state.kind === 'running' && isAgent(stepOf(task));
+
+const adviserAtWork = ({ advice }: Task) => advice?.kind === 'asked' && !!advice.agent;
+export const agentsAtWork = (all: Task[], { otherAgents }: Limits) =>
+  all.filter(agentAtWork).length + all.filter(adviserAtWork).length + (otherAgents?.() ?? 0);
 
 export const isWaiting = ({ state }: Task) => state.kind === 'ready' || state.kind === 'paused';
 
@@ -50,7 +59,7 @@ export function waitsFor(task: Task, all: Task[], limits: Limits, at: number): s
     if (first) return `task ${first.id}, which also changes the database`;
   }
 
-  if (isAgent(stepOf(task)) && all.filter(agentAtWork).length >= limits.agentsAtOnce) {
+  if (isAgent(stepOf(task)) && agentsAtWork(all, limits) >= limits.agentsAtOnce) {
     return `one of the ${limits.agentsAtOnce} agents at work to finish`;
   }
   return null;

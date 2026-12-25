@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { brief, historyText } from '../core/brief.ts';
+import { brief, historyText, type Known, knownText } from '../core/brief.ts';
 import { isCheckedNext, MAIN, quick } from '../core/loop.ts';
 import { judge, readShows } from '../core/proof.ts';
 import type { Place } from '../core/place.ts';
@@ -21,6 +21,9 @@ type Options = {
   versionOf: (folder: string) => Promise<string>;
   removeCopy: (task: Task) => Promise<void>;
   findProject: (cwd: string) => Promise<{ id: string; project: Project; isNew: boolean }>;
+  knownFor: (task: Pick<Task, 'id' | 'title' | 'decisions' | 'project'>) => Known;
+  askAdviser: (id: number) => Task;
+  readTasks: () => string;
   choosePlace: (task: { id: number; project: string; projectFolder: string }) => Promise<Place>;
 };
 
@@ -30,10 +33,12 @@ lgtm unlink <task> --after <task>...
 lgtm decide <task> "what the user decided"
 lgtm ask <task> "question for the user"
 lgtm done <task> --run <number> --why "text" [--proof "text"]... [--shows "1 | test | title"]... [--shows "2 | page | /path"]... [--shows "3 | design | name | /path or file"]... [--failed]
-lgtm history <task> [--all]
+lgtm history <task> [--all] [--line <number>]
 lgtm retry <task> [--why "text"]
 lgtm abandon <task> --why "text"
 lgtm remove <task>
+lgtm advice <task>
+lgtm learn
 lgtm ports`;
 
 const text = { type: 'string' } as const;
@@ -53,7 +58,7 @@ function readId(input: string | undefined, example: string): number {
 
 const readAfter = (after: string[] = []) => after.map((id) => readId(id, '--after 3'));
 
-export function createCommands({ home, store, limits, stopWork, versionOf, removeCopy, findProject, choosePlace }: Options) {
+export function createCommands({ home, store, limits, stopWork, versionOf, removeCopy, findProject, choosePlace, knownFor, askAdviser, readTasks }: Options) {
   /** Give the terminal only for a command that does the task's work, because lgtm wakes that terminal from then on. */
   function taskFrom(input: string | undefined, terminal: string | null = null): Task {
     const task = store.task(readId(input, 'lgtm history 3'));
@@ -136,6 +141,7 @@ export function createCommands({ home, store, limits, stopWork, versionOf, remov
         isNew && findEnvFiles(project.folder).length ? 'This project has .env files. lgtm does not copy them and does not start the site, because they may belong to the real site. The project file can change that.' : '',
         task.place.kind === 'copy' ? `Another task uses the normal folder, so this one gets its own copy: ${task.place.folder}` : '',
         'lgtm wakes this terminal when there is something to do here.',
+        knownText(knownFor(task)),
       ].filter(Boolean).join('\n');
     },
 
@@ -178,18 +184,24 @@ export function createCommands({ home, store, limits, stopWork, versionOf, remov
     },
 
     async history(args) {
-      const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { all: flag } });
+      const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { all: flag, line: text } });
       const task = taskFrom(positionals[0]);
       const history = store.history(task.id);
+      if (values.line) {
+        const line = store.lessons.withLines(task).lines.find(({ id }) => String(id) === values.line);
+        if (!line) throw new NotAllowed(`Task ${task.id} has no line ${values.line}`);
+        return [line.what, line.why, ...line.proof].filter(Boolean).join('\n');
+      }
       if (values.all) return `Task ${task.id}: ${task.title}\n${historyText(history, Infinity)}`;
-      if (task.state.kind === 'running' && stepOf(task).who === MAIN) return brief(task, history);
+      if (task.state.kind === 'running' && stepOf(task).who === MAIN) return brief(task, history, knownFor(task));
       const evidence = store.evidence(task.id);
       const judged = evidence ? judge(task.decisions, evidence, await versionOf(task.place.folder)) : [];
       const proof = judged.map(({ decision, verdict, outOfDate, shows }, i) => {
         const by = shows.map(({ what, note }) => (note ? `${what}: ${note}` : what)).join('; ');
         return `${i + 1}. ${decision.text}: ${verdict}${outOfDate ? ', out of date' : ''}${by ? ` (${by})` : ''}`;
       });
-      return [`Task ${task.id}: ${task.title}`, `Now: ${where(task)}`, ...proof, historyText(history)].join('\n');
+      const advice = task.advice?.kind === 'given' ? [`The adviser says:\n${task.advice.text}`] : [];
+      return [`Task ${task.id}: ${task.title}`, `Now: ${where(task)}`, ...proof, historyText(history), ...advice].join('\n');
     },
 
     retry(args, { terminal }) {
@@ -218,6 +230,14 @@ export function createCommands({ home, store, limits, stopWork, versionOf, remov
       }
       return `The folder ${task.place.folder} is gone. Its branch ${task.place.branch} is kept.`;
     },
+
+    advice(args) {
+      const task = taskFrom(args[0]);
+      const asked = askAdviser(task.id);
+      return asked === task || task.advice?.kind === 'asked' ? 'The adviser is already thinking about it.' : `Asked. The answer appears beside task ${task.id} on the page.`;
+    },
+
+    learn: () => readTasks(),
 
     async ports() {
       const rows = await Promise.all(

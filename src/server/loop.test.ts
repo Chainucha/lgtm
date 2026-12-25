@@ -2,6 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { NOTHING_KNOWN } from '../core/brief.ts';
 import { alertOf } from '../core/alert.ts';
 import type { CheckResult, Evidence, ShowsResult } from '../core/proof.ts';
 import type { Task } from '../core/task.ts';
@@ -30,7 +31,7 @@ let from: (terminal: string, ...args: string[]) => Promise<string>;
 
 function connect() {
   store = openStore(join(home, 'lgtm.db'), { limits, secretsOf: () => [] });
-  const driver = createDriver({ store, host: orca.host, limits, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1' });
+  const driver = createDriver({ store, host: orca.host, limits, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', knownFor: () => NOTHING_KNOWN });
   // One round launches an agent and the next one gives it the work.
   round = async () => {
     await driver.round();
@@ -40,6 +41,7 @@ function connect() {
     home, store, limits, stopWork: driver.stop, versionOf: async () => version, removeCopy: async () => removeCopy(),
     findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const }, isNew: false }),
     choosePlace: async () => place,
+    knownFor: () => NOTHING_KNOWN, askAdviser: (id) => store.record(id, { kind: 'advice-asked' }), readTasks: () => '',
   });
   from = (terminal, ...args) => command({ args, cwd: 'C:/shop', terminal });
   lgtm = (...args) => from('main-1', ...args);

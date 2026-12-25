@@ -8,6 +8,7 @@ import { NotAllowed, type Part, stepOf, type Task } from '../core/task.ts';
 import { TERMINAL_CLOSED } from '../host/host.ts';
 import { portIsFree } from '../folders/place.ts';
 import { join } from 'node:path';
+import { type AdviceView, viewAdvice } from './adviser.ts';
 import { findBefore, type Seen } from './before.ts';
 import { type Picture, readPictures, sameFiles } from './pictures.ts';
 import type { Project } from '../store/files.ts';
@@ -62,6 +63,7 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   folder: string;
   /** What the worker says about the work. It is never proof. */
   summary: { who: string; why: string; proof: string[] } | null;
+  advice: AdviceView | null;
   history: HistoryRow[];
 };
 
@@ -106,7 +108,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     const step = stepOf(task);
     switch (state.kind) {
       case 'needs-you':
-        return `Stopped at ${step.name}. ${state.why}`;
+        return `Stopped at ${step.name}. ${state.why}${task.advice?.kind === 'given' ? '. The adviser answered' : ''}`;
       case 'your-turn':
         return 'Ready for you to check';
       case 'running':
@@ -230,6 +232,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         site,
         folder: task.place.folder,
         summary: said ? { who: work!.who === 'main' ? 'Your terminal' : work!.who, why: said.why, proof: said.proof } : null,
+        advice: viewAdvice(task),
         history,
       };
     },

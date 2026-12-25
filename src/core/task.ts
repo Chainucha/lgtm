@@ -9,6 +9,20 @@ export type Decision = { id: string; text: string };
 /** Where an agent runs, in the words of the host. The core only keeps it. */
 export type AgentRef = { terminal: string; pane: string };
 
+/** You don't wait longer than this for advice. A later answer still shows, marked as late. */
+export const ADVICE_LATE_MS = 2 * 60_000;
+/** The adviser is asked by itself only after this many failed tries of the work. */
+export const FAILS_BEFORE_ADVICE = 2;
+
+/** One piece of work for the adviser, as far as it got. */
+export type Errand = { at: number; given: boolean; agent?: AgentRef; waiting?: boolean };
+
+/** Advice helps you choose. It never moves a task. */
+export type Advice =
+  | ({ kind: 'asked'; ask: number } & Errand)
+  | { kind: 'given'; text: string; late: boolean }
+  | { kind: 'none'; why: string };
+
 export type TaskState =
   | { kind: 'ready' }
   /** `given` is false until the work has reached whoever does the step. `waiting` means the agent needs a person. */
@@ -48,6 +62,9 @@ export type Task = {
   question?: string;
   /** The tasks that must be ready before this one starts its next step. */
   after: number[];
+  /** Belongs to the stop the task is at, so it goes away when the task moves on. */
+  advice?: Advice;
+  asks?: number;
 };
 
 export type NewTask = Pick<Task, 'project' | 'title' | 'decisions' | 'parts' | 'loop' | 'terminal' | 'place' | 'team'>;
@@ -62,7 +79,8 @@ export type TaskEvent =
   | { kind: 'launched'; run: number; agent: AgentRef; version?: string }
   | { kind: 'given'; run: number }
   | ({ kind: 'passed'; run: number } & Outcome)
-  | ({ kind: 'failed'; run: number } & Outcome)
+  /** `outside` means a program around the work failed, such as a closed terminal. Nobody judged the work itself. */
+  | ({ kind: 'failed'; run: number; outside?: true } & Outcome)
   | { kind: 'limit-hit'; run: number; until: number }
   | { kind: 'parts-set'; parts: Part[] }
   | { kind: 'shows-set'; shows: Shows[] }
@@ -73,6 +91,10 @@ export type TaskEvent =
   | { kind: 'approved'; parts: string[]; unproven?: string[] }
   | { kind: 'changes-requested'; why: string; to?: string }
   | { kind: 'retried'; why: string }
+  | { kind: 'advice-asked' }
+  | { kind: 'advice-moved'; ask: number; errand: Errand }
+  | { kind: 'advised'; ask: number; text: string }
+  | { kind: 'no-advice'; ask: number; why: string }
   | { kind: 'abandoned'; why: string };
 
 export class NotAllowed extends Error {}
@@ -113,25 +135,32 @@ export function createTask(id: number, input: NewTask, at: number): Task {
   return withParts(task, input.parts, at);
 }
 
+const withoutAdvice = ({ advice: _, ...task }: Task): Task => task;
+
+function askAdviser(task: Task, at: number): Task {
+  const ask = (task.asks ?? 0) + 1;
+  return { ...task, asks: ask, advice: { kind: 'asked', ask, at, given: false } };
+}
+
 function enter(task: Task, id: string): Task {
   const yours = stepOf(task, id).who === YOU;
-  return { ...task, step: id, state: yours ? { kind: 'your-turn', approved: [] } : { kind: 'ready' } };
+  return { ...withoutAdvice(task), step: id, state: yours ? { kind: 'your-turn', approved: [] } : { kind: 'ready' } };
 }
 
 function finishStep(task: Task): Task {
   const steps = task.loop.steps;
   const next = steps[steps.findIndex((step) => step.id === task.step) + 1];
   const { [task.step]: _, ...fails } = task.fails;
-  return next ? enter({ ...task, fails }, next.id) : { ...task, fails, state: { kind: 'done' } };
+  return next ? enter({ ...task, fails }, next.id) : { ...withoutAdvice(task), fails, state: { kind: 'done' } };
 }
 
-function failStep(task: Task, why: string): Task {
+function failStep(task: Task, why: string, outside: boolean, at: number): Task {
   const step = stepOf(task);
   const count = (task.fails[step.id] ?? 0) + 1;
   const failed = { ...task, fails: { ...task.fails, [step.id]: count } };
-  return count >= step.tries
-    ? { ...failed, state: { kind: 'needs-you', why } }
-    : enter(failed, step.if_fails ?? step.id);
+  if (count < step.tries) return enter(failed, step.if_fails ?? step.id);
+  const stopped: Task = { ...failed, state: { kind: 'needs-you', why } };
+  return task.loop.adviser && !outside && count >= FAILS_BEFORE_ADVICE ? askAdviser(stopped, at) : stopped;
 }
 
 function approve(task: Task, already: string[], ids: string[]): Task {
@@ -178,7 +207,7 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       if (event.run > task.runs) return refuse();
       if (state.kind !== 'running' || state.run !== event.run) return task;
       if (event.kind === 'passed') return finishStep(task);
-      if (event.kind === 'failed') return failStep(task, event.why);
+      if (event.kind === 'failed') return failStep(task, event.why, !!event.outside, at);
       return { ...task, state: { kind: 'paused', until: event.until } };
     case 'parts-set':
       if (!isOpen(task) || state.kind === 'your-turn') return refuse();
@@ -220,12 +249,28 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       return state.kind === 'needs-you'
         ? enter({ ...task, fails: {} }, stepOf(task).if_fails ?? task.step)
         : refuse();
+    case 'advice-asked':
+      if (state.kind !== 'needs-you' && state.kind !== 'your-turn') return refuse();
+      return task.advice?.kind === 'asked' ? task : askAdviser(task, at);
+    case 'advice-moved':
+    case 'advised':
+    case 'no-advice': {
+      const { advice } = task;
+      if (advice?.kind !== 'asked' || advice.ask !== event.ask) return task;
+      if (event.kind === 'advice-moved') return { ...task, advice: { ...event.errand, kind: 'asked', ask: advice.ask } };
+      if (event.kind === 'no-advice') return { ...task, advice: { kind: 'none', why: event.why } };
+      return { ...task, advice: { kind: 'given', text: event.text, late: at - advice.at > ADVICE_LATE_MS } };
+    }
     case 'abandoned':
-      return isOpen(task) ? { ...task, state: { kind: 'abandoned', why: event.why } } : refuse();
+      return isOpen(task) ? { ...withoutAdvice(task), state: { kind: 'abandoned', why: event.why } } : refuse();
   }
 }
 
 export type HistoryLine = { step: string; what: string; went: 'well' | 'badly' | null; why: string; proof: string[] };
+
+export const NEW_TRY = 'You asked for another try';
+/** Your own words need no other proof. */
+export const saidByYou = ({ what }: Pick<HistoryLine, 'what'>) => what.startsWith('You ');
 
 export function describe(before: Task, event: TaskEvent, after: Task): HistoryLine | null {
   const step = stepOf(before);
@@ -236,6 +281,7 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'launched':
     case 'given':
     case 'shows-set':
+    case 'advice-moved':
       return null;
     case 'place-ready':
       return line('The copy of the folder is ready');
@@ -268,8 +314,14 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'changes-requested':
       return line(`You asked for changes, back to ${stepOf(after).name}`, 'badly', event.why);
     case 'retried':
-      return line(`You asked for another try, back to ${stepOf(after).name}`, null, event.why);
+      return line(`${NEW_TRY}, back to ${stepOf(after).name}`, null, event.why);
     case 'abandoned':
       return line('You abandoned the task', null, event.why);
+    case 'advice-asked':
+      return line('You asked the adviser');
+    case 'advised':
+      return line('The adviser answered', null, event.text);
+    case 'no-advice':
+      return line('No advice', null, event.why);
   }
 }

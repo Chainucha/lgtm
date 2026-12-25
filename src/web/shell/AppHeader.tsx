@@ -1,13 +1,14 @@
-import { LayoutGrid, List, type LucideIcon, Users, Waypoints } from 'lucide-react';
+import { GraduationCap, LayoutGrid, List, type LucideIcon, Users, Waypoints } from 'lucide-react';
 import type { Alert } from '../../core/alert.ts';
 import { Count } from './Count.tsx';
 
-export type Page = 'board' | 'list' | 'graph' | 'teams' | 'task';
+export type Page = 'board' | 'list' | 'graph' | 'teams' | 'lessons' | 'task';
 const PAGES: { page: Page; name: string; to: string; Icon: LucideIcon }[] = [
   { page: 'board', name: 'Board', to: '#/', Icon: LayoutGrid },
   { page: 'list', name: 'List', to: '#/list', Icon: List },
   { page: 'graph', name: 'Graph', to: '#/graph', Icon: Waypoints },
   { page: 'teams', name: 'Teams', to: '#/teams', Icon: Users },
+  { page: 'lessons', name: 'Lessons', to: '#/lessons', Icon: GraduationCap },
 ];
 
 export function AppHeader({ page, needs, alert }: { page: Page; needs: number; alert: Alert }) {

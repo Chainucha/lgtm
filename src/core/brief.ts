@@ -1,12 +1,24 @@
 import { branchOf } from './place.ts';
 import { isCheckedNext, MAIN, YOU } from './loop.ts';
-import { type HistoryLine, stepOf, type Task } from './task.ts';
+import { lessonText, type Lesson } from './lesson.ts';
+import { type HistoryLine, NEW_TRY, stepOf, type Task } from './task.ts';
 
 const LAST_LINES = 12;
 const LONGEST_WHY = 300;
 const LONGEST_HANDOVER = 20_000;
 
-const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}… (cut)` : text);
+/** What earlier work says about this task. lgtm looks it up itself, so it costs no agent. */
+export type Known = { lessons: Lesson[]; pages: { file: string; about: string }[] };
+export const NOTHING_KNOWN: Known = { lessons: [], pages: [] };
+
+export function knownText({ lessons, pages }: Known): string {
+  return [
+    lessons.length ? `\nLessons from earlier tasks:\n${lessons.map((lesson) => `- ${lessonText(lesson)}`).join('\n')}\n` : '',
+    pages.length ? `\nPages in the user's wiki that may matter. Open one only when it bears on this step:\n${pages.map(({ file, about }) => `- ${file}: ${about}`).join('\n')}\n` : '',
+  ].join('');
+}
+
+export const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}… (cut)` : text);
 const list = (items: string[]) => (items.length ? items.map((item) => `- ${item}`).join('\n') : '- none');
 
 export function historyText(history: HistoryLine[], most = LAST_LINES): string {
@@ -30,6 +42,8 @@ function handedOver(task: Task, history: HistoryLine[]): string {
   const yours = task.loop.steps.find((step) => step.who === YOU)?.id;
   const request = history.findLast((line) => line.step === yours && line.went !== null);
   if (request?.went === 'badly') sections.push(`The user asked for changes:\n${request.why}`);
+  const again = history.findLast((line) => line.went !== null || line.what.startsWith(NEW_TRY));
+  if (again?.what.startsWith(NEW_TRY) && again.why) sections.push(`The user said about this new try:\n${again.why}`);
   const latest = history.findLast((line) => line.went !== null);
   if (latest?.went === 'badly' && latest !== request) sections.push(`Sent back because: ${[latest.what, latest.why, ...latest.proof].join('\n')}`);
   return sections.map((section) => `\n${cut(section, Math.floor(LONGEST_HANDOVER / sections.length))}\n`).join('');
@@ -72,7 +86,7 @@ ${planning}${isCheckedNext(task.loop, task.step) ? `\nThen one line for each dec
 }
 
 /** Everything the worker of the running step needs to know. */
-export function brief(task: Task, history: HistoryLine[]): string {
+export function brief(task: Task, history: HistoryLine[], known = NOTHING_KNOWN): string {
   const step = stepOf(task);
   if (task.state.kind !== 'running') throw new Error(`Task ${task.id} has no running step`);
   return `lgtm task ${task.id}: ${task.title}
@@ -87,6 +101,6 @@ ${list(parts(task))}
 
 What happened so far:
 ${historyText(history)}
-${handedOver(task, history)}
+${handedOver(task, history)}${knownText(known)}
 ${step.who === MAIN ? forMain(task, task.state.run) : forAgent(task)}`;
 }

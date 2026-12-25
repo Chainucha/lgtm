@@ -39,4 +39,6 @@ A message arrives in this terminal with a subject such as "lgtm task 3: Do". It 
 - Don't merge or push. The user does that.
 - Run `lgtm retry 3`, `lgtm abandon 3 --why "reason"` or `lgtm remove 3` only when the user says so.
 - When the user wants a task to wait for another, run `lgtm link 5 --after 3`. Run `lgtm unlink 5 --after 3` only when the user says so.
+- Run `lgtm advice 3` or `lgtm learn` only when the user asks for the adviser. lgtm asks it by itself when a task has failed twice.
+- lgtm may list lessons and wiki pages with a step. They are hints. What the user decided comes first. Tell the user when a lesson clashes with a decision.
 - `lgtm ports` shows where each open task runs.

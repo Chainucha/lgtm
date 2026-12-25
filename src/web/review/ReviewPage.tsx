@@ -4,6 +4,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs.t
 import { type Review, type TaskLine, useKept, useReview } from '../api.ts';
 import { ShowTaskTerminal } from '../ShowTerminal.tsx';
 import { ALERT_TEXT, splitDecision } from '../words.ts';
+import { Advice } from './Advice.tsx';
 import { draftsOf } from './Comments.tsx';
 import { Decide } from './Decide.tsx';
 import { More } from './More.tsx';
@@ -99,6 +100,7 @@ export function ReviewPage({ id, changedAt, next }: { id: number; changedAt: num
       <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 p-4 sm:p-6">
         {problem && <p role="alert" className="text-red">{problem}</p>}
         <Head review={review} />
+        <Advice review={review} reload={load} />
         {review.decisions.length === 0
           ? <p className="text-soft">No decisions were written down for this task. Look at the code below.</p>
           : calm && review.run === null

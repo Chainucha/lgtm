@@ -1,5 +1,5 @@
 import { readResult } from '../core/answer.ts';
-import { brief } from '../core/brief.ts';
+import { brief, type Known } from '../core/brief.ts';
 import { isCheckedNext, LGTM, MAIN, YOU } from '../core/loop.ts';
 import { type Evidence, readShows, whatFailed } from '../core/proof.ts';
 import { type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
@@ -16,6 +16,7 @@ type Options = {
   check: (task: Task, run: number, signal: AbortSignal) => Promise<Evidence>;
   versionOf: (folder: string) => Promise<string>;
   commitOf: (folder: string) => Promise<string>;
+  knownFor: (task: Task) => Known;
   /** For the cheap model in tests. */
   model?: string;
 };
@@ -36,7 +37,7 @@ const checkLines = ({ checks, shows }: Evidence) => [
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Moves every open task on by one step at a time. It keeps nothing itself, so a new server continues from the store. */
-export function createDriver({ store, host, limits, makePlace, check, versionOf, commitOf, model }: Options) {
+export function createDriver({ store, host, limits, makePlace, check, versionOf, commitOf, knownFor, model }: Options) {
   const busy = new Set<number>();
   const reminded = new Set<string>();
   const checking = new Map<number, AbortController>();
@@ -72,7 +73,7 @@ export function createDriver({ store, host, limits, makePlace, check, versionOf,
       const why = failed ?? (evidence.checks.length ? 'All checks passed' : 'The project file lists no checks');
       store.record(id, { kind: failed ? 'failed' : 'passed', run, why, proof: checkLines(evidence) });
     } catch (error) {
-      if (!stopper.signal.aborted) store.record(id, { kind: 'failed', run, why: message(error), proof: [] });
+      if (!stopper.signal.aborted) store.record(id, { kind: 'failed', outside: true, run, why: message(error), proof: [] });
     } finally {
       checking.delete(id);
     }
@@ -101,7 +102,7 @@ export function createDriver({ store, host, limits, makePlace, check, versionOf,
       await host.stopAgent(agent).catch(() => {});
       throw new Error(`${stepOf(task).who} did not start within a minute`);
     }
-    await host.giveWork(agent, brief(task, store.history(task.id)));
+    await host.giveWork(agent, brief(task, store.history(task.id), knownFor(task)));
     store.record(task.id, { kind: 'given', run });
     store.heard(task.id);
   }
@@ -138,7 +139,7 @@ export function createDriver({ store, host, limits, makePlace, check, versionOf,
   async function follow(task: Task, run: number, agent: Agent): Promise<void> {
     const state = await host.look(agent);
     if (state === 'gone') {
-      store.record(task.id, { kind: 'failed', run, why: `${stepOf(task).who} stopped before it was finished`, proof: [] });
+      store.record(task.id, { kind: 'failed', outside: true, run, why: `${stepOf(task).who} stopped before it was finished`, proof: [] });
       await host.stopAgent(agent).catch(() => {});
       return;
     }
@@ -178,7 +179,7 @@ export function createDriver({ store, host, limits, makePlace, check, versionOf,
       else if (state.agent) await giveToAgent(task, state.run, state.agent, state.heardAt ?? 0);
       else await launch(task, state.run);
     } catch (error) {
-      store.record(task.id, { kind: 'failed', run: state.run, why: message(error), proof: [] });
+      store.record(task.id, { kind: 'failed', outside: true, run: state.run, why: message(error), proof: [] });
     }
   }
 

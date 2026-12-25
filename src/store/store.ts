@@ -6,6 +6,7 @@ import {
 } from '../core/task.ts';
 import type { Evidence } from '../core/proof.ts';
 import { BOARD_SCHEMA, createBoardStore } from './board.ts';
+import { createLessonStore, LESSON_SCHEMA } from './lessons.ts';
 import { blankOut } from './secrets.ts';
 
 const SCHEMA = [
@@ -44,6 +45,7 @@ const SCHEMA = [
    ) STRICT;
    CREATE INDEX comments_by_task ON comments (task_id, id);`,
   BOARD_SCHEMA,
+  LESSON_SCHEMA,
 ];
 
 // An open task, or one that an open task comes after.
@@ -77,7 +79,10 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
     case 'decided':
       return { ...event, text: clean(event.text) };
     case 'place-failed':
+    case 'no-advice':
       return { ...event, why: clean(event.why) };
+    case 'advised':
+      return { ...event, text: clean(event.text) };
     case 'place-ready':
     case 'started':
     case 'launched':
@@ -86,6 +91,8 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
     case 'approved':
     case 'linked':
     case 'unlinked':
+    case 'advice-asked':
+    case 'advice-moved':
       return event;
   }
 }
@@ -188,6 +195,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
 
   return {
     board: createBoardStore(db),
+    lessons: createLessonStore(db, { inOneGo, parse, clean: (project, text) => blankOut(text, secretsOf(project)) }),
     task,
     openTasks,
     /** Open tasks, and the ended ones that an open task comes after. */

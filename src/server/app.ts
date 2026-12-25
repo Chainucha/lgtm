@@ -8,6 +8,7 @@ import { HostError } from '../host/host.ts';
 import { FileMistake } from '../store/files.ts';
 import { BrokenTeam, FileChanged } from '../store/teams.ts';
 import { onlyFromPage, requireToken } from './access.ts';
+import type { Adviser } from './adviser.ts';
 import type { Call } from './commands.ts';
 import type { Reviews } from './review.ts';
 import type { Sessions } from './sessions.ts';
@@ -23,9 +24,10 @@ const spot = z.number().min(-1e6).max(1e6).nullable();
 const placesBody = z.object({ view: z.enum(BOARD_VIEWS), moved: z.array(z.object({ card: z.string().min(1).max(200), x: spot, y: spot })).max(500) });
 const versionBody = z.object({ version: z.string().nullable() });
 const teamBody = versionBody.extend({ team: z.unknown() });
+const lessonBody = z.object({ state: z.enum(['in use', 'rejected']) });
 const retryBody = z.object({ why: z.string().trim().max(10_000) });
 
-export type Service = { command: (call: Call) => Promise<string>; reviews: Reviews; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore>; teams: Teams };
+export type Service = { command: (call: Call) => Promise<string>; reviews: Reviews; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore>; teams: Teams; adviser: Adviser };
 type Options = { token: string; port: number; webDir: string; proofDir: string; service: () => Service };
 
 const idOf = (c: Context) => Number(c.req.param('id'));
@@ -98,7 +100,19 @@ export function createApp({ token, port, webDir, proofDir, service }: Options) {
     return c.body(null, 204);
   });
 
+  app.use('/api/lessons/*', onlyFromPage({ port }));
+  app.get('/api/lessons', (c) => c.json(service().adviser.lessons()));
+  app.post('/api/lessons/read', (c) => c.text(service().adviser.readTasks()));
+  app.put('/api/lessons/:id{[0-9]+}', async (c) => {
+    service().adviser.choose(idOf(c), (await readBody(c, lessonBody)).state);
+    return c.body(null, 204);
+  });
+
   app.use('/api/tasks/:id/*', onlyFromPage({ port }));
+  app.post('/api/tasks/:id{[0-9]+}/advice', (c) => {
+    service().adviser.ask(idOf(c));
+    return c.body(null, 204);
+  });
   app.post('/api/tasks/:id{[0-9]+}/show', async (c) => {
     await service().sessions.showTask(service().task(idOf(c)));
     return c.body(null, 204);

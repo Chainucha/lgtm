@@ -44,23 +44,25 @@ export const useOffline = () => useContext(OfflineContext);
 export type Loaded<T> = { value: T | null; problem: Error | null; at: number };
 
 /** Loads something again and again. The same answer keeps the same object. */
-function useRepeated<T>(path: string, everyMs: number): Loaded<T> {
+export function useRepeated<T>(path: string, everyMs: number): Loaded<T> & { load: () => Promise<void> } {
   const [loaded, setLoaded] = useState<Loaded<T>>({ value: null, problem: null, at: 0 });
+  const now = useRef(async () => {});
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     let gone = false;
-    const look = async () => {
+    const look = now.current = async () => {
+      clearTimeout(timer);
       try {
         const value = (await (await ask(path)).json()) as T;
         if (!gone) setLoaded((last) => (!last.problem && JSON.stringify(last.value) === JSON.stringify(value) ? { ...last, at: Date.now() } : { value, problem: null, at: Date.now() }));
       } catch (error) {
         if (!gone) setLoaded((last) => (last.problem ? last : { ...last, problem: error as Error }));
       }
+      clearTimeout(timer);
       if (!gone) timer = setTimeout(look, document.visibilityState === 'visible' ? everyMs : HIDDEN_EVERY_MS);
     };
     const back = () => {
       if (document.visibilityState !== 'visible') return;
-      clearTimeout(timer);
       void look();
     };
     void look();
@@ -71,7 +73,7 @@ function useRepeated<T>(path: string, everyMs: number): Loaded<T> {
       document.removeEventListener('visibilitychange', back);
     };
   }, [path, everyMs]);
-  return loaded;
+  return { ...loaded, load: useCallback(() => now.current(), []) };
 }
 
 export const useTasks = () => useRepeated<TaskLine[]>('/api/tasks', TASKS_EVERY_MS);

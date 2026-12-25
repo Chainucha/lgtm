@@ -184,7 +184,7 @@ The field is a button with the icon, the name, one line of description and `Chev
 - Two teams with one name: `Another team has this name. The board shows them as one.` in `text-amber`, saving is allowed.
 - **Delete.** A ready-made team has no such item, because lgtm writes it again at the next start. A used team shows the item with `aria-disabled` and a second line `Used by gamerank`. Otherwise a small native `<dialog>`: `Delete Docs?` / `No project uses it. The file and your notes in it are gone.` with `Cancel` (focus starts here) and `Delete team`. Then the list, with the toast `Docs is deleted.`, without `Undo`. This and the broken-file reset (§7) are the only questions on the page, because only they can't be undone.
 
-**The adviser switch waits.** The mock-up has "Ask adviser before starting, when stuck and before done". Today no code reads `adviser`, so the switch would promise something that doesn't happen. Keep the value when saving. Add the switch to the team head once lgtm acts on it, with the words of the mock-up.
+**The adviser switch is in the team head since lgtm acts on it (2026-12-25): "Ask the adviser after two failed tries".** Before that: The mock-up has "Ask adviser before starting, when stuck and before done". Today no code reads `adviser`, so the switch would promise something that doesn't happen. Keep the value when saving. Add the switch to the team head once lgtm acts on it, with the words of the mock-up.
 
 ## 6. Problems, at the step where they are
 Run `loopProblems()` from `src/core/loop.ts` on every change, in the browser. Its messages speak about the file, so `teams/problems.ts` turns path and step into these words. Answers of `PUT` go through the same function. An unknown one shows its own message.

@@ -38,6 +38,10 @@ const settingsFile = z.strictObject({
   agents_at_once: z.int().min(1).default(2),
   open_tasks_per_project: z.int().min(1).default(3),
   silent_minutes: z.number().positive().default(10),
+  /** The folder with the wiki's index.md. lgtm only reads it. */
+  wiki: text.optional(),
+  /** The adviser reads ended tasks by itself once this many wait. Without it, only when you ask. */
+  lessons_after: z.int().min(1).optional(),
 });
 
 export type Check = z.infer<typeof checkFile>;

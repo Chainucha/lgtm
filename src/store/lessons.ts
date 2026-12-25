@@ -1,0 +1,90 @@
+import type { DatabaseSync } from 'node:sqlite';
+import type { EndedTask, Learned, Lesson, LessonState, Line } from '../core/lesson.ts';
+import { type Errand, NotAllowed, type Task } from '../core/task.ts';
+
+/** One reading of ended tasks, as far as it got. A server that starts again goes on from here. */
+export type Learning =
+  | ({ kind: 'running'; stage: 'lessons' | 'lessons again'; tasks: number[] } & Errand)
+  /** `telling` holds what the wiki is being told, because you can reject a lesson meanwhile. */
+  | ({ kind: 'running'; stage: 'wiki'; tasks: number[]; telling: { lesson: number; state: LessonState }[] } & Errand)
+  | { kind: 'failed'; at: number; why: string; notBefore: number };
+
+/** `told` is the state the wiki was last told about. The wiki is behind while it differs from `state`. */
+export const LESSON_SCHEMA = `CREATE TABLE lessons (
+     id INTEGER PRIMARY KEY,
+     project TEXT NOT NULL,
+     kind TEXT NOT NULL CHECK (kind IN ('keep', 'avoid')),
+     text TEXT NOT NULL,
+     cause TEXT,
+     task_id INTEGER NOT NULL REFERENCES tasks (id),
+     line_id INTEGER REFERENCES history (id),
+     at INTEGER NOT NULL,
+     state TEXT NOT NULL DEFAULT 'in use' CHECK (state IN ('in use', 'out of date', 'rejected')),
+     told TEXT
+   ) STRICT;
+   CREATE TABLE tasks_read (task_id INTEGER PRIMARY KEY REFERENCES tasks (id), at INTEGER NOT NULL) STRICT;
+   CREATE TABLE learning (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT NOT NULL) STRICT;`;
+
+type Options = {
+  inOneGo: <T>(work: () => T) => T;
+  parse: (row: Record<string, unknown>) => Task;
+  clean: (project: string, text: string) => string;
+};
+
+export type LessonStore = ReturnType<typeof createLessonStore>;
+
+export function createLessonStore(db: DatabaseSync, { inOneGo, parse, clean }: Options) {
+  const COLUMNS = 'id, project, kind, text, cause, task_id AS task, line_id AS line, at, state';
+  const all = db.prepare(`SELECT ${COLUMNS} FROM lessons ORDER BY id DESC`);
+  // A task that passed the first time, with no change asked for, has nothing to teach.
+  const waiting = db.prepare(
+    `SELECT body FROM tasks t WHERE open = 0 AND NOT EXISTS (SELECT 1 FROM tasks_read r WHERE r.task_id = t.id)
+     AND (json_extract(body, '$.state.kind') = 'abandoned' OR EXISTS (SELECT 1 FROM history h WHERE h.task_id = t.id AND h.went = 'badly')) ORDER BY id`,
+  );
+  const lines = db.prepare('SELECT id, step, what, went, why, proof FROM history WHERE task_id = ? ORDER BY id');
+  const add = db.prepare('INSERT INTO lessons (project, kind, text, cause, task_id, line_id, at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  const correct = db.prepare("UPDATE lessons SET text = ?, cause = ?, task_id = ?, line_id = ?, at = ?, told = NULL WHERE id = ? AND state = 'in use'");
+  const retire = db.prepare("UPDATE lessons SET state = 'out of date' WHERE id = ? AND state = 'in use'");
+  const markRead = db.prepare('INSERT OR IGNORE INTO tasks_read (task_id, at) VALUES (?, ?)');
+  const setState = db.prepare('UPDATE lessons SET state = ? WHERE id = ?');
+  // A lesson the wiki never got doesn't have to be taken out again.
+  const untold = db.prepare(`SELECT ${COLUMNS} FROM lessons WHERE state IS NOT told AND (told IS NOT NULL OR state = 'in use') ORDER BY id`);
+  const setTold = db.prepare('UPDATE lessons SET told = ? WHERE id = ?');
+  const readLearning = db.prepare('SELECT body FROM learning WHERE id = 1');
+  const saveLearning = db.prepare('INSERT INTO learning (id, body) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET body = excluded.body');
+  const dropLearning = db.prepare('DELETE FROM learning');
+
+  return {
+    all: () => all.all() as Lesson[],
+    waiting: (): Task[] => waiting.all().map(parse),
+    withLines: (task: Task): EndedTask => ({ task, lines: lines.all(task.id).map((row) => ({ ...row, proof: JSON.parse(row.proof as string) }) as Line) }),
+
+    /** Saves what a reading brought and never reads those tasks again. */
+    learned(tasks: Task[], { lessons, changes }: Pick<Learned, 'lessons' | 'changes'>, at = Date.now()): void {
+      const projectOf = (id: number) => tasks.find((task) => task.id === id)!.project;
+      const cleaned = (id: number, text: string | null) => text && clean(projectOf(id), text);
+      inOneGo(() => {
+        for (const { kind, text, cause, task, line } of lessons) add.run(projectOf(task), kind, cleaned(task, text)!, cleaned(task, cause), task, line, at);
+        for (const { lesson, text, cause, task, line } of changes) {
+          if (text === null) retire.run(lesson);
+          else correct.run(cleaned(task, text)!, cleaned(task, cause), task, line, at, lesson);
+        }
+        for (const { id } of tasks) markRead.run(id, at);
+      });
+    },
+
+    /** You can reject a lesson, and take that back. */
+    choose(id: number, state: 'in use' | 'rejected'): void {
+      if (!setState.run(state, id).changes) throw new NotAllowed('That lesson does not exist');
+    },
+
+    untold: () => untold.all() as Lesson[],
+    told: (telling: { lesson: number; state: LessonState }[]) => inOneGo(() => telling.forEach(({ lesson, state }) => setTold.run(state, lesson))),
+
+    learning(): Learning | null {
+      const row = readLearning.get();
+      return row ? (JSON.parse(row.body as string) as Learning) : null;
+    },
+    setLearning: (learning: Learning | null) => void (learning ? saveLearning.run(JSON.stringify(learning)) : dropLearning.run()),
+  };
+}
