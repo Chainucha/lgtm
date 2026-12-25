@@ -38,8 +38,11 @@ function ShowNote({ said, problem }: { said: string; problem: string }) {
   );
 }
 
-export function ShowTaskTerminal({ task }: { task: number }) {
-  const { busy, show, note } = useShow(`/api/tasks/${task}/show`);
+export const ShowTaskTerminal = ({ task }: { task: number }) => <ShowButton path={`/api/tasks/${task}/show`} />;
+export const ShowSessionTerminal = ({ id }: { id: string }) => <ShowButton path="/api/sessions/show" body={{ id }} />;
+
+function ShowButton({ path, body }: { path: string; body?: unknown }) {
+  const { busy, show, note } = useShow(path, body);
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
       <ActButton variant="outline" size="sm" busy={busy} aria-busy={busy} onClick={show}>Show terminal</ActButton>

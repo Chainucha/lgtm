@@ -28,8 +28,8 @@ async function ask(path: string, options?: RequestInit): Promise<Response> {
   return answer;
 }
 
-export async function send(method: 'POST' | 'DELETE', path: string, body: unknown = {}): Promise<void> {
-  await ask(path, { method, headers: { 'content-type': 'application/json' }, ...(method === 'POST' && { body: JSON.stringify(body) }) });
+export async function send(method: 'POST' | 'PUT' | 'DELETE', path: string, body: unknown = {}): Promise<void> {
+  await ask(path, { method, headers: { 'content-type': 'application/json' }, ...(method !== 'DELETE' && { body: JSON.stringify(body) }) });
 }
 
 export const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));

@@ -53,6 +53,8 @@ test('no two cards and no two lanes overlap', () => {
     expect(hits).toEqual([]);
   }
   expect(cards.size).toBe(60);
+  const { right, bottom } = layOut(lanes);
+  expect(right / bottom).toBeGreaterThan(1);
 });
 
 test('cards keep their place while you point at the board', () => {

@@ -98,25 +98,36 @@ const GAP = 16;
 const PAD = 20;
 const HEAD = 60;
 const LANE_GAP = 40;
-const ROW_WIDTH = 1500;
+/** The board area of a normal screen is about this much wider than high. */
+const SHAPE = 1.5;
 
 type Spot = { x: number; y: number };
-export type Layout = { lanes: Map<string, Spot & { width: number; height: number }>; cards: Map<string, Spot>; right: number };
+export type Layout = { lanes: Map<string, Spot & { width: number; height: number }>; cards: Map<string, Spot>; right: number; bottom: number };
 
 const columnsFor = (cards: number) => (cards <= 1 ? 1 : cards <= 4 ? 2 : cards <= 9 ? 3 : 4);
 
-/** Lanes side by side, in rows about as wide as a screen. */
+/** Lanes side by side in rows, in the shape that fills a screen best, so cards are as big as they can be. */
 export function layOut(lanes: Lane[]): Layout {
-  const layout: Layout = { lanes: new Map(), cards: new Map(), right: 0 };
+  const widest = laneSize(4 * 4).width;
+  const tries = [1, 2, 3, 4].map((n) => inRows(lanes, n * (widest + LANE_GAP) - LANE_GAP));
+  const size = ({ right, bottom }: Layout) => Math.max(right, bottom * SHAPE);
+  return tries.reduce((best, one) => (size(one) < size(best) ? one : best));
+}
+
+function laneSize(cards: number) {
+  const columns = columnsFor(cards);
+  const rows = Math.ceil(cards / columns);
+  return { columns, width: PAD * 2 + columns * CARD.width + (columns - 1) * GAP, height: HEAD + rows * CARD.height + (rows - 1) * GAP + PAD };
+}
+
+function inRows(lanes: Lane[], rowWidth: number): Layout {
+  const layout: Layout = { lanes: new Map(), cards: new Map(), right: 0, bottom: 0 };
   let x = 0;
   let y = 0;
   let rowHeight = 0;
   for (const { key, cards } of lanes) {
-    const columns = columnsFor(cards.length);
-    const rows = Math.ceil(cards.length / columns);
-    const width = PAD * 2 + columns * CARD.width + (columns - 1) * GAP;
-    const height = HEAD + rows * CARD.height + (rows - 1) * GAP + PAD;
-    if (x > 0 && x + width > ROW_WIDTH) {
+    const { columns, width, height } = laneSize(cards.length);
+    if (x > 0 && x + width > rowWidth) {
       x = 0;
       y += rowHeight + LANE_GAP;
       rowHeight = 0;
@@ -127,7 +138,8 @@ export function layOut(lanes: Lane[]): Layout {
     });
     x += width + LANE_GAP;
     rowHeight = Math.max(rowHeight, height);
-    layout.right = Math.max(layout.right, x);
+    layout.right = Math.max(layout.right, x - LANE_GAP);
+    layout.bottom = Math.max(layout.bottom, y + height);
   }
   return layout;
 }
