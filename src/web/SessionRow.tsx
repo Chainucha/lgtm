@@ -19,8 +19,8 @@ export function Time({ at, now, className = 'text-soft' }: { at: number; now: nu
   return <time dateTime={date.toISOString()} title={date.toLocaleString('en-GB')} className={`shrink-0 text-[13px] leading-[18px] tabular-nums ${className}`}>{ago(at, now)}</time>;
 }
 
-/** Rare things in a row wait until you point at it, or until the keyboard gets there. They keep their place. */
-export const WAITS = 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100';
+/** Rare things in a row wait until you point at it, or until the keyboard gets there. They keep their place. On a narrow page they always show. */
+export const WAITS = 'opacity-0 max-sm:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100';
 /** Makes the title of a row a target as big as the row. */
 export const WHOLE_ROW = 'outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:outline-2 focus-visible:after:outline-ring';
 

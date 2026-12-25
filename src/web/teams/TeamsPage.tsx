@@ -1,9 +1,8 @@
 import { Ellipsis, Plus } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.tsx';
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.tsx';
 import { Input } from '@/components/ui/input.tsx';
-import { Switch } from '@/components/ui/switch.tsx';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select.tsx';
 import type { Team } from '../../core/loop.ts';
 import { READY_MADE } from '../../core/ready-made.ts';
@@ -25,7 +24,7 @@ const SAVED_FOR_MS = 6_000;
 const addressOf = (id: string) => `#/teams/${id}`;
 const inAddress = () => decodeURIComponent(/^#\/teams\/(.+)$/.exec(location.hash)?.[1] ?? '') || null;
 const andList = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? ''));
-const usedText = ({ usedBy }: { usedBy: string[] }) => (usedBy.length ? `Used by ${andList(usedBy)}` : 'Not used yet');
+const usedText = ({ usedBy }: { usedBy: string[] }) => (usedBy.length ? `Used by ${andList(usedBy)}` : '');
 
 type Row = { id: string; name: string; line: TeamLine | null };
 
@@ -59,6 +58,7 @@ export function TeamsPage() {
 
   return (
     <>
+      <h1 className="sr-only">Teams</h1>
       {!wide && (
         <HeaderTools>
           <label className="flex items-center gap-2 text-dim">Team
@@ -72,14 +72,13 @@ export function TeamsPage() {
       )}
       <div className="flex min-h-0 flex-1">
         {wide && (
-          <aside aria-label="Teams" className="w-64 shrink-0 overflow-y-auto border-r border-faint bg-panel p-4">
-            <h1 className="px-3 text-[20px] leading-[26px] font-bold">Teams</h1>
-            <ul className="mt-3 space-y-1">
+          <aside aria-label="Teams" className="w-64 shrink-0 overflow-y-auto bg-panel p-4">
+            <ul className="space-y-1">
               {rows.map(({ id, name, line }) => (
                 <li key={id}>
                   <a href={addressOf(id)} aria-current={id === row?.id ? 'page' : undefined} className="block rounded-lg px-3 py-2 hover:bg-raised focus-visible:outline-2 focus-visible:outline-ring aria-[current=page]:bg-lift">
                     <span className="block truncate font-medium">{name}</span>
-                    <span className={`block truncate text-[13px] ${line?.problem ? 'text-red' : drafts[id] ? 'text-amber' : 'text-soft'}`}>{line?.problem ? "Can't be read" : drafts[id] ? 'Not saved' : usedText(line!)}</span>
+                    <span className={`block truncate text-[13px] empty:hidden ${line?.problem ? 'text-red' : drafts[id] ? 'text-amber' : 'text-soft'}`}>{line?.problem ? "Can't be read" : drafts[id] ? 'Not saved' : usedText(line!)}</span>
                   </a>
                 </li>
               ))}
@@ -232,7 +231,7 @@ function Editor({ row: { id, line }, fresh, teams, taken, onGo, onCreate }: Edit
     <main className="flex min-w-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1">
         <section aria-label="Loop" className="flex min-w-0 flex-1 flex-col">
-          <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-faint px-4 py-3 sm:px-6">
+          <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 {renaming ? <NameField name={team.name} onDone={endName} /> : <h2 className="truncate text-[20px] leading-[26px] font-bold">{team.name}</h2>}
@@ -243,6 +242,7 @@ function Editor({ row: { id, line }, fresh, teams, taken, onGo, onCreate }: Edit
                     <DropdownMenuItem onSelect={() => setTimeout(() => rename(true))}>Rename</DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => onCreate(team, `${team.name} copy`)}>Make a copy</DropdownMenuItem>
                     {draft && <DropdownMenuItem onSelect={() => (teams.drop(id), isNew(id) && onGo(null))}>{isNew(id) ? 'Throw this team away' : 'Go back to the saved team'}</DropdownMenuItem>}
+                    <DropdownMenuCheckboxItem checked={team.adviser} onCheckedChange={(adviser) => edit({ ...team, adviser }, adviser ? 'The adviser is on.' : 'The adviser is off.')}>Ask the adviser after two failed tries</DropdownMenuCheckboxItem>
                     {readyMade && !sameTeam(team, readyMade) && <DropdownMenuItem onSelect={() => edit(readyMade, 'Reset to the ready-made team.')}>Reset to the ready-made team</DropdownMenuItem>}
                     {deletable && <DropdownMenuSeparator />}
                     {deletable && (
@@ -253,12 +253,8 @@ function Editor({ row: { id, line }, fresh, teams, taken, onGo, onCreate }: Edit
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
-              <p className="text-[13px] text-soft">{line ? usedText(line) : 'Not saved yet'}</p>
+              <p className="text-[13px] text-soft empty:hidden">{[line ? usedText(line) : 'Not saved yet', team.adviser && 'Asks the adviser after two failed tries'].filter(Boolean).join('. ')}</p>
               {doubled && <p className="text-[13px] text-amber">Another team has this name. The board shows them as one.</p>}
-              <label className="mt-2 flex w-fit cursor-pointer items-center gap-2 text-soft hover:text-text">
-                <Switch checked={team.adviser} onCheckedChange={(adviser) => edit({ ...team, adviser }, adviser ? 'The adviser is on.' : 'The adviser is off.')} />
-                Ask the adviser after two failed tries
-              </label>
               {line && !inUse && (
                 <details className="mt-1 text-[13px] text-soft">
                   <summary className="w-fit cursor-pointer rounded-sm hover:text-text focus-visible:outline-2 focus-visible:outline-ring">How to use it</summary>
@@ -272,7 +268,7 @@ function Editor({ row: { id, line }, fresh, teams, taken, onGo, onCreate }: Edit
             <LoopView team={team} problems={problems} chosen={chosen} onChoose={setPicked} onOpen={() => !roomy && setSheet(true)} onAdd={add} onMove={move} />
           </div>
         </section>
-        {roomy && <aside aria-label="Step" className="w-80 shrink-0 overflow-y-auto border-l border-faint bg-panel p-5 xl:w-88">{editor}</aside>}
+        {roomy && <aside aria-label="Step" className="w-80 shrink-0 overflow-y-auto bg-panel p-5 xl:w-88">{editor}</aside>}
         {!roomy && sheet && (
           <Sheet full label={`Step ${at + 1}`} onClose={() => setSheet(false)}>
             <div className="sticky top-0 z-10 flex h-14 items-center justify-between border-b border-faint bg-header px-4"><span className="truncate font-medium">{team.steps[at]?.name}</span><Button variant="outline" size="sm" onClick={() => setSheet(false)}>Done</Button></div>

@@ -11,11 +11,11 @@ import { HeaderTools } from '../shell/HeaderTools.tsx';
 import { useMedia } from '../shell/useMedia.ts';
 import { groupWork } from '../work.ts';
 import { ChosenTask } from './ChosenTask.tsx';
-import { type GraphLayout, layOutGraph, NODE, SINGLE } from './layout.ts';
+import { type GraphLayout, layOutGraph, NODE } from './layout.ts';
 import { firstUp, type Graph, graphOf, heldBy, type Kind, reach } from './links.ts';
 import { type LaneNode, LaneView, type LinesNode, LinesView, type TaskNode, TaskView } from './nodes.tsx';
+import { LinkCommand } from './LinkCommand.tsx';
 import { Overview } from './Overview.tsx';
-import { TaskTracks } from './TaskTracks.tsx';
 import { TextForm } from './TextForm.tsx';
 
 type GraphNode = TaskNode | LaneNode | LinesNode;
@@ -38,48 +38,53 @@ export function GraphPage({ tasks, sessions }: Props) {
 function Loaded({ tasks, sessions }: { tasks: TaskLine[]; sessions: SessionLine[] }) {
   const [form, setForm] = useKept<Form>('graph.form', 'drawing');
   const [chosen, setChosen] = useState(inAddress);
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const [found, setFound] = useState<{ id: number } | null>(null);
   const phone = useMedia('(max-width: 639px)');
   const heading = useRef<HTMLHeadingElement>(null);
   const canvas = useRef<Canvas>(null);
 
   const graph = useMemo(() => graphOf(tasks), [tasks]);
-  const all = useMemo(() => cardsOf(groupWork(tasks, sessions, Date.now())), [tasks, sessions]);
-  const cards = useMemo(() => new Map(all.flatMap((card) => (card.item.kind === 'task' ? [[card.item.task.id, card] as const] : []))), [all]);
-  const layout = useMemo(() => layOutGraph(graph, unfolded), [graph, unfolded]);
-  const toggle = useCallback((name: string) => setUnfolded((last) => (last.has(name) ? new Set([...last].filter((one) => one !== name)) : new Set([...last, name]))), []);
+  const cards = useMemo(() => new Map(cardsOf(groupWork(tasks, sessions, Date.now())).flatMap((card) => (card.item.kind === 'task' ? [[card.item.task.id, card] as const] : []))), [tasks, sessions]);
+  const layout = useMemo(() => layOutGraph(graph), [graph]);
 
   const choose = useCallback((id: number | null) => {
     setChosen(id);
     history.replaceState(null, '', id === null ? '#/graph' : `#/graph/${id}`);
   }, []);
   const task = chosen === null ? null : (graph.byId.get(chosen) ?? null);
-  const chats = all.filter(({ group, item }) => group === 'needsYou' && item.kind === 'session').length;
   const find = (id: number) => {
     choose(id);
     setFound({ id });
   };
+  const text = phone || form === 'text';
+  // The row you pressed may be gone now, so the keyboard goes on at the task itself.
+  useEffect(() => {
+    if (!found) return;
+    const row = text ? document.querySelector<HTMLElement>(`[data-task="${found.id}"]`) : heading.current;
+    row?.scrollIntoView({ block: 'nearest' });
+    row?.focus({ preventScroll: true });
+  }, [found]);
 
-  if (!graph.tasks.length) {
+  if (!graph.links.length) {
+    const [first, second] = tasks.filter(({ open }) => open).sort((a, b) => a.id - b.id);
     return (
-      <EmptyState title="No open tasks">
-        Type /lgtm in a Claude terminal to start one. Here you will see its steps, and which task waits for which.
-        {sessions.length > 0 && <> Your chats are on the <a href="#/" className="text-primary underline underline-offset-4">Board</a>.</>}
-      </EmptyState>
+      <main className="flex-1">
+        <h1 className="sr-only">Order</h1>
+        <EmptyState title="No task waits for another">
+          {first && second ? <>To let one wait, tell Claude in its terminal, or type:<LinkCommand first={first.id} second={second.id} /></> : 'One can wait for another once two tasks are open.'}
+        </EmptyState>
+      </main>
     );
   }
 
-  const linked = graph.links.length > 0;
-  const text = phone || form === 'text';
   const panel = (
-    <aside aria-label="Order of work" className="shrink-0 border-faint bg-panel p-4 max-sm:border-b sm:max-lg:order-last sm:max-lg:h-64 sm:max-lg:border-t sm:overflow-y-auto lg:w-80 lg:border-r">
+    <aside aria-label="Order of work" className="shrink-0 bg-panel p-4 sm:max-lg:order-last sm:max-lg:h-64 sm:overflow-y-auto lg:w-80">
       {task && !text
         ? <ChosenTask key={task.id} task={task} graph={graph} cards={cards} onChoose={choose} heading={heading} />
         : (
           <>
-            {chosen !== null && !task && <p role="status" className="mb-4 text-soft">Task {chosen} has ended, and nothing waits for it any more.</p>}
-            <Overview graph={graph} cards={cards} chats={chats} onFind={linked ? find : (id) => void (location.hash = `#/task/${id}`)} short={phone} />
+            {chosen !== null && !task && <p role="status" className="mb-4 text-soft">No task waits for <a href={`#/task/${chosen}`} className="text-primary underline underline-offset-4">task {chosen}</a>, and it waits for none.</p>}
+            <Overview graph={graph} cards={cards} onFind={find} short={phone} />
           </>
         )}
     </aside>
@@ -87,7 +92,7 @@ function Loaded({ tasks, sessions }: { tasks: TaskLine[]; sessions: SessionLine[
   return (
     <ReactFlowProvider>
       <h1 className="sr-only">Order</h1>
-      {linked && !phone && (
+      {!phone && (
         <HeaderTools>
           <ViewMenu>
             {!text && <SizeItems onLevel={(level) => canvas.current?.zoomTo(level)} onShowAll={() => canvas.current?.showAll()} />}
@@ -99,9 +104,8 @@ function Loaded({ tasks, sessions }: { tasks: TaskLine[]; sessions: SessionLine[
       <div className="flex min-h-0 flex-1 flex-col max-sm:overflow-y-auto lg:flex-row">
         {panel}
         <main className="relative min-h-0 min-w-0 flex-1 sm:overflow-y-auto">
-          {!linked && <TaskTracks graph={graph} cards={cards} />}
-          {linked && text && <TextForm graph={graph} layout={layout} cards={cards} chosen={chosen} onChoose={choose} />}
-          {linked && !text && <Drawing canvas={canvas} graph={graph} layout={layout} cards={cards} chosen={task?.id ?? null} found={found} onChoose={choose} toPanel={() => heading.current?.focus()} toggle={toggle} />}
+          {text && <TextForm graph={graph} layout={layout} cards={cards} chosen={chosen} onChoose={choose} />}
+          {!text && <Drawing canvas={canvas} graph={graph} layout={layout} cards={cards} chosen={task?.id ?? null} found={found} onChoose={choose} toPanel={() => heading.current?.focus()} />}
         </main>
       </div>
     </ReactFlowProvider>
@@ -111,7 +115,7 @@ function Loaded({ tasks, sessions }: { tasks: TaskLine[]; sessions: SessionLine[
 type DrawingProps = {
   canvas: Ref<Canvas>;
   graph: Graph; layout: GraphLayout; cards: Map<number, Card>; chosen: number | null; found: { id: number } | null;
-  onChoose: (id: number | null) => void; toPanel: () => void; toggle: (name: string) => void;
+  onChoose: (id: number | null) => void; toPanel: () => void;
 };
 
 function nameOf(graph: Graph, card: Card, id: number): string {
@@ -120,7 +124,7 @@ function nameOf(graph: Graph, card: Card, id: number): string {
   return [`${card.title}, task ${id}, ${card.status}.`, before.length ? `Waits for: ${before.join('. ')}.` : '', held ? `${held} ${held === 1 ? 'task waits' : 'tasks wait'} for this.` : ''].filter(Boolean).join(' ');
 }
 
-function Drawing({ canvas, graph, layout, cards, chosen, found, onChoose, toPanel, toggle }: DrawingProps) {
+function Drawing({ canvas, graph, layout, cards, chosen, found, onChoose, toPanel }: DrawingProps) {
   const { flow, box, room, goTo, reveal, focus, showAll } = useCanvas<GraphNode>();
   const [stop, setStop] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -134,17 +138,14 @@ function Drawing({ canvas, graph, layout, cards, chosen, found, onChoose, toPane
   const onPick = useCallback((id: number, byKey: boolean) => latest.current(id, byKey), []);
 
   const nodes = useMemo((): GraphNode[] => [
-    ...layout.lanes.map((lane): LaneNode => {
-      const needs = lane.tasks.filter(({ alert }) => alert !== 'grey');
-      return { id: `lane ${lane.name}`, type: 'lane', position: { x: lane.x, y: lane.y }, width: lane.width, height: lane.height, zIndex: 0, data: { lane, needs: needs.length, red: needs.some(({ alert }) => alert === 'red'), toggle } };
-    }),
+    ...layout.lanes.map((lane): LaneNode => ({ id: `lane ${lane.name}`, type: 'lane', position: { x: lane.x, y: lane.y }, width: lane.width, height: lane.height, zIndex: 0, data: { lane } })),
     { id: 'lines', type: 'lines', position: { x: 0, y: 0 }, width: layout.right, height: layout.bottom, zIndex: 1, data: { lines: layout.lines, chosen: chain } },
-    ...[...layout.cards].map(([id, { x, y, single }]): TaskNode => {
+    ...[...layout.cards].map(([id, { x, y }]): TaskNode => {
       const card = cards.get(id)!;
       const look = chosen === null ? 'normal' : id === chosen ? 'chosen' : chain.includes(id) ? 'linked' : card.alert === 'grey' ? 'faded' : 'normal';
-      return { id: keyOf(id), type: 'card', position: { x, y }, ...(single ? SINGLE : NODE), zIndex: 2, data: { task: graph.byId.get(id)!, card, single, name: nameOf(graph, card, id), look, stop: tabStop === keyOf(id), onPick } };
+      return { id: keyOf(id), type: 'card', position: { x, y }, ...NODE, zIndex: 2, data: { task: graph.byId.get(id)!, card, name: nameOf(graph, card, id), look, stop: tabStop === keyOf(id), onPick } };
     }),
-  ], [graph, layout, cards, chosen, chain, tabStop, onPick, toggle]);
+  ], [graph, layout, cards, chosen, chain, tabStop, onPick]);
 
   // When a task or a link comes or goes, all cards fly to their new place together.
   const places = JSON.stringify([...layout.cards]);
@@ -184,7 +185,7 @@ function Drawing({ canvas, graph, layout, cards, chosen, found, onChoose, toPane
     return next === undefined ? null : keyOf(next);
   };
   useImperativeHandle(canvas, () => ({ zoomTo, showAll }));
-  usePageKeys(boardKeys({ flow, needs: firstUp(graph).map(({ task }) => keyOf(task.id)).filter((id) => layout.cards.has(Number(id.slice(5)))), focus: (id) => (setStop(id), focus(id)), along, zoom: zoomTo, showAll }));
+  usePageKeys(boardKeys({ flow, needs: firstUp(graph).map(({ task }) => keyOf(task.id)), focus: (id) => (setStop(id), focus(id)), along, zoom: zoomTo, showAll }));
   const kinds = new Set(layout.lines.map(({ kind }) => kind));
 
   return (
@@ -216,7 +217,7 @@ function Drawing({ canvas, graph, layout, cards, chosen, found, onChoose, toPane
         disableKeyboardA11y
         proOptions={{ hideAttribution: true }}
       />
-      <Legend kinds={kinds} />
+      {kinds.size > 1 && <Legend kinds={kinds} />}
       <p role="status" className="sr-only">{chosen !== null && chain.length > 1 ? `${chain.length} tasks belong to this chain.` : ''}</p>
     </div>
   );
@@ -224,7 +225,7 @@ function Drawing({ canvas, graph, layout, cards, chosen, found, onChoose, toPane
 
 const LEGEND: { kind: Kind; text: string }[] = [{ kind: 'ready', text: 'Ready' }, { kind: 'open', text: 'Not ready yet' }, { kind: 'never', text: 'Abandoned' }];
 const Legend = ({ kinds }: { kinds: Set<Kind> }) => (
-  <ul className="pointer-events-none absolute bottom-4 left-4 flex gap-4 rounded-lg bg-header px-3 py-2 text-[13px] text-dim">
+  <ul className="pointer-events-none absolute bottom-4 left-4 flex gap-4 rounded-md bg-header px-3 py-1.5 text-[13px] text-dim">
     {LEGEND.filter(({ kind }) => kinds.has(kind)).map(({ kind, text }) => (
       <li key={kind} className="flex items-center gap-2">
         <svg aria-hidden width="32" height="12" fill="none" className="stroke-input" strokeWidth="2">
