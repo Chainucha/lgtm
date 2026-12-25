@@ -30,13 +30,20 @@ export type Advice =
   | { kind: 'given'; text: string; late: boolean }
   | { kind: 'none'; why: string };
 
+/**
+ * What lgtm saw of your terminal while a step is its turn. `chat` finds the chat again after its terminal closed.
+ * The time counts from `from`, or not at all while your answer is awaited. `remindedAt` is when lgtm noticed that it
+ * stopped and reminded it, if its terminal was still open. `stopped` says why the step needs you.
+ */
+export type Watch = { chat: AgentRef; from: number | null; remindedAt?: number; stopped?: string };
+
 export type TaskState =
   | { kind: 'ready' }
   /**
    * `given` is false until the work has reached whoever does the step. `waiting` means the agent needs a person.
-   * `again` means this is the second try after a program failed.
+   * `again` means this is the second try after a program failed. `watch` is only there while your terminal does the step.
    */
-  | { kind: 'running'; run: number; given: boolean; agent?: AgentRef; version?: string; heardAt?: number; waiting?: boolean; again?: true }
+  | { kind: 'running'; run: number; given: boolean; agent?: AgentRef; version?: string; heardAt?: number; waiting?: boolean; again?: true; watch?: Watch }
   /** With `why`, a program failed and the step gets a second try. Without it, the usage limit was reached. */
   | { kind: 'paused'; until: number; why?: string }
   /** `commit` is the one that the parts in `approved` were approved at. */
@@ -95,6 +102,7 @@ export type TaskEvent =
   | { kind: 'started' }
   | { kind: 'launched'; run: number; agent: AgentRef; version?: string }
   | { kind: 'given'; run: number }
+  | { kind: 'watched'; run: number; watch: Watch }
   | ({ kind: 'passed'; run: number; testedCommit?: string } & Outcome)
   | ({ kind: 'failed'; run: number } & Outcome)
   /** A program around the work failed, such as a closed terminal. Nobody judged the work itself. `stop` means that only you can solve it. */
@@ -117,6 +125,9 @@ export type TaskEvent =
   | { kind: 'abandoned'; why: string };
 
 export class NotAllowed extends Error {}
+
+/** Why your terminal no longer works on its step, or null when nothing looks wrong. */
+export const stoppedTerminal = ({ state }: Task): string | null => (state.kind === 'running' && state.watch?.stopped) || null;
 
 export const isOpen = (task: Task) => task.state.kind !== 'done' && task.state.kind !== 'abandoned';
 
@@ -257,6 +268,8 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
     case 'given':
       if (state.kind !== 'running' || state.run !== event.run) return task;
       return { ...task, state: { ...state, ...(event.kind === 'given' ? { given: true } : { agent: event.agent, ...(event.version && { version: event.version }) }) } };
+    case 'watched':
+      return state.kind === 'running' && state.run === event.run ? { ...task, state: { ...state, watch: event.watch } } : task;
     case 'passed':
     case 'failed':
     case 'broke':
@@ -340,6 +353,10 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'shows-set':
     case 'advice-moved':
       return null;
+    case 'watched': {
+      const stopped = stoppedTerminal(after);
+      return stopped && !stoppedTerminal(before) ? line(stopped) : null;
+    }
     case 'place-ready':
       return line('The copy of the folder is ready');
     case 'place-failed':

@@ -84,6 +84,10 @@ When task 3 is abandoned, task 5 never starts by itself. It moves to "Needs you"
 
 When a terminal closes, or Orca or Git fails, nobody has judged the work. So the task stays at its step, waits half a minute and tries that step once more. The page says what it waits for. The second time the task stops, and **Try again** repeats only that step. It never costs you a second yes.
 
+### When your terminal stops
+
+While a step is your terminal's turn, lgtm looks at its chat. When the chat does nothing for five minutes, lgtm reminds it once. When that doesn't help within five more minutes, or the terminal is closed, the card turns amber and says why. The step is still open, so `lgtm done` counts at any time. A chat that waits for you or for its helpers is left alone, and so is a task with an open question.
+
 ### Test together and merge
 
 Every task ends with two steps that lgtm does itself.

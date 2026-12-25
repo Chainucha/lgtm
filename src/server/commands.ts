@@ -5,7 +5,7 @@ import { isCheckedNext, isMergedByLgtm, MAIN, quick, withMerge } from '../core/l
 import { judge, readShows } from '../core/proof.ts';
 import { branchOf, type Place } from '../core/place.ts';
 import { isWaiting, type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
-import { apply, type Decision, isOpen, NotAllowed, parentProblem, type Part, type Risk, stepOf, type Task, type TaskEvent } from '../core/task.ts';
+import { apply, type Decision, isOpen, NotAllowed, parentProblem, type Part, type Risk, stepOf, stoppedTerminal, type Task, type TaskEvent } from '../core/task.ts';
 import { findEnvFiles } from '../folders/env-files.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type Project, readTeam } from '../store/files.ts';
@@ -103,7 +103,7 @@ export function createCommands({ home, store, limits, stopWork, versionOf, leftO
     const step = stepOf(task);
     switch (state.kind) {
       case 'running':
-        return `${step.name} is being done by ${step.who === MAIN ? 'the main terminal' : step.who}${state.waiting ? ', which waits for you in its terminal' : ''}`;
+        return stoppedTerminal(task) ?? `${step.name} is being done by ${step.who === MAIN ? 'the main terminal' : step.who}${state.waiting ? ', which waits for you in its terminal' : ''}`;
       case 'ready':
       case 'paused': {
         const wait = waitsFor(task, store.tasksInPlay(), limits, Date.now());

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { readResult } from '../core/answer.ts';
 import { brief, type Known } from '../core/brief.ts';
 import { isCheckedNext, LGTM, MAIN, YOU } from '../core/loop.ts';
@@ -6,7 +7,8 @@ import { isWaiting, type Limits, waitsFor, waitsForTasks } from '../core/schedul
 import { branchOf } from '../core/place.ts';
 import { isOpen, stepOf, type Task, type TaskEvent } from '../core/task.ts';
 import type { Merged, Together } from '../folders/merge.ts';
-import type { Agent, Answer, Host } from '../host/host.ts';
+import { type Look, watchNext } from '../core/watch.ts';
+import type { Agent, Answer, Host, Session } from '../host/host.ts';
 import { limitEnds } from '../host/usage-limit.ts';
 import type { Store } from '../store/store.ts';
 
@@ -32,6 +34,7 @@ type Options = {
 };
 
 const START_LIMIT_MS = 60_000;
+const WATCH_EVERY_MS = 30_000;
 
 const AGAIN = 'Send the whole result again. Start with "LGTM: passed - why" or "LGTM: failed - why", and stay under 7,000 characters.';
 
@@ -49,6 +52,13 @@ function resultOf(evidence: Evidence): { kind: 'passed' | 'failed'; why: string 
   return { kind: failed ? 'failed' : 'passed', why: failed ?? (evidence.checks.length ? 'All checks passed' : 'The project file lists no checks') };
 }
 
+function lookOf({ terminal, state, since, said, helperIds }: Session): Look {
+  if (!terminal) return { state: 'closed' };
+  // Orca lists a helper only while it works.
+  if (state === 'working' || state === 'waiting' || helperIds.length) return { state: 'busy' };
+  return { state: 'quiet', since, limit: limitEnds(said, Date.now()) !== null };
+}
+
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Moves every open task on by one step at a time. It keeps nothing itself, so a new server continues from the store. */
@@ -57,6 +67,7 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
   const reminded = new Set<string>();
   const checking = new Map<number, AbortController>();
   let lastChecks: Promise<unknown> = Promise.resolve();
+  let watchedAt = 0;
 
   /** One set of checks at a time, because two test runs together slow the PC down and disturb each other. */
   function takeTurn(work: () => Promise<void>): Promise<void> {
@@ -243,6 +254,34 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
     }
   }
 
+  /** Notices when your terminal stopped before its step was done. Orca answers once for all tasks. */
+  async function watchTerminals(): Promise<void> {
+    const isTheirTurn = (task: Task) => task.state.kind === 'running' && task.state.given && stepOf(task).who === MAIN;
+    if (Date.now() - watchedAt < WATCH_EVERY_MS || !store.openTasks().some(isTheirTurn)) return;
+    watchedAt = Date.now();
+    const sessions = await host.sessions().catch(() => null);
+    if (!sessions) return;
+    for (const { id } of store.openTasks()) {
+      // The step may have ended while Orca answered.
+      const task = store.task(id);
+      const { state, terminal } = task;
+      if (state.kind !== 'running' || !isTheirTurn(task)) continue;
+      const known = state.watch?.chat.terminal === terminal ? state.watch.chat : null;
+      // Orca doesn't name the terminal of a chat any more once it is closed.
+      const session = sessions.find((one) => one.terminal === terminal) ?? sessions.find((one) => one.id === known?.pane);
+      if (!session) continue;
+      const watch = watchNext(task, { terminal, pane: session.id }, lookOf(session), Date.now());
+      if (isDeepStrictEqual(watch, state.watch)) continue;
+      // Saved before it is sent, so there is never a second one.
+      store.record(id, { kind: 'watched', run: state.run, watch });
+      if (session.terminal && watch.remindedAt !== state.watch?.remindedAt) {
+        await host
+          .wake(session.terminal, `lgtm task ${id}: ${stepOf(task).name} is not finished`, `Go on with it, and end it with the lgtm done line. Run: lgtm history ${id}`)
+          .catch((error) => console.error(`Task ${id}: ${message(error)}`));
+      }
+    }
+  }
+
   return {
     /** Ends the work on a step that no longer counts. Without this an agent or a test run would go on unseen. */
     async stop({ id, state }: Task): Promise<void> {
@@ -252,6 +291,7 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
 
     /** One round over all open tasks. A task that is still busy from an earlier round is left alone. */
     async round(): Promise<void> {
+      const watched = watchTerminals().catch((error) => console.error(`Your terminals: ${message(error)}`));
       const free = store.openTasks().filter((task) => !busy.has(task.id));
       await Promise.all(
         free.map(async (task) => {
@@ -265,6 +305,7 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
           }
         }),
       );
+      await watched;
     },
   };
 }

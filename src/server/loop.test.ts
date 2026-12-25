@@ -1,6 +1,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { NOTHING_KNOWN } from '../core/brief.ts';
 import { alertOf } from '../core/alert.ts';
@@ -771,6 +772,160 @@ test('unsaved work in the way stops the merge at once, and another try merges wh
   await round();
   expect(store.task(1).state.kind).toBe('done');
   expect([tested, merged]).toEqual([['c7'], ['c7 on main']]);
+});
+
+const alert = () => alertOf(store.task(1), 1e9, Date.now(), store.openTasks());
+const reminders = () => orca.wakes.filter(({ subject }) => subject.endsWith('is not finished')).length;
+/** Your terminal has a quick task at Do since a moment ago. */
+async function atDo() {
+  orca.lists({ state: 'working' });
+  await lgtm('start', 'Filter the list', '--quick');
+  await round();
+  await round();
+}
+async function after(minutes: number) {
+  later(minutes * 60_000);
+  await round();
+}
+
+test('a terminal that stops before Do is finished gets one reminder, then the card turns amber, and a later "lgtm done" still counts', async () => {
+  await atDo();
+  orca.lists({ since: Date.now() });
+  await after(4);
+  expect(reminders()).toBe(0);
+  await after(1);
+  expect(orca.wakes.at(-1)).toMatchObject({ terminal: 'main-1', subject: 'lgtm task 1: Do is not finished' });
+  await after(4);
+  expect(alert()).toBe('grey');
+  await after(1);
+  expect(alert()).toBe('amber');
+  expect(await lgtm('history', '1', '--all')).toContain('Your terminal stopped before Do was finished');
+  await after(60);
+  expect(reminders()).toBe(1);
+  expect(store.task(1)).toMatchObject({ step: 'do', state: { kind: 'running', run: 1 }, fails: {} });
+
+  expect(await lgtm('done', '1', '--run', '1', '--why', 'it works')).toContain('Saved. Task 1: Check');
+  expect(alert()).toBe('grey');
+});
+
+test('the mark goes away when the terminal works again, and a second stop brings no second reminder, also after a restart', async () => {
+  await atDo();
+  orca.lists({ since: Date.now() });
+  await after(5);
+  await after(5);
+  expect(alert()).toBe('amber');
+  orca.lists({ state: 'working', since: Date.now() });
+  await after(1);
+  expect(alert()).toBe('grey');
+  store.close();
+  connect();
+  orca.lists({ state: 'finished', since: Date.now() });
+  await after(4);
+  expect(alert()).toBe('grey');
+  await after(1);
+  expect(alert()).toBe('amber');
+  expect(reminders()).toBe(1);
+});
+
+test('a closed terminal turns the card amber, also when it closed while lgtm was off', async () => {
+  await atDo();
+  store.close();
+  connect();
+  // Orca no longer tells which terminal it was, only which chat.
+  orca.lists({ terminal: null, state: 'stopped' });
+  await after(1);
+  await after(5);
+  expect(alert()).toBe('amber');
+  expect(reminders()).toBe(0);
+  expect(await lgtm('history', '1', '--all')).toContain('Your terminal was closed before Do was finished');
+});
+
+test('the card says so when the terminal reached the usage limit', async () => {
+  await atDo();
+  orca.lists({ since: Date.now(), said: "You've hit your 5-hour limit · resets 6:50am (Asia/Bangkok)" });
+  await after(5);
+  await after(5);
+  expect(await lgtm('history', '1', '--all')).toContain('Your terminal reached its usage limit before Do was finished');
+});
+
+test.each([
+  ['works', { state: 'working' }],
+  ['waits for you', { state: 'waiting' }],
+  ['waits for its helpers', { helperIds: ['h1'] }],
+  ['is in no list', { id: 'other', terminal: 'other' }],
+] as const)('a terminal that %s is left alone', async (_name, chat) => {
+  await atDo();
+  orca.lists({ ...chat, ...('helperIds' in chat && { helperIds: ['h1'] }) } as Parameters<typeof orca.lists>[0]);
+  for (let i = 0; i < 4; i++) await after(5);
+  expect([reminders(), alert()]).toEqual([0, 'grey']);
+});
+
+test('while Orca does not answer nothing changes', async () => {
+  await atDo();
+  orca.breaks('Orca gave no answer');
+  for (let i = 0; i < 4; i++) await after(5);
+  expect([reminders(), alert()]).toEqual([0, 'grey']);
+});
+
+test('a terminal that waits for your answer is never reminded, and the time counts again from your answer', async () => {
+  await atDo();
+  orca.lists({ since: Date.now() });
+  await lgtm('ask', '1', 'Which colour?');
+  for (let i = 0; i < 4; i++) await after(5);
+  expect(reminders()).toBe(0);
+  expect(store.history(1).at(-1)!.what).toBe('Question for you: Which colour?');
+
+  await lgtm('decide', '1', 'Blue');
+  await after(1);
+  await after(4);
+  expect([reminders(), alert()]).toEqual([0, 'grey']);
+  await after(1);
+  expect(reminders()).toBe(1);
+});
+
+// This is how a task was saved before 26 December 2026. Don't change it when tasks get new fields.
+const SAVED = {
+  project: 'shop', team: 'Build', title: 'Old', decisions: [], parts: [], terminal: 'main-1', place: { kind: 'normal', folder: 'C:/shop' }, id: 1, runs: 1, fails: {}, shows: [], after: [], placeReady: true, base: 'c1',
+  loop: { adviser: false, steps: [{ id: 'do', name: 'Do', who: 'main', hands_over: 'The change', tries: 2 }, { id: 'check', name: 'Check', who: 'lgtm', hands_over: 'Proof', tries: 2, if_fails: 'do' }, { id: 'you', name: 'You check', who: 'you', hands_over: 'Your yes', tries: 2, if_fails: 'do' }] },
+};
+async function load(more: object) {
+  await lgtm('start', 'Old', '--quick');
+  const db = new DatabaseSync(join(home, 'lgtm.db'));
+  db.prepare('UPDATE tasks SET body = ? WHERE id = 1').run(JSON.stringify({ ...SAVED, ...more }));
+  db.close();
+}
+
+test('a task that was at work when lgtm got this version goes on, is watched, and can end', async () => {
+  await load({ step: 'do', state: { kind: 'running', run: 1, given: true } });
+  orca.lists({ since: 0 });
+  await round();
+  await after(5);
+  await after(5);
+  expect([reminders(), alert()]).toEqual([1, 'amber']);
+  await lgtm('done', '1', '--run', '1', '--why', 'it works');
+  await round();
+  store.record(1, { kind: 'approved', parts: [] });
+  expect(store.task(1).state.kind).toBe('done');
+});
+
+test('a task that was paused or stopped before this version goes on as it did then', async () => {
+  await load({ step: 'check', state: { kind: 'paused', until: Date.now() + 60_000 } });
+  expect(await lgtm('history', '1')).toContain('Check waits for the usage limit, until');
+  await after(1);
+  expect(store.task(1).state.kind).toBe('your-turn');
+  await load({ step: 'check', state: { kind: 'needs-you', why: 'Failed: Tests' }, fails: { check: 2 } });
+  expect(await lgtm('retry', '1')).toContain('Task 1: Do starts next');
+});
+
+test('Orca is asked once for all tasks', async () => {
+  await atDo();
+  await lgtm('start', 'Sort the list', '--quick');
+  await round();
+  let asked = 0;
+  orca.host.sessions = async () => (asked++, []);
+  await after(1);
+  await round();
+  expect(asked).toBe(1);
 });
 
 test('two approved tasks are tested and merged one after the other', async () => {

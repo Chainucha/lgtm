@@ -31,6 +31,8 @@ A message arrives in this terminal with a subject such as "lgtm task 3: Do". It 
    When the user has to choose between designs, hand over one per version: `--shows "1 | design | A: calm header | /path"`. Instead of a site path, it can be an HTML or picture file in the folder, or a localhost address.
 4. End your turn. lgtm starts the next step.
 
+A subject such as "lgtm task 3: Do is not finished" is a reminder. You stopped without `lgtm done`. Go on with the step, or run `lgtm ask` when only the user can help.
+
 ## Rules
 
 - You may use your own helper agents inside a step. Keep to two at once, because lgtm runs agents too.

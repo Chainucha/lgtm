@@ -6,7 +6,7 @@ import { isMergedByLgtm, type Step, YOU } from '../core/loop.ts';
 import { type PathLine, pathOf } from '../core/path.ts';
 import { type CheckResult, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { isWaiting, type Limits, neverReady, waitsFor, waitsForTasks } from '../core/schedule.ts';
-import { isOpen, NotAllowed, type Part, retryStep, stepOf, type Task } from '../core/task.ts';
+import { isOpen, NotAllowed, type Part, retryStep, stepOf, stoppedTerminal, type Task } from '../core/task.ts';
 import { TERMINAL_CLOSED } from '../host/host.ts';
 import { portIsFree } from '../folders/place.ts';
 import { join } from 'node:path';
@@ -132,6 +132,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       case 'your-turn':
         return 'Ready for you to check';
       case 'running':
+        if (stoppedTerminal(task)) return stoppedTerminal(task)!;
         return state.waiting ? `${step.who} asks for a permission in Orca` : `${step.name}, done by ${step.who === 'main' ? 'your terminal' : step.who}`;
       case 'paused':
       case 'ready': {
@@ -245,7 +246,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         yourTurn: task.state.kind === 'your-turn',
         canRetry: task.state.kind === 'needs-you',
         retryStep: retryStep(task).id,
-        asksInTerminal: !!task.question || neverReady(task, store.tasksInPlay()).length > 0 || task.state.kind === 'needs-you' || (task.state.kind === 'running' && !!task.state.waiting),
+        asksInTerminal: !!task.question || !!stoppedTerminal(task) || neverReady(task, store.tasksInPlay()).length > 0 || task.state.kind === 'needs-you' || (task.state.kind === 'running' && !!task.state.waiting),
         terminalClosed: task.state.kind === 'needs-you' && task.state.why === TERMINAL_CLOSED,
         question: task.question ?? null,
         version,
