@@ -18,7 +18,7 @@ export const Told = ({ label, text }: { label: string; text: string }) =>
 
 export function Time({ at, now, className = 'text-soft' }: { at: number; now: number; className?: string }) {
   const date = new Date(at);
-  return <time dateTime={date.toISOString()} title={date.toLocaleString('en-GB')} className={`shrink-0 text-[13px] leading-[18px] tabular-nums ${className}`}>{ago(at, now)}</time>;
+  return <time dateTime={date.toISOString()} title={date.toLocaleString('en-GB')} className={`shrink-0 text-small tabular-nums ${className}`}>{ago(at, now)}</time>;
 }
 
 /** Rare things in a row wait until you point at it, or until the keyboard gets there. They keep their place. On a narrow page they always show. */
@@ -32,7 +32,7 @@ type RowProps = { title: ReactNode; place: string; line: ReactNode; at: number; 
 export const ListRow = ({ title, place, line, at, now, button, arrow, children }: RowProps) => (
   <li className="group rounded-md hover:bg-panel">
     <div className="relative flex flex-wrap items-start gap-x-3 gap-y-2 px-4 py-3 sm:flex-nowrap">
-      <div className="min-w-0 flex-1 leading-[21px]">
+      <div className="min-w-0 flex-1">
         <div className="sm:flex sm:gap-3">
           <div className="font-medium break-words">{title}</div>
           <div className="shrink-0 text-dim">{place}</div>

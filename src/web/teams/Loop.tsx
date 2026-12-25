@@ -96,7 +96,7 @@ export function LoopView({ team, problems, chosen, onChoose, onOpen, onAdd, onMo
         <span aria-hidden className={`flex size-10 shrink-0 items-center justify-center rounded-lg ${step.who === YOU ? 'bg-primary text-primary-foreground' : 'bg-secondary'}`}><Icon className="size-5" /></span>
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium">{step.name || 'No name yet'}</span>
-          <span className={`block truncate text-[13px] leading-[18px] ${problem ? (problem.tone === 'red' ? 'text-red' : 'text-amber') : 'text-soft'}`}>{problem?.short ?? whoIs(step.who)}</span>
+          <span className={`block truncate text-small ${problem ? (problem.tone === 'red' ? 'text-red' : 'text-amber') : 'text-soft'}`}>{problem?.short ?? whoIs(step.who)}</span>
         </span>
         <span className="sr-only">Step {i + 1} of {steps.length}. {target ? `If it fails, back to ${target.name}.` : 'If it fails, it is tried again.'}</span>
         <GripVertical aria-hidden className="size-4 shrink-0 text-dim opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" />
@@ -122,7 +122,7 @@ export function LoopView({ team, problems, chosen, onChoose, onOpen, onAdd, onMo
 const Add = ({ text, label, onAdd, hidden }: { text: string; label: string; onAdd: () => void; hidden: boolean }) => (
   <>
     <button type="button" tabIndex={-1} aria-label={label} title={label} onClick={onAdd} className={`absolute left-8 flex size-6 -translate-x-1/2 cursor-pointer items-center justify-center rounded-full border border-input bg-page text-soft opacity-0 group-hover/gap:opacity-100 hover:border-ring hover:text-text focus-visible:opacity-100 pointer-coarse:opacity-100 ${hidden ? 'invisible' : ''}`}><Plus aria-hidden className="size-3.5" /></button>
-    <span className="ml-14 truncate text-[13px] text-dim">{text}</span>
+    <span className="ml-14 truncate text-small text-dim">{text}</span>
   </>
 );
 

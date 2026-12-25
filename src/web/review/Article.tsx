@@ -41,7 +41,7 @@ export function Article({ branch: { item: judged, number, parent }, numbered = f
     <article className="min-w-0 space-y-4">
       <header className="space-y-2">
         {parent && (
-          <button type="button" onClick={() => onParent(parent)} className="-mt-0.5 mb-0.5 block min-h-6 cursor-pointer rounded-md text-left text-[13px] leading-[18px] break-words text-soft underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring">
+          <button type="button" onClick={() => onParent(parent)} className="-mt-0.5 mb-0.5 block min-h-6 cursor-pointer rounded-md text-left text-small break-words text-soft underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring">
             Follows from {parent.number}, {splitDecision(parent.item.decision.text).title}
           </button>
         )}
@@ -53,9 +53,9 @@ export function Article({ branch: { item: judged, number, parent }, numbered = f
         {!isCalm(review) && looked}
         <div className="min-w-0 empty:hidden has-[textarea]:w-full has-[ul]:w-full"><Comments key={id} review={review} decision={id} reload={reload} {...(asking?.decision === id && { label: asking.label })} /></div>
       </div>
-      {when && <p className="text-[13px] leading-[18px] text-dim">Decided {when.includes(',') ? 'on' : 'at'} {when}</p>}
+      {when && <p className="text-small text-dim">Decided {when.includes(',') ? 'on' : 'at'} {when}</p>}
     </article>
   );
 }
 
-export const LookedButton = ({ children, onClick }: { children: string; onClick: () => void }) => <Button variant="outline" size="sm" className="max-sm:h-10" onClick={onClick}>{children}</Button>;
+export const LookedButton = ({ children, onClick }: { children: string; onClick: () => void }) => <Button variant="outline" size="sm" className="" onClick={onClick}>{children}</Button>;

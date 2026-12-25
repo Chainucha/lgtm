@@ -225,7 +225,7 @@ function Drawing({ canvas, graph, layout, cards, chosen, found, onChoose, toPane
 
 const LEGEND: { kind: Kind; text: string }[] = [{ kind: 'ready', text: 'Ready' }, { kind: 'open', text: 'Not ready yet' }, { kind: 'never', text: 'Abandoned' }];
 const Legend = ({ kinds }: { kinds: Set<Kind> }) => (
-  <ul className="pointer-events-none absolute bottom-4 left-4 flex gap-4 rounded-md bg-header px-3 py-1.5 text-[13px] text-dim">
+  <ul className="pointer-events-none absolute bottom-4 left-4 flex gap-4 rounded-md bg-header px-3 py-1.5 text-small text-dim">
     {LEGEND.filter(({ kind }) => kinds.has(kind)).map(({ kind, text }) => (
       <li key={kind} className="flex items-center gap-2">
         <svg aria-hidden width="32" height="12" fill="none" className="stroke-input" strokeWidth="2">

@@ -16,14 +16,14 @@ export const ViewMenu = ({ children }: { children: ReactNode }) => (
 type Option<T> = { value: T; text: string; hotkey?: string };
 export const OneOf = <T extends string>({ label, value, options, onChange }: { label: string; value: T; options: Option<T>[]; onChange: (value: T) => void }) => (
   <>
-    <DropdownMenuLabel className="text-[13px] text-dim">{label}</DropdownMenuLabel>
+    <DropdownMenuLabel className="text-small text-dim">{label}</DropdownMenuLabel>
     <DropdownMenuRadioGroup aria-label={label} value={value} onValueChange={(to) => onChange(to as T)}>
       {options.map((one) => <DropdownMenuRadioItem key={one.value} value={one.value}>{one.text}{one.hotkey && <Key>{one.hotkey}</Key>}</DropdownMenuRadioItem>)}
     </DropdownMenuRadioGroup>
   </>
 );
 
-const Key = ({ children }: { children: string }) => <DropdownMenuShortcut className="text-[13px] tracking-normal text-dim">{children}</DropdownMenuShortcut>;
+const Key = ({ children }: { children: string }) => <DropdownMenuShortcut className="text-small tracking-normal text-dim">{children}</DropdownMenuShortcut>;
 
 const SIZES: Option<Level>[] = [{ value: 'far', text: 'Far', hotkey: '1' }, { value: 'middle', text: 'Middle', hotkey: '2' }, { value: 'close', text: 'Close', hotkey: '3' }];
 

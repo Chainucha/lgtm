@@ -89,7 +89,7 @@ export function Compare({ comparison, title, start, outOfDate, mayPick, picked, 
   };
 
   const letters = (value: number, label: string, onChange: (to: number) => void) => (
-    <Choice label={label} value={value} onChange={onChange} tall={!wide} options={looks.map((look, i) => ({ value: i, text: look.key, name: nameOf(look) }))} />
+    <Choice label={label} value={value} onChange={onChange} options={looks.map((look, i) => ({ value: i, text: look.key, name: nameOf(look) }))} />
   );
   const pick = (look: Look, main: boolean): ReactNode => {
     if (picked === look.key) return <span className="text-soft">Your pick</span>;
@@ -182,7 +182,7 @@ export function Compare({ comparison, title, start, outOfDate, mayPick, picked, 
         )}
       </div>
       {wide && (
-        <p className="px-4 py-2 text-[13px] text-soft">
+        <p className="px-4 py-2 text-small text-soft">
           {looks.length > 1 && `← → other version, 1 to ${looks.length} pick one, `}W width, Esc close
         </p>
       )}

@@ -22,7 +22,7 @@ function Head({ review }: { review: Review }) {
   return (
     <div className="space-y-3">
       <div className="space-y-1">
-        <h1 className="text-[20px] leading-[26px] font-bold break-words">{review.title}</h1>
+        <h1 className="text-title break-words">{review.title}</h1>
         <p className="text-soft">{review.project}, task {review.id}</p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <p role="status" className={`min-w-0 break-words ${ALERT_TEXT[review.alert]}`}>{review.now}</p>
@@ -64,7 +64,7 @@ function NotYet({ review }: { review: Review }) {
   return (
     <div className="space-y-3">
       <p className="text-soft">Not checked yet. You don't need to do anything now.</p>
-      <h2 className="text-[15px] leading-[21px] font-bold">What you decided</h2>
+      <h2 className="text-label font-bold">What you decided</h2>
       <DecisionTree title={review.title} tops={tops} draw={(one) => <p className={`${BLOCK} flex gap-2 border-input px-3 py-2`}><DecisionWords branch={one} numbered={isTree} whole /></p>} />
     </div>
   );
@@ -102,7 +102,7 @@ export function ReviewPage({ id, changedAt, next }: { id: number; changedAt: num
       autoFocus={switched}
       variant="ghost"
       size="sm"
-      className="max-sm:h-10"
+      className=""
       onClick={() => {
         setSwitched(true);
         setLayout(all ? 'scan' : 'tour');

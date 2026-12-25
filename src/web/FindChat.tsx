@@ -13,7 +13,7 @@ export function FindChat({ session, ...look }: Props) {
   if (where === 'orca') return null;
   return (
     <>
-      <p className="min-w-60 flex-1 text-[13px] leading-[18px] break-words text-soft">{howToFind({ ...session, where })}</p>
+      <p className="min-w-60 flex-1 text-small break-words text-soft">{howToFind({ ...session, where })}</p>
       <CopyFolder session={session} {...look} />
     </>
   );

@@ -24,32 +24,32 @@ export function Overview({ graph, cards, onFind, short }: Props) {
     <div className="space-y-5 max-lg:sm:columns-2 max-lg:sm:gap-8">
       {frees && (
         <section className="break-inside-avoid">
-          <h2 className="text-[20px] leading-[26px] font-bold">Do this first</h2>
+          <h2 className="text-title">Do this first</h2>
           <div className="relative mt-3 rounded-lg bg-raised p-3 hover:bg-lift">
             {status(first.task.id)}
-            <h3 className="mt-1 leading-[21px] font-medium"><FindButton task={first.task} onFind={onFind} cut="line-clamp-2" /></h3>
+            <h3 className="mt-1 font-medium"><FindButton task={first.task} onFind={onFind} cut="line-clamp-2" /></h3>
             <p className="mt-1 text-soft">{waitText(first.held)}</p>
-            <p className="text-[13px] text-dim">{first.task.project}, task {first.task.id}</p>
+            <p className="text-small text-dim">{first.task.project}, task {first.task.id}</p>
             {cards.get(first.task.id) && <div className="relative z-10 mt-3 w-fit"><Actions card={cards.get(first.task.id)!} both={false} /></div>}
           </div>
         </section>
       )}
       {!first && (
         <section>
-          <h2 className="text-[20px] leading-[26px] font-bold">Nothing needs you</h2>
+          <h2 className="text-title">Nothing needs you</h2>
           {waiting > 0 && <p className="mt-2 text-soft">{waiting === 1 ? '1 task waits. It starts by itself when the one before it is done.' : `${waiting} tasks wait. They start by themselves when the tasks before them are done.`}</p>}
         </section>
       )}
       {rows.length > 0 && !(short && frees) && (
         <section className="break-inside-avoid">
-          {frees ? <h2 className="text-[13px] text-dim">Also needs you</h2> : <h2 className="flex items-center gap-2 text-[20px] leading-[26px] font-bold">Needs you<Count n={rows.length} alert={alert} /></h2>}
+          {frees ? <h2 className="text-small text-dim">Also needs you</h2> : <h2 className="flex items-center gap-2 text-title">Needs you<Count n={rows.length} alert={alert} /></h2>}
           {!frees && <p className="mt-2 text-soft">No other task waits for these.</p>}
           <ul className="-mx-3 mt-1">
             {rows.map(({ task, held }) => (
               <li key={task.id} className="relative rounded-md px-3 py-2 hover:bg-raised">
                 {status(task.id)}
                 <FindButton task={task} onFind={onFind} cut="block truncate" />
-                {held > 0 && <p className="text-[13px] text-dim">{waitText(held)}</p>}
+                {held > 0 && <p className="text-small text-dim">{waitText(held)}</p>}
               </li>
             ))}
           </ul>

@@ -28,14 +28,14 @@ function HelperBlock({ helper, now, folded = false }: HelperProps) {
       onClick={() => setOpen(!open)}
       className={`${PRESS} ${state === 'waiting' ? 'border-amber' : folded ? 'border-line' : 'border-input'} ${over ? 'text-dim' : ''}`}
     >
-      <span className="flex flex-wrap items-baseline gap-x-3 leading-[21px]">
+      <span className="flex flex-wrap items-baseline gap-x-3">
         <span className={`min-w-0 font-medium ${open ? 'break-words' : 'truncate'}`}>
           {state === 'finished' && <Check aria-hidden className="mr-1.5 inline size-4 align-[-3px]" />}{type}
         </span>
-        <span className={`ml-auto text-[13px] leading-[18px] tabular-nums ${tone}`}><span className="sr-only">, {hidden}</span>{text}</span>
+        <span className={`ml-auto text-small tabular-nums ${tone}`}><span className="sr-only">, {hidden}</span>{text}</span>
       </span>
-      <span className={`mt-0.5 text-[13px] leading-[18px] break-words ${over ? '' : 'text-soft'} ${open ? 'block' : 'line-clamp-2'}`}>{about}</span>
-      {open && <span id={more} className="mt-1 block text-[13px] leading-[18px] text-dim">{moreAbout(helper, now)}</span>}
+      <span className={`mt-0.5 text-small break-words ${over ? '' : 'text-soft'} ${open ? 'block' : 'line-clamp-2'}`}>{about}</span>
+      {open && <span id={more} className="mt-1 block text-small text-dim">{moreAbout(helper, now)}</span>}
     </button>
   );
 }
@@ -101,7 +101,7 @@ export function ChatDrawing({ block, now, gone, head }: Props & { head: ReactNod
   );
 }
 
-const Counted = ({ counts }: { counts: { working: number; done: number } }) => <p className={`${BLOCK} border-input px-3 py-2 leading-[21px] text-dim`}>{hiddenWords(counts)}</p>;
+const Counted = ({ counts }: { counts: { working: number; done: number } }) => <p className={`${BLOCK} border-input px-3 py-2 text-dim`}>{hiddenWords(counts)}</p>;
 
 /** The helpers in the details of a card. The Agents page has the rest. */
 export function CardHelpers({ block, now, gone }: Props) {
@@ -110,12 +110,12 @@ export function CardHelpers({ block, now, gone }: Props) {
   const draw = (part: Part) => {
     if (part.kind === 'helper') return <HelperBlock helper={part.helper} now={now} />;
     if (part.kind === 'counted') return <Counted counts={part.counts} />;
-    return <p className={`${BLOCK} border-input px-3 py-2 text-center leading-[21px] font-medium`}>{block.task ? 'This task' : 'This chat'}</p>;
+    return <p className={`${BLOCK} border-input px-3 py-2 text-center font-medium`}>{block.task ? 'This task' : 'This chat'}</p>;
   };
   return (
     <div className="space-y-2">
       <Blocks tree={{ ...top, children: children.filter(({ item }) => item.kind === 'helper' || item.kind === 'counted') }} draw={draw} gone={gone} />
-      {block.rows.length > 0 && <a href="#/agents" className="inline-block rounded-md py-1 text-[13px] leading-[18px] text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">See all on Agents</a>}
+      {block.rows.length > 0 && <a href="#/agents" className="inline-block rounded-md py-1 text-small text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">See all on Agents</a>}
     </div>
   );
 }

@@ -12,7 +12,7 @@ export function StatusMark({ mark, alert, text }: { mark: Mark; alert: Alert; te
   const Icon = ICON[mark];
   const colour = alert !== 'grey' ? `${ALERT_TEXT[alert]} font-medium` : mark === 'finished' ? 'font-medium text-text' : mark === 'waiting' ? 'text-dim' : 'text-soft';
   return (
-    <span className={`flex min-w-0 items-center gap-1.5 text-[13px] leading-[18px] ${colour}`}>
+    <span className={`flex min-w-0 items-center gap-1.5 text-small ${colour}`}>
       {Icon && <Icon aria-hidden className="size-4 shrink-0" />}
       <span className="truncate">{text}</span>
     </span>

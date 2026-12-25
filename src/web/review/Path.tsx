@@ -14,7 +14,7 @@ import { WaitHint } from './WaitHint.tsx';
 import { cameTo, sayLine, sayStep, stateOf, triesOf, wentBack, whyAgain } from './story.ts';
 
 const SHOWN = 8;
-const QUIET = 'text-soft max-sm:h-10';
+const QUIET = 'text-soft';
 
 /** The steps of this task as a flowchart. What really happened, line by line, waits behind a button. */
 export function Path({ review }: { review: Review }) {
@@ -25,7 +25,7 @@ export function Path({ review }: { review: Review }) {
   return (
     <section aria-label="Steps" className="space-y-1 pt-2">
       {drawn ? <Flowchart review={review} /> : <StepNames review={review} />}
-      {again && <p className="pt-1 text-[13px] leading-[18px] text-dim">{again}</p>}
+      {again && <p className="pt-1 text-small text-dim">{again}</p>}
       <div className="-ml-3 flex flex-wrap">
         <Button variant="ghost" size="sm" className={QUIET} aria-expanded={story} aria-controls={story ? id : undefined} onClick={() => setStory(!story)}>What happened<ChevronDown aria-hidden className={story ? 'rotate-180' : ''} /></Button>
         <Button variant="ghost" size="sm" className={QUIET} onClick={() => setDrawn(!drawn)}>{drawn ? 'Hide the flowchart' : 'Show the flowchart'}</Button>
@@ -67,19 +67,19 @@ function Flowchart({ review }: { review: Review }) {
     const Icon = does === 'merge' ? GitMerge : iconOf(who);
     const { state } = steps[i]!;
     const look = state === 'now' ? `border-2 bg-lift ${NOW[tone]}` : cameTo(review, i) ? 'border-input' : 'border-dashed border-input';
-    const said = <span aria-hidden className={`text-[13px] leading-[18px] ${tone} ${state === 'now' ? 'font-medium' : ''}`}>{text}</span>;
+    const said = <span aria-hidden className={`text-small ${tone} ${state === 'now' ? 'font-medium' : ''}`}>{text}</span>;
     return (
       <div aria-current={state === 'now' ? 'step' : undefined} className={`${BLOCK} ${look} flex px-3 ${row ? 'flex-col justify-center py-2' : 'h-14 items-center gap-3'}`}>
         <span className={`flex min-w-0 flex-1 items-center ${row ? 'flex-none gap-2' : 'gap-3'} ${state === 'next' ? 'text-soft' : ''}`}>
           <Icon aria-hidden className="size-5 shrink-0" />
           <span className="min-w-0 flex-1">
-            <span className={`${row ? 'line-clamp-2' : 'block truncate'} leading-[21px] ${state === 'now' ? 'font-bold' : 'font-medium'}`}>{name}</span>
+            <span className={`${row ? 'line-clamp-2' : 'block truncate'} ${state === 'now' ? 'font-bold' : 'font-medium'}`}>{name}</span>
             {/* Below the name, so a long name on a phone keeps the whole width. */}
-            {!row && <span className="flex justify-between gap-2 text-[13px] leading-[18px] text-soft"><span className="truncate">{whoIs(who)}</span>{text && <span className="shrink-0">{said}</span>}</span>}
+            {!row && <span className="flex justify-between gap-2 text-small text-soft"><span className="truncate">{whoIs(who)}</span>{text && <span className="shrink-0">{said}</span>}</span>}
           </span>
           {state === 'past' && <Check aria-hidden className="size-4 shrink-0 text-soft" />}
         </span>
-        {row && <span className="truncate text-[13px] leading-[18px] text-soft">{whoIs(who)}</span>}
+        {row && <span className="truncate text-small text-soft">{whoIs(who)}</span>}
         {row && text && said}
         <span className="sr-only">{sayStep(review, i, now)}</span>
       </div>
@@ -111,10 +111,10 @@ function Line({ line, review }: { line: PathLine; review: Review }) {
   if (go?.went === 'now') {
     return (
       <li aria-current="step" className="col-span-2 grid grid-cols-subgrid font-medium">
-        <span className="text-[13px] leading-[21px]">Now</span>
+        <span className="text-small">Now</span>
         <div className="min-w-0 break-words">
           <p>{sayLine(line, review.loop)}</p>
-          <p className="text-[13px] leading-[18px] font-normal text-dim">Since {timeOf(at)}</p>
+          <p className="text-small font-medium text-dim">Since {timeOf(at)}</p>
         </div>
       </li>
     );
@@ -124,12 +124,12 @@ function Line({ line, review }: { line: PathLine; review: Review }) {
   const handed = [...(quiet && why ? [why] : []), ...proof];
   return (
     <li className="col-span-2 grid grid-cols-subgrid">
-      <time className="text-[13px] leading-[21px] text-dim tabular-nums">{timeOf(at)}</time>
+      <time className="text-small text-dim tabular-nums">{timeOf(at)}</time>
       <div className="min-w-0 break-words">
         <p>{sayLine(line, review.loop)}</p>
-        {why && !quiet && <Marked text={why} className="text-[13px] leading-[18px] text-soft" />}
+        {why && !quiet && <Marked text={why} className="text-small text-soft" />}
         {handed.length > 0 && (
-          <details className="text-[13px] leading-[18px] text-soft">
+          <details className="text-small text-soft">
             <summary>What was handed over</summary>
             <pre className="py-2 font-sans break-words whitespace-pre-wrap">{handed.join('\n')}</pre>
           </details>

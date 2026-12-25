@@ -36,7 +36,7 @@ export function Question({ review, question, reload }: { review: Review; questio
       )}
       <div className="space-y-2">
         <label htmlFor={box} className="block text-soft">{review.options.length ? 'Or answer in your own words' : 'Your answer'}</label>
-        <Textarea id={box} value={text} onChange={(event) => setText(event.target.value)} className="text-[16px]" />
+        <Textarea id={box} value={text} onChange={(event) => setText(event.target.value)} />
         <ActButton busy={busy || !text.trim()} onClick={() => answer(text)} className="h-11">Send answer</ActButton>
       </div>
       {problem && <p role="alert" className="text-amber">{problem}</p>}

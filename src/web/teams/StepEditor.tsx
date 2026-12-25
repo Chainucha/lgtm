@@ -73,8 +73,8 @@ export function StepEditor({ team, at, roles, problems, savedWho, focus, onChang
     <div ref={form} className="space-y-5" onBlur={onLeaveField}>
       <div key={step.id} className="level-in space-y-5">
         <header>
-          <h3 className="text-[13px] text-dim">Step {at + 1} of {team.steps.length}</h3>
-          {problems.filter(({ field }) => !field).map(({ text }) => <p key={text} className="mt-1 text-[13px] text-red">{text}</p>)}
+          <h3 className="text-small text-dim">Step {at + 1} of {team.steps.length}</h3>
+          {problems.filter(({ field }) => !field).map(({ text }) => <p key={text} className="mt-1 text-small text-red">{text}</p>)}
         </header>
         <FieldRow label="Step name" problem={problem('name')}>
           {(props) => <Input {...props} data-field="name" value={step.name} maxLength={60} onChange={(event) => onChange({ name: event.target.value }, `${step.id} name`)} />}
@@ -92,7 +92,7 @@ export function StepEditor({ team, at, roles, problems, savedWho, focus, onChang
                 <Icon aria-hidden className="size-4 shrink-0" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{whoIs(step.who)}</span>
-                  <span className="block truncate text-[13px] leading-[18px] text-soft">{role?.description ?? (step.who === MAIN ? 'The Claude chat where you decided' : step.who === LGTM ? "Runs your project's checks" : 'No description')}</span>
+                  <span className="block truncate text-small text-soft">{role?.description ?? (step.who === MAIN ? 'The Claude chat where you decided' : step.who === LGTM ? "Runs your project's checks" : 'No description')}</span>
                 </span>
                 <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-dim" />
               </button>
@@ -143,7 +143,7 @@ function FieldRow({ label, help, problem, children }: { label: string; help?: Re
     <div>
       <label htmlFor={id} className="font-medium">{label}</label>
       <div className="mt-1.5">{children({ id, 'aria-invalid': wrong || undefined, 'aria-describedby': help || problem ? `${id}-help` : undefined })}</div>
-      <div id={`${id}-help`} className="mt-1 text-[13px] leading-[18px]">
+      <div id={`${id}-help`} className="mt-1 text-small">
         {help && <p className="text-soft">{help}</p>}
         {problem && <p className={wrong ? 'text-red' : 'text-amber'}>{problem.text}</p>}
       </div>

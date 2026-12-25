@@ -36,5 +36,5 @@ export function TimesLine({ times: { all, you, lgtm, looks }, open }: { times: R
     looks > 0 && `came to you ${looks === 1 ? 'once' : `${looks} times`}`,
     lgtm > 0 && `checks took ${lasted(lgtm)}`,
   ];
-  return <p className="text-[13px] leading-[18px] text-soft">{parts.filter(Boolean).join(', ')}.</p>;
+  return <p className="text-small text-soft">{parts.filter(Boolean).join(', ')}.</p>;
 }

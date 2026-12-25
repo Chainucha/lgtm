@@ -76,17 +76,17 @@ function ChatHead({ block, now, loud }: Omit<BlockProps, 'gone'>) {
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
         <div className="flex min-h-8 flex-wrap items-center gap-x-3">
           <StatusMark mark={mark} alert={alert} text={status} />
-          {news > 0 && <span className="text-[13px] leading-[18px] text-dim">{count(news, 'more helper')} started</span>}
+          {news > 0 && <span className="text-small text-dim">{count(news, 'more helper')} started</span>}
           {note}
         </div>
         <span className={`self-center ${session.open ? '' : 'sm:col-span-2'}`}><Time at={at} now={now} className="text-dim" /></span>
-        <h2 className="col-span-full text-[17px] leading-[23px] font-medium break-words">
+        <h2 className="col-span-full text-lead break-words">
           <span className="line-clamp-2">
             {secret && <Lock aria-hidden className="mr-1.5 inline size-4 align-[-2px]" />}
             {task ? <a href={`#/task/${task.id}`} className={TASK_LINK}>{title}</a> : title}
           </span>
         </h2>
-        <p className="col-span-full mt-0.5 text-[13px] leading-[18px] break-words text-dim">{secret ? PRIVATE : place}</p>
+        <p className="col-span-full mt-0.5 text-small break-words text-dim">{secret ? PRIVATE : place}</p>
         {session.open && (
           <ActButton
             variant={loud ? 'default' : 'outline'}
@@ -95,27 +95,27 @@ function ChatHead({ block, now, loud }: Omit<BlockProps, 'gone'>) {
             aria-busy={busy}
             aria-label={`Show terminal of ${title}`}
             onClick={show}
-            className={`max-sm:col-span-full max-sm:mt-3 max-sm:h-10 sm:col-start-3 sm:row-start-1 ${loud ? 'border border-transparent' : ''}`}
+            className={`max-sm:col-span-full max-sm:mt-3 sm:col-start-3 sm:row-start-1 ${loud ? 'border border-transparent' : ''}`}
           >
             <SquareTerminal aria-hidden />Show terminal
           </ActButton>
         )}
-        <div className="col-span-full mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 empty:hidden max-sm:[&_button]:h-10"><FindChat session={session} /></div>
+        <div className="col-span-full mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 empty:hidden"><FindChat session={session} /></div>
       </div>
-      {unreadable && <p className="mt-2 text-[13px] leading-[18px] text-soft">lgtm can't read {rows.length || over.length ? 'all helpers' : 'the helpers'} of this chat.</p>}
+      {unreadable && <p className="mt-2 text-small text-soft">lgtm can't read {rows.length || over.length ? 'all helpers' : 'the helpers'} of this chat.</p>}
     </div>
   );
 }
 
 const Earlier = ({ cards, now }: { cards: AgentsView['earlier']; now: number }) => (
   <details className="mb-4">
-    <summary id={EARLIER_ID} className="px-4 py-2 leading-[21px] font-bold">Worked in the last 24 hours, {cards.length}</summary>
+    <summary id={EARLIER_ID} className="px-4 py-2 font-bold">Worked in the last 24 hours, {cards.length}</summary>
     <ul className="pt-1">{cards.map((card) => <EarlierRow key={card.key} card={card} now={now} />)}</ul>
   </details>
 );
 
 const EarlierRow = ({ card: { item, title, mark, alert, status }, now }: { card: Card; now: number }) => (
-  <li className="flex flex-wrap items-baseline gap-x-3 px-4 py-2 leading-[21px] sm:flex-nowrap">
+  <li className="flex flex-wrap items-baseline gap-x-3 px-4 py-2 sm:flex-nowrap">
     <span className="min-w-0 max-sm:flex-1 sm:w-52 sm:shrink-0"><StatusMark mark={mark} alert={alert} text={status} /></span>
     <span className="min-w-0 truncate max-sm:order-last max-sm:basis-full sm:flex-1">
       {item.kind === 'task' ? <a href={`#/task/${item.task.id}`} className={TASK_LINK}>{title}</a> : title}

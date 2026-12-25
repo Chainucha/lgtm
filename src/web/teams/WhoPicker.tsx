@@ -50,7 +50,7 @@ export function WhoPicker({ step, who, roles, onPick, onBack }: { step: string; 
       <Input autoFocus aria-label="Search agents" placeholder="Search agents" value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && found[0] && onPick(found[0].who)} />
       {[...Map.groupBy(found, ({ group }) => group)].map(([group, choices]) => (
         <section key={group}>
-          <h4 className="text-[13px] text-dim">{group}</h4>
+          <h4 className="text-small text-dim">{group}</h4>
           <ul className="-mx-2 mt-1">
             {choices.map((one) => {
               const Icon = iconOf(one.who);
@@ -60,8 +60,8 @@ export function WhoPicker({ step, who, roles, onPick, onBack }: { step: string; 
                     <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-soft" />
                     <span className="min-w-0 flex-1">
                       <span className="block font-medium break-words">{whoIs(one.who)}</span>
-                      <span className="line-clamp-2 text-[13px] leading-[18px] text-soft">{one.about}</span>
-                      {one.note && <span className="block text-[13px] leading-[18px] text-dim">{one.note}</span>}
+                      <span className="line-clamp-2 text-small text-soft">{one.about}</span>
+                      {one.note && <span className="block text-small text-dim">{one.note}</span>}
                     </span>
                     {one.who === who && <Check aria-hidden className="mt-0.5 size-4 shrink-0" />}
                   </button>
@@ -72,7 +72,7 @@ export function WhoPicker({ step, who, roles, onPick, onBack }: { step: string; 
         </section>
       ))}
       {!found.length && <p className="text-soft">No agent called "{search.trim()}".</p>}
-      {!roles.some(({ where }) => where === 'user') && !wanted && <p className="text-[13px] text-soft">You have no agent files yet. Claude Code keeps them in .claude/agents.</p>}
+      {!roles.some(({ where }) => where === 'user') && !wanted && <p className="text-small text-soft">You have no agent files yet. Claude Code keeps them in .claude/agents.</p>}
     </div>
   );
 }

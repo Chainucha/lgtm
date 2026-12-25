@@ -78,7 +78,7 @@ export function TeamsPage() {
                 <li key={id}>
                   <a href={addressOf(id)} aria-current={id === row?.id ? 'page' : undefined} className="block rounded-lg px-3 py-2 hover:bg-raised focus-visible:outline-2 focus-visible:outline-ring aria-[current=page]:bg-lift">
                     <span className="block truncate font-medium">{name}</span>
-                    <span className={`block truncate text-[13px] empty:hidden ${line?.problem ? 'text-red' : drafts[id] ? 'text-amber' : 'text-soft'}`}>{line?.problem ? "Can't be read" : drafts[id] ? 'Not saved' : usedText(line!)}</span>
+                    <span className={`block truncate text-small empty:hidden ${line?.problem ? 'text-red' : drafts[id] ? 'text-amber' : 'text-soft'}`}>{line?.problem ? "Can't be read" : drafts[id] ? 'Not saved' : usedText(line!)}</span>
                   </a>
                 </li>
               ))}
@@ -234,7 +234,7 @@ function Editor({ row: { id, line }, fresh, teams, taken, onGo, onCreate }: Edit
           <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                {renaming ? <NameField name={team.name} onDone={endName} /> : <h2 className="truncate text-[20px] leading-[26px] font-bold">{team.name}</h2>}
+                {renaming ? <NameField name={team.name} onDone={endName} /> : <h2 className="truncate text-title">{team.name}</h2>}
                 <DropdownMenu modal={false}>
                   <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" aria-label="Team actions" title="Team actions"><Ellipsis aria-hidden /></Button></DropdownMenuTrigger>
                   <DropdownMenuContent align="start" className="border-line shadow-float">
@@ -247,22 +247,22 @@ function Editor({ row: { id, line }, fresh, teams, taken, onGo, onCreate }: Edit
                     {deletable && <DropdownMenuSeparator />}
                     {deletable && (
                       <DropdownMenuItem aria-disabled={inUse || undefined} className="aria-disabled:opacity-60" onSelect={(event) => (inUse ? event.preventDefault() : setAsking(true))}>
-                        <span>Delete team{inUse && <span className="block text-[13px] text-dim">{usedText(line!)}</span>}</span>
+                        <span>Delete team{inUse && <span className="block text-small text-dim">{usedText(line!)}</span>}</span>
                       </DropdownMenuItem>
                     )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
-              <p className="text-[13px] text-soft empty:hidden">{[line ? usedText(line) : 'Not saved yet', team.adviser && 'Asks the adviser after two failed tries'].filter(Boolean).join('. ')}</p>
-              {doubled && <p className="text-[13px] text-amber">Another team has this name. The board shows them as one.</p>}
+              <p className="text-small text-soft empty:hidden">{[line ? usedText(line) : 'Not saved yet', team.adviser && 'Asks the adviser after two failed tries'].filter(Boolean).join('. ')}</p>
+              {doubled && <p className="text-small text-amber">Another team has this name. The board shows them as one.</p>}
               {line && !inUse && (
-                <details className="mt-1 text-[13px] text-soft">
+                <details className="mt-1 text-small text-soft">
                   <summary className="w-fit cursor-pointer rounded-sm hover:text-text focus-visible:outline-2 focus-visible:outline-ring">How to use it</summary>
                   <p className="mt-1 max-w-prose">For one task: type /lgtm and say "team {id}". For every task of a project: write <code className="font-mono">team: {id}</code> in that project's file in .lgtm/projects.</p>
                 </details>
               )}
             </div>
-            {mode && <div className="ml-auto"><Choice even label="Loop" value={mode} options={modes} onChange={(to) => to !== 'custom' && to !== mode && edit(withMode(id, team, to), `The loop is now ${to === 'quick' ? 'Quick' : 'Standard'}.`)} /></div>}
+            {mode && <div className="ml-auto"><Choice label="Loop" value={mode} options={modes} onChange={(to) => to !== 'custom' && to !== mode && edit(withMode(id, team, to), `The loop is now ${to === 'quick' ? 'Quick' : 'Standard'}.`)} /></div>}
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
             <LoopView team={team} problems={problems} chosen={chosen} onChoose={setPicked} onOpen={() => !roomy && setSheet(true)} onAdd={add} onMove={move} />
@@ -319,7 +319,7 @@ function SaveText({ justSaved, failed, offline, outOfDate, children }: { justSav
   if (outOfDate) return <p className="text-amber">The team's file changed after you started. Saving replaces it.</p>;
   if (failed) return <p role="alert" className="text-red">{failed}</p>;
   if (children) return children;
-  return <><p className="font-medium">Not saved yet</p><p className="text-[13px] text-soft">Running tasks keep their old loop. The next task uses this one.</p></>;
+  return <><p className="font-medium">Not saved yet</p><p className="text-small text-soft">Running tasks keep their old loop. The next task uses this one.</p></>;
 }
 
 function NameField({ name, onDone }: { name: string; onDone: (name: string | null) => void }) {
@@ -345,7 +345,7 @@ function Ask({ title, text, yes, onYes, onNo }: { title: string; text: string; y
   const [problem, setProblem] = useState('');
   return (
     <Sheet label={title} onClose={onNo}>
-      <h2 className="text-[20px] leading-[26px] font-bold">{title}</h2>
+      <h2 className="text-title">{title}</h2>
       <p className="mt-2 text-soft">{text}</p>
       {problem && <p role="alert" className="mt-2 text-red">{problem}</p>}
       <div className="mt-6 flex justify-end gap-2">
@@ -364,9 +364,9 @@ function Broken({ line, teams }: { line: TeamLine; teams: TeamsState }) {
   const [asking, setAsking] = useState(false);
   return (
     <main className="min-w-0 flex-1 space-y-4 overflow-y-auto p-6">
-      <h2 className="text-[20px] leading-[26px] font-bold">{line.id}</h2>
+      <h2 className="text-title">{line.id}</h2>
       <p className="text-red">lgtm can't read this team, so no task can start with it.</p>
-      <p className="rounded-lg bg-well p-4 font-mono text-[13px] break-words whitespace-pre-wrap">{line.problem}</p>
+      <p className="rounded-lg bg-well p-4 font-mono text-small break-words whitespace-pre-wrap">{line.problem}</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" onClick={() => void teams.load()}>Look again</Button>
         {line.readyMade && <Button variant="outline" onClick={() => setAsking(true)}>Reset to the ready-made team</Button>}

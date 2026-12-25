@@ -38,7 +38,7 @@ export function LessonsPage() {
   return (
     <main className="mx-auto w-full max-w-4xl flex-1 space-y-8 p-4 sm:p-6">
       <header className="space-y-1">
-        <h1 className="text-[20px] leading-[26px] font-bold">Lessons</h1>
+        <h1 className="text-title">Lessons</h1>
         <p className="text-soft">What went wrong or right in earlier tasks. Agents get the ones that fit their task.</p>
       </header>
       <Reading value={value} busy={busy} onRead={() => {
@@ -48,7 +48,7 @@ export function LessonsPage() {
       {wrong && <p role="alert" className="text-red">{wrong}</p>}
       {[...Map.groupBy(inUse, ({ project }) => project)].map(([project, lessons]) => (
         <section key={project} aria-label={project}>
-          <h2 className="text-[15px] leading-[21px] font-bold">{project}</h2>
+          <h2 className="text-label font-bold">{project}</h2>
           <ul className="mt-3 space-y-4">{lessons.map((lesson) => <Row key={lesson.id} lesson={lesson} button="Reject" onPress={() => reject(lesson.id)} />)}</ul>
         </section>
       ))}
@@ -76,11 +76,11 @@ function Reading({ value: { now, waiting, untold, wiki, lessonsAfter, lessons },
         <p>{said}</p>
         {works && now.asksInTerminal && <p className="text-amber">It asks for a permission in Orca first.</p>}
         {now.kind === 'failed' && <p className="text-amber">The last reading stopped. {now.why}.</p>}
-        {some && !works && <p className="text-[13px] text-dim">{lessonsAfter ? `By itself after ${lessonsAfter}.` : 'Only when you press the button, because it uses your Claude tokens.'}</p>}
+        {some && !works && <p className="text-small text-dim">{lessonsAfter ? `By itself after ${lessonsAfter}.` : 'Only when you press the button, because it uses your Claude tokens.'}</p>}
       </div>
       {!works && (some || untold > 0) && <ActButton busy={busy} onClick={onRead}>{!some ? 'Update the wiki' : waiting.length === 1 ? 'Read it now' : 'Read them now'}</ActButton>}
       {!wiki && (
-        <details className="basis-full text-[13px] text-dim">
+        <details className="basis-full text-small text-dim">
           <summary className="w-fit cursor-pointer rounded-sm hover:text-text focus-visible:outline-2 focus-visible:outline-ring">Keep lessons in a wiki too</summary>
           <p className="mt-1">Add "wiki: folder" to .lgtm/settings.yaml. Until then lessons stay in lgtm.</p>
         </details>
@@ -95,7 +95,7 @@ function Row({ lesson, button, onPress }: { lesson: Lesson; button?: string; onP
       <div className="min-w-0 flex-1 basis-72">
         <p className="break-words"><b>{lesson.kind === 'keep' ? 'Keep:' : 'Avoid:'}</b> {lesson.text}</p>
         {lesson.cause && <p className="mt-1 break-words text-soft">{lesson.cause}</p>}
-        <p className="mt-1 text-[13px] text-dim">From <a href={`#/task/${lesson.task}`} className="rounded-sm underline underline-offset-4 hover:text-text focus-visible:outline-2 focus-visible:outline-ring">task {lesson.task}</a>{lesson.shownBy && `, "${lesson.shownBy}"`}{lesson.state !== 'in use' && `. ${lesson.state === 'rejected' ? 'Rejected' : 'Out of date'}`}</p>
+        <p className="mt-1 text-small text-dim">From <a href={`#/task/${lesson.task}`} className="rounded-sm underline underline-offset-4 hover:text-text focus-visible:outline-2 focus-visible:outline-ring">task {lesson.task}</a>{lesson.shownBy && `, "${lesson.shownBy}"`}{lesson.state !== 'in use' && `. ${lesson.state === 'rejected' ? 'Rejected' : 'Out of date'}`}</p>
       </div>
       {button && <Button variant="outline" size="sm" aria-label={`${button}: ${lesson.text}`} onClick={onPress} className={button === 'Reject' ? WAITS : ''}>{button}</Button>}
     </li>

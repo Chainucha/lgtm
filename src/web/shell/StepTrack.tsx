@@ -12,7 +12,7 @@ export function StepTrack({ steps, named = false }: { steps: StepLine[]; named?:
       {steps.map(({ name, state }, i) => (
         <span key={i} className="min-w-0 flex-1">
           <span className="flex h-1.5 items-center"><span className={`w-full rounded-full transition-colors duration-240 ${FILL[state]}`} /></span>
-          {named && <span className={`mt-1 block text-[13px] leading-[18px] whitespace-nowrap ${state === 'now' ? 'font-medium text-text' : only ? 'invisible' : 'truncate text-dim'}`}>{name}</span>}
+          {named && <span className={`mt-1 block text-small whitespace-nowrap ${state === 'now' ? 'font-medium text-text' : only ? 'invisible' : 'truncate text-dim'}`}>{name}</span>}
         </span>
       ))}
     </div>

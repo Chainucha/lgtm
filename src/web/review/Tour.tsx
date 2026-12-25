@@ -16,8 +16,8 @@ export function Tour({ toggle, seen, see, ...parts }: LayoutProps) {
   return (
     <section aria-label="Your decisions" className="space-y-6">
       <header>
-        <div className="flex items-center gap-4"><h2 className="text-[15px] leading-[21px] font-bold">What you decided</h2>{toggle}</div>
-        <p className="text-[13px] leading-[18px] text-soft">{provenLine(parts.review.decisions)}</p>
+        <div className="flex items-center gap-4"><h2 className="text-label font-bold">What you decided</h2>{toggle}</div>
+        <p className="text-small text-soft">{provenLine(parts.review.decisions)}</p>
       </header>
       <ol className="space-y-10">
         {all.map((branch) => {

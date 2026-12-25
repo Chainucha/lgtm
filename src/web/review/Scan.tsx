@@ -79,8 +79,8 @@ export function Scan({ toggle, seen, see, ...parts }: LayoutProps) {
   return (
     <div className="space-y-8">
       <nav aria-label="Your decisions">
-        <div className="flex items-center justify-between gap-4"><h2 className="text-[15px] leading-[21px] font-bold">What you decided</h2>{toggle}</div>
-        <p className="mb-3 text-[13px] leading-[18px] text-soft">{provenLine(review.decisions)}</p>
+        <div className="flex items-center justify-between gap-4"><h2 className="text-label font-bold">What you decided</h2>{toggle}</div>
+        <p className="mb-3 text-small text-soft">{provenLine(review.decisions)}</p>
         <div ref={drawing} onKeyDown={onKeyDown}>
           <DecisionTree
             title={review.title}
@@ -92,11 +92,11 @@ export function Scan({ toggle, seen, see, ...parts }: LayoutProps) {
                 <div className={`${BLOCK} overflow-hidden ${chosen ? 'border-text bg-lift ring-1 ring-text ring-inset' : 'border-input'}`}>
                   <button type="button" data-decision={idOf(one)} aria-current={chosen} onClick={() => choose(one)} className={`${PRESS} flex min-h-10 gap-2 px-3 py-2 ${chosen ? 'font-medium' : ''}`}>
                     <DecisionWords branch={one} numbered={isTree} looked={isSeen(one)}>
-                      <span className="mt-0.5 block text-[13px] leading-[18px] font-normal"><VerdictText {...one.item} calm={isCalm(review)} /></span>
+                      <span className="mt-0.5 block text-small font-medium"><VerdictText {...one.item} calm={isCalm(review)} /></span>
                     </DecisionWords>
                   </button>
                   {folds.includes(one) && (
-                    <button type="button" data-fold={idOf(one)} aria-expanded={!isShut(one)} onClick={() => setFold(one, isShut(one))} className={`${PRESS} flex min-h-10 items-center justify-between gap-2 border-t border-line px-3 text-[13px] text-soft`}>
+                    <button type="button" data-fold={idOf(one)} aria-expanded={!isShut(one)} onClick={() => setFold(one, isShut(one))} className={`${PRESS} flex min-h-10 items-center justify-between gap-2 border-t border-line px-3 text-small text-soft`}>
                       {sizeOf(one)} more, all proven<ChevronDown aria-hidden className={`size-4 shrink-0 ${isShut(one) ? '' : 'rotate-180'}`} />
                     </button>
                   )}

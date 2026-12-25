@@ -74,7 +74,7 @@ export function Decide({ review, seen, drafts, next, terminalClosed, reload }: P
           </div>
           <label className="w-full space-y-1 sm:max-w-md">
             <span className="block text-soft">What should be different this time? You can leave this empty.</span>
-            <Textarea value={reason} onChange={(event) => setReason(event.target.value)} className="min-h-11 text-[16px]" />
+            <Textarea value={reason} onChange={(event) => setReason(event.target.value)} className="min-h-11" />
           </label>
           <div className="flex flex-wrap gap-2">
             {advice?.kind === 'given' && <ActButton busy={busy} onClick={() => tryAgain(`Follow the adviser. ${advice.text}`)}>Try again with this advice</ActButton>}
@@ -157,7 +157,7 @@ export function Decide({ review, seen, drafts, next, terminalClosed, reload }: P
       {leftOut.length > 0 && (
         <details className="text-amber">
           <summary>{count(leftOut.length, 'file')} not in a commit, so lgtm would not merge {leftOut.length === 1 ? 'it' : 'them'}. Ask for a commit first, unless that is right.</summary>
-          <ul className="max-h-24 list-disc overflow-y-auto pl-5 text-[13px]">{leftOut.map((file) => <li key={file} className="break-all">{file}</li>)}</ul>
+          <ul className="max-h-24 list-disc overflow-y-auto pl-5 text-small">{leftOut.map((file) => <li key={file} className="break-all">{file}</li>)}</ul>
         </details>
       )}
       {draft}
@@ -174,7 +174,7 @@ export function Decide({ review, seen, drafts, next, terminalClosed, reload }: P
                 {row.name}
               </p>
               {row.names.length > 0 && (
-                <details className="text-[13px] text-soft">
+                <details className="text-small text-soft">
                   <summary>Show names</summary>
                   <ul className="list-disc pl-5">{row.names.map((name) => <li key={name} className="break-words">{name}</li>)}</ul>
                 </details>
@@ -187,8 +187,8 @@ export function Decide({ review, seen, drafts, next, terminalClosed, reload }: P
         ))}
       </ul>
       {mergedByLgtm
-        ? <p className="text-[13px] text-soft">After the last yes{after === 'Test together' ? '' : ` and ${after}`}, lgtm tests this with the newest main branch and merges it on this computer. It never pushes.</p>
-        : after && <p className="text-[13px] text-soft">After the last yes: {after} starts.</p>}
+        ? <p className="text-small text-soft">After the last yes{after === 'Test together' ? '' : ` and ${after}`}, lgtm tests this with the newest main branch and merges it on this computer. It never pushes.</p>
+        : after && <p className="text-small text-soft">After the last yes: {after} starts.</p>}
     </Bar>
   );
 }

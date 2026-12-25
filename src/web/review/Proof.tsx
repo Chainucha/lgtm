@@ -50,7 +50,7 @@ function Looks({ comparison, picked, open }: { comparison: Comparison; picked: s
                   <img src={picture.src} width={picture.width} height={picture.height} alt={`${look.key} ${look.name}`} className="aspect-[4/3] w-full object-cover object-left-top" />
                 </button>
               ) : <p className="text-amber">{look.note || `No picture of ${look.key}`}</p>}
-              {choice && <p className="text-[13px] break-words">{look.key}{look.name && <span className="text-soft"> {look.name}</span>}{picked === look.key && <span className="text-soft">, your pick</span>}</p>}
+              {choice && <p className="text-small break-words">{look.key}{look.name && <span className="text-soft"> {look.name}</span>}{picked === look.key && <span className="text-soft">, your pick</span>}</p>}
             </li>
           );
         })}

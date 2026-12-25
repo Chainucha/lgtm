@@ -88,7 +88,7 @@ export function Comments({ review, decision, label, reload }: Props) {
         <Button
           variant="ghost"
           size="sm"
-          className="max-sm:h-10"
+          className=""
           onClick={() => {
             wantsFocus.current = true;
             setOpen(true);
@@ -100,7 +100,7 @@ export function Comments({ review, decision, label, reload }: Props) {
       {review.yourTurn && open && (
         <div className="space-y-2">
           <label htmlFor={box} className="block text-soft">{label || 'What should change?'}</label>
-          <Textarea ref={field} id={box} value={text} onChange={(event) => setText(event.target.value)} className="text-[15px]" />
+          <Textarea ref={field} id={box} value={text} onChange={(event) => setText(event.target.value)} />
           <div className="flex gap-2">
             <ActButton variant="secondary" size="sm" busy={busy || !text.trim()} onClick={save}>Save comment</ActButton>
             <Button variant="ghost" size="sm" onClick={close}>Cancel</Button>

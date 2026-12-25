@@ -47,14 +47,14 @@ export function Details({ card, now, anchor, height, onClose, onClosed, onMove }
             <IconButton name="Close" onClick={onClose}><X aria-hidden /></IconButton>
           </span>
         </div>
-        <h2 className="text-[20px] leading-[26px] font-bold break-words">{title}</h2>
+        <h2 className="text-title break-words">{title}</h2>
         {task && (
           <>
             <p className="break-words text-soft">{card.about}</p>
             {/* The status above says that already. */}
             {card.about !== task.now && task.now !== 'Ready for you to check' && <p className="break-words text-soft">{task.now}</p>}
             <StepTrack steps={task.steps} named />
-            <p className="text-[13px] text-dim">
+            <p className="text-small text-dim">
               {[`${item.project}, task ${task.id}, ${task.team}`, task.open && task.heardAt ? heardFrom(task.heardAt, now) : ''].filter(Boolean).join(', ')}
             </p>
           </>
@@ -65,7 +65,7 @@ export function Details({ card, now, anchor, height, onClose, onClosed, onMove }
               <Told label="You asked" text={session.asked} />
               <Told label="It said" text={session.said} />
             </dl>
-            <p className="text-[13px] break-words text-dim">{[item.project, session.workspace, session.branch].filter(Boolean).join(', ')}</p>
+            <p className="text-small break-words text-dim">{[item.project, session.workspace, session.branch].filter(Boolean).join(', ')}</p>
           </>
         ))}
         {view.live.map((block) => <CardHelpers key={block.key} block={block} now={now} gone={gone} />)}

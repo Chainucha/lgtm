@@ -31,7 +31,7 @@ export function AppHeader({ page, form, forms, needs, alert, atWork }: Props) {
   const Icon = more?.Icon ?? Ellipsis;
   return (
     <header className="flex shrink-0 flex-wrap items-stretch gap-x-4 bg-header px-4 lg:gap-x-8">
-      <a href={FORMS[form].to} className="flex h-14 items-center rounded-md text-[22px] font-bold text-wordmark focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">lgtm</a>
+      <a href={FORMS[form].to} className="flex h-14 items-center rounded-md text-title text-wordmark focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">lgtm</a>
       <nav aria-label="Pages" className="flex h-14 items-stretch">
         <a href={FORMS[form].to} aria-current={onForm ? 'page' : page === 'task' ? 'true' : undefined} data-here={onForm || page === 'task' || undefined} className={ITEM}>
           <BriefcaseBusiness aria-hidden className="size-4" />
@@ -42,7 +42,7 @@ export function AppHeader({ page, form, forms, needs, alert, atWork }: Props) {
           <Bot aria-hidden className="size-4" />
           <Name>Agents</Name>
           {/* It asks for nothing, so it has no colour. */}
-          {atWork > 0 && <span className="text-[13px] font-normal text-dim tabular-nums">{atWork}<span className="sr-only"> at work</span></span>}
+          {atWork > 0 && <span className="text-small font-medium text-dim tabular-nums">{atWork}<span className="sr-only"> at work</span></span>}
         </a>
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger data-here={!!more || undefined} className={ITEM}>
@@ -60,7 +60,7 @@ export function AppHeader({ page, form, forms, needs, alert, atWork }: Props) {
       {/* Every page puts its own tools here. Where they don't fit, they are a second row. */}
       <div className="ml-auto hidden h-14 items-center gap-2 has-[button,select]:flex max-sm:h-12 max-sm:w-full max-sm:gap-1">
         <span id="tools-first" className="contents" />
-        {onForm && <Choice even label="Show work as" value={page as Form} options={forms.map((value) => ({ value, text: FORMS[value].text }))} onChange={(to) => void (location.hash = FORMS[to].to)} />}
+        {onForm && <Choice label="Show work as" value={page as Form} options={forms.map((value) => ({ value, text: FORMS[value].text }))} onChange={(to) => void (location.hash = FORMS[to].to)} />}
         <span id="tools" className="contents" />
       </div>
     </header>

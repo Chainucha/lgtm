@@ -8,7 +8,7 @@ export function PhoneMessages() {
   if (state === 'loading' || state === 'cannot') return null;
   return (
     <details>
-      <summary className="px-4 leading-[21px] font-bold"><Bell aria-hidden className="mr-2 inline size-4" />Messages on this device, {state === 'on' ? 'on' : 'off'}</summary>
+      <summary className="px-4 font-bold"><Bell aria-hidden className="mr-2 inline size-4" />Messages on this device, {state === 'on' ? 'on' : 'off'}</summary>
       <div className="space-y-3 px-4 pt-2">
         <p className="text-soft">One message when a task needs you, and none when work goes well. It names only the number of the task. It goes through Apple or Google, encrypted, so they see that a message was sent and not what it says.</p>
         {state === 'add first' && <p>First add lgtm to your Home Screen: tap Share, then Add to Home Screen. Open it from there.</p>}

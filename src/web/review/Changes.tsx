@@ -14,7 +14,7 @@ export function Changes({ files }: { files: Review['files'] }) {
           <summary className="cursor-pointer px-3 py-2 break-all">
             {file.path} <span className="text-soft">{file.added} added, {file.removed} removed</span>
           </summary>
-          <pre className="overflow-x-auto border-t border-faint bg-header py-2 font-mono text-[13px]">
+          <pre className="overflow-x-auto border-t border-faint bg-header py-2 font-mono text-small">
             {file.patch.split('\n').map((line, i) => <div key={i} className={`px-3 ${toneOf(line)}`}>{line || ' '}</div>)}
           </pre>
         </details>

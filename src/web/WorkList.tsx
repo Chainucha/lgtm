@@ -47,7 +47,7 @@ function Group({ title, items, limit, ...rest }: RowsProps & { title: string }) 
   if (!items.length) return null;
   return (
     <section className="space-y-2">
-      <h2 className="px-4 text-[15px] leading-[21px] font-bold">{title}</h2>
+      <h2 className="px-4 text-label font-bold">{title}</h2>
       <Rows items={items} {...rest} {...(limit !== undefined && { limit })} />
     </section>
   );
@@ -88,14 +88,14 @@ export function WorkList({ tasks, sessions }: { tasks: Loaded<TaskLine[]>; sessi
     <Main>
       <h1 className="sr-only">All work</h1>
       {empty && (sessions.value || sessions.problem) && <p className="text-soft">No work yet. {START}</p>}
-      {!empty && !needsYou.length && <p className="px-4 text-[20px] leading-[26px] font-bold">Nothing needs you right now.</p>}
+      {!empty && !needsYou.length && <p className="px-4 text-title">Nothing needs you right now.</p>}
       <div className="space-y-8" {...hold}>
         <Group title="Needs you" items={needsYou} {...both} />
         <Group title="Finished, not looked at yet" items={finished} {...both} limit={5} />
         <Group title="Working" items={working} {...both} limit={6} />
         {older.length > 0 && (
           <details>
-            <summary className="px-4 leading-[21px] font-bold">
+            <summary className="px-4 font-bold">
               Older, {older.length}{olderUnseen > 0 && `, of which ${olderUnseen} not looked at yet`}
             </summary>
             <div className="pt-2"><Rows items={older} {...both} /></div>
