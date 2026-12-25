@@ -94,7 +94,9 @@ A decision counts as proven only when a test that lgtm ran shows it by name. For
 
 Your teams, projects and settings are YAML files in `.lgtm` in your user folder.
 
-## Font
+## Thanks
+
+The Board and Order are drawn with [React Flow](https://reactflow.dev), which is free under the MIT licence.
 
 The page uses [Anakotmai](https://peoplesparty.or.th/font-anakotmai/) by Cadson Demak, included in `src/web/fonts`.
 

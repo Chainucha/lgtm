@@ -9,7 +9,8 @@ export type Group = 'needsYou' | 'finished' | 'working' | 'older';
 export type Mark = 'ready' | 'asks' | 'merge' | 'stopped' | 'silent' | 'working' | 'waiting' | 'finished' | 'halfway' | 'done';
 /** `small` is how it is drawn. While you point at the board it can differ from the group, so nothing jumps. */
 export type Card = { key: string; item: Item; group: Group; alert: Alert; mark: Mark; status: string; short?: string; title: string; about: string; small: boolean };
-export type Lane = { key: string; name: string; note: string; alert: Alert; cards: Card[]; older: number; hidden: number; canFold: boolean };
+/** `note` is for people who hear the page. The frames and the count in the header show the same. */
+export type Lane = { key: string; name: string; note: string; cards: Card[]; hidden: number; canFold: boolean };
 
 const GROUPS: Group[] = ['needsYou', 'finished', 'working', 'older'];
 const STAGES = ['Needs you', 'Finished', 'Working', 'Code review', 'Waiting', 'Older'];
@@ -100,7 +101,6 @@ function noteOf(cards: Card[]): string {
   return `${count('older')} older`;
 }
 
-const loudest = (cards: Card[]): Alert => (cards.some(({ alert }) => alert === 'red') ? 'red' : cards.some(({ alert }) => alert === 'amber') ? 'amber' : 'grey');
 const NOTHING: ReadonlySet<string> = new Set();
 
 /** Lanes and cards stay in the same order while nothing happens, so you find them by place. A card you moved is never folded away. */
@@ -111,8 +111,8 @@ export function lanesOf(cards: Card[], view: BoardView, unfolded: ReadonlySet<st
     const older = all.filter(({ small }) => small).sort((a, b) => b.item.at - a.item.at);
     const shown = unfolded.has(name) ? older : older.filter(({ key }, i) => i < OLDER_SHOWN || moved.has(key));
     return {
-      key: name, name, note: view === 'overall' ? String(all.length) : noteOf(all), alert: loudest(all),
-      cards: [...live, ...shown], older: older.length, hidden: older.length - shown.length, canFold: older.length > OLDER_SHOWN,
+      key: name, name, note: view === 'overall' ? String(all.length) : noteOf(all),
+      cards: [...live, ...shown], hidden: older.length - shown.length, canFold: older.length > OLDER_SHOWN,
     };
   });
   if (view === 'overall') return lanes.sort((a, b) => STAGES.indexOf(a.name) - STAGES.indexOf(b.name));
@@ -132,16 +132,17 @@ export function keepLanes(shown: Lane[], next: Lane[]): Lane[] {
 }
 
 type Size = { width: number; height: number };
-export const CARD: Size = { width: 320, height: 188 };
+export const CARD: Size = { width: 320, height: 156 };
 /** Two of these are as high as one live card. */
-export const SMALL: Size = { width: 320, height: 86 };
+export const SMALL: Size = { width: 320, height: 70 };
 export const NOTE: Size = { width: 260, height: 170 };
 export const sizeOf = ({ small }: Card) => (small ? SMALL : CARD);
 
 const GAP = 16;
 const PAD = 12;
 export const HEAD = 52;
-export const OLDER_HEAD = 48;
+/** The line above the older cards, when there is something to unfold. */
+export const FOLD_HEAD = 48;
 const LANE_GAP = 24;
 /** Rows with room for 3 to 6 narrow lanes. The last one is a full screen at Far. */
 const ROWS = [1080, 1448, 1816, 2184];
@@ -153,8 +154,8 @@ const BETTER = 1.15;
 
 type Spot = { x: number; y: number };
 type Box = Spot & Size;
-/** `slots` are the places of the cards inside the lane, `olderAt` is the line above the older ones. */
-export type LaneBox = Box & { slots: Box[]; olderAt: number | null };
+/** `slots` are the places of the cards inside the lane, `foldAt` is the line above the older ones. */
+export type LaneBox = Box & { slots: Box[]; foldAt: number | null };
 export type Layout = { lanes: Map<string, LaneBox>; cards: Map<string, Spot>; right: number; bottom: number };
 
 const fit = ({ right, bottom }: Layout, room: Size) => Math.min(1, room.width / right, room.height / bottom);
@@ -174,7 +175,7 @@ function columnsOf({ cards }: Lane) {
   return room <= 1.5 ? 1 : room <= 4 ? 2 : 3;
 }
 
-function boxOf(lane: Lane): Size & Pick<LaneBox, 'slots' | 'olderAt'> {
+function boxOf(lane: Lane): Size & Pick<LaneBox, 'slots' | 'foldAt'> {
   const columns = columnsOf(lane);
   const slots = new Map<string, Box>();
   let y = HEAD;
@@ -185,10 +186,10 @@ function boxOf(lane: Lane): Size & Pick<LaneBox, 'slots' | 'olderAt'> {
   const live = lane.cards.filter(({ small }) => !small);
   const older = lane.cards.filter(({ small }) => small);
   put(live, CARD);
-  const olderAt = live.length && older.length ? y - GAP : null;
-  if (olderAt !== null) y += OLDER_HEAD - GAP;
+  const foldAt = live.length && lane.canFold ? y - GAP : null;
+  if (foldAt !== null) y += FOLD_HEAD - GAP;
   put(older, SMALL);
-  return { width: PAD * 2 + columns * CARD.width + (columns - 1) * GAP, height: y - GAP + PAD, slots: lane.cards.map(({ key }) => slots.get(key)!), olderAt };
+  return { width: PAD * 2 + columns * CARD.width + (columns - 1) * GAP, height: y - GAP + PAD, slots: lane.cards.map(({ key }) => slots.get(key)!), foldAt };
 }
 
 /** Puts each lane in the highest free place, from the left. */

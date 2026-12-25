@@ -1,4 +1,4 @@
-import { Background, ReactFlow, ReactFlowProvider } from '@xyflow/react';
+import { ReactFlow, ReactFlowProvider } from '@xyflow/react';
 import { type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { DropdownMenuCheckboxItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu.tsx';
 import { type Loaded, type SessionLine, type TaskLine, useKept } from '../api.ts';
@@ -214,10 +214,8 @@ function Drawing({ canvas, graph, layout, cards, chosen, found, onChoose, toPane
         nodesFocusable={false}
         elementsSelectable={false}
         disableKeyboardA11y
-        attributionPosition="top-right"
-      >
-        <Background gap={24} size={1.5} color="var(--color-faint)" />
-      </ReactFlow>
+        proOptions={{ hideAttribution: true }}
+      />
       <Legend kinds={kinds} />
       <p role="status" className="sr-only">{chosen !== null && chain.length > 1 ? `${chain.length} tasks belong to this chain.` : ''}</p>
     </div>

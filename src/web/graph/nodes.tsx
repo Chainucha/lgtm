@@ -18,7 +18,7 @@ export const TaskView = memo(function TaskView({ data: { task, card, single, nam
   const level = useLevel();
   const far = level === 'far';
   const faded = look === 'faded';
-  const frame = look === 'chosen' ? `${frameOf(card)} border-ring bg-lift ring-2 ring-ring` : look === 'linked' ? `${frameOf(card)} ${card.alert === 'grey' ? 'border-ring' : ''}` : faded ? 'border border-faint bg-quiet' : frameOf(card);
+  const frame = look === 'chosen' ? `${frameOf(card)} bg-lift ring-2 ring-ring` : look === 'linked' ? `${frameOf(card)} ${card.alert === 'grey' ? 'border border-ring' : ''}` : faded ? 'bg-quiet' : frameOf(card);
   const title = `${single && !far ? 'text-[15px] leading-[21px]' : far ? 'text-[13px] leading-[17px]' : level === 'close' ? 'text-[20px] leading-[26px]' : 'text-[17px] leading-[23px]'} ${faded ? 'text-soft' : newsOf(card)}`;
   return (
     <AtLevel {...(single ? SINGLE : NODE)}>

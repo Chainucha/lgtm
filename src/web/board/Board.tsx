@@ -1,4 +1,4 @@
-import { Background, type OnNodesChange, ReactFlow, ReactFlowProvider } from '@xyflow/react';
+import { type OnNodesChange, ReactFlow, ReactFlowProvider } from '@xyflow/react';
 import { PanelLeftOpen, StickyNote, Undo2 } from 'lucide-react';
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu.tsx';
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -342,10 +342,8 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
               nodesFocusable={false}
               elementsSelectable={false}
               disableKeyboardA11y
-              attributionPosition="bottom-left"
-            >
-              <Background gap={24} size={1.5} color="var(--color-faint)" />
-            </ReactFlow>
+              proOptions={{ hideAttribution: true }}
+            />
             {!cards.length && !board.notes.length && (
               <div className="absolute inset-0 flex bg-page">
                 <EmptyState title="No work yet">Open a terminal in Orca and start with Claude. Type /lgtm when you want proof at the end.</EmptyState>

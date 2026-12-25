@@ -1,6 +1,5 @@
 import { Move, X } from 'lucide-react';
 import { type RefObject, useRef } from 'react';
-import { Button } from '@/components/ui/button.tsx';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover.tsx';
 import { IconButton } from '../shell/IconButton.tsx';
 import { StatusMark } from '../shell/StatusMark.tsx';
@@ -39,7 +38,7 @@ export function Details({ card, now, anchor, height, onClose, onClosed, onMove }
           <StatusMark mark={mark} alert={alert} text={status} />
           <Time at={item.at} now={now} className="text-dim" />
           <span className="-my-2 -mr-2 ml-auto flex">
-            <Button variant="ghost" size="sm" onClick={onMove}><Move aria-hidden />Move</Button>
+            <IconButton name="Move" onClick={onMove}><Move aria-hidden /></IconButton>
             <IconButton name="Close" onClick={onClose}><X aria-hidden /></IconButton>
           </span>
         </div>
@@ -47,7 +46,8 @@ export function Details({ card, now, anchor, height, onClose, onClosed, onMove }
         {task && (
           <>
             <p className="break-words text-soft">{card.about}</p>
-            {card.about !== task.now && <p className="break-words text-soft">{task.now}</p>}
+            {/* The status above says that already. */}
+            {card.about !== task.now && task.now !== 'Ready for you to check' && <p className="break-words text-soft">{task.now}</p>}
             <StepTrack steps={task.steps} named />
             <p className="text-[13px] text-dim">
               {[`${item.project}, task ${task.id}, ${task.team}`, task.open && task.heardAt ? heardFrom(task.heardAt, now) : ''].filter(Boolean).join(', ')}
