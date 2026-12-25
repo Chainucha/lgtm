@@ -1,5 +1,6 @@
 import { homedir } from 'node:os';
 import { basename } from 'node:path';
+import { MAIN } from '../core/loop.ts';
 import { NotAllowed, stepOf, type Task } from '../core/task.ts';
 import { gitPlaceOf, isInside, samePath } from '../folders/copy.ts';
 import { blankOut } from '../store/secrets.ts';
@@ -65,6 +66,12 @@ type Found = { sessions: Session[]; chats: Chat[] | null } & Pick<SessionList, '
 
 const startedFor = (session: Session, task: Task) => task.state.kind === 'running' && task.state.agent?.pane === session.id;
 const worksOn = (session: Session, task: Task) => (session.terminal !== null && session.terminal === task.terminal) || startedFor(session, task);
+const isYourTerminalsTurn = (task: Task) => task.state.kind === 'running' && stepOf(task).who === MAIN;
+/** One terminal can have several tasks. The one it has a step of right now counts, and otherwise the newest. */
+function taskOf(session: Session, tasks: Task[]): Task | null {
+  const own = tasks.filter((task) => worksOn(session, task)).sort((a, b) => b.id - a.id);
+  return own.find((task) => startedFor(session, task) || isYourTerminalsTurn(task)) ?? own[0] ?? null;
+}
 const count = (helpers: Helper[], state: Helper['state']) => helpers.filter((helper) => helper.state === state).length;
 
 export type Sessions = ReturnType<typeof createSessions>;
@@ -104,7 +111,7 @@ export function createSessions({ host, chats, openTasks, projects, secretsIn, pl
 
   /** `folders` are all the folders this chat has to do with. One private folder makes the chat private. */
   function lineOf(session: Session, chat: Chat | null, folders: string[], tasks: Task[], noProject = false): SessionLine {
-    const task = tasks.find((one) => worksOn(session, one)) ?? null;
+    const task = taskOf(session, tasks);
     const quiet = noProject || folders.some(isPrivate);
     const secrets = quiet ? [] : [...new Set([...new Set(folders)].flatMap(secretsIn))].sort((a, b) => b.length - a.length);
     // A secret that is cut in half would no longer be found, so this cuts last.

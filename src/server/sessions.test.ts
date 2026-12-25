@@ -168,3 +168,12 @@ test('while Orca is closed you see the chats outside it, and those in Orca as th
   expect(lines.map(({ id }) => id)).toEqual(['p1', 'vs']);
   expect(orcaProblem!.seenAt).not.toBeNull();
 });
+
+test('a terminal with several tasks works on the one that has a step for it now, and otherwise on the newest', async () => {
+  const loop = { steps: [{ id: 'do', name: 'Do', who: 'main' }, { id: 'check', name: 'Check', who: 'lgtm' }] } as never;
+  const task = (id: number, kind: string, step = 'do') => ({ id, terminal: 't1', step, loop, state: { kind } as never });
+  const worksOn = async (tasks: Partial<Task>[]) => (await only(sessions([session({})], tasks)))[0]!.task;
+  expect(await worksOn([task(1, 'your-turn'), task(2, 'running'), task(3, 'ready')])).toBe(2);
+  expect(await worksOn([task(1, 'running'), task(2, 'running', 'check')])).toBe(1);
+  expect(await worksOn([task(1, 'your-turn'), task(2, 'your-turn')])).toBe(2);
+});
