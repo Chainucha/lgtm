@@ -6,6 +6,8 @@ For one person who runs 2 or 3 projects alone. They come back to the screen, loo
 - This spec wins where it differs from `ui-spec.md`, `ui-spec-board.md`, `ui-spec-graph.md` and `ui-spec-teams.md`.
 - Every page is judged twice: with the real day (1 task, about 7 older chats) and with a full one (60 cards).
 
+> **Changed on 2026-12-25, after the user's review.** Agents, the flowchart and the decision tree are blocks with arrows, like a Mermaid diagram, and they show right away. Sections 5.3, 7 and 8 still describe the lists that came before. What counts now is `src/web/shell/Blocks.tsx`, `LoopShape.tsx` and their tests.
+
 ## 1. Build order
 Each step ships alone. The steps that take away the most load come first.
 

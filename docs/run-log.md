@@ -38,6 +38,7 @@ Limits: no push. The user approves gamerank parts on the page, nobody else. Game
 | 12:10 | Graph and Teams pages | 377 tests, each page used like a person would in Chrome, no console errors |
 | 12:20 | The adviser: advice after two failed tries, lessons from ended tasks, wiki pages with each step | 391 tests, each new part used in Chrome. One real adviser answered in 45 seconds and found the old decision the task went against |
 | 14:30 | lgtm task 2, the first task on lgtm itself: chats outside Orca, Agents page, calmer pages, path and decision tree. One designer and four `poteto-agent`s | 498 tests, every page used in Chrome with made-up data, then looked at with a copy of the real data |
+| 17:30 | The user reviewed task 2 on their iPhone over Tailscale and asked for two changes: blocks with arrows instead of indented lists. Built by one `poteto-agent` | 509 tests, pictures at 390 and 1440 px, a read-only copy of the real data |
 
 ## Found in lgtm
 
