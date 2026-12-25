@@ -6,10 +6,12 @@ import { z } from 'zod';
 import { NotAllowed, type Task } from '../core/task.ts';
 import { HostError } from '../host/host.ts';
 import { FileMistake } from '../store/files.ts';
+import { BrokenTeam, FileChanged } from '../store/teams.ts';
 import { onlyFromPage, requireToken } from './access.ts';
 import type { Call } from './commands.ts';
 import type { Reviews } from './review.ts';
 import type { Sessions } from './sessions.ts';
+import type { TeamProblems, Teams } from './teams.ts';
 import { BOARD_VIEWS, type createBoardStore } from '../store/board.ts';
 
 const callBody = z.object({ args: z.array(z.string()), cwd: z.string(), terminal: z.string().nullable() });
@@ -19,9 +21,11 @@ const showBody = z.object({ id: z.string() });
 const noteBody = z.object({ text: z.string().max(5_000) });
 const spot = z.number().min(-1e6).max(1e6);
 const placesBody = z.object({ view: z.enum(BOARD_VIEWS), moved: z.array(z.object({ card: z.string().min(1).max(200), x: spot, y: spot })).max(500) });
+const versionBody = z.object({ version: z.string().nullable() });
+const teamBody = versionBody.extend({ team: z.unknown() });
 const retryBody = z.object({ why: z.string().trim().max(10_000) });
 
-export type Service = { command: (call: Call) => Promise<string>; reviews: Reviews; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore> };
+export type Service = { command: (call: Call) => Promise<string>; reviews: Reviews; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore>; teams: Teams };
 type Options = { token: string; port: number; webDir: string; proofDir: string; service: () => Service };
 
 const idOf = (c: Context) => Number(c.req.param('id'));
@@ -42,6 +46,8 @@ export function createApp({ token, port, webDir, proofDir, service }: Options) {
   app.use(requireToken({ token, port }));
   app.use('/api/*', bodyLimit({ maxSize: 1024 * 1024 }));
   app.onError((error, c) => {
+    if (error instanceof BrokenTeam) return c.json({ problems: error.problems } satisfies TeamProblems, 400);
+    if (error instanceof FileChanged) return c.text(error.message, 409);
     const expected = error instanceof NotAllowed || error instanceof FileMistake || error instanceof HostError;
     if (!expected) console.error(error);
     return c.text(expected ? error.message : `lgtm has a bug: ${error.message}`, expected ? 400 : 500);
@@ -76,6 +82,19 @@ export function createApp({ token, port, webDir, proofDir, service }: Options) {
   });
   app.delete('/api/board/notes/:note{[a-f0-9-]{36}}', (c) => {
     service().board.dropNote(c.req.param('note'));
+    return c.body(null, 204);
+  });
+
+  // The store checks the id, so that a wrong one gets a reason as an answer.
+  app.use('/api/teams/*', onlyFromPage({ port }));
+  app.get('/api/teams', (c) => c.json(service().teams.list()));
+  app.put('/api/teams/:team', async (c) => {
+    const { version, team } = await readBody(c, teamBody);
+    return c.json(service().teams.save(c.req.param('team'), version, team));
+  });
+  app.post('/api/teams/:team/reset', async (c) => c.json(service().teams.reset(c.req.param('team'), (await readBody(c, versionBody)).version)));
+  app.delete('/api/teams/:team', (c) => {
+    service().teams.remove(c.req.param('team'));
     return c.body(null, 204);
   });
 

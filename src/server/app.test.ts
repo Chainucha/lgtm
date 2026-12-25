@@ -25,7 +25,7 @@ beforeAll(() => {
   mkdirSync(join(proofDir, '3', '2'), { recursive: true });
   writeFileSync(join(proofDir, '3', '2', '1-tests.log'), '<b>log</b>');
   writeFileSync(join(proofDir, 'secret.log'), 'no');
-  app = createApp({ token, port: 4517, webDir, proofDir, service: () => ({ command: async () => 'ran', reviews, sessions, task: () => null as never, board }) });
+  app = createApp({ token, port: 4517, webDir, proofDir, service: () => ({ command: async () => 'ran', reviews, sessions, task: () => null as never, board, teams: null as never }) });
 });
 
 const get = (path: string, headers: Record<string, string>) =>

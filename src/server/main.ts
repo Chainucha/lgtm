@@ -6,6 +6,7 @@ import { makeCopy, mergeStateOf, removeCopy } from '../folders/copy.ts';
 import { choosePlace } from '../folders/place.ts';
 import { changesSince, commitOf, versionOf } from '../folders/snapshot.ts';
 import { orcaHost } from '../host/orca.ts';
+import { claudeFolder } from '../host/roles.ts';
 import { addReadyMadeTeams, readSettings, readTeam } from '../store/files.ts';
 import { blankOut } from '../store/secrets.ts';
 import { openStore } from '../store/store.ts';
@@ -16,6 +17,7 @@ import { createDriver } from './driver.ts';
 import { createReviews } from './review.ts';
 import { createProjects } from './projects.ts';
 import { createSessions } from './sessions.ts';
+import { createTeams } from './teams.ts';
 import { loadToken } from './token.ts';
 
 const ROUND_MS = 3_000;
@@ -82,6 +84,7 @@ function start(): Service {
     sessions: createSessions({ host, openTasks: store.openTasks, projects: projects.all, secretsIn: projects.secretsIn }),
     task: store.task,
     board: store.board,
+    teams: createTeams({ home: HOME, projects: projects.all, claude: claudeFolder() }),
     reviews: createReviews({
       proofFolder: PROOF,
       store,
