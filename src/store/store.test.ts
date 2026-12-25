@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { findEnvFiles } from '../folders/env-files.ts';
 import { READY_MADE } from '../core/ready-made.ts';
@@ -58,6 +59,49 @@ test('the limits hold when steps start and tasks are created', () => {
   store.record(ids[0]!, { kind: 'started' });
   store.record(ids[1]!, { kind: 'started' });
   expect(() => store.record(ids[2]!, { kind: 'started' })).toThrow('2 agents');
+});
+
+test('a task saved before tasks could wait for each other waits for none', () => {
+  const { id } = store.create(input);
+  const db = new DatabaseSync(join(home, 'lgtm.db'));
+  db.exec("UPDATE tasks SET body = json_remove(body, '$.after')");
+  db.close();
+  expect(store.task(id).after).toEqual([]);
+  expect(store.recentTasks()).toMatchObject([{ task: { after: [] } }]);
+  expect(store.record(id, { kind: 'started' }).state.kind).toBe('running');
+});
+
+test('a task can come after others from the start, and only after tasks that exist', () => {
+  store.create(input);
+  expect(() => store.create({ ...input, after: [1, 2] })).toThrow('There is no task 2');
+  expect(store.openTasks()).toHaveLength(1);
+
+  const { id, after } = store.create({ ...input, after: [1] });
+  expect(after).toEqual([1]);
+  expect(store.history(id).map(({ what }) => what)).toEqual(['Task created: Filter', 'Waits for task 1 from now on']);
+  expect(() => store.record(id, { kind: 'started' })).toThrow('Task 2 waits for task 1');
+});
+
+test('a link that makes a circle or names no task is refused and leaves no trace', () => {
+  for (const after of [[], [1], [2]]) store.create({ ...input, after });
+  const link = (id: number, ...after: number[]) => store.record(id, { kind: 'linked', after });
+  expect(() => link(1, 3)).toThrow("Task 1 can't wait for task 3, because task 3 waits for task 2 and task 2 waits for task 1");
+  expect(() => link(1, 1)).toThrow("Task 1 can't wait for itself");
+  expect(() => link(3, 1, 9)).toThrow('There is no task 9');
+  expect(store.task(1).after).toEqual([]);
+  expect(store.task(3).after).toEqual([2]);
+  expect(store.history(1)).toHaveLength(1);
+});
+
+test('what an open task waits for stays in the list, however long ago it ended', () => {
+  const end = (id: number) => store.record(id, { kind: 'abandoned', why: 'x' });
+  for (const after of [[], [], [1]]) store.create({ ...input, after });
+  end(1);
+  end(2);
+  expect(store.recentTasks(0).map(({ task }) => task.id)).toEqual([3, 1]);
+  expect(store.tasksInPlay().map(({ id }) => id)).toEqual([1, 3]);
+  end(3);
+  expect(store.recentTasks(0)).toEqual([]);
 });
 
 test('values from .env files never reach the database', () => {
