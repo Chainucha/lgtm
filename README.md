@@ -96,6 +96,8 @@ Every task ends with two steps that lgtm does itself.
 
 **Merge** moves your main branch to exactly what was tested, on this computer only. lgtm never pushes and never fetches, so get the newest work from your server yourself. When the main branch has other commits by then, lgtm tests again first. When you have unsaved work that the merge would overwrite, lgtm leaves everything as it is, stops and tells you which files. Commit or undo them and press **Try again**. lgtm then merges what it already tested, without new checks.
 
+While you check, the page already says when a merge would clash with your main branch, or overwrite unsaved work there, with the names of the files. It only looks and changes nothing.
+
 Your yes covers the commit you looked at. What is committed later is not merged. The page warns you about files that are in no commit.
 
 To merge a project by hand, put this in `.lgtm/projects/<name>.yaml`. It counts for tasks you start from then on. A done task then stays under "Needs you" until its work is in your main branch, or until you delete the branch.

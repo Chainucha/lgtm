@@ -8,6 +8,7 @@ import { type CheckResult, judge, type Judged, type ShowsResult } from '../core/
 import { isWaiting, type Limits, neverReady, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { isOpen, NotAllowed, type Part, retryStep, stepOf, stoppedTerminal, type Task } from '../core/task.ts';
 import { TERMINAL_CLOSED } from '../host/host.ts';
+import type { MergeTrouble } from '../folders/merge.ts';
 import { portIsFree } from '../folders/place.ts';
 import { join } from 'node:path';
 import { type AdviceView, viewAdvice } from './adviser.ts';
@@ -72,6 +73,8 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   mergedByLgtm: boolean;
   /** While you check: files that are in no commit of the task's branch, so lgtm would not merge them. */
   leftOut: string[];
+  /** While you check: what would stop the merge right now, or null when nothing would. */
+  mergeTrouble: MergeTrouble | null;
   /** The steps with who does them, how many tries they have and where they go back to. */
   loop: Step[];
   /** What really happened, oldest first. The last line is where the task is now. */
@@ -100,6 +103,7 @@ type Options = {
   /** The newest commit on the task's branch, or null without a branch. */
   newestCommit: (task: Task) => Promise<string | null>;
   leftOut: (task: Task) => Promise<string[]>;
+  mergeTrouble: (task: Task) => Promise<MergeTrouble | null>;
   changesSince: (folder: string, commit: string) => Promise<{ version: string; files: FileChange[] }>;
 };
 
@@ -111,7 +115,7 @@ const shorten = (file: FileChange): FileChange =>
 
 export type Reviews = ReturnType<typeof createReviews>;
 
-export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, mergeStateOf, newestCommit, leftOut }: Options) {
+export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, mergeStateOf, newestCommit, leftOut, mergeTrouble }: Options) {
   const merges = new Map<number, { at: number; state: Promise<MergeState | null> }>();
   /** Null when git can't tell, for example because the project folder is gone. */
   function mergeOf(task: Task): Promise<MergeState | null> {
@@ -231,7 +235,8 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const task = store.task(id);
       const { version, files } = await changesOf(task);
       const mergedByLgtm = isMergedByLgtm(task.loop);
-      const [overlaps, site, left] = await Promise.all([overlapsOf(task, files), siteOf(task), mergedByLgtm && task.state.kind === 'your-turn' ? leftOut(task) : []]);
+      const willMerge = mergedByLgtm && task.state.kind === 'your-turn';
+      const [overlaps, site, left, trouble] = await Promise.all([overlapsOf(task, files), siteOf(task), willMerge ? leftOut(task) : [], willMerge ? mergeTrouble(task).catch(() => null) : null]);
       const evidence = store.evidence(id);
       const earlier = evidence?.shows.some(({ pictures }) => pictures.length) ? store.evidenceIn(task.project) : [];
       const history = store.history(id);
@@ -266,6 +271,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         advice: viewAdvice(task),
         mergedByLgtm,
         leftOut: left,
+        mergeTrouble: trouble,
         loop: task.loop.steps,
         path: pathOf(task, history, line.now),
         pausedUntil: waits && task.state.kind === 'paused' && task.state.why === undefined && task.state.until > Date.now() ? task.state.until : null,

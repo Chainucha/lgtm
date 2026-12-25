@@ -5,7 +5,7 @@ import { HOME, PORT } from '../config.ts';
 import { makeCopy, mergeStateOf, removeCopy } from '../folders/copy.ts';
 import { branchOf } from '../core/place.ts';
 import { choosePlace } from '../folders/place.ts';
-import { backToMain, baseOf, moveMain, putTogether, tipOf } from '../folders/merge.ts';
+import { backToMain, baseOf, mergeTrouble, moveMain, putTogether, tipOf } from '../folders/merge.ts';
 import { changesSince, commitOf, versionOf } from '../folders/snapshot.ts';
 import { claudeChats } from '../host/claude.ts';
 import { orcaHost } from '../host/orca.ts';
@@ -155,6 +155,10 @@ function start(): Service {
       mergeStateOf,
       newestCommit,
       leftOut,
+      async mergeTrouble(task) {
+        const commit = await newestCommit(task);
+        return commit ? mergeTrouble(projects.get(task.project).folder, commit) : null;
+      },
     }),
   };
 }

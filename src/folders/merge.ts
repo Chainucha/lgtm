@@ -105,6 +105,24 @@ export async function backToMain(folder: string, branch: string): Promise<void> 
   await gitSays(folder, 'switch', into);
 }
 
+/** What would stop a merge right now. `folder` has the main branch open, and `unsaved` are its files that the merge would overwrite. */
+export type MergeTrouble = { into: string; clash: string[]; unsaved: string[]; folder: string | null };
+
+/** Looks ahead without changing anything. It is only true for this moment, so the merge itself still decides. */
+export async function mergeTrouble(project: string, commit: string): Promise<MergeTrouble | null> {
+  const into = await mainBranch(project);
+  const main = await git(project, 'rev-parse', `refs/heads/${into}`);
+  const merged = await git(project, 'merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', main, commit).catch((error: { code?: unknown; stdout?: string }) => {
+    // Git ends with 1 when the two clash, and lists the files after the result.
+    if (error.code === 1 && error.stdout) return error.stdout;
+    throw error;
+  });
+  const [tree, ...clash] = merged.split('\0').filter(Boolean);
+  const folder = await folderOn(project, into);
+  const unsaved = folder ? await filesInTheWay(folder, main, tree!) : [];
+  return clash.length || unsaved.length ? { into, clash, unsaved, folder } : null;
+}
+
 export const tipOf = (project: string, branch: string): Promise<string | null> => gitSays(project, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`);
 
 /** Where a task's own changes start. Once the newest main branch is merged into the task, it is that, so its page doesn't show the work of others. */

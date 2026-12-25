@@ -6,6 +6,7 @@ import { readPatch, sameLines } from '../core/changes.ts';
 import { type Loop, withMerge } from '../core/loop.ts';
 import { READY_MADE } from '../core/ready-made.ts';
 import type { Part } from '../core/task.ts';
+import type { MergeTrouble } from '../folders/merge.ts';
 import { openStore, type Store } from '../store/store.ts';
 import { readPictures } from './pictures.ts';
 import { createReviews, type Reviews } from './review.ts';
@@ -22,6 +23,7 @@ let proofFolder: string;
 let version: string;
 let commit: string | null;
 let leftOut: string[];
+let trouble: MergeTrouble | null;
 let merge: 'merged' | 'waiting';
 let files: Record<string, ReturnType<typeof patch>>;
 
@@ -30,6 +32,7 @@ beforeEach(() => {
   version = 'v1';
   commit = 'c1';
   leftOut = [];
+  trouble = null;
   merge = 'waiting';
   files = {};
   proofFolder = mkdtempSync(join(tmpdir(), 'lgtm-proof-'));
@@ -41,6 +44,7 @@ beforeEach(() => {
     mergeStateOf: async () => ({ state: merge, into: 'main' }),
     newestCommit: async () => commit,
     leftOut: async () => leftOut,
+    mergeTrouble: async () => trouble,
     changesSince: async (folder) => ({ version, files: files[folder] ?? [] }),
   });
 });
@@ -108,6 +112,15 @@ test('the page says that your yes merges, and which files that would leave out',
   leftOut = ['new.ts'];
   expect(await reviews.read(toYourTurn([], true, 'C:/shop', withMerge(READY_MADE.build!)))).toMatchObject({ mergedByLgtm: true, leftOut: ['new.ts'] });
   expect(await reviews.read(toYourTurn())).toMatchObject({ mergedByLgtm: false, leftOut: [] });
+});
+
+test('while the task waits for your check, the page says what a merge would run into, only when lgtm merges', async () => {
+  trouble = { into: 'main', clash: ['list.ts'], unsaved: ['notes.md'], folder: 'C:/shop' };
+  const id = toYourTurn([], true, 'C:/shop', withMerge(READY_MADE.build!));
+  expect((await reviews.read(id)).mergeTrouble).toEqual(trouble);
+  expect((await reviews.read(toYourTurn())).mergeTrouble).toBeNull();
+  await reviews.approve(id, [], 'v1');
+  expect((await reviews.read(id)).mergeTrouble).toBeNull();
 });
 
 test('comments wait until you send them, and go out once as one request', () => {

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, expect, test } from 'vitest';
-import { backToMain, baseOf, moveMain, putTogether, type Together, togetherFolder } from './merge.ts';
+import { backToMain, baseOf, mergeTrouble, moveMain, putTogether, type Together, togetherFolder } from './merge.ts';
 
 let project: string;
 const git = (folder: string, ...args: string[]) => execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -104,6 +104,40 @@ test('unsaved work that the merge would overwrite stays, and is named. Other uns
   git(project, 'checkout', '-q', 'page.txt');
   expect((await moveMain(project, commit)).state).toBe('merged');
   expect([read('page.txt'), read('notes.txt')]).toEqual(['work\n', 'my notes']);
+});
+
+test('before the yes you can see whether a merge would clash, and which unsaved files it would overwrite', async () => {
+  const work = commitOn('lgtm/task-1', 'page.txt', 'mine\n');
+  const folder = project.replaceAll('\\', '/');
+  expect(await mergeTrouble(project, work)).toBeNull();
+
+  writeFileSync(join(project, 'page.txt'), 'unsaved\n');
+  writeFileSync(join(project, 'notes.txt'), 'my notes');
+  expect(await mergeTrouble(project, work)).toEqual({ into: 'main', clash: [], unsaved: ['page.txt'], folder });
+  git(project, 'checkout', '-q', 'page.txt');
+
+  const main = commitOn('main', 'page.txt', 'theirs\n');
+  git(project, 'reset', '-q', '--hard');
+  const before = git(project, 'status', '--porcelain');
+  expect(await mergeTrouble(project, work)).toEqual({ into: 'main', clash: ['page.txt'], unsaved: [], folder });
+  expect([at('main'), read('page.txt'), git(project, 'status', '--porcelain')]).toEqual([main, 'theirs\n', before]);
+  expect(existsSync(togetherFolder(project))).toBe(false);
+
+  // Nobody has the main branch open, so there is no folder with unsaved work.
+  git(project, 'switch', '-q', '-c', 'elsewhere');
+  writeFileSync(join(project, 'page.txt'), 'unsaved\n');
+  expect(await mergeTrouble(project, work)).toEqual({ into: 'main', clash: ['page.txt'], unsaved: [], folder: null });
+});
+
+test('a new file in the place where the merge needs a folder is in the way too', async () => {
+  const folder = join(mkdtempSync(join(tmpdir(), 'lgtm-merge-')), 'copy');
+  git(project, 'worktree', 'add', '-q', '-b', 'lgtm/task-1', folder);
+  mkdirSync(join(folder, 'docs'));
+  writeFileSync(join(folder, 'docs/a \u0e01.txt'), 'x');
+  git(folder, 'add', '.');
+  git(folder, 'commit', '-qm', 'docs');
+  writeFileSync(join(project, 'docs'), 'mine');
+  expect(await mergeTrouble(project, git(folder, 'rev-parse', 'HEAD'))).toMatchObject({ unsaved: ['docs'] });
 });
 
 test('work that is in main already is not merged again, also when it was squashed', async () => {
