@@ -122,7 +122,7 @@ function Standing({ review, tasks, asker, hasTerminal, reload }: StandingProps) 
   const terminal = hasTerminal && (isHere() ? <ShowTaskTerminal task={review.id} /> : (asker || review.asksInTerminal) && !review.question && !review.canRetry && <p>Go on in the terminal on your computer.</p>);
   return (
     <div className="space-y-6">
-      <div className="space-y-3">
+      <div className="space-y-3 empty:hidden">
         {!review.question && <p role="status" className={`break-words ${ALERT_TEXT[asker ? 'amber' : review.alert]}`}>{asker ? 'Waits for you in the terminal' : review.now}</p>}
         {asker && <dl><Told label="It said" text={asker.said} /></dl>}
         {before.map(({ id, title, state }) => (
