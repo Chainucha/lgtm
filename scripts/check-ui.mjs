@@ -357,7 +357,18 @@ async function teams(demo) {
   await page.context().close();
 }
 
-const otherPages = async (demo) => void (await Promise.all([board, order, agents, teams].map((one) => one(demo))));
+async function lessons(demo) {
+  const page = await openPage(demo, PHONE);
+  await page.answer('/api/lessons', (now) => ({ ...now, lessons: now.lessons.map((lesson, i) => (i ? lesson : { ...lesson, state: 'rejected' })) }));
+  await page.go('#/lessons');
+  await page.getByText('1 lesson no longer used').tap();
+  await page.getByRole('button', { name: /^Use again/ }).waitFor();
+  const small = await smallTargets(page);
+  check(!small.length && (await page.getByRole('button', { name: /^Reject/ }).count()) >= 1, `Lessons has targets below ${FINGER} px: ${small.join(' | ')}`);
+  await page.context().close();
+}
+
+const otherPages = async (demo) => void (await Promise.all([board, order, agents, teams, lessons].map((one) => one(demo))));
 
 const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 10: otherPages };
 
