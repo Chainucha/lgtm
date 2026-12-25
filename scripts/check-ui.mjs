@@ -321,7 +321,43 @@ async function agents(demo) {
   }
 }
 
-const otherPages = async (demo) => void (await Promise.all([board, order, agents].map((one) => one(demo))));
+async function teams(demo) {
+  const page = await openPage(demo, PHONE);
+  await page.go('#/teams');
+  const loop = page.getByRole('list', { name: 'Steps of Build' });
+  const names = () => loop.locator('[data-step] span.font-medium').allTextContents();
+  const saved = await names();
+  const steps = await loop.locator('[data-step]').evaluateAll((all) => all.map((step) => step.getBoundingClientRect()).map(({ width, height }) => `${width}x${height}`));
+  check(steps.every((size) => size === '358x56'), `The steps of a team on a phone are ${steps.join(', ')}`);
+  check(!(await page.getByRole('button', { name: /^Add a step/ }).count()), 'Teams on a phone has plus circles');
+  const fingers = async (where) => {
+    const small = await smallTargets(page);
+    check(!small.length, `Teams, ${where}, has targets below ${FINGER} px: ${small.join(' | ')}`);
+  };
+  await fingers('the loop');
+  check(await page.locator('[data-bar=tab]').isVisible(), 'Teams without a change has no tab bar');
+  await loop.locator('[data-step]').first().tap();
+  const sheet = page.getByRole('dialog');
+  await fingers('a step');
+  await sheet.getByRole('button', { name: 'Move down' }).tap();
+  await sheet.getByRole('button', { name: 'Add step after' }).tap();
+  await sheet.getByLabel('Step name').fill('Look at it');
+  await sheet.getByLabel('What it hands over').fill('A picture');
+  await sheet.getByRole('button', { name: 'Close' }).tap();
+  await fingers('a change');
+  const wanted = [saved[1], saved[0], 'Look at it', ...saved.slice(2)].join();
+  check((await names()).join() === wanted, `Without dragging the steps became ${(await names()).join()}`);
+  check(!(await page.locator('[data-bar=tab]').isVisible()) && (await page.getByRole('button', { name: 'Save team' }).isVisible()), 'After a change Teams has not Save in place of the tabs');
+  await page.go('#/teams');
+  check((await names()).join() === wanted, 'A change to a team that is not saved is lost when the page loads again');
+  await page.getByRole('heading', { name: 'Build' }).getByRole('button').tap();
+  await page.getByRole('menuitem', { name: /^Design/ }).tap();
+  await page.getByRole('list', { name: 'Steps of Design' }).waitFor();
+  check(!page.errors.length, `Teams errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+const otherPages = async (demo) => void (await Promise.all([board, order, agents, teams].map((one) => one(demo))));
 
 const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 10: otherPages };
 
