@@ -41,7 +41,7 @@ A subject such as "lgtm task 3: Do is not finished" is a reminder. You stopped w
 - Don't merge into the main branch, and never push. After the user's yes, lgtm tests the work together with the main branch and merges it on this computer. In a project with `merge: hand` the user merges.
 - lgtm merges only what is in a commit on the task's branch. `lgtm done` refuses while files are in no commit, and lists them. Commit the ones that belong to the task and run it again. Add `--leave` only when the rest belongs to something else, and tell the user which files you left out.
 - When the work clashes with the main branch, lgtm sends it back. Merge the main branch into the task's branch, solve it there and commit.
-- Run `lgtm retry 3`, `lgtm abandon 3 --why "reason"` or `lgtm remove 3` only when the user says so.
+- Run `lgtm retry 3`, `lgtm abandon 3 --why "reason"` or `lgtm remove 3` only when the user says so. `lgtm retry 3 --why "what should be different"` sends the work back to Do. After the user's yes that costs a second one, so leave `--why` out when only a program failed.
 - When the user wants a task to wait for another, run `lgtm link 5 --after 3`. Run `lgtm unlink 5 --after 3` only when the user says so.
 - Run `lgtm advice 3` or `lgtm learn` only when the user asks for the adviser. lgtm asks it by itself when a task has failed twice.
 - lgtm may list lessons and wiki pages with a step. They are hints. What the user decided comes first. Tell the user when a lesson clashes with a decision.

@@ -113,7 +113,7 @@ export async function runChecks(work: Work): Promise<Evidence> {
   const shows = work.shows.map((item) => (item.kind === 'test' ? lookUp(item, tests, work.clean) : (item.kind === 'page' ? pages : designs).shift()!));
   const steady = version === (await versionOf(work.folder));
   if (steady && tests.length && checks.every(({ ok }) => ok)) {
-    const named = (skipped: boolean) => tests.filter(({ result }) => (result === 'skipped') === skipped).map(({ name }) => name);
+    const named = (skipped: boolean) => tests.filter(({ result }) => (result === 'skipped') === skipped).map(({ name }) => work.clean(name));
     work.keepTests?.(version, { ran: named(false), skipped: named(true) });
   }
   return { run: work.run, at: Date.now(), version, steady, checks, shows };

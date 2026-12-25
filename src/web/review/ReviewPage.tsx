@@ -79,6 +79,8 @@ export function ReviewPage({ id, changedAt, next }: { id: number; changedAt: num
   // The button moves when the layout changes, so it takes the focus along.
   const [switched, setSwitched] = useState(false);
   const [asking, setAsking] = useState<{ decision: string; label: string } | null>(null);
+  // Kept here, because the question itself is gone as soon as its answer is saved.
+  const [notTold, setNotTold] = useState(false);
   const drafts = useDrafts(review);
   if (!review) {
     return (
@@ -122,7 +124,8 @@ export function ReviewPage({ id, changedAt, next }: { id: number; changedAt: num
       <main className="mx-auto w-full max-w-6xl flex-1 space-y-8 p-4 sm:p-6">
         {problem && <p role="alert" className="text-red">{problem}</p>}
         <Head review={review} />
-        {review.question && <Question key={review.question} review={review} question={review.question} reload={load} />}
+        {review.question && <Question key={review.question} review={review} question={review.question} told={(told) => setNotTold(!told)} reload={load} />}
+        {notTold && !review.question && <p role="alert" className="text-amber">Your answer is saved, but the terminal that asked could not be reached. It reads your answer when you tell it to go on.</p>}
         <Advice review={review} reload={load} />
         {review.decisions.length === 0
           ? <p className="text-soft">No decisions were written down for this task.{review.files.length > 0 && ' Look at the code below.'}</p>

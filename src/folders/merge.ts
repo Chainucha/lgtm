@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { addEnvFiles, git, gitSays, installPackages, isCopy, mainBranch } from './copy.ts';
 
 /** `commit` is the main branch with the work in it. No branch points to it yet. */
@@ -62,14 +63,19 @@ async function folderOn(project: string, branch: string): Promise<string | null>
 /** Files in this folder with unsaved work that a move from one commit to another would overwrite. It takes no lock, so it never disturbs your own Git commands. */
 async function filesInTheWay(folder: string, from: string, to: string): Promise<string[]> {
   const list = async (...args: string[]) => (await git(folder, '--no-optional-locks', ...args)).split('\0').filter(Boolean);
-  const [moved, changed, added] = await Promise.all([
+  const [moved, fresh, changed, added] = await Promise.all([
     list('diff', '--name-only', '--no-renames', '-z', from, to),
+    list('diff', '--name-only', '--no-renames', '--diff-filter=A', '-z', from, to),
     list('diff', '--name-only', '--no-renames', '-z', 'HEAD'),
     list('ls-files', '--others', '--exclude-standard', '--full-name', '-z'),
   ]);
   // A file can also stand where the merge needs a folder, or the other way round.
   const within = (one: string, other: string) => one === other || one.startsWith(`${other}/`);
-  return [...changed, ...added].filter((file) => moved.some((other) => within(file, other) || within(other, file)));
+  const unsaved = [...changed, ...added].filter((file) => moved.some((other) => within(file, other) || within(other, file)));
+  // A file that Git ignores here has no copy anywhere. On Windows a file that only changes the case of its name is there already.
+  const old = new Set(moved.filter((file) => !fresh.includes(file)).map((file) => file.toLowerCase()));
+  const ignored = fresh.filter((file) => !old.has(file.toLowerCase()) && existsSync(join(folder, file)));
+  return [...new Set([...unsaved, ...ignored])];
 }
 
 /**
@@ -88,7 +94,8 @@ export async function moveMain(project: string, tested: string): Promise<Merged>
     return { state: 'merged', into };
   }
   try {
-    await git(folder, 'merge', '--ff-only', tested);
+    // Without the flag, Git replaces files that it ignores without a word.
+    await git(folder, 'merge', '--ff-only', '--no-overwrite-ignore', tested);
   } catch (error) {
     const files = await filesInTheWay(folder, main, tested);
     if (!files.length) throw error;
@@ -102,7 +109,7 @@ export async function backToMain(folder: string, branch: string): Promise<void> 
   const into = await mainBranch(folder);
   if ((await gitSays(folder, 'branch', '--show-current')) !== branch) return;
   if ((await gitSays(folder, 'status', '--porcelain', '--untracked-files=no')) !== '') return;
-  await gitSays(folder, 'switch', into);
+  await gitSays(folder, 'switch', '--no-overwrite-ignore', into);
 }
 
 /** What would stop a merge right now. `folder` has the main branch open, and `unsaved` are its files that the merge would overwrite. */

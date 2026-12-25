@@ -255,7 +255,7 @@ export function createCommands({ home, store, limits, stopWork, versionOf, leftO
       const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { why: text } });
       const task = taskFrom(positionals[0], terminal);
       if (task.state.kind !== 'needs-you') return `Nothing changed. Task ${task.id}: ${where(task)}.`;
-      return change(task, { kind: 'retried', why: values.why ?? '' }, 'Trying again.');
+      return change(task, { kind: 'retried', why: values.why ?? '', ...(values.why && { change: true }) }, 'Trying again.');
     },
 
     abandon(args) {

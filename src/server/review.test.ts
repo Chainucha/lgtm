@@ -87,41 +87,49 @@ function toYourTurn(parts: Part[] = [], proven = true, folder = 'C:/shop', loop:
 
 test('an approval with proof starts code review', async () => {
   const id = toYourTurn();
-  await reviews.approve(id, [], 'v1');
+  await reviews.approve(id, [], { version: 'v1', commit });
   expect(store.task(id).step).toBe('review');
   expect(store.history(id).at(-1)).toMatchObject({ what: 'You approved the result', went: 'well' });
 });
 
 test('an approval without proof is recorded as approved without evidence', async () => {
   const id = toYourTurn([], false);
-  await reviews.approve(id, [], 'v1');
+  await reviews.approve(id, [], { version: 'v1', commit });
   expect(store.history(id).at(-1)).toMatchObject({ what: 'You approved the result, without evidence', why: 'Nothing showed: in the link' });
 });
 
 test('an approval of an older version is refused', async () => {
   const id = toYourTurn();
   version = 'v2';
-  await expect(reviews.approve(id, [], 'v1')).rejects.toThrow('The code changed');
+  await expect(reviews.approve(id, [], { version: 'v1', commit })).rejects.toThrow('The code changed');
   expect(store.task(id).step).toBe('you');
+});
+
+test('an approval counts only for the commit on the page, also when the files look the same', async () => {
+  const id = toYourTurn();
+  const { version: seen, commit: shown } = await reviews.read(id);
+  commit = 'c2';
+  await expect(reviews.approve(id, [], { version: seen, commit: shown })).rejects.toThrow('The code changed');
+  expect(store.task(id).state.kind).toBe('your-turn');
 });
 
 test('a high-risk part is approved on its own, never as part of a group', async () => {
   const id = toYourTurn([LOW, HIGH]);
-  await expect(reviews.approve(id, ['p1', 'p2'], 'v1')).rejects.toThrow('on its own');
-  await reviews.approve(id, ['p1'], 'v1');
+  await expect(reviews.approve(id, ['p1', 'p2'], { version: 'v1', commit })).rejects.toThrow('on its own');
+  await reviews.approve(id, ['p1'], { version: 'v1', commit });
   expect((await reviews.read(id)).parts.map(({ approved }) => approved)).toEqual([true, false]);
-  await reviews.approve(id, ['p2'], 'v1');
+  await reviews.approve(id, ['p2'], { version: 'v1', commit });
   expect(store.task(id).step).toBe('review');
 });
 
 test('your yes covers the commit you saw, and an earlier yes to a part ends when the code changes', async () => {
   const id = toYourTurn([LOW, HIGH]);
-  await reviews.approve(id, ['p1'], 'v1');
+  await reviews.approve(id, ['p1'], { version: 'v1', commit });
   [version, commit] = ['v2', 'c2'];
-  await reviews.approve(id, ['p2'], 'v2');
+  await reviews.approve(id, ['p2'], { version: 'v2', commit });
   expect(store.task(id).state).toEqual({ kind: 'your-turn', approved: ['p2'], commit: 'c2' });
   expect(store.history(id).at(-1)!.why).toContain('your earlier approvals no longer count');
-  await reviews.approve(id, ['p1'], 'v2');
+  await reviews.approve(id, ['p1'], { version: 'v2', commit });
   expect(store.task(id)).toMatchObject({ step: 'review', approvedCommit: 'c2' });
 });
 
@@ -136,7 +144,7 @@ test('while the task waits for your check, the page says what a merge would run 
   const id = toYourTurn([], true, 'C:/shop', withMerge(READY_MADE.build!));
   expect((await reviews.read(id)).mergeTrouble).toEqual(trouble);
   expect((await reviews.read(toYourTurn())).mergeTrouble).toBeNull();
-  await reviews.approve(id, [], 'v1');
+  await reviews.approve(id, [], { version: 'v1', commit });
   expect((await reviews.read(id)).mergeTrouble).toBeNull();
 });
 
@@ -157,7 +165,7 @@ test('comments wait until you send them, and go out once as one request', () => 
 test('a done task asks for you until its branch is merged', async () => {
   const finish = async () => {
     const id = toYourTurn();
-    await reviews.approve(id, [], 'v1');
+    await reviews.approve(id, [], { version: 'v1', commit });
     store.record(id, { kind: 'started' });
     store.record(id, { kind: 'passed', run: 4, why: 'ok', proof: [] });
     return id;

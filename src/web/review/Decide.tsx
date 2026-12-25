@@ -145,7 +145,7 @@ export function Decide({ review, seen, drafts, next, terminalClosed, reload }: P
   const merges = (row: Row) => mergedByLgtm && rows.every((one) => one.approved || one === row);
   const approve = async (row: Row) => {
     const last = rows.every((one) => one.approved || one === row);
-    if (!(await act('approve', { parts: row.parts, version: review.version }))) return;
+    if (!(await act('approve', { parts: row.parts, version: review.version, commit: review.commit }))) return;
     if (last) setSaid({ text: after ? `Approved. ${after} is next.${mergedByLgtm ? ' lgtm merges it when everything passes.' : ''}` : 'Approved. Ready for you to merge.', yes: true });
     // Never to the next button: a second press must not say yes to something else.
     else names.current.get(row.id)?.focus();

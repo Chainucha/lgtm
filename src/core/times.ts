@@ -42,7 +42,7 @@ export function timesOf({ steps }: Loop, history: HistoryRow[], path: PathLine[]
   const questions = between(history, end, ({ kind }) => kind === 'asked', 'decided');
   // A stop has no line of its own. It is a failure after which nothing started until you asked for another try.
   const isStop = ({ kind }: HistoryRow, i: number) => {
-    if (kind !== 'failed' && kind !== 'place-failed') return false;
+    if (kind !== 'failed' && kind !== 'broke' && kind !== 'place-failed') return false;
     const next = history.slice(i + 1).find((later) => later.kind === 'started' || later.kind === 'retried' || later.kind === 'place-ready');
     return next ? next.kind === 'retried' : stopped;
   };

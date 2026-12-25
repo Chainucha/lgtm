@@ -14,7 +14,7 @@ const ask: TaskEvent = { kind: 'asked', question: 'Which date?' };
 const answer: TaskEvent = { kind: 'decided', text: 'Today' };
 
 /** Plays a task, each event at its minute, and tells the times in minutes. */
-function timesAt(events: [minute: number, TaskEvent | 'passed' | 'failed'][], now: number) {
+function timesAt(events: [minute: number, TaskEvent | 'passed' | 'failed' | 'broke'][], now: number) {
   let task = createTask(1, { project: 'shop', title: 'Filter', decisions: [], parts: [], loop: quick(READY_MADE.build!), terminal: 't', place: { kind: 'normal', folder: 'C:/shop' } }, 0);
   const history: HistoryRow[] = [{ at: 0, kind: 'created', step: task.step, what: 'Task created: Filter', went: null, why: '', proof: [] }];
   for (const [minute, one] of events) {
@@ -45,5 +45,7 @@ test('a question counts until its answer, also when two were asked', () => {
 test('a stop counts until you try again, a failure that lgtm repeats does not', () => {
   const failsTwice: Parameters<typeof timesAt>[0] = [[0, start], [1, 'passed'], [1, start], [2, 'failed'], [2, start], [3, 'passed'], [3, start], [4, 'failed']];
   expect(timesAt(failsTwice, 24)).toMatchObject({ you: 20 });
+  const breaksTwice: Parameters<typeof timesAt>[0] = [[0, start], [1, 'broke'], [2, start], [3, 'broke']];
+  expect(timesAt(breaksTwice, 23)).toMatchObject({ you: 20 });
   expect(timesAt([...failsTwice, [14, answer], [24, retry], [24, start]], 30)).toMatchObject({ you: 20 });
 });
