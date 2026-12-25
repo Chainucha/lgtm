@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { StepLine } from '../../server/review.ts';
-import { fitSteps, type Widths, widthOf } from './steps.ts';
+import { around, fitSteps, type Widths, widthOf } from './steps.ts';
 
 const PHONE = 358;
 const widths: Widths = { block: 24, many: 40, arrow: 12, now: () => 110 };
@@ -15,6 +15,11 @@ test('the steps behind you stand together first, and then those to come', () => 
   expect(drawn(10, 5)).toBe('5 past s6 s7 s8 s9 s10');
   expect(drawn(12, 1)).toBe('s1 s2 10 next');
   expect(drawn(5, 5, 100)).toBe('5 past');
+});
+
+test('a small drawing has the step of now between its neighbours', () => {
+  const names = (all: number, at: number) => around(steps(all, at)).map(({ name }) => name).join(' ');
+  expect([names(7, 3), names(7, 0), names(7, 6), names(7, 7), names(0, 0)]).toEqual(['s3 s4 s5', 's1 s2', 's6 s7', 's7', '']);
 });
 
 test('no loop is wider than a phone', () => {

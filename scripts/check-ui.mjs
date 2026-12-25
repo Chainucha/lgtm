@@ -249,7 +249,39 @@ async function walk(demo) {
   await page.context().close();
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk };
+// Slice 10: the pages beside the review.
+const SPOT = { x: 1210, y: 730 };
+async function board(demo) {
+  const page = await openPage(demo, WIDE);
+  await page.answer('/api/board', () => ({ places: [{ view: 'project', card: 'task 8', ...SPOT }], notes: [] }));
+  await page.go('');
+  const queue = page.getByRole('complementary', { name: 'Needs you' });
+  check(/^\d+ needs? you$/.test(await queue.getByRole('heading').first().textContent()) && (await queue.locator(CARD).count()) === 1, 'The board has not the queue of Home beside it');
+  const boxes = await page.locator('.react-flow__node-lane').evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ left, right, top, bottom }) => ({ left, right, top, bottom })));
+  const filled = Math.max((Math.max(...boxes.map(({ right }) => right)) - Math.min(...boxes.map(({ left }) => left))) / (WIDE.width - 360), (Math.max(...boxes.map(({ bottom }) => bottom)) - Math.min(...boxes.map(({ top }) => top))) / (WIDE.height - 96));
+  check(filled > 0.95, `The first look at the board fills only ${Math.round(filled * 100)} % of its room`);
+  for (const [key, level] of [['1', 'far'], ['2', 'middle'], ['3', 'close']]) {
+    await page.keyboard.press(key);
+    await page.waitForTimeout(500);
+    const at = await page.locator('[data-id="task 8"]').evaluate((node) => ({ place: node.style.transform, size: `${node.offsetWidth}x${node.offsetHeight}` }));
+    check(at.place === `translate(${SPOT.x}px, ${SPOT.y}px)` && at.size === '320x156', `${level}: a card you placed is at ${JSON.stringify(at)}`);
+    const cut = await page.locator('.react-flow__node-card article').evaluateAll((all) => all.filter((card) => card.scrollHeight > card.clientHeight + 1 || [...card.querySelectorAll('button, p, img, [role=img]')].some((part) => part.getBoundingClientRect().bottom > card.getBoundingClientRect().bottom)).map((card) => card.textContent.slice(0, 40)));
+    check(!cut.length, `${level}: the words of a card are cut off: ${cut.join(' | ')}`);
+    const drawn = await page.locator('.react-flow__node-card article').evaluateAll((all) => all.filter((card) => /border-(red|amber)/.test(card.className) && !card.querySelector('[data-picture]')).length);
+    check(!drawn, `${level}: ${drawn} cards that need you have no picture`);
+  }
+  await page.keyboard.press('0');
+  const row = queue.getByRole('listitem').filter({ hasText: 'Bigger prices' });
+  await row.hover();
+  await row.getByRole('button', { name: /^Find / }).click();
+  await page.waitForTimeout(600);
+  check(await page.locator('[data-id="task 12"] article').evaluate((card) => card.className.includes('found')), 'Find does not show the card');
+  await page.context().close();
+}
+
+const otherPages = async (demo) => void (await Promise.all([board].map((one) => one(demo))));
+
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 10: otherPages };
 
 const [slice, port = '4543'] = process.argv.slice(2);
 const demo = await openDemo(Number(port));

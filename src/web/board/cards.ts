@@ -183,9 +183,12 @@ export const HEAD = 52;
 /** The line above the older cards, when there is something to unfold. */
 export const FOLD_HEAD = 48;
 const LANE_GAP = 24;
+/** How wide the lanes may run together, and how many columns one lane may have. */
+export type Shape = { row: number; most: number };
 /** Rows with room for 3 to 6 narrow lanes. The last one is a full screen at Far. */
 const ROWS = [1080, 1448, 1816, 2184];
-const WIDEST = ROWS.at(-1)!;
+const SHAPES: Shape[] = ROWS.flatMap((row) => [{ row, most: 3 }, { row, most: 2 }]);
+const WIDEST: Shape = { row: ROWS.at(-1)!, most: 3 };
 const MANY = 24;
 const FEW = 16;
 /** Another row must be this much better, or lanes would jump for every new card. */
@@ -199,23 +202,23 @@ export type Layout = { lanes: Map<string, LaneBox>; cards: Map<string, Spot>; ri
 
 const fit = ({ right, bottom }: Layout, room: Size) => Math.min(1, room.width / right, room.height / bottom);
 
-/** How wide the lanes may run. Many cards need the full width, and fewer take the shape of the window. */
-export function rowFor(lanes: Lane[], room: Size, was: number | null): number {
+/** Many cards need the full width, and fewer take the shape of the window. */
+export function shapeFor(lanes: Lane[], room: Size, was: Shape | null): Shape {
   const count = lanes.reduce((sum, { cards, hidden }) => sum + cards.length + hidden, 0);
-  if (count > (was === WIDEST ? FEW : MANY)) return WIDEST;
-  const best = ROWS.reduce((a, b) => (fit(layOut(lanes, b), room) > fit(layOut(lanes, a), room) ? b : a));
+  if (count > (was?.row === WIDEST.row ? FEW : MANY)) return WIDEST;
+  const best = SHAPES.reduce((a, b) => (fit(layOut(lanes, b), room) > fit(layOut(lanes, a), room) ? b : a));
   return was !== null && fit(layOut(lanes, best), room) < fit(layOut(lanes, was), room) * BETTER ? was : best;
 }
 
 /** An older card counts half. Unfolding only adds rows, so no card changes its column. */
-function columnsOf({ cards }: Lane) {
+function columnsOf({ cards }: Lane, most: number) {
   const live = cards.filter(({ small }) => !small).length;
   const room = live + Math.min(cards.length - live, OLDER_SHOWN) / 2;
-  return room <= 1.5 ? 1 : room <= 4 ? 2 : 3;
+  return Math.min(most, room <= 1.5 ? 1 : room <= 4 ? 2 : 3);
 }
 
-function boxOf(lane: Lane): Size & Pick<LaneBox, 'slots' | 'foldAt'> {
-  const columns = columnsOf(lane);
+function boxOf(lane: Lane, most: number): Size & Pick<LaneBox, 'slots' | 'foldAt'> {
+  const columns = columnsOf(lane, most);
   const slots = new Map<string, Box>();
   let y = HEAD;
   const put = (cards: Card[], size: Size) => {
@@ -232,10 +235,10 @@ function boxOf(lane: Lane): Size & Pick<LaneBox, 'slots' | 'foldAt'> {
 }
 
 /** Puts each lane in the highest free place, from the left. */
-export function layOut(lanes: Lane[], row = ROWS[0]!): Layout {
+export function layOut(lanes: Lane[], { row, most } = SHAPES[0]!): Layout {
   const layout: Layout = { lanes: new Map(), cards: new Map(), right: 0, bottom: 0 };
   for (const lane of lanes) {
-    const box = boxOf(lane);
+    const box = boxOf(lane, most);
     const placed = [...layout.lanes.values()];
     const spots = [0, ...placed.map(({ x, width }) => x + width + LANE_GAP)]
       .filter((x) => x === 0 || x + box.width <= row)

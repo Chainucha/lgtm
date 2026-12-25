@@ -2,12 +2,14 @@ import type { Node, NodeProps } from '@xyflow/react';
 import { Lock } from 'lucide-react';
 import { memo } from 'react';
 import { StatusMark } from '../shell/StatusMark.tsx';
-import { StepTrack } from '../shell/StepTrack.tsx';
+import { Steps } from '../shell/StepRow.tsx';
+import { steppedOf, WorkPicture } from '../shell/WorkPicture.tsx';
 import { Time } from '../SessionRow.tsx';
+import { ALERT_TEXT } from '../words.ts';
 import { lines } from '../work.ts';
 import { Actions } from './Actions.tsx';
 import { AtLevel, useLevel } from './AtLevel.tsx';
-import { type Card, isPrivate, type Level, shortOf, sizeOf } from './cards.ts';
+import { CARD, type Card, isPrivate, type Level, shortOf, sizeOf, ZOOM } from './cards.ts';
 
 export type CardData = { card: Card; now: number; found: boolean; opened: boolean; stop: boolean; inProject: boolean; onOpen: (key: string) => void };
 export type CardNode = Node<CardData, 'card'>;
@@ -47,14 +49,19 @@ const When = ({ card: { item }, now, project = '' }: { card: Card; now: number; 
 
 function Live({ data, level }: { data: CardData; level: Level }) {
   const { card, now, inProject } = data;
-  const task = card.item.kind === 'task' ? card.item.task : null;
+  const steps = steppedOf(card);
   const session = card.item.kind === 'session' ? card.item.session : null;
+  // A picture marks what waits for you. Work that goes on without you shows its steps.
+  const needs = card.group === 'needsYou';
   if (level === 'far') {
     return (
-      <div className="flex h-full flex-col px-2.5 py-1.5">
-        <StatusMark mark={card.mark} alert={card.alert} text={shortOf(card)} />
-        <Title data={data} size={`text-[13px] leading-[19px] ${newsOf(card)}`} cut="line-clamp-2" />
-        {task && <div className="mt-auto pb-0.5"><StepTrack steps={task.steps} /></div>}
+      <div className="flex h-full">
+        {needs && <WorkPicture card={card} size="strip" />}
+        <div className={`min-w-0 flex-1 ${needs ? 'px-2 py-1' : 'px-2.5 py-1.5'}`}>
+          {/* The picture stands where the icon would. */}
+          {needs ? <p className={`truncate text-[13px] leading-[18px] ${ALERT_TEXT[card.alert]}`}>{shortOf(card)}</p> : <StatusMark mark={card.mark} alert={card.alert} text={shortOf(card)} />}
+          <Title data={data} size={`text-[13px] leading-[17px] ${newsOf(card)}`} cut="line-clamp-3" />
+        </div>
       </div>
     );
   }
@@ -62,18 +69,23 @@ function Live({ data, level }: { data: CardData; level: Level }) {
   // The lane already says the project, so the card does not say it again.
   const project = inProject ? '' : card.item.project;
   const told = close && session?.asked && session.said;
+  const drawn = steps && !needs;
+  const room = CARD.width * ZOOM[level] - (close ? 40 : 32);
   return (
     <div className={`flex h-full flex-col gap-1.5 ${close ? 'p-5' : 'p-4'}`}>
       <div className="flex items-center justify-between gap-3">
         <StatusMark mark={card.mark} alert={card.alert} text={card.status} />
-        <When card={card} now={now} project={told ? project : ''} />
+        <When card={card} now={now} project={told || drawn ? project : ''} />
       </div>
-      <Title data={data} size={`${close ? 'text-[20px] leading-[26px]' : 'text-[17px] leading-[23px]'} ${newsOf(card)}`} cut="line-clamp-2" />
+      <div className="flex items-start gap-3">
+        {needs && <WorkPicture card={card} size="small" />}
+        <div className="min-w-0 flex-1"><Title data={data} size={`${close ? 'text-[20px] leading-[26px]' : 'text-[17px] leading-[23px]'} ${newsOf(card)}`} cut="line-clamp-2" /></div>
+      </div>
       {told
         ? <Said asked={session.asked} said={session.said} />
-        : <p className={`text-[15px] leading-[21px] break-words text-soft ${task && !close ? 'line-clamp-1' : 'line-clamp-2'}`}>{project && <span className="text-soft">{project}. </span>}{card.about}</p>}
+        : (close || !drawn) && <p className={`text-[15px] leading-[21px] break-words text-soft ${needs && !close ? 'line-clamp-1' : 'line-clamp-2'}`}>{project && !drawn && `${project}. `}{card.about}</p>}
       <div className="mt-auto space-y-2">
-        {task && <StepTrack steps={task.steps} named={close} />}
+        {steps && (close || drawn) && <Steps task={steps} room={room} near={!close} />}
         {close && <div className="nodrag relative z-10 flex w-fit items-center gap-2"><Actions card={card} loud={false} brief /></div>}
       </div>
     </div>
