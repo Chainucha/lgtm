@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { SessionLine, TaskLine } from '../api.ts';
 import { groupWork } from '../work.ts';
-import { cardsOf, keepLanes, type Lane, lanesOf, layOut, rowFor, sizeOf, startZoom } from './cards.ts';
+import { cardsOf, keepLanes, type Lane, lanesOf, layOut, rowFor, shortOf, sizeOf, startZoom, wordsOf } from './cards.ts';
 
 const NOW = 100 * 24 * 3_600_000;
 const steps = (at: number): TaskLine['steps'] => ['main', 'you', 'code-reviewer'].map((who, i) => ({ name: who, who, state: i < at ? 'past' : i === at ? 'now' : 'next' }));
@@ -9,7 +9,7 @@ const task = (id: number, more: Partial<TaskLine> = {}): TaskLine => ({
   id, title: `t${id}`, project: 'shop', team: 'Build', now: 'Do, done by your terminal', alert: 'grey', open: true, changedAt: NOW - id, state: 'running', steps: steps(0), heardAt: null, proven: null, decisions: 2, after: [], ...more,
 });
 const chat = (id: string, more: Partial<SessionLine> = {}): SessionLine => ({
-  id, project: 'shop', workspace: '', branch: '', title: id, asked: '', said: '', state: 'idle', since: NOW - 1000, open: true, task: null, ...more,
+  id, project: 'shop', workspace: '', branch: '', title: id, asked: '', said: '', state: 'idle', since: NOW - 1000, open: true, task: null, step: null, where: 'orca', folder: '', private: false, helpers: [], helperCount: { working: 0, done: 0 }, helpersUnreadable: false, ...more,
 });
 const board = (tasks: TaskLine[], sessions: SessionLine[], view: 'project' | 'team' | 'overall' = 'project', unfolded: string[] = []) =>
   lanesOf(cardsOf(groupWork(tasks, sessions, NOW)), view, new Set(unfolded));
@@ -34,8 +34,43 @@ test('every card says its status in words, and only what needs you has colour', 
   expect(cards.find(({ key }) => key === 'task 2')!.about).toBe('1 of 2 decisions proven');
 });
 
-test('a chat without words says why it has none', () => {
-  expect(cardsOf(groupWork([], [chat('a', { title: '', project: 'No project', state: 'working' })], NOW))[0]!.title).toBe('A chat outside your projects');
+test('in the list, red and amber come with their reason first', () => {
+  const words = (status: string, about: string, alert: 'red' | 'amber' | 'grey' = 'red') => Object.values(wordsOf({ status, about, alert }));
+  expect(words('Gone silent', 'Code review, done by code-reviewer')).toEqual(['Gone silent.', 'Code review, done by code-reviewer']);
+  expect(words('Stopped', 'Stopped at Do. Tests fail')).toEqual(['Stopped at Do.', 'Tests fail']);
+  expect(words('Waits for you in Orca', 'Question for you in Orca: Which one?', 'amber')).toEqual(['Question for you in Orca:', 'Which one?']);
+  expect(words('Working', 'Do, done by your terminal', 'grey')).toEqual(['', 'Do, done by your terminal']);
+});
+
+const cardOf = (more: Partial<SessionLine>) => cardsOf(groupWork([], [chat('a', more)], NOW))[0]!;
+
+test('only a private chat hides its words, and one without a title is not private', () => {
+  expect(cardOf({ title: '', project: 'No project', state: 'working', private: true })).toMatchObject({ title: 'Private chat', about: "It is not in one of your projects, so lgtm doesn't show what it is about." });
+  expect(cardOf({ title: '', where: 'terminal', state: 'working' })).toMatchObject({ title: 'shop', about: '' });
+});
+
+test('a chat outside Orca says so, and is amber only when it waits', () => {
+  const words = (more: Partial<SessionLine>) => {
+    const card = cardOf(more);
+    return [card.alert, card.status, shortOf(card)];
+  };
+  expect(words({ where: 'terminal', state: 'waiting' })).toEqual(['amber', 'Waits for you outside Orca', 'Waits outside']);
+  expect(words({ where: 'editor', state: 'working' })).toEqual(['grey', 'Working outside Orca', 'Works outside']);
+  expect(words({ where: 'elsewhere', state: 'idle' })).toEqual(['grey', 'Open outside Orca', 'Open outside']);
+  expect(words({ state: 'finished' })).toEqual(['grey', 'Finished, not looked at yet', 'Finished']);
+});
+
+test('a card carries the number of helpers only while they work, and not where there is no room', () => {
+  const helper = (id: string, state: 'working' | 'finished' | 'silent' = 'working') => ({ id, parent: null, type: 'Explore', about: '', model: null, startedAt: NOW, heardAt: NOW, state });
+  const words = (more: Partial<SessionLine>) => [cardOf(more).status, shortOf(cardOf(more))];
+  const helpers = [helper('1'), helper('2'), helper('3', 'finished'), helper('4', 'silent')];
+  expect(words({ state: 'working', helpers })).toEqual(['Working, 2 helpers', 'Working']);
+  expect(words({ state: 'working', helpers, where: 'editor' })).toEqual(['Working outside Orca, 2 helpers', 'Works outside']);
+  expect(words({ state: 'working', helpers: helpers.slice(2) })).toEqual(['Working', 'Working']);
+  expect(words({ state: 'waiting', helpers })).toEqual(['Waits for you', 'Waits for you']);
+  expect(cardOf({ state: 'finished', helpers })).toMatchObject({ status: 'Waits for 2 helpers', group: 'working' });
+  const chats = [chat('main', { task: 1, helpers: [helper('1')] }), chat('agent', { task: 1, step: 'Do', state: 'working', helpers: [helper('2')] })];
+  expect(cardsOf(groupWork([task(1)], chats, NOW))[0]!.status).toBe('Working, 2 helpers');
 });
 
 test('a lane shows a few older chats until you ask for the rest', () => {

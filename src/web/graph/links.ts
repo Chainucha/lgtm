@@ -23,20 +23,22 @@ export function reach(links: Link[], start: number, way: 'before' | 'after'): Se
   return found;
 }
 
-/** Open tasks, what they wait for, and what needs you. Chains get shorter while work gets done. */
+/** The tasks that wait for another, and what they wait for. A task without a link says nothing about order. Chains get shorter while work gets done. */
 export function graphOf(all: TaskLine[]): Graph {
   const wanted = new Set(all.filter(({ open }) => open).flatMap(({ after }) => after));
-  const tasks = all.filter(({ id, open, alert }) => open || alert !== 'grey' || wanted.has(id)).sort((a, b) => a.id - b.id);
-  const byId = new Map(tasks.map((task) => [task.id, task]));
+  const inPlay = all.filter(({ id, open }) => open || wanted.has(id)).sort((a, b) => a.id - b.id);
+  const known = new Map(inPlay.map((task) => [task.id, task]));
   const links: Link[] = [];
-  for (const { id, after } of tasks) {
+  for (const { id, after } of inPlay) {
     for (const from of after) {
-      const before = byId.get(from);
+      const before = known.get(from);
       // A circle can't be made in lgtm. If one is there anyway, the page must not hang on it.
       if (before && from !== id && !reach(links, id, 'after').has(from)) links.push({ from, to: id, kind: kindOf(before) });
     }
   }
-  return { tasks, byId, links };
+  const linked = new Set(links.flatMap(({ from, to }) => [from, to]));
+  const tasks = inPlay.filter(({ id }) => linked.has(id));
+  return { tasks, byId: new Map(tasks.map((task) => [task.id, task])), links };
 }
 
 /** The open tasks that can't go on before this one is done. */

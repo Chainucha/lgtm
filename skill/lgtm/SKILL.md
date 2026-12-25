@@ -13,7 +13,7 @@ What the user added: $ARGUMENTS
 
 ## Start
 
-1. Collect the decisions the user made in this chat. Use their words. Don't add decisions of your own. Start each one with a line of at most 70 characters that says it all, and put details on the next lines. The page shows that line as the title. If something that matters is still open, ask before you start.
+1. Collect the decisions the user made in this chat. Use their words. Don't add decisions of your own. Start each one with a line of at most 70 characters that says it all, and put details on the next lines. The page shows that line as the title. If something that matters is still open, ask before you start. When a decision only came up because of an earlier one, write it as `--decision "under 1 | text"`, with the number of that earlier `--decision`.
 2. Run one command:
    `lgtm start "short title" --decision "first decision" --decision "second decision"`
    - Add `--quick` when the user says quick. Quick has no plan, so add the parts yourself: `--part "low | name"`, `--part "high, database | name"`. A part that changes the database is always high.
@@ -34,7 +34,7 @@ A message arrives in this terminal with a subject such as "lgtm task 3: Do". It 
 ## Rules
 
 - You may use your own helper agents inside a step. Keep to two at once, because lgtm runs agents too.
-- When only the user can decide, run `lgtm ask 3 "question"`, ask it here as well, and save the answer with `lgtm decide 3 "answer"`.
+- When only the user can decide, run `lgtm ask 3 "question"`, ask it here as well, and save the answer with `lgtm decide 3 "answer"`. When the answer follows from a decision in `lgtm history 3`, add its number: `lgtm decide 3 "answer" --under 2`.
 - Never approve the result for the user, and never start code review yourself.
 - Don't merge or push. The user does that.
 - Run `lgtm retry 3`, `lgtm abandon 3 --why "reason"` or `lgtm remove 3` only when the user says so.

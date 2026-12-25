@@ -37,6 +37,8 @@ Limits: no push. The user approves gamerank parts on the page, nobody else. Game
 | later | Board with cards, drag, notes, undo and keyboard | 60 demo tasks in Chrome, a middle frame takes about 7 ms |
 | 12:10 | Graph and Teams pages | 377 tests, each page used like a person would in Chrome, no console errors |
 | 12:20 | The adviser: advice after two failed tries, lessons from ended tasks, wiki pages with each step | 391 tests, each new part used in Chrome. One real adviser answered in 45 seconds and found the old decision the task went against |
+| 14:30 | lgtm task 2, the first task on lgtm itself: chats outside Orca, Agents page, calmer pages, path and decision tree. One designer and four `poteto-agent`s | 498 tests, every page used in Chrome with made-up data, then looked at with a copy of the real data |
+| 17:30 | The user reviewed task 2 on their iPhone over Tailscale and asked for two changes: blocks with arrows instead of indented lists. Built by one `poteto-agent` | 509 tests, pictures at 390 and 1440 px, a read-only copy of the real data |
 
 ## Found in lgtm
 
@@ -48,3 +50,8 @@ Limits: no push. The user approves gamerank parts on the page, nobody else. Game
 - Fixed: what you wrote with "Try again" reached the next worker cut off after 300 characters.
 - Fixed: one broken project file made all projects unreadable.
 - Fixed: `lgtm start --team nope` answered "lgtm has a bug" instead of naming the teams.
+- Fixed: a terminal with two tasks showed its work under the older one. Only the real data showed this.
+- Fixed: a click on a card in Graph did nothing.
+- Fixed: while Orca was closed, the whole list of chats failed.
+- Open: the first task of a project works in the normal folder. For lgtm itself that is the folder it is served from, so a build changes the page you are using. For task 2 the live lgtm ran from a second checkout.
+- Open: agents that lgtm starts in a folder Claude does not trust yet stop at the trust question.

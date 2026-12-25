@@ -4,7 +4,11 @@ import type { Shows } from './proof.ts';
 
 export type Risk = 'low' | 'medium' | 'high';
 export type Part = { id: string; name: string; risk: Risk; changesDatabase: boolean };
-export type Decision = { id: string; text: string };
+/**
+ * `after` is the id of the earlier decision this one follows from. `at` is when it was saved.
+ * Decisions saved before lgtm kept these have neither.
+ */
+export type Decision = { id: string; text: string; after?: string; at?: number };
 
 /** Where an agent runs, in the words of the host. The core only keeps it. */
 export type AgentRef = { terminal: string; pane: string };
@@ -85,7 +89,8 @@ export type TaskEvent =
   | { kind: 'parts-set'; parts: Part[] }
   | { kind: 'shows-set'; shows: Shows[] }
   | { kind: 'asked'; question: string }
-  | { kind: 'decided'; text: string }
+  /** `under` is the number of the decision this one follows from. */
+  | { kind: 'decided'; text: string; under?: number }
   | { kind: 'linked' | 'unlinked'; after: number[] }
   /** `unproven` holds the decisions that nothing showed when you approved. */
   | { kind: 'approved'; parts: string[]; unproven?: string[] }
@@ -123,6 +128,7 @@ export function createTask(id: number, input: NewTask, at: number): Task {
   const task: Task = {
     ...input,
     id,
+    decisions: input.decisions.map((decision) => ({ ...decision, at })),
     loop: structuredClone(input.loop),
     step: first.id,
     state: { kind: 'ready' },
@@ -178,6 +184,33 @@ function approve(task: Task, already: string[], ids: string[]): Task {
   return all ? finishStep(task) : { ...task, state: { kind: 'your-turn', approved } };
 }
 
+/** The numbers are what people and agents type. A decision only follows from an earlier one, so there is never a circle. */
+export function parentProblem(number: number, under: number): string | null {
+  if (under === number) return `Decision ${number} can't follow from itself`;
+  if (under < 1) return `There is no decision ${under}. The first one is 1`;
+  return under > number ? `Decision ${number} was made before decision ${under}, so it can't follow from it` : null;
+}
+
+function decide(task: Task, { text, under }: Extract<TaskEvent, { kind: 'decided' }>, at: number): Task {
+  const { decisions } = task;
+  const known = decisions.findIndex((decision) => decision.text === text);
+  const number = known < 0 ? decisions.length + 1 : known + 1;
+  if (under !== undefined) {
+    if (under > decisions.length) {
+      throw new NotAllowed(`Task ${task.id} has no decision ${under}. ${decisions.length ? `Give a number from 1 to ${decisions.length}` : 'It has none yet, so leave out --under'}`);
+    }
+    const problem = parentProblem(number, under);
+    if (problem) throw new NotAllowed(`${problem}. Nothing changed.`);
+  }
+  const after = under === undefined ? undefined : decisions[under - 1]!.id;
+  const old = decisions[known];
+  const moves = !!old && after !== undefined && old.after !== after;
+  if (old && !moves && task.question === undefined) return task;
+  const { question: _, ...rest } = task;
+  if (!old) return { ...rest, decisions: [...decisions, { id: `d${number}`, text, ...(after && { after }), at }] };
+  return moves ? { ...rest, decisions: decisions.with(known, { ...old, after }) } : rest;
+}
+
 /** Returns the same task object when the event changes nothing. */
 export function apply(task: Task, event: TaskEvent, at: number): Task {
   const { state } = task;
@@ -217,14 +250,8 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
     case 'asked':
       if (!isOpen(task)) return refuse();
       return task.question === event.question ? task : { ...task, question: event.question };
-    case 'decided': {
-      if (!isOpen(task)) return refuse();
-      const known = task.decisions.some((decision) => decision.text === event.text);
-      if (known && task.question === undefined) return task;
-      const { question: _, ...rest } = task;
-      const added = { id: `d${task.decisions.length + 1}`, text: event.text };
-      return known ? rest : { ...rest, decisions: [...task.decisions, added] };
-    }
+    case 'decided':
+      return isOpen(task) ? decide(task, event, at) : refuse();
     case 'linked':
     case 'unlinked': {
       const after = event.kind === 'linked'
@@ -300,7 +327,7 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'asked':
       return line(`Question for you: ${event.question}`);
     case 'decided':
-      return line(`You decided: ${event.text}`);
+      return line(event.under === undefined ? `You decided: ${event.text}` : `You decided, following from ${event.under}: ${event.text}`);
     case 'linked':
       return line(`Waits for ${namesOf(after.after.filter((id) => !before.after.includes(id)))} from now on`);
     case 'unlinked':

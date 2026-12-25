@@ -160,3 +160,25 @@ test('settings and projects have safe defaults', () => {
   writeFileSync(join(home, 'projects/shop.yaml'), 'name: Shop\nfolder: C:/project-code/shop\nteam: build\n');
   expect(readProjects(home).shop).toMatchObject({ name: 'Shop', team: 'build' });
 });
+
+test('a full database of version 4 opens, keeps every line and goes on', () => {
+  const { id } = store.create({ ...input, decisions: [{ id: 'd1', text: 'in the link' }] });
+  store.record(id, { kind: 'started' });
+  store.record(id, { kind: 'failed', run: 1, why: 'no answer', proof: ['log line'] });
+  const before = store.history(id);
+  store.close();
+  const db = new DatabaseSync(join(home, 'lgtm.db'));
+  db.exec("ALTER TABLE history DROP COLUMN kind; UPDATE tasks SET body = json_remove(body, '$.decisions[0].at'); PRAGMA user_version = 4");
+  db.close();
+
+  store = open();
+  expect(before.map(({ kind }) => kind)).toEqual(['created', 'started', 'failed']);
+  expect(store.history(id)).toEqual(before.map((line) => ({ ...line, kind: null })));
+  expect(store.task(id).decisions).toEqual([{ id: 'd1', text: 'in the link' }]);
+  store.record(id, { kind: 'decided', text: 'several at once', under: 1 }, 5);
+  expect(store.task(id).decisions).toEqual([{ id: 'd1', text: 'in the link' }, { id: 'd2', text: 'several at once', after: 'd1', at: 5 }]);
+  expect(store.history(id).at(-1)).toMatchObject({ kind: 'decided', what: 'You decided, following from 1: several at once' });
+  store.close();
+  store = open();
+  expect(store.history(id)).toHaveLength(4);
+});

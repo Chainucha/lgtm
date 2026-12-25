@@ -1,15 +1,18 @@
 import type { BoardView } from '../../store/board.ts';
 import type { Alert } from '../../core/alert.ts';
-import type { TaskLine } from '../api.ts';
+import type { SessionLine, TaskLine } from '../api.ts';
+import { helpersAtWork } from '../agents/helpers.ts';
 import { waitingOf } from '../graph/links.ts';
-import { type Groups, type Item, keepOrder, lineOf, titleOf } from '../work.ts';
+import { count } from '../words.ts';
+import { chatsOf, type Groups, type Item, keepOrder, lineOf, PRIVATE, titleOf } from '../work.ts';
 
 /** How much a card stands out. `old` is work that ended or that nobody touched lately. */
 export type Group = 'needsYou' | 'finished' | 'working' | 'older';
 export type Mark = 'ready' | 'asks' | 'merge' | 'stopped' | 'silent' | 'working' | 'waiting' | 'finished' | 'halfway' | 'done';
 /** `small` is how it is drawn. While you point at the board it can differ from the group, so nothing jumps. */
 export type Card = { key: string; item: Item; group: Group; alert: Alert; mark: Mark; status: string; short?: string; title: string; about: string; small: boolean };
-export type Lane = { key: string; name: string; note: string; alert: Alert; cards: Card[]; older: number; hidden: number; canFold: boolean };
+/** `note` is for people who hear the page. The frames and the count in the header show the same. */
+export type Lane = { key: string; name: string; note: string; cards: Card[]; hidden: number; canFold: boolean };
 
 const GROUPS: Group[] = ['needsYou', 'finished', 'working', 'older'];
 const STAGES = ['Needs you', 'Finished', 'Working', 'Code review', 'Waiting', 'Older'];
@@ -27,6 +30,34 @@ const CHAT = {
   stopped: ['halfway', 'Stopped halfway'],
   idle: ['done', 'Looked at'],
 } as const;
+/** lgtm doesn't know whether you looked at a chat outside Orca, only that it is still open. */
+const OUTSIDE = { waiting: ['Waits for you', 'Waits'], working: ['Working', 'Works'], open: ['Open', 'Open'] } as const;
+
+type Status = Pick<Card, 'alert' | 'mark' | 'status' | 'short'>;
+/** The chat itself is done, but not what it started. */
+export const waitsForHelpers = (helpers: number, where: SessionLine['where']): Status => ({
+  alert: 'grey', mark: 'working', status: `Waits for ${count(helpers, 'helper')}${where === 'orca' ? '' : ' outside Orca'}`, short: where === 'orca' ? 'Working' : 'Works outside',
+});
+
+/** What a chat does. The words also say where, when that is not in Orca. */
+export function chatStatus(chat: SessionLine): Status {
+  const { state, where } = chat;
+  const helpers = helpersAtWork(chat);
+  if (helpers && state !== 'working' && state !== 'waiting') return waitsForHelpers(helpers, where);
+  const [mark, word] = CHAT[state];
+  const base = { alert: mark === 'asks' ? 'amber' : 'grey', mark } as const;
+  if (where === 'orca') return { ...base, status: word };
+  const [long, short] = OUTSIDE[state === 'waiting' || state === 'working' ? state : 'open'];
+  return { ...base, status: `${long} outside Orca`, short: `${short} outside` };
+}
+
+/** The number of helpers stands behind the status, only while they work. Far away there is no room for it. */
+function withHelpers(item: Item, status: Status): Status {
+  const helpers = chatsOf(item).reduce((sum, chat) => sum + helpersAtWork(chat), 0);
+  if (!helpers || !status.status.startsWith('Working')) return status;
+  return { ...status, status: `${status.status}, ${count(helpers, 'helper')}`, short: status.short ?? status.status };
+}
+
 const STATE = {
   running: ['working', 'Working'],
   ready: ['waiting', 'Waiting'],
@@ -40,21 +71,23 @@ const STATE = {
 /** The words of a status where there is little room. */
 export const shortOf = ({ status, short }: Card) => short ?? ({ 'Waits for you in Orca': 'Waits for you', 'Finished, not looked at yet': 'Finished' })[status] ?? status;
 
-export const isPrivate = (item: Item) => item.kind === 'session' && !item.session.title && !item.session.asked;
+/** The line under a task in the List: why it needs you, then the rest. A quiet task has only the rest. */
+export function wordsOf({ status, about, alert }: Pick<Card, 'status' | 'about' | 'alert'>): { word: string; rest: string } {
+  if (alert === 'grey') return { word: '', rest: about };
+  // "Stopped at Do. ..." and "Question for you in Orca: ..." begin with the reason themselves.
+  if (!about.startsWith(status) && !about.startsWith('Question for you')) return { word: `${status}.`, rest: about };
+  const [word = about] = /^.*?[.:](?=\s)/.exec(about) ?? [];
+  return { word, rest: about.slice(word.length).trim() };
+}
+
+export const isPrivate = (item: Item) => item.kind === 'session' && item.session.private;
 
 function read(item: Item, group: Group, tasks: ReadonlyMap<number, TaskLine>): Card {
   const base = { key: item.key, item, group, small: group === 'older' };
   if (item.kind === 'session') {
     const { label, text } = lineOf(item.session);
-    const [mark, status] = CHAT[item.session.state];
-    return {
-      ...base,
-      alert: mark === 'asks' ? 'amber' : 'grey',
-      mark,
-      status,
-      title: isPrivate(item) ? 'A chat outside your projects' : titleOf(item.session),
-      about: isPrivate(item) ? 'lgtm does not show what it is about.' : mark === 'working' && text ? `${label}: ${text}` : text,
-    };
+    const about = item.session.state === 'working' && text ? `${label}: ${text}` : text;
+    return { ...base, ...withHelpers(item, chatStatus(item.session)), title: titleOf(item.session), about: item.session.private ? PRIVATE : about };
   }
   const { task, session } = item;
   const { alert, title } = task;
@@ -67,7 +100,7 @@ function read(item: Item, group: Group, tasks: ReadonlyMap<number, TaskLine>): C
   if (alert === 'amber' && task.state === 'done') return { ...base, alert, mark: 'merge', status: 'Ready to merge', title, about };
   if (alert === 'amber' && task.state !== 'your-turn') return asks;
   const [mark, status] = STATE[task.state];
-  return { ...base, alert, mark, status, title, about };
+  return { ...base, ...withHelpers(item, { alert, mark, status }), title, about };
 }
 
 export function cardsOf(groups: Groups): Card[] {
@@ -100,7 +133,6 @@ function noteOf(cards: Card[]): string {
   return `${count('older')} older`;
 }
 
-const loudest = (cards: Card[]): Alert => (cards.some(({ alert }) => alert === 'red') ? 'red' : cards.some(({ alert }) => alert === 'amber') ? 'amber' : 'grey');
 const NOTHING: ReadonlySet<string> = new Set();
 
 /** Lanes and cards stay in the same order while nothing happens, so you find them by place. A card you moved is never folded away. */
@@ -111,8 +143,8 @@ export function lanesOf(cards: Card[], view: BoardView, unfolded: ReadonlySet<st
     const older = all.filter(({ small }) => small).sort((a, b) => b.item.at - a.item.at);
     const shown = unfolded.has(name) ? older : older.filter(({ key }, i) => i < OLDER_SHOWN || moved.has(key));
     return {
-      key: name, name, note: view === 'overall' ? String(all.length) : noteOf(all), alert: loudest(all),
-      cards: [...live, ...shown], older: older.length, hidden: older.length - shown.length, canFold: older.length > OLDER_SHOWN,
+      key: name, name, note: view === 'overall' ? String(all.length) : noteOf(all),
+      cards: [...live, ...shown], hidden: older.length - shown.length, canFold: older.length > OLDER_SHOWN,
     };
   });
   if (view === 'overall') return lanes.sort((a, b) => STAGES.indexOf(a.name) - STAGES.indexOf(b.name));
@@ -132,16 +164,17 @@ export function keepLanes(shown: Lane[], next: Lane[]): Lane[] {
 }
 
 type Size = { width: number; height: number };
-export const CARD: Size = { width: 320, height: 188 };
+export const CARD: Size = { width: 320, height: 156 };
 /** Two of these are as high as one live card. */
-export const SMALL: Size = { width: 320, height: 86 };
+export const SMALL: Size = { width: 320, height: 70 };
 export const NOTE: Size = { width: 260, height: 170 };
 export const sizeOf = ({ small }: Card) => (small ? SMALL : CARD);
 
 const GAP = 16;
 const PAD = 12;
 export const HEAD = 52;
-export const OLDER_HEAD = 48;
+/** The line above the older cards, when there is something to unfold. */
+export const FOLD_HEAD = 48;
 const LANE_GAP = 24;
 /** Rows with room for 3 to 6 narrow lanes. The last one is a full screen at Far. */
 const ROWS = [1080, 1448, 1816, 2184];
@@ -153,8 +186,8 @@ const BETTER = 1.15;
 
 type Spot = { x: number; y: number };
 type Box = Spot & Size;
-/** `slots` are the places of the cards inside the lane, `olderAt` is the line above the older ones. */
-export type LaneBox = Box & { slots: Box[]; olderAt: number | null };
+/** `slots` are the places of the cards inside the lane, `foldAt` is the line above the older ones. */
+export type LaneBox = Box & { slots: Box[]; foldAt: number | null };
 export type Layout = { lanes: Map<string, LaneBox>; cards: Map<string, Spot>; right: number; bottom: number };
 
 const fit = ({ right, bottom }: Layout, room: Size) => Math.min(1, room.width / right, room.height / bottom);
@@ -174,7 +207,7 @@ function columnsOf({ cards }: Lane) {
   return room <= 1.5 ? 1 : room <= 4 ? 2 : 3;
 }
 
-function boxOf(lane: Lane): Size & Pick<LaneBox, 'slots' | 'olderAt'> {
+function boxOf(lane: Lane): Size & Pick<LaneBox, 'slots' | 'foldAt'> {
   const columns = columnsOf(lane);
   const slots = new Map<string, Box>();
   let y = HEAD;
@@ -185,10 +218,10 @@ function boxOf(lane: Lane): Size & Pick<LaneBox, 'slots' | 'olderAt'> {
   const live = lane.cards.filter(({ small }) => !small);
   const older = lane.cards.filter(({ small }) => small);
   put(live, CARD);
-  const olderAt = live.length && older.length ? y - GAP : null;
-  if (olderAt !== null) y += OLDER_HEAD - GAP;
+  const foldAt = live.length && lane.canFold ? y - GAP : null;
+  if (foldAt !== null) y += FOLD_HEAD - GAP;
   put(older, SMALL);
-  return { width: PAD * 2 + columns * CARD.width + (columns - 1) * GAP, height: y - GAP + PAD, slots: lane.cards.map(({ key }) => slots.get(key)!), olderAt };
+  return { width: PAD * 2 + columns * CARD.width + (columns - 1) * GAP, height: y - GAP + PAD, slots: lane.cards.map(({ key }) => slots.get(key)!), foldAt };
 }
 
 /** Puts each lane in the highest free place, from the left. */

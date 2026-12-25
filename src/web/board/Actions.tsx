@@ -1,13 +1,16 @@
 import { Eye } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
+import { CopyFolder, FindChat } from '../FindChat.tsx';
 import { ShowSessionTerminal, ShowTaskTerminal } from '../ShowTerminal.tsx';
 import type { Card } from './cards.ts';
 
-type Props = { card: Card; loud?: boolean; both?: boolean };
+/** With `brief` there is no room for sentences. */
+type Props = { card: Card; loud?: boolean; both?: boolean; brief?: boolean };
 
 /** What you can do with a card, the likely next step first. */
-export function Actions({ card: { key, item, mark }, loud = true, both = true }: Props) {
+export function Actions({ card: { key, item, mark }, loud = true, both = true, brief = false }: Props) {
   const look = (first: boolean) => ({ variant: first && loud ? 'default' : 'outline', className: 'h-9' }) as const;
+  if (item.kind === 'session' && item.session.where !== 'orca') return brief ? <CopyFolder session={item.session} className="h-9" /> : <FindChat session={item.session} className="h-9" />;
   if (item.kind === 'session') return item.session.open ? <ShowSessionTerminal id={key} {...look(true)} /> : <p className="text-[13px] text-dim">Its terminal is closed.</p>;
 
   const terminal = item.task.open && item.session?.open;

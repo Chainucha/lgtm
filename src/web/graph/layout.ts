@@ -2,9 +2,7 @@ import type { TaskLine } from '../api.ts';
 import { type Graph, type Link, reach } from './links.ts';
 
 export const NODE = { width: 288, height: 128 };
-export const SINGLE = { width: 288, height: 86 };
 export const HEAD = 52;
-export const LABEL = 32;
 const PAD = 16;
 const GAP = 16;
 const LANE_GAP = 24;
@@ -17,12 +15,11 @@ const ENDS = 12;
 const NUDGE = 8;
 const RADIUS = 8;
 const MIN_COLUMNS = 3;
-export const SINGLES_SHOWN = 6;
 
 type Spot = { x: number; y: number };
-export type GraphLane = Spot & { name: string; width: number; height: number; tasks: TaskLine[]; hidden: number; canFold: boolean; singlesAt: number | null };
+export type GraphLane = Spot & { name: string; width: number; height: number; tasks: TaskLine[] };
 export type Line = Link & { points: Spot[]; path: string };
-export type GraphLayout = { lanes: GraphLane[]; cards: Map<number, Spot & { single: boolean; column: number }>; lines: Line[]; right: number; bottom: number };
+export type GraphLayout = { lanes: GraphLane[]; cards: Map<number, Spot & { column: number }>; lines: Line[]; right: number; bottom: number };
 
 /** A card, or the place where a line passes a column. */
 type Cell = { key: string; task: number | null; column: number; lane: string; before: string[]; height: number; order: number; y: number };
@@ -31,8 +28,7 @@ const middle = ({ y, height }: Cell) => y + height / 2;
 const average = (all: number[]) => all.reduce((sum, one) => sum + one, 0) / all.length;
 
 /** Status never changes a place. Only a new or removed task or link does. */
-export function layOutGraph({ tasks, links }: Graph, unfolded: ReadonlySet<string> = new Set()): GraphLayout {
-  const linked = new Set(links.flatMap(({ from, to }) => [from, to]));
+export function layOutGraph({ tasks, links }: Graph): GraphLayout {
   const columnOf = new Map<number, number>();
   const column = (id: number): number => {
     if (!columnOf.has(id)) columnOf.set(id, Math.max(-1, ...links.filter(({ to }) => to === id).map(({ from }) => column(from))) + 1);
@@ -41,7 +37,7 @@ export function layOutGraph({ tasks, links }: Graph, unfolded: ReadonlySet<strin
   const chainOf = (id: number) => Math.min(id, ...reach(both(links), id, 'after'));
 
   const cells = new Map<string, Cell>();
-  for (const { id, project } of tasks) if (linked.has(id)) cells.set(`${id}`, { key: `${id}`, task: id, column: column(id), lane: project, before: [], height: NODE.height, order: chainOf(id) * 1e6 + id, y: 0 });
+  for (const { id, project } of tasks) cells.set(`${id}`, { key: `${id}`, task: id, column: column(id), lane: project, before: [], height: NODE.height, order: chainOf(id) * 1e6 + id, y: 0 });
   // A link that skips columns gets a free row in each of them, so no line goes behind a card.
   const hops = links.map((link) => {
     const [from, to] = [cells.get(`${link.from}`)!, cells.get(`${link.to}`)!];
@@ -82,19 +78,11 @@ export function layOutGraph({ tasks, links }: Graph, unfolded: ReadonlySet<strin
         cell.y = Math.max(free, wish === null ? free : wish - cell.height / 2);
         free = cell.y + cell.height + GAP;
         bottom = Math.max(bottom, free);
-        if (cell.task !== null) cards.set(cell.task, { x: left[at]!, y: cell.y, single: false, column: at });
+        if (cell.task !== null) cards.set(cell.task, { x: left[at]!, y: cell.y, column: at });
       }
     }
-    const all = tasks.filter(({ project }) => project === name);
-    const singles = all.filter(({ id }) => !linked.has(id));
-    const shown = unfolded.has(name) ? singles : singles.filter(({ alert }, i) => i < SINGLES_SHOWN || alert !== 'grey');
-    const singlesAt = shown.length && bottom > start ? bottom : null;
-    if (singlesAt !== null) bottom += LABEL;
-    // In the same columns as the chains, so lines between projects pass beside them.
-    shown.forEach(({ id }, i) => cards.set(id, { x: left[i % MIN_COLUMNS]!, y: bottom + Math.floor(i / MIN_COLUMNS) * (SINGLE.height + GAP), single: true, column: i % MIN_COLUMNS }));
-    bottom += Math.ceil(shown.length / MIN_COLUMNS) * (SINGLE.height + GAP);
     const height = bottom - GAP + PAD - top;
-    lanes.push({ name, x: 0, y: top, width: right, height, tasks: all, hidden: singles.length - shown.length, canFold: singles.length > SINGLES_SHOWN, singlesAt: singlesAt === null ? null : singlesAt - top });
+    lanes.push({ name, x: 0, y: top, width: right, height, tasks: tasks.filter(({ project }) => project === name) });
     top += height + LANE_GAP;
   }
 

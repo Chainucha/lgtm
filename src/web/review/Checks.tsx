@@ -1,8 +1,6 @@
 import type { Review } from '../api.ts';
 
 export function Checks({ review }: { review: Review }) {
-  if (review.run === null) return <p className="text-soft">lgtm runs them after the work is handed over.</p>;
-  if (!review.checks.length) return <p className="text-amber">The project file lists no checks, so lgtm ran none.</p>;
   return (
     <ul className="space-y-3">
       {review.checks.map((check) => (

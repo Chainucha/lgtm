@@ -112,6 +112,8 @@ test('every command that is run twice changes nothing the second time', async ()
     ['start', 'Filter the list'],
     ['ask', '1', 'Which colour?'],
     ['decide', '1', 'Blue'],
+    ['decide', '1', 'Dark blue', '--under', '1'],
+    ['decide', '1', 'Blue', '--under', '1'],
     ['start', 'Another', '--after', '1'],
     ['start', 'A third'],
     ['link', '2', '--after', '3', '--after', '1'],
@@ -281,6 +283,41 @@ test('abandoning a task while its agent opens closes that agent too', async () =
   await round();
   await round();
   expect(orca.newest().closed).toBe(true);
+});
+
+test('a follow-up decision hangs under the one it came from, and the next agent sees that', async () => {
+  await lgtm('start', 'Filter the list', '--decision', 'Keep the filter in the link', '--decision', 'under 1 | One link holds several genres\nin any order');
+  await round();
+  expect(orca.newest().told[0]).toContain('1. Keep the filter in the link\n2. One link holds several genres (follows from 1)\nin any order\n');
+
+  await lgtm('decide', '1', 'An unknown genre shows', '--under', '2', 'all games');
+  await lgtm('decide', '1', 'Leave --force out', '--now');
+  expect(store.task(1).decisions).toMatchObject([{ id: 'd1' }, { after: 'd1' }, { text: 'An unknown genre shows all games', after: 'd2' }, { text: 'Leave --force out --now' }]);
+  expect(store.task(1).decisions[3]).not.toHaveProperty('after');
+  const history = await lgtm('history', '1');
+  expect(history).toContain('\n3. An unknown genre shows all games (follows from 2)\n4. Leave');
+  expect(history).toContain('- You decided, following from 2: An unknown genre shows all games');
+});
+
+test.each([
+  [['--decision', 'a', '--decision', 'under 2 | b'], "Decision 2 can't follow from itself"],
+  [['--decision', 'under 2 | a', '--decision', 'b'], "Decision 1 was made before decision 2, so it can't follow from it"],
+  [['--decision', 'a', '--decision', 'under 0 | b'], 'There is no decision 0'],
+  [['--decision', 'under one | a'], 'Write a decision as "text" or "under 1 | text"'],
+])('a start with a wrong parent is refused: %j', async (args, problem) => {
+  await expect(lgtm('start', 'Filter', ...args)).rejects.toThrow(problem);
+  expect(store.openTasks()).toEqual([]);
+});
+
+test('a wrong --under is refused in words and saves nothing', async () => {
+  await begin();
+  for (const [args, problem] of [
+    [['Blue', '--under', '7'], 'Task 1 has no decision 7. Give a number from 1 to 1'],
+    [['Blue', '--under'], 'Give the number of an earlier decision'],
+    [['Blue', '--under=x'], 'Give the number of an earlier decision'],
+    [['Keep the filter in the link', '--under=1'], "Decision 1 can't follow from itself"],
+  ] as const) await expect(lgtm('decide', '1', ...args)).rejects.toThrow(problem);
+  expect(store.task(1).decisions).toHaveLength(1);
 });
 
 async function untilCheck(...shows: string[]) {

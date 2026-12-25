@@ -5,6 +5,7 @@ import { HOME, PORT } from '../config.ts';
 import { makeCopy, mergeStateOf, removeCopy } from '../folders/copy.ts';
 import { choosePlace } from '../folders/place.ts';
 import { changesSince, commitOf, versionOf } from '../folders/snapshot.ts';
+import { claudeChats } from '../host/claude.ts';
 import { orcaHost } from '../host/orca.ts';
 import { claudeFolder } from '../host/roles.ts';
 import { addReadyMadeTeams, readSettings, readTeam } from '../store/files.ts';
@@ -105,7 +106,7 @@ function start(): Service {
       last = answer.catch(() => {});
       return answer;
     },
-    sessions: createSessions({ host, openTasks: store.openTasks, projects: projects.all, secretsIn: projects.secretsIn }),
+    sessions: createSessions({ host, chats: claudeChats(), openTasks: store.openTasks, projects: projects.all, secretsIn: projects.secretsIn }),
     task: store.task,
     board: store.board,
     adviser,

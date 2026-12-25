@@ -1,11 +1,11 @@
 import { expect, test } from 'vitest';
 import type { SessionLine, TaskLine } from './api.ts';
-import { groupWork, keepOrder, lineOf, readable } from './work.ts';
+import { groupWork, howToFind, keepOrder, lineOf, missingChats, readable } from './work.ts';
 
 const NOW = 100 * 24 * 3_600_000;
 const task = (id: number, more: Partial<TaskLine> = {}): TaskLine => ({ id, title: `t${id}`, project: 'shop', now: '', alert: 'grey', open: true, changedAt: NOW - id, team: 'Build', state: 'running', steps: [], heardAt: null, proven: null, decisions: 0, after: [], ...more });
 const chat = (id: string, more: Partial<SessionLine> = {}): SessionLine => ({
-  id, project: 'shop', workspace: '', branch: '', title: id, asked: '', said: '', state: 'idle', since: NOW - 1000, open: true, task: null, ...more,
+  id, project: 'shop', workspace: '', branch: '', title: id, asked: '', said: '', state: 'idle', since: NOW - 1000, open: true, task: null, step: null, where: 'orca', folder: '', private: false, helpers: [], helperCount: { working: 0, done: 0 }, helpersUnreadable: false, ...more,
 });
 const keys = (tasks: TaskLine[], sessions: SessionLine[]) => {
   const { needsYou, finished, working, older } = groupWork(tasks, sessions, NOW);
@@ -66,4 +66,19 @@ test('the line shows the question at the end of a message, without Markdown', ()
 
 test('what an agent said reads as normal text', () => {
   expect(readable('## Result\n\n\n\n**The filter works** and `rank.ts` is new.\n- See [the page](http://x)')).toBe('Result\n\nThe filter works and rank.ts is new.\nSee the page');
+});
+
+test('a chat outside Orca tells where to look, and a private one never names its folder', () => {
+  const at = { folder: 'C:\\code\\shop', branch: 'genre' };
+  expect(howToFind({ where: 'terminal', ...at })).toBe("Runs in a terminal outside Orca. lgtm can't bring it to the front. Look for the window in C:\\code\\shop, branch genre.");
+  expect(howToFind({ where: 'editor', ...at, branch: '' })).toBe("Runs in an editor. lgtm can't bring it to the front. Look for the window in C:\\code\\shop.");
+  expect(howToFind({ where: 'elsewhere', ...at })).toBe("Runs outside Orca. lgtm can't bring it to the front. Its folder is C:\\code\\shop.");
+  expect(howToFind({ where: 'editor', folder: '', branch: '' })).toBe("Runs outside Orca. lgtm can't bring it to the front.");
+});
+
+test('the page says which chats are missing', () => {
+  const silent = new Error('Orca gave no answer');
+  expect(missingChats({ problem: null, at: 5, outsideRead: true })).toEqual([]);
+  expect(missingChats({ problem: silent, at: 0, outsideRead: false })).toEqual(['Orca does not answer, so its chats are missing here. Is Orca open?', "lgtm can't look for chats outside Orca right now."]);
+  expect(missingChats({ problem: silent, at: 5, outsideRead: true })[0]).toContain('as they were at');
 });

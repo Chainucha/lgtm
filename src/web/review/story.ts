@@ -1,0 +1,103 @@
+import { type Step, YOU } from '../../core/loop.ts';
+import type { Go, PathLine } from '../../core/path.ts';
+import type { Review } from '../api.ts';
+import { ago, timeOf } from '../words.ts';
+
+/** The part of a review that the drawing of its steps needs. */
+export type Route = Pick<Review, 'path' | 'loop' | 'state' | 'steps' | 'waits' | 'pausedUntil'>;
+type Tone = 'text-red' | 'text-amber' | 'text-text' | 'text-dim';
+
+const goesOf = (path: PathLine[]) => path.flatMap(({ go }) => (go ? [go] : []));
+const isBad = (go: Go) => go.went === 'failed' || go.went === 'sent back';
+const times = (n: number) => (n === 1 ? 'once' : `${n} times`);
+const nth = (n: number) => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
+const nameIn = (loop: Step[], id: string | undefined) => loop.find((step) => step.id === id)?.name ?? '';
+
+/** Why work went back, in one or two short sentences. Empty when all went well at once. */
+export function whyAgain({ path, loop }: Pick<Route, 'path' | 'loop'>): string {
+  const goes = goesOf(path);
+  const reasons = loop.flatMap(({ id, name, if_fails }) => {
+    const bad = goes.filter((go) => go.step === id && isBad(go));
+    if (!bad.length) return [];
+    const last = goes.findLastIndex((go) => go.step === id && isBad(go));
+    const back = bad.flatMap((go) => ('back' in go && go.back ? [go.back] : [])).at(-1) ?? if_fails ?? id;
+    const ranAgain = goes.slice(last + 1).some((go) => go.step === back);
+    const what = goes[last]!.went === 'sent back' ? 'You asked for changes' : `${name} failed`;
+    return [{ what, n: bad.length, back, ranAgain }];
+  });
+  if (reasons.every(({ n }) => n === 1)) {
+    return reasons.map(({ what, back, ranAgain }) => `${what} once${ranAgain ? `, so ${nameIn(loop, back)} ran again` : ''}.`).join(' ');
+  }
+  const runs = [...new Set(reasons.map(({ back }) => back))].map((id) => `${nameIn(loop, id)} ran ${times(goes.filter((go) => go.step === id).length)}.`);
+  return [...reasons.map(({ what, n }) => `${what} ${times(n)}.`), ...runs].join(' ');
+}
+
+/** How far a step is. `text` is empty for a step that needs no word: done once, or still to come. */
+export function stateOf({ path, loop, state, steps, waits, pausedUntil }: Route, i: number, now: number): { text: string; tone: Tone } {
+  const step = loop[i]!;
+  const goes = goesOf(path).filter((go) => go.step === step.id);
+  if (steps[i]!.state === 'next') return { text: '', tone: 'text-dim' };
+  if (steps[i]!.state === 'past') {
+    const passed = goes.filter(({ went }) => went === 'passed').length;
+    return { text: passed > 1 && step.who !== YOU ? `${nth(passed)} run` : '', tone: 'text-dim' };
+  }
+  const word = (text: string, tone: Tone = 'text-text') => ({ text, tone });
+  switch (state) {
+    case 'your-turn':
+      return word('Your turn', 'text-amber');
+    case 'needs-you':
+      return word('Stopped', 'text-red');
+    case 'abandoned':
+      return word('Abandoned here', 'text-dim');
+    case 'ready':
+    case 'paused':
+      return word(pausedUntil ? `Paused until ${timeOf(pausedUntil, now)}` : waits ? 'Waits' : 'Starts next');
+    default: {
+      const since = goes.at(-1);
+      const long = since && ago(since.from, now);
+      return word(long && long !== 'now' ? `Now, ${long}` : 'Now');
+    }
+  }
+}
+
+/** The words beside a step: its tries, where a line goes back or when it failed. A run and a try are not the same, so a step without a line stays silent until then. */
+export function triesOf({ path, loop }: Pick<Route, 'path' | 'loop'>, i: number): string {
+  const { id, who, tries, if_fails } = loop[i]!;
+  const bad = goesOf(path).filter((go) => go.step === id && isBad(go));
+  const last = bad.at(-1);
+  if (who === YOU) return last ? `you asked ${times(bad.length)}` : if_fails ? 'if you want changes' : '';
+  if (last?.went === 'failed') return `failed ${last.tryNo}\u00a0of\u00a0${tries}`;
+  return if_fails ? (tries === 1 ? '1 try' : `${tries} tries`) : '';
+}
+
+/** Work really went back over the line of this step. */
+export const wentBack = ({ path, loop }: Pick<Route, 'path' | 'loop'>, i: number) => {
+  const { id, if_fails } = loop[i]!;
+  return goesOf(path).some((go) => go.step === id && 'back' in go && go.back !== null && go.back === if_fails);
+};
+
+/** Work was at this step, now or before it went back. */
+export const cameTo = ({ path, loop, steps }: Pick<Route, 'path' | 'loop' | 'steps'>, i: number) => steps[i]!.state !== 'next' || goesOf(path).some((go) => go.step === loop[i]!.id);
+
+/** All about one step in words, for whoever doesn't see the drawing. */
+export function sayStep(route: Route, i: number, now: number): string {
+  const { path, loop, steps } = route;
+  const { id, who, tries, if_fails } = loop[i]!;
+  const { text } = stateOf(route, i, now);
+  const bad = goesOf(path).filter((go) => go.step === id && isBad(go)).length;
+  const where = steps[i]!.state === 'past' ? `Done${text && `, ${text}`}` : steps[i]!.state === 'next' ? 'Still to come' : text;
+  const again = who === YOU
+    ? if_fails && `If you want changes, back to ${nameIn(loop, if_fails)}.`
+    : `If it fails, ${if_fails ? `back to ${nameIn(loop, if_fails)}` : 'it is tried again'}, ${tries === 1 ? '1 try' : `${tries} tries`}.`;
+  return [`Step ${i + 1} of ${steps.length}. ${where}.`, bad && (who === YOU ? `You asked for changes ${times(bad)}.` : `Failed ${times(bad)}.`), again].filter(Boolean).join(' ');
+}
+
+const TIME = /\d{4}-\d\d-\d\dT[\d:.]+Z/g;
+
+/** The first words of a line. A result at a step says how long it took. */
+export function sayLine({ go, what }: PathLine, loop: Step[]): string {
+  const step = go && loop.find(({ id }) => id === go.step);
+  if (!step || step.who === YOU || (go.went !== 'passed' && go.went !== 'failed')) return what.replace(TIME, (time) => timeOf(Date.parse(time)));
+  const long = ago(go.from, go.to);
+  return [`${step.name} ${go.went}`, go.went === 'failed' && `try ${go.tryNo} of ${step.tries}`, long !== 'now' && long].filter(Boolean).join(', ');
+}

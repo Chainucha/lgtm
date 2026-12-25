@@ -49,14 +49,20 @@ export function Decide({ review, seen, drafts, next, terminalClosed, reload }: P
   };
 
   if (review.canRetry) {
+    const { advice, loop } = review;
+    const here = loop[review.steps.findIndex(({ state }) => state === 'now')];
+    const again = loop.find(({ id }) => id === here?.if_fails);
     return (
       <Bar problem={problem}>
         <div className="flex flex-wrap items-center gap-4">
           <div className="min-w-0 flex-1 basis-60 text-soft">
-            <p>Try again starts this step over.</p>
+            <p>{again ? `Try again goes back to ${again.name}.` : 'Try again starts this step over.'}</p>
             {terminalClosed && <p>The terminal of this task is closed. Open Claude in the project and tell it to run <code className="font-mono text-text">lgtm retry {review.id}</code></p>}
           </div>
-          <ActButton busy={busy} onClick={() => act('retry', { why: '' })}>Try again</ActButton>
+          <div className="flex flex-wrap gap-2">
+            {advice?.kind === 'given' && <ActButton busy={busy} onClick={() => act('retry', { why: `Follow the adviser. ${advice.text}` })}>Try again with this advice</ActButton>}
+            <ActButton busy={busy} variant={advice?.kind === 'given' ? 'outline' : 'default'} onClick={() => act('retry', { why: '' })}>{advice?.kind === 'given' ? 'Try again without it' : 'Try again'}</ActButton>
+          </div>
         </div>
       </Bar>
     );

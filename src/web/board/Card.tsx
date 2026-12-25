@@ -4,7 +4,6 @@ import { memo } from 'react';
 import { StatusMark } from '../shell/StatusMark.tsx';
 import { StepTrack } from '../shell/StepTrack.tsx';
 import { Time } from '../SessionRow.tsx';
-import { heardFrom } from '../words.ts';
 import { lines } from '../work.ts';
 import { Actions } from './Actions.tsx';
 import { AtLevel, useLevel } from './AtLevel.tsx';
@@ -12,12 +11,6 @@ import { type Card, isPrivate, type Level, shortOf, sizeOf } from './cards.ts';
 
 export type CardData = { card: Card; now: number; found: boolean; opened: boolean; stop: boolean; inProject: boolean; onOpen: (key: string) => void };
 export type CardNode = Node<CardData, 'card'>;
-
-/** The lane already says the project, so the card does not say it again. */
-export function placeOf({ item }: Card, inProject: boolean): string {
-  const own = item.kind === 'task' ? `task ${item.task.id}` : item.session.branch || item.session.workspace;
-  return [inProject ? '' : item.project, own].filter(Boolean).join(', ');
-}
 
 /** The space above the letters is for Thai vowels, which the cut-off would remove. */
 function Title({ data, size, cut }: { data: CardData; size: string; cut: string }) {
@@ -45,6 +38,13 @@ function Title({ data, size, cut }: { data: CardData; size: string; cut: string 
 
 export const newsOf = (card: Card) => (card.alert !== 'grey' || card.mark === 'finished' ? 'font-bold' : card.mark === 'waiting' ? 'font-medium text-soft' : 'font-medium');
 
+/** Other cards say "Waiting for task 39", so a task's number stands beside its time. */
+const When = ({ card: { item }, now, project = '' }: { card: Card; now: number; project?: string }) => (
+  <span className="shrink-0 text-[13px] leading-[18px] text-dim">
+    {project && `${project}, `}{item.kind === 'task' && `task ${item.task.id}, `}<Time at={item.at} now={now} className="text-dim" />
+  </span>
+);
+
 function Live({ data, level }: { data: CardData; level: Level }) {
   const { card, now, inProject } = data;
   const task = card.item.kind === 'task' ? card.item.task : null;
@@ -53,31 +53,28 @@ function Live({ data, level }: { data: CardData; level: Level }) {
     return (
       <div className="flex h-full flex-col px-2.5 py-1.5">
         <StatusMark mark={card.mark} alert={card.alert} text={shortOf(card)} />
-        <Title data={data} size={`text-[13px] leading-[17px] ${newsOf(card)}`} cut="line-clamp-3" />
+        <Title data={data} size={`text-[13px] leading-[19px] ${newsOf(card)}`} cut="line-clamp-2" />
         {task && <div className="mt-auto pb-0.5"><StepTrack steps={task.steps} /></div>}
       </div>
     );
   }
   const close = level === 'close';
+  // The lane already says the project, so the card does not say it again.
+  const project = inProject ? '' : card.item.project;
+  const told = close && session?.asked && session.said;
   return (
     <div className={`flex h-full flex-col gap-1.5 ${close ? 'p-5' : 'p-4'}`}>
       <div className="flex items-center justify-between gap-3">
         <StatusMark mark={card.mark} alert={card.alert} text={card.status} />
-        <Time at={card.item.at} now={now} className="text-dim" />
+        <When card={card} now={now} project={told ? project : ''} />
       </div>
       <Title data={data} size={`${close ? 'text-[20px] leading-[26px]' : 'text-[17px] leading-[23px]'} ${newsOf(card)}`} cut="line-clamp-2" />
-      {close && session?.asked && session.said
+      {told
         ? <Said asked={session.asked} said={session.said} />
-        : <p className={`text-[15px] leading-[21px] break-words text-soft ${task && !close ? 'line-clamp-1' : 'line-clamp-3'}`}>{card.about}</p>}
+        : <p className={`text-[15px] leading-[21px] break-words text-soft ${task && !close ? 'line-clamp-1' : 'line-clamp-2'}`}>{project && <span className="text-dim">{project}. </span>}{card.about}</p>}
       <div className="mt-auto space-y-2">
         {task && <StepTrack steps={task.steps} named={close} />}
-        {close && <div className="nodrag relative z-10 flex w-fit items-center gap-2"><Actions card={card} loud={card.alert !== 'grey'} /></div>}
-        {!close && (
-          <p className="flex justify-between gap-3 text-[13px] leading-[18px] text-dim">
-            <span className="truncate">{placeOf(card, inProject)}</span>
-            {task?.heardAt && task.open && <span className="shrink-0 first-letter:uppercase">{heardFrom(task.heardAt, now)}</span>}
-          </p>
-        )}
+        {close && <div className="nodrag relative z-10 flex w-fit items-center gap-2"><Actions card={card} loud={false} brief /></div>}
       </div>
     </div>
   );
@@ -85,36 +82,35 @@ function Live({ data, level }: { data: CardData; level: Level }) {
 
 const Said = ({ asked, said }: { asked: string; said: string }) => (
   <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[15px] leading-[21px] text-soft">
-    <dt className="text-dim">You asked</dt><dd className="line-clamp-2 break-words">{lines(asked).join(' ')}</dd>
+    <dt className="text-dim">You asked</dt><dd className="line-clamp-1 break-words">{lines(asked).join(' ')}</dd>
     <dt className="text-dim">It said</dt><dd className="line-clamp-2 break-words">{lines(said).slice(-2).join(' ')}</dd>
   </dl>
 );
 
 function Older({ data, level }: { data: CardData; level: Level }) {
   const { card, now, inProject } = data;
-  // The lane says "older" once, so only a status with news shows here.
   const status = card.status === 'Looked at' ? '' : shortOf(card);
   if (level === 'far') {
     return (
-      <div className="px-2.5 py-1">
-        <Title data={data} size="text-[13px] leading-[17px] text-soft" cut="block truncate" />
-        <p className="flex justify-between gap-2 text-[13px] leading-[17px] text-dim"><span className="truncate">{status}</span><Time at={card.item.at} now={now} className="text-dim" /></p>
+      <div className="flex h-full items-center justify-between gap-2 px-2.5">
+        <Title data={data} size="min-w-0 text-[13px] leading-[17px] text-soft" cut="block truncate" />
+        <Time at={card.item.at} now={now} className="text-dim" />
       </div>
     );
   }
   return (
     <div className="px-4 py-2.5">
       <div className="flex items-baseline justify-between gap-3">
-        <Title data={data} size="min-w-0 text-[15px] leading-[21px] font-medium text-soft" cut={card.about ? 'block truncate' : 'line-clamp-2'} />
-        <Time at={card.item.at} now={now} className="text-dim" />
+        <Title data={data} size="min-w-0 text-[15px] leading-[21px] font-medium text-soft" cut="block truncate" />
+        <When card={card} now={now} />
       </div>
-      <p className="line-clamp-2 text-[13px] leading-[18px] break-words text-dim">{status && <span className="text-soft">{status}. </span>}{card.about}</p>
-      {level === 'close' && <p className="mt-2 truncate text-[13px] leading-[18px] text-dim">{placeOf(card, inProject)}</p>}
+      <p className={`text-[13px] leading-[18px] break-words text-dim ${level === 'close' ? 'line-clamp-2' : 'line-clamp-1'}`}>{!inProject && `${card.item.project}. `}{status && <span className="text-soft">{status}. </span>}{card.about}</p>
     </div>
   );
 }
 
-export const frameOf = ({ alert, small }: Card) => (alert === 'red' ? 'border-2 border-red bg-raised shadow-card' : alert === 'amber' ? 'border-2 border-amber bg-raised shadow-card' : small ? 'border border-transparent bg-quiet' : 'border border-faint bg-raised shadow-card');
+/** Only what needs you has a frame. */
+export const frameOf = ({ alert, small }: Card) => (alert === 'red' ? 'border-2 border-red bg-raised' : alert === 'amber' ? 'border-2 border-amber bg-raised' : small ? 'bg-quiet' : 'bg-raised');
 
 export const CardView = memo(function CardView({ data, dragging }: NodeProps<CardNode>) {
   const level = useLevel();

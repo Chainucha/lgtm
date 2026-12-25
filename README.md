@@ -29,11 +29,17 @@ A Claude window where you never type `/lgtm` works as before.
 
 ## The pages
 
-**Board** shows your tasks and all your other Claude chats in Orca as cards, by project, by team or all together. What waits for you is on the left. Click a card to open it in place. Drag cards where you want them, add notes, and press Ctrl+Z to undo. Chats in your home folder may be private, so lgtm never shows their words.
+**Work** has three forms, and opens in the one you used last. On a phone it starts with List.
+
+**Board** shows your tasks and all your other Claude chats, in Orca and outside it, as cards, by project, by team or all together. What waits for you is on the left. Click a card to open it in place. Drag cards where you want them, add notes, and press Ctrl+Z to undo. **View** has the groups and the sizes, with their keys. A chat in your home folder, or in no project, may be private, so lgtm never shows its words. lgtm can't bring a chat outside Orca to the front, so it tells you in which folder to look.
 
 **List** has the same work as a plain list.
 
-**Graph** shows which task waits for which, and what to do first.
+**Order** shows which task waits for which, and what to do first. You see it only while a task waits for another.
+
+**Agents** shows who works right now: each chat, the helpers it started, and the helpers those started. Finished helpers are one line, which you can open. While your mouse or the keyboard is in the list, nothing in it moves. It catches up a few seconds after you leave. Of a chat outside your projects you only see how many helpers it has.
+
+The other two pages are under **More**.
 
 **Teams** shows the steps of a team and who does each one. Change the order, the agents or what happens when a step fails, then save. Running tasks keep their old steps. Changes you didn't save stay in your browser.
 
@@ -41,9 +47,9 @@ A Claude window where you never type `/lgtm` works as before.
 
 ## The adviser
 
-When a task fails twice, lgtm asks your `adviser` agent once what to do differently. The answer appears beside the task. It never starts the task again, that stays your choice. A closed terminal or an Orca error doesn't count as a failed try here. Each team has a switch for this, and Quick has it off. You can also press **Ask the adviser** on any task that waits for you.
+When a task fails twice, lgtm asks your `adviser` agent once what to do differently. The answer appears beside the task. It never starts the task again, that stays your choice. A closed terminal or an Orca error doesn't count as a failed try here. You can switch this off for a team in its **Team actions** menu, and Quick has it off. You can also press **Ask the adviser** on any task that waits for you.
 
-An ended task that had trouble can teach something. Press **Read them now** on the Lessons page, or run `lgtm learn`. One reading covers up to five tasks. lgtm checks that each lesson points to a real line in the history. When nothing proves the cause, the lesson says so. New tasks get the lessons that fit, and up to three pages of your wiki. lgtm finds those itself, so it costs no agent.
+An ended task that had trouble can teach something. Press **Read them now** on the Lessons page, or run `lgtm learn`. One reading covers up to five tasks. lgtm checks that each lesson points to a real line in the history. When nothing proves the cause, the lesson gives none. New tasks get the lessons that fit, and up to three pages of your wiki. lgtm finds those itself, so it costs no agent.
 
 Put this in `.lgtm/settings.yaml` to use a wiki. lgtm only reads it, and the adviser writes to it after each reading.
 
@@ -61,6 +67,10 @@ Keys: ← and → for the other version, 1 to 9 to pick one, W for the width, Es
 The first task of a project uses your normal folder. While it is open, each further task gets its own copy beside the project, with its own address and ports. `lgtm ports` lists them. Claude may ask once whether you trust a new copy, and the task waits for your answer.
 
 `lgtm remove 3` deletes the copy of an ended task. It keeps the branch, and it keeps the folder when there is unsaved work.
+
+### Decisions that follow from others
+
+`lgtm decide 3 "text" --under 2` saves a decision that follows from decision 2 of task 3. At the start, `--decision "under 1 | text"` does the same, with the number of an earlier `--decision`. The task page then shows the decisions as a tree, and `lgtm history 3` says which one each follows from.
 
 ### Let a task wait for another
 
@@ -90,7 +100,9 @@ A decision counts as proven only when a test that lgtm ran shows it by name. For
 
 Your teams, projects and settings are YAML files in `.lgtm` in your user folder.
 
-## Font
+## Thanks
+
+The Board and Order are drawn with [React Flow](https://reactflow.dev), which is free under the MIT licence.
 
 The page uses [Anakotmai](https://peoplesparty.or.th/font-anakotmai/) by Cadson Demak, included in `src/web/fonts`.
 
@@ -99,6 +111,10 @@ Settle the licence before you share lgtm. The download page offers the font free
 ## Access
 
 The server listens on this computer only, and every request needs the token in `.lgtm/token` in your user folder. Delete that file and restart lgtm to get a new token.
+
+## What lgtm reads of Claude
+
+To show chats outside Orca and the helpers inside a chat, lgtm reads three kinds of files in Claude's folders: `sessions/<number>.json` for the chats that run, the end of a chat's transcript in `projects`, and the `subagents` folder beside that transcript. It only reads them, and it never opens the `.key` files there. Values from your `.env` files are hidden in everything it shows. A chat in your home folder, or above it, is private: its title, its words and what its helpers do never leave the server. A chat outside Orca that is in none of your projects is private too. The page gets only its state, its times and how many helpers work or are done.
 
 ## Check a change
 
