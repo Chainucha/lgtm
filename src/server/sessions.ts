@@ -27,9 +27,11 @@ export type SessionLine = {
   where: Chat['where'];
   /** Empty for a private chat. */
   folder: string;
-  /** It runs in your home folder or above it. Its words, and everything about its helpers except `helperCount`, stay on the server. */
+  /** It runs in your home folder or above it. Its words stay on the server. */
   private: boolean;
-  /** The helpers of the last 24 hours, while the chat runs. Empty for a private chat. */
+  /** It is private and works on no lgtm task, so of its helpers only `helperCount` leaves the server. */
+  helpersPrivate: boolean;
+  /** The helpers of the last 24 hours, while the chat runs. Empty when they are private. */
   helpers: Helper[];
   /** A silent helper is in neither number. */
   helperCount: { working: number; done: number };
@@ -113,9 +115,13 @@ export function createSessions({ host, chats, openTasks, projects, secretsIn, pl
   function lineOf(session: Session, chat: Chat | null, folders: string[], tasks: Task[], noProject = false): SessionLine {
     const task = taskOf(session, tasks);
     const quiet = noProject || folders.some(isPrivate);
-    const secrets = quiet ? [] : [...new Set([...new Set(folders)].flatMap(secretsIn))].sort((a, b) => b.length - a.length);
+    const helpersPrivate = quiet && !task;
+    // The helpers of a chat in your home folder work in the folder of its task.
+    const at = helpersPrivate ? [] : [...folders, ...(quiet && task ? [task.place.folder] : [])];
+    const secrets = [...new Set([...new Set(at)].flatMap(secretsIn))].sort((a, b) => b.length - a.length);
     // A secret that is cut in half would no longer be found, so this cuts last.
-    const clean = (text: string) => (quiet ? '' : shorten(blankOut(text, secrets)));
+    const visible = (text: string) => shorten(blankOut(text, secrets));
+    const clean = (text: string) => (quiet ? '' : visible(text));
     const helpers = chat?.helpers ?? [];
     return {
       id: session.id,
@@ -133,9 +139,10 @@ export function createSessions({ host, chats, openTasks, projects, secretsIn, pl
       where: chat?.where ?? 'orca',
       folder: clean(session.folder),
       private: quiet,
-      helpers: quiet ? [] : helpers.map((helper) => ({ ...helper, type: clean(helper.type), about: clean(helper.about), model: helper.model && clean(helper.model) })),
+      helpersPrivate,
+      helpers: helpersPrivate ? [] : helpers.map((helper) => ({ ...helper, type: visible(helper.type), about: visible(helper.about), model: helper.model && visible(helper.model) })),
       helperCount: { working: count(helpers, 'working'), done: count(helpers, 'finished') },
-      helpersUnreadable: !quiet && (chat ? chat.helpersUnreadable : session.helperIds.length > 0),
+      helpersUnreadable: !helpersPrivate && (chat ? chat.helpersUnreadable : session.helperIds.length > 0),
     };
   }
 
