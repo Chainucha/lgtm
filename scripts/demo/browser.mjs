@@ -1,0 +1,40 @@
+import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright-core';
+
+/** What a check may open. Port 4517 is the real lgtm. */
+export async function openDemo(port) {
+  if (!Number.isInteger(port) || port === 4517) throw new Error('Say the port of a demo, for example 4543');
+  const token = readFileSync(join(tmpdir(), `lgtm-demo-${port}`, 'home', 'token'), 'utf8').trim();
+  const browser = await chromium.launch({ channel: 'chrome' });
+  return { base: `http://lgtm.localhost:${port}`, token, browser, close: () => browser.close() };
+}
+
+/** A page of its own, signed in, that remembers every error it saw. */
+export async function openPage({ base, token, browser }, viewport) {
+  const phone = viewport.width < 640;
+  const context = await browser.newContext({ viewport, deviceScaleFactor: phone ? 2 : 1, hasTouch: phone, isMobile: phone });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('console', (line) => line.type() === 'error' && errors.push(line.text()));
+  page.on('pageerror', (error) => errors.push(String(error)));
+  await page.goto(`${base}/?token=${token}`);
+  /** Loads the page anew, so nothing of the last one is left. */
+  const go = async (hash) => {
+    await page.goto('about:blank');
+    await page.goto(`${base}/${hash}`);
+    await page.locator('main').first().waitFor();
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(500);
+  };
+  return Object.assign(page, { errors, go });
+}
+
+export const eachSize = (demo, sizes, work) =>
+  Promise.all(Object.entries(sizes).map(async ([name, viewport]) => {
+    const page = await openPage(demo, viewport);
+    await work(page, name);
+    if (page.errors.length) console.log(name, 'errors', [...new Set(page.errors)]);
+    await page.context().close();
+  }));

@@ -152,3 +152,10 @@ npm run typecheck
 npm run paths        # every move a loop can make
 npm run check-orca   # tries each Orca feature lgtm needs, with one short agent
 ```
+
+`npm run demo` serves the pages with made-up work in every state, on port 4543. It has its own folder, its own Orca and its own chats, so it never touches yours. It runs only in a worktree, because building in the main folder would replace the page your real lgtm serves. While it runs:
+
+```
+npm run check-ui                                  # opens every page in Chrome at several sizes
+node scripts/demo/shots.mjs 4543 <folder> home    # takes pictures of pages
+```
