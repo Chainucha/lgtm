@@ -18,7 +18,7 @@ export type Step = {
 export type Loop = { adviser: boolean; steps: Step[] };
 export type Team = Loop & { name: string };
 
-export const isAgent = (step: Step) => ![MAIN, LGTM, YOU].includes(step.who);
+export const isAgent = (step: Pick<Step, 'who'>) => ![MAIN, LGTM, YOU].includes(step.who);
 
 /** lgtm checks this step's work next, so the worker says what shows each decision. */
 export const isCheckedNext = ({ steps }: Loop, id: string) => steps[steps.findIndex((step) => step.id === id) + 1]?.who === LGTM;
@@ -62,4 +62,14 @@ export function loopProblems({ steps }: Loop): Problem[] {
     }
   });
   return problems;
+}
+
+/** What the page may not save. `loopProblems` leaves out the last rule, because older files that break it must stay readable. */
+export function savingProblems(loop: Loop): Problem[] {
+  const stuck = loop.steps.flatMap((step, i) =>
+    step.who === YOU && step.if_fails === undefined
+      ? [{ path: ['steps', i, 'if_fails'], message: 'say which step makes the changes you ask for' }]
+      : [],
+  );
+  return [...loopProblems(loop), ...stuck];
 }

@@ -7,8 +7,9 @@ import type { CheckResult, Evidence, ShowsResult } from '../core/proof.ts';
 import type { Task } from '../core/task.ts';
 import type { Place } from '../core/place.ts';
 import { fakeHost } from '../host/fake.ts';
-import { addReadyMadeTeams } from '../store/files.ts';
+import { addReadyMadeTeams, readTeam } from '../store/files.ts';
 import { openStore, type Store } from '../store/store.ts';
+import { readTeamFiles, saveTeam } from '../store/teams.ts';
 import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
 
@@ -202,6 +203,31 @@ test('the copy for a waiting task is made when its turn comes, so it has the lat
   await round();
   expect(made).toBe(1);
   expect(orca.wakes.at(-1)!.subject).toBe('lgtm task 2: Do');
+});
+
+test('a running task keeps the loop it started with, and the next task gets the edited one', async () => {
+  await begin();
+  await round();
+  const before = store.task(1).loop;
+  const team = readTeam(home, 'build');
+  const [plan, work, checked, yours] = team.steps;
+  const { version } = readTeamFiles(home).find(({ id }) => id === 'build')!;
+  saveTeam(home, 'build', version, { name: 'Short', adviser: true, steps: [{ ...plan, who: 'boss' }, { ...work, name: 'Build it' }, yours] });
+
+  store.close();
+  connect();
+  expect(store.task(1)).toMatchObject({ team: 'Build', loop: before });
+  orca.says(PLAN);
+  await round();
+  await round();
+  expect(await lgtm('done', '1', '--run', '2', '--why', 'it filters')).toContain(`Task 1: ${checked!.name}`);
+  expect(store.task(1).loop.steps.map(({ name }) => name)).toEqual(['Plan', 'Do', 'Check', 'You check', 'Code review']);
+
+  expect(await lgtm('start', 'Sort the list')).toContain('Steps: Plan, Build it, You check.');
+  expect(store.task(2)).toMatchObject({ team: 'Short' });
+  await round();
+  expect(orca.newest().role).toBe('boss');
+  expect(store.task(1).loop).toEqual(before);
 });
 
 test('looking at a task from another terminal does not move it there', async () => {

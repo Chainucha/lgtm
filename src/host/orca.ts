@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { z } from 'zod';
 import { type Agent, type AgentState, type Host, HostError, type SessionState, TERMINAL_CLOSED } from './host.ts';
+import { fitsCommand } from './roles.ts';
 
 const ORCA = process.platform === 'win32' ? 'orca.exe' : 'orca';
 const READY_WAIT_MS = 2_000;
@@ -128,7 +129,7 @@ export function orcaHost(run: RunOrca = runOrca): Host {
 
     async startAgent({ role, folder, title, model }) {
       for (const word of [role, model ?? '']) {
-        if (!/^[\w.-]*$/.test(word)) throw new HostError(`"${word}" can't be used in a command`);
+        if (!fitsCommand(word)) throw new HostError(`"${word}" can't be used in a command`);
       }
       if (/["%\r\n]/.test(folder)) throw new HostError(`The folder name ${folder} can't be used in a command`);
 
