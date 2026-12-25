@@ -282,6 +282,29 @@ test('a later task can correct a lesson or end it', async () => {
   expect(store.lessons.untold()).toEqual([]);
 });
 
+test('a step that stops after one try does not ask by itself', async () => {
+  const team = join(home, 'teams', 'build.yaml');
+  writeFileSync(team, readFileSync(team, 'utf8').replaceAll('tries: 2', 'tries: 1'));
+  await lgtm('start', 'Filter the list');
+  await driver.round();
+  await driver.round();
+  orca.says('LGTM: failed - too vague');
+  await driver.round();
+  expect(store.task(1)).toMatchObject({ state: { kind: 'needs-you', why: 'too vague' }, loop: { adviser: true } });
+  expect(adviceOf(1)).toBeUndefined();
+});
+
+test('the wiki never hears about a lesson you rejected before it was saved there', async () => {
+  await fail(1);
+  await lgtm('abandon', '1', '--why', 'too big');
+  const line = lineOf(1, 'Check failed');
+  store.lessons.learned([store.task(1)], { lessons: [{ kind: 'avoid', text: 'One', cause: null, task: 1, line }], changes: [] });
+  expect(adviser.lessons().untold).toBe(1);
+  adviser.choose(1, 'rejected');
+  expect(adviser.lessons().untold).toBe(0);
+  await expect(lgtm('learn')).rejects.toThrow('No ended task');
+});
+
 test('a task without trouble has nothing to teach', async () => {
   testsPass = true;
   await lgtm('start', 'Easy', '--quick');

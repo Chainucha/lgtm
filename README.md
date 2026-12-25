@@ -37,6 +37,21 @@ A Claude window where you never type `/lgtm` works as before.
 
 **Teams** shows the steps of a team and who does each one. Change the order, the agents or what happens when a step fails, then save. Running tasks keep their old steps. Changes you didn't save stay in your browser.
 
+**Lessons** shows what earlier tasks taught, with a link to the task that shows it. Reject one and no agent gets it again.
+
+## The adviser
+
+When a task fails twice, lgtm asks your `adviser` agent once what to do differently. The answer appears beside the task. It never starts the task again, that stays your choice. A closed terminal or an Orca error doesn't count as a failed try here. Each team has a switch for this, and Quick has it off. You can also press **Ask the adviser** on any task that waits for you.
+
+An ended task that had trouble can teach something. Press **Read them now** on the Lessons page, or run `lgtm learn`. One reading covers up to five tasks. lgtm checks that each lesson points to a real line in the history. When nothing proves the cause, the lesson says so. New tasks get the lessons that fit, and up to three pages of your wiki. lgtm finds those itself, so it costs no agent.
+
+Put this in `.lgtm/settings.yaml` to use a wiki. lgtm only reads it, and the adviser writes to it after each reading.
+
+```yaml
+wiki: C:\path\to\wiki
+lessons_after: 5   # leave this out to read only when you ask
+```
+
 ### Compare designs
 
 Ask Claude for a few versions of a page and run it as a task. The review shows the versions side by side or on top of each other, at desktop and phone width. **Use B** writes your choice as a comment, and you can add what should still change. For a page that changed, you see how it looked before and after.
