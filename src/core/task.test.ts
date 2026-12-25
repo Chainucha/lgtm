@@ -164,3 +164,22 @@ test('Quick is Do, Check and your review, without the adviser', () => {
   expect(loop.steps.map((step) => step.id)).toEqual(['do', 'check', 'you']);
   expect(loop.adviser).toBe(false);
 });
+
+test('a decision can hang under an earlier one, and never under itself or a later one', () => {
+  const decided = (text: string, under?: number): TaskEvent => ({ kind: 'decided', text, ...(under !== undefined && { under }) });
+  const task = apply(play(make(1), decided('filter in the link'), decided('several genres', 1)), decided('unknown genre', 2), 7);
+  expect(task.decisions).toEqual([
+    { id: 'd1', text: 'filter in the link', at: 0 },
+    { id: 'd2', text: 'several genres', after: 'd1', at: 0 },
+    { id: 'd3', text: 'unknown genre', after: 'd2', at: 7 },
+  ]);
+  expect(() => play(task, decided('new', 9))).toThrow('Task 1 has no decision 9. Give a number from 1 to 3');
+  expect(() => play(task, decided('new', 0))).toThrow('There is no decision 0');
+  expect(() => play(make(1), decided('new', 1))).toThrow('It has none yet');
+  expect(() => play(task, decided('several genres', 2))).toThrow("Decision 2 can't follow from itself");
+  expect(() => play(task, decided('filter in the link', 3))).toThrow("Decision 1 was made before decision 3, so it can't follow from it. Nothing changed.");
+
+  expect(play(task, decided('unknown genre', 2))).toBe(task);
+  expect(play(task, decided('unknown genre'))).toBe(task);
+  expect(play(task, decided('unknown genre', 1)).decisions[2]).toEqual({ id: 'd3', text: 'unknown genre', after: 'd1', at: 7 });
+});

@@ -62,6 +62,10 @@ The first task of a project uses your normal folder. While it is open, each furt
 
 `lgtm remove 3` deletes the copy of an ended task. It keeps the branch, and it keeps the folder when there is unsaved work.
 
+### Decisions that follow from others
+
+`lgtm decide 3 "text" --under 2` saves a decision that follows from decision 2 of task 3. At the start, `--decision "under 1 | text"` does the same, with the number of an earlier `--decision`. The task page then shows the decisions as a tree, and `lgtm history 3` says which one each follows from.
+
 ### Let a task wait for another
 
 `lgtm start "title" --after 3` starts a task that waits for task 3. `lgtm link 5 --after 3` does the same for a task that exists, and `lgtm unlink 5 --after 3` ends it. A step that already runs goes on, and the next one waits.
