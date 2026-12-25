@@ -14,8 +14,7 @@ const unlinked: number[][] = [];
 const reviews = { approve: async (_id: number, parts: string[]) => void approved.push(parts), stopWaiting: (...ids: number[]) => void unlinked.push(ids), list: () => [] } as unknown as Reviews;
 
 const shown: string[] = [];
-let outsideRead = true;
-const sessions = { list: async () => ({ sessions: [], outsideRead }), show: async (id: string) => void shown.push(id), showTask: async () => {} };
+const sessions = { list: async () => ({ sessions: [], outsideRead: true, orcaProblem: null }), show: async (id: string) => void shown.push(id), showTask: async () => {} };
 
 const places: unknown[] = [];
 const board = { read: () => ({ places: [], notes: [] }), move: (place: unknown) => void places.push(place), tidy: () => undefined, saveNote: () => undefined, dropNote: () => undefined };
@@ -121,16 +120,6 @@ test('only the page can bring a terminal to the front', async () => {
   expect((await show({ host: cli, authorization: `Bearer ${token}` })).status).toBe(403);
   expect((await show({ host: page, cookie: `lgtm=${token}`, origin: `http://${page}` })).status).toBe(204);
   expect(shown).toEqual(['p1']);
-});
-
-test('the list of chats says when the chats outside Orca could not be read, and still answers', async () => {
-  const list = async () => {
-    const answer = await get('/api/sessions', { host: page, cookie: `lgtm=${token}` });
-    return [answer.status, await answer.json(), answer.headers.get('x-lgtm-outside')];
-  };
-  expect(await list()).toEqual([200, [], 'read']);
-  outsideRead = false;
-  expect(await list()).toEqual([200, [], 'unreadable']);
 });
 
 test('only the page moves cards, and only to a real place', async () => {

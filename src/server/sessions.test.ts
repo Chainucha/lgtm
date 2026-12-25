@@ -1,7 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import type { Task } from '../core/task.ts';
 import { fakeHost } from '../host/fake.ts';
-import type { Chat, Helper, Session } from '../host/host.ts';
+import { type Chat, type Helper, HostError, type Session } from '../host/host.ts';
 import { createSessions } from './sessions.ts';
 
 const session = (more: Partial<Session>): Session => ({
@@ -32,8 +32,8 @@ function sessions(rows: Session[], tasks: Partial<Task>[] = [], chats: Chat[] | 
 test.each(['C:/Users/me', 'C:\\Users\\me', 'C:/Users', 'C:/'])('the words of a chat in %s never reach the page', async (folder) => {
   const { list } = sessions([session({ folder, project: '~', title: 'very personal', asked: 'something intimate', said: 'about something intimate' })]);
   const lines = (await list.list()).sessions;
-  expect(JSON.stringify(lines)).not.toMatch(/personal|intimate/);
-  expect(lines[0]).toMatchObject({ project: 'No project', workspace: 'filters', title: '' });
+  expect(JSON.stringify(lines)).not.toMatch(/personal|intimate|filters/);
+  expect(lines[0]).toMatchObject({ project: 'No project', workspace: '', branch: '', title: '' });
 });
 
 test.each(['C:/code/shop', 'D:/shop', 'C:/Users/me/code/shop', 'C:/Users/meg'])('a chat in the project %s has its title', async (folder) => {
@@ -147,4 +147,24 @@ test('without the files of Claude the chats in Orca are still there', async () =
   const { sessions: lines, outsideRead } = await list.list();
   expect(outsideRead).toBe(false);
   expect(lines.map(({ id, title, helpersUnreadable }) => [id, title, helpersUnreadable])).toEqual([['p1', 'Add filters', true], ['p2', 'Add filters', false]]);
+});
+
+test('a chat outside Orca that is in no project is private, and one in a project Orca or lgtm knows is not', async () => {
+  const at = (id: string, folder: string) => chat({ id, folder, where: 'terminal', title: `title of ${id}` });
+  const lines = await only(sessions([session({})], [], [at('nowhere', 'D:/diary'), at('orca', 'C:/code/shop'), at('lgtm', 'C:/code/webshop')]));
+  expect(lines.slice(1).map(({ private: hidden, title, folder }) => [hidden, title, folder])).toEqual([[true, '', ''], [false, 'title of orca', 'C:/code/shop'], [false, 'title of lgtm', 'C:/code/webshop']]);
+  expect(JSON.stringify(lines[1])).not.toMatch(/diary|nowhere of/);
+});
+
+test('while Orca is closed you see the chats outside it, and those in Orca as they were', async () => {
+  const outside = chat({ id: 'vs', folder: 'C:/code/webshop', where: 'editor' });
+  const { list, ask, wait } = sessions([session({})], [], [outside]);
+  ask.mockRejectedValueOnce(new HostError('Orca gave no answer'));
+  expect(await list.list()).toMatchObject({ sessions: [{ id: 'vs' }], orcaProblem: { why: 'Orca gave no answer', seenAt: null } });
+  expect(await list.list()).toMatchObject({ sessions: [{ id: 'p1' }, { id: 'vs' }], orcaProblem: null });
+  wait(5_000);
+  ask.mockRejectedValueOnce(new HostError('Orca gave no answer'));
+  const { sessions: lines, orcaProblem } = await list.list();
+  expect(lines.map(({ id }) => id)).toEqual(['p1', 'vs']);
+  expect(orcaProblem!.seenAt).not.toBeNull();
 });

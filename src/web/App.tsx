@@ -47,7 +47,7 @@ export function App() {
         <AppHeader page={typeof open === 'number' ? 'task' : open} needs={needs} alert={alert} />
         {tasks.problem && <Notice tone="red">{tasks.problem.message}{tasks.value && ` You see how it was at ${timeOf(tasks.at)}.`}</Notice>}
         {open === 'board' && !tasks.problem && sessions.problem && (
-          <Notice tone="amber">{sessions.value ? `Orca does not answer. You see the chats as they were at ${timeOf(sessions.at)}. Is Orca open?` : 'Orca does not answer, so you only see lgtm tasks. Is Orca open?'}</Notice>
+          <Notice tone="amber">{sessions.at ? `Orca does not answer. You see its chats as they were at ${timeOf(sessions.at)}. Is Orca open?` : 'Orca does not answer, so its chats are missing here. Is Orca open?'}</Notice>
         )}
         {open === 'board' && <BoardPage tasks={tasks} sessions={sessions} />}
         {open === 'lessons' && <LessonsPage />}

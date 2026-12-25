@@ -3,7 +3,7 @@ import { basename } from 'node:path';
 import { NotAllowed, stepOf, type Task } from '../core/task.ts';
 import { gitPlaceOf, isInside, samePath } from '../folders/copy.ts';
 import { blankOut } from '../store/secrets.ts';
-import type { Chat, Helper, Host, Session, SessionState } from '../host/host.ts';
+import { type Chat, type Helper, type Host, HostError, type Session, type SessionState } from '../host/host.ts';
 import { sameChats } from './same-chat.ts';
 
 export type SessionLine = {
@@ -36,8 +36,13 @@ export type SessionLine = {
   helpersUnreadable: boolean;
 };
 
-/** `outsideRead` is false when Claude's own files could not be read. Then chats outside Orca and most helpers are missing. */
-export type SessionList = { sessions: SessionLine[]; outsideRead: boolean };
+export type SessionList = {
+  sessions: SessionLine[];
+  /** False when Claude's own files could not be read. Then chats outside Orca and most helpers are missing. */
+  outsideRead: boolean;
+  /** Null while Orca answers. Otherwise the lines from Orca are as old as `seenAt`, or missing when that is null. */
+  orcaProblem: { why: string; seenAt: number | null } | null;
+};
 
 const KEPT_MS = 4_000;
 const PLACE_KEPT_MS = 60_000;
@@ -56,7 +61,7 @@ type Options = {
   home?: string;
   now?: () => number;
 };
-type Found = { sessions: Session[]; chats: Chat[] | null };
+type Found = { sessions: Session[]; chats: Chat[] | null } & Pick<SessionList, 'orcaProblem'>;
 
 const startedFor = (session: Session, task: Task) => task.state.kind === 'running' && task.state.agent?.pane === session.id;
 const worksOn = (session: Session, task: Task) => (session.terminal !== null && session.terminal === task.terminal) || startedFor(session, task);
@@ -66,18 +71,27 @@ export type Sessions = ReturnType<typeof createSessions>;
 
 export function createSessions({ host, chats, openTasks, projects, secretsIn, placeOf = gitPlaceOf, home = homedir(), now = Date.now }: Options) {
   let kept: { at: number; found: Promise<Found> } | null = null;
+  let lastOrca: { at: number; sessions: Session[] } | null = null;
   const places = new Map<string, { at: number; place: ReturnType<typeof gitPlaceOf> }>();
   // Asking Orca takes a second or more, so pages that ask at the same time share one answer.
   const read = () => {
     if (!kept || now() - kept.at > KEPT_MS) {
-      const found = Promise.all([host.sessions(), chats().catch(() => null)]).then(([sessions, chats]) => ({ sessions, chats }));
-      kept = { at: now(), found };
-      found.catch(() => {
-        kept = null;
-      });
+      kept = { at: now(), found: Promise.all([readOrca(), chats().catch(() => null)]).then(([orca, chats]) => ({ ...orca, chats })) };
     }
     return kept.found;
   };
+  /** Chats outside Orca must show also while Orca is closed. */
+  async function readOrca(): Promise<Omit<Found, 'chats'>> {
+    try {
+      const sessions = await host.sessions();
+      lastOrca = { at: now(), sessions };
+      return { sessions, orcaProblem: null };
+    } catch (error) {
+      if (!(error instanceof HostError)) throw error;
+      kept = null;
+      return { sessions: lastOrca?.sessions ?? [], orcaProblem: { why: error.message, seenAt: lastOrca?.at ?? null } };
+    }
+  }
   const placeAt = (folder: string) => {
     const known = places.get(folder);
     if (known && now() - known.at < PLACE_KEPT_MS) return known.place;
@@ -89,9 +103,9 @@ export function createSessions({ host, chats, openTasks, projects, secretsIn, pl
   const isPrivate = (folder: string) => isInside(folder, home);
 
   /** `folders` are all the folders this chat has to do with. One private folder makes the chat private. */
-  function lineOf(session: Session, chat: Chat | null, folders: string[], tasks: Task[]): SessionLine {
+  function lineOf(session: Session, chat: Chat | null, folders: string[], tasks: Task[], noProject = false): SessionLine {
     const task = tasks.find((one) => worksOn(session, one)) ?? null;
-    const quiet = folders.some(isPrivate);
+    const quiet = noProject || folders.some(isPrivate);
     const secrets = quiet ? [] : [...new Set([...new Set(folders)].flatMap(secretsIn))].sort((a, b) => b.length - a.length);
     // A secret that is cut in half would no longer be found, so this cuts last.
     const clean = (text: string) => (quiet ? '' : shorten(blankOut(text, secrets)));
@@ -99,8 +113,8 @@ export function createSessions({ host, chats, openTasks, projects, secretsIn, pl
     return {
       id: session.id,
       project: quiet ? 'No project' : session.project,
-      workspace: session.workspace === session.project ? '' : session.workspace,
-      branch: session.branch,
+      workspace: quiet || session.workspace === session.project ? '' : session.workspace,
+      branch: quiet ? '' : session.branch,
       title: clean(session.title),
       asked: clean(session.asked),
       said: clean(session.said),
@@ -121,7 +135,7 @@ export function createSessions({ host, chats, openTasks, projects, secretsIn, pl
   return {
     async list(): Promise<SessionList> {
       const tasks = openTasks();
-      const { sessions, chats } = await read();
+      const { sessions, chats, orcaProblem } = await read();
       const known = Object.entries(projects());
       const nameAt = (folder: string) => known.find(([, project]) => samePath(project.folder, folder))?.[0];
       // Orca and lgtm can have different names for one project. The name lgtm uses for its tasks wins.
@@ -143,18 +157,18 @@ export function createSessions({ host, chats, openTasks, projects, secretsIn, pl
         const top = place?.top ?? chat.folder;
         const main = place?.project ?? chat.folder;
         const neighbour = sessions.find(({ folder }) => samePath(folder, main));
-        const quiet = isPrivate(top);
         const session: Session = {
           ...chat,
           terminal: null,
           helperIds: [],
           project: nameAt(main) ?? (neighbour ? nameOf(neighbour) : basename(main)),
-          workspace: quiet || samePath(top, main) ? '' : basename(top),
-          branch: quiet ? '' : (place?.branch ?? ''),
+          workspace: samePath(top, main) ? '' : basename(top),
+          branch: place?.branch ?? '',
         };
-        return lineOf(session, chat, [chat.folder, top], tasks);
+        // Without a project it can be about anything, like a chat in your home folder.
+        return lineOf(session, chat, [chat.folder, top], tasks, !place && !neighbour && nameAt(main) === undefined);
       });
-      return { sessions: [...inOrca, ...(await Promise.all(outside))], outsideRead: chats !== null };
+      return { sessions: [...inOrca, ...(await Promise.all(outside))], outsideRead: chats !== null, orcaProblem };
     },
 
     /** The terminal where this task needs you: the agent's own while it asks for something, and otherwise yours. */
