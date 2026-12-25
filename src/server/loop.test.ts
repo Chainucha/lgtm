@@ -405,6 +405,42 @@ test('a failed check sends the work back with the output, and the second one sto
   expect(store.task(1).state).toMatchObject({ kind: 'needs-you', why: 'Failed: Tests' });
 });
 
+const misnamed = async (task: Task, run: number) => seen(run, task.shows.map((shows) => ({ ...shows, result: 'missing', misnamed: true, note: 'No test with this name ran. The closest names are "keeps the filter"', pictures: [] })));
+
+test('a wrong test name goes back to the worker once, with the closest names, and is no failed try', async () => {
+  check = misnamed;
+  await untilCheck('1 | test | keep filter');
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'do', fails: {} });
+  await round();
+  expect(await lgtm('history', '1')).toMatch(/Sent back because: Check went back to Do, because a named test did not run\s+keep filter: No test with this name ran. The closest names are "keeps the filter"/);
+
+  await lgtm('done', '1', '--run', '4', '--why', 'ok', '--shows', '1 | test | keep filter');
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'you', state: { kind: 'your-turn' } });
+  expect(await lgtm('history', '1')).toContain('1. Keep the filter in the link: claim only');
+
+  store.record(1, { kind: 'changes-requested', why: 'more' });
+  await round();
+  await lgtm('done', '1', '--run', '6', '--why', 'ok', '--shows', '1 | test | other');
+  await round();
+  expect(store.task(1).step).toBe('do');
+});
+
+test('a wrong test name in a check after your yes costs no second yes', async () => {
+  const { version, team } = readTeamFiles(home).find(({ id }) => id === 'build')!;
+  const [, work, checked, yours] = team!.steps;
+  saveTeam(home, 'build', version, { ...team!, steps: [work!, yours!, checked!] });
+  check = misnamed;
+  await lgtm('start', 'Filter the list', '--decision', 'Keep the filter');
+  await round();
+  store.record(1, { kind: 'shows-set', shows: [{ decision: 'd1', kind: 'test', what: 'x' }] });
+  await lgtm('done', '1', '--run', '1', '--why', 'ok');
+  store.record(1, { kind: 'approved', parts: [] });
+  await round();
+  expect(store.task(1).state.kind).toBe('done');
+});
+
 test.each(['9 | test | x', '1 | guess | x', '1 | page | https://example.com', '1 | page | //example.com', 'x'])('refuses to be pointed at %s', async (line) => {
   await expect(untilCheck(line)).rejects.toThrow('Write --shows as');
 });

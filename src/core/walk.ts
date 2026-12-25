@@ -1,5 +1,5 @@
-import type { Loop } from './loop.ts';
-import { apply, createTask, isOpen, stepOf, type Task, type TaskEvent } from './task.ts';
+import { LGTM, type Loop } from './loop.ts';
+import { apply, createTask, isOpen, mayAskForNames, stepOf, type Task, type TaskEvent } from './task.ts';
 
 export type Move = { from: Task; event: TaskEvent; to: Task };
 
@@ -18,6 +18,7 @@ function choices(task: Task): TaskEvent[] {
         { kind: 'passed', run, why: '', proof: [] },
         { kind: 'failed', run, why: '', proof: [] },
         { kind: 'broke', run, why: '', proof: [] },
+        ...(stepOf(task).who === LGTM && mayAskForNames(task) ? [{ kind: 'misnamed' as const, run, why: '', proof: [] }] : []),
         { kind: 'limit-hit', run, until: AT },
       ];
     case 'your-turn':
@@ -39,6 +40,7 @@ function stateName({ state }: Task): string {
 export function label(task: Task): string {
   const where = isOpen(task) ? `${stepOf(task).name} ${stateName(task)}` : task.state.kind;
   const failed = Object.entries(task.fails).map(([id, n]) => `${id} failed ${n}`);
+  if (task.namesAsked && isOpen(task)) failed.push('asked for test names');
   return failed.length ? `${where} (${failed.join(', ')})` : where;
 }
 

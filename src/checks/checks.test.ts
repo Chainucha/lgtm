@@ -42,10 +42,20 @@ test('runs the tests of a real project and looks up the named ones', async () =>
   ]);
   expect(evidence.checks).toMatchObject([{ name: 'Tests', ok: false, tests: { passed: 1, failed: 1 } }]);
   expect(evidence.shows.map(({ result }) => result)).toEqual(['passed', 'failed', 'missing', 'missing']);
+  expect(evidence.shows.map(({ misnamed }) => !!misnamed)).toEqual([false, false, true, false]);
   expect(evidence.steady).toBe(true);
   const log = readFileSync(join(`${folder}-proof`, evidence.checks[0]!.log), 'utf8');
   expect(log).toContain('off by one');
   expect(log + JSON.stringify(evidence)).not.toContain('s3cret-value');
+});
+
+test('a wrong test name gets the closest names, and only when the checks list their tests', async () => {
+  const wrong: Shows = { decision: 'd1', kind: 'test', what: 'hello is said' };
+  const [listed] = (await run([wrong])).shows;
+  expect(listed).toMatchObject({ result: 'missing', misnamed: true, note: 'No test with this name ran. The closest name is "says hello"' });
+  const [unlisted] = (await run([wrong], [{ name: 'Tests', run: 'node --version', minutes: 1 }])).shows;
+  expect(unlisted).toMatchObject({ result: 'missing', note: 'No test with this name ran' });
+  expect(unlisted).not.toHaveProperty('misnamed');
 });
 
 test('takes a picture of each design in the task folder, and of nothing outside it', async () => {

@@ -10,6 +10,21 @@ export function wordsIn(text: string): Set<string> {
   return new Set(words.map((word) => (/[^s]s$/.test(word) && word.length > SHORTEST + 1 ? word.slice(0, -1) : word)).filter((word) => word.length >= SHORTEST && !COMMON.has(word)));
 }
 
+/** The names that share the most words with the wanted one, the best first. */
+export function closestNames(wanted: string, names: string[], most = 3): string[] {
+  const words = wordsIn(wanted);
+  const likeness = (name: string) => {
+    const other = wordsIn(name);
+    return words.intersection(other).size / words.union(other).size || 0;
+  };
+  return [...new Set(names)]
+    .map((name) => ({ name, score: likeness(name) }))
+    .filter(({ score }) => score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, most)
+    .map(({ name }) => name);
+}
+
 /** Finds texts about the same thing. A word that few texts have counts more, and one shared word alone can be chance. */
 export function matches<T>(about: string, items: T[], textOf: (item: T) => string): { item: T; score: number }[] {
   const wanted = wordsIn(about);

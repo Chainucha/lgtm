@@ -5,7 +5,7 @@ import { isCheckedNext, LGTM, MAIN, YOU } from '../core/loop.ts';
 import { type Evidence, readShows, whatFailed } from '../core/proof.ts';
 import { isWaiting, type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { branchOf } from '../core/place.ts';
-import { isOpen, stepOf, type Task, type TaskEvent } from '../core/task.ts';
+import { isOpen, mayAskForNames, stepOf, type Task, type TaskEvent } from '../core/task.ts';
 import type { Merged, Together } from '../folders/merge.ts';
 import { type Look, watchNext } from '../core/watch.ts';
 import type { Agent, Answer, Host, Session } from '../host/host.ts';
@@ -76,7 +76,7 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
     return turn;
   }
 
-  type Ended = Extract<TaskEvent, { kind: 'passed' | 'failed' | 'broke' }>;
+  type Ended = Extract<TaskEvent, { kind: 'passed' | 'failed' | 'broke' | 'misnamed' }>;
 
   async function runChecks(task: Task, run: number, signal: AbortSignal): Promise<Ended> {
     if (task.base) {
@@ -89,7 +89,12 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
       ? { ...seen, checks: seen.checks.map((one) => (before.includes(one.command) ? one : { ...one, isNew: true })) }
       : seen;
     store.saveEvidence(task.id, evidence);
-    return { ...resultOf(evidence), run, proof: checkLines(evidence) };
+    const result = resultOf(evidence);
+    const misnamed = evidence.shows.filter((shows) => shows.misnamed);
+    if (result.kind === 'passed' && misnamed.length && mayAskForNames(task)) {
+      return { kind: 'misnamed', run, why: misnamed.map(({ what, note }) => `${what}: ${note}`).join('\n'), proof: [] };
+    }
+    return { ...result, run, proof: checkLines(evidence) };
   }
 
   /** Its evidence goes into the history only. The page shows the one you approved. */

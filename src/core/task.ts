@@ -69,6 +69,8 @@ export type Task = {
   state: TaskState;
   runs: number;
   fails: Record<string, number>;
+  /** The worker named a test that doesn't exist, and was asked for the right name. That happens once, until you ask for changes or another try. */
+  namesAsked?: true;
   /** When this task first said it changes the database. The earliest task goes first. */
   databaseSince?: number;
   /** The terminal where you decide and the coding happens. */
@@ -107,6 +109,8 @@ export type TaskEvent =
   | ({ kind: 'failed'; run: number } & Outcome)
   /** A program around the work failed, such as a closed terminal. Nobody judged the work itself. `stop` means that only you can solve it. */
   | ({ kind: 'broke'; run: number; stop?: true } & Outcome)
+  /** The checks passed, but the worker named a test that doesn't exist. */
+  | ({ kind: 'misnamed'; run: number } & Outcome)
   | { kind: 'limit-hit'; run: number; until: number }
   | { kind: 'parts-set'; parts: Part[] }
   | { kind: 'shows-set'; shows: Shows[] }
@@ -194,6 +198,15 @@ function failStep(task: Task, why: string, at: number): Task {
   return task.loop.adviser && count >= FAILS_BEFORE_ADVICE ? askAdviser(stopped, at) : stopped;
 }
 
+const triesFromZero = ({ namesAsked: _, ...task }: Task): Task => ({ ...task, fails: {} });
+
+/** Never after your yes, because the way back would cost you a second one. */
+export function mayAskForNames(task: Task): boolean {
+  const { steps } = task.loop;
+  const step = stepOf(task);
+  return !task.namesAsked && step.if_fails !== undefined && steps.indexOf(step) < steps.findIndex(({ who }) => who === YOU);
+}
+
 /** The step where another try of a stopped task begins. */
 export const retryStep = (task: Task): Step =>
   stepOf(task, (task.state.kind === 'needs-you' && task.state.unjudged ? undefined : stepOf(task).if_fails) ?? task.step);
@@ -273,6 +286,7 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
     case 'passed':
     case 'failed':
     case 'broke':
+    case 'misnamed':
     case 'limit-hit':
       if (event.run > task.runs) return refuse();
       if (state.kind !== 'running' || state.run !== event.run) return task;
@@ -282,6 +296,7 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
         return finishStep({ ...rest, ...(event.testedCommit && { testedCommit: event.testedCommit }) });
       }
       if (event.kind === 'failed') return failStep(task, event.why, at);
+      if (event.kind === 'misnamed') return mayAskForNames(task) ? enter({ ...task, namesAsked: true }, stepOf(task).if_fails!) : refuse();
       if (event.kind === 'broke') {
         const { why, stop } = event;
         return { ...task, state: stop || state.again ? { kind: 'needs-you', why, unjudged: true } : { kind: 'paused', until: at + RETRY_AFTER_MS, why } };
@@ -315,10 +330,10 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       if (!order.includes(to) || order.indexOf(to) >= order.indexOf(task.step)) {
         throw new NotAllowed(`"${to}" is not a step before your review`);
       }
-      return enter({ ...task, fails: {} }, to);
+      return enter(triesFromZero(task), to);
     }
     case 'retried':
-      return state.kind === 'needs-you' ? enter({ ...task, fails: {} }, retryStep(task).id) : refuse();
+      return state.kind === 'needs-you' ? enter(triesFromZero(task), retryStep(task).id) : refuse();
     case 'advice-asked':
       if (state.kind !== 'needs-you' && state.kind !== 'your-turn') return refuse();
       return task.advice?.kind === 'asked' ? task : askAdviser(task, at);
@@ -367,6 +382,8 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
       return line(`${step.name} passed`, 'well', event.why, event.proof);
     case 'failed':
       return line(`${step.name} failed, try ${after.fails[step.id]} of ${step.tries}`, 'badly', event.why, event.proof);
+    case 'misnamed':
+      return line(`${step.name} went back to ${stepOf(after).name}, because a named test did not run`, 'badly', event.why, event.proof);
     case 'broke':
       return line(`${step.name} could not go on, so ${after.state.kind === 'needs-you' ? 'the task stopped' : 'lgtm tries it once more'}`, null, event.why, event.proof);
     case 'limit-hit':

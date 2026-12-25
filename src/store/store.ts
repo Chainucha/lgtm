@@ -71,6 +71,7 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
     case 'passed':
     case 'failed':
     case 'broke':
+    case 'misnamed':
       return { ...event, why: clean(event.why), proof: event.proof.map(clean) };
     case 'changes-requested':
     case 'retried':

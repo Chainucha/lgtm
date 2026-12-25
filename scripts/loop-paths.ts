@@ -16,6 +16,7 @@ const words: Partial<Record<TaskEvent['kind'], string>> = {
   passed: 'passes',
   failed: 'fails',
   broke: 'is stopped by a program',
+  misnamed: 'misses a named test',
   'limit-hit': 'hits the usage limit',
   approved: 'you approve',
   'changes-requested': 'you ask for changes',

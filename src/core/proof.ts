@@ -7,7 +7,8 @@ import type { Decision } from './task.ts';
 export type Shows = { decision: string; kind: 'test' | 'page' | 'design'; what: string; name?: string };
 
 export type CheckResult = { name: string; command: string; ok: boolean; seconds: number; log: string; end: string; isNew?: boolean; tests?: { passed: number; failed: number } };
-export type ShowsResult = Shows & { result: 'passed' | 'failed' | 'missing'; note: string; pictures: string[] };
+/** `misnamed` means the checks listed their tests and none has this name, so the worker can correct it. */
+export type ShowsResult = Shows & { result: 'passed' | 'failed' | 'missing'; note: string; pictures: string[]; misnamed?: true };
 
 /** What lgtm saw. `version` names the exact content of the folder, so a later change makes the proof out of date. */
 export type Evidence = { run: number; at: number; version: string; steady: boolean; checks: CheckResult[]; shows: ShowsResult[] };
