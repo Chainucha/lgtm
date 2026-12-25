@@ -38,6 +38,25 @@ export async function openPage({ base, token, browser }, viewport) {
   return Object.assign(page, { errors, go, answer });
 }
 
+/** The same page under another name, as a phone sees it. Nothing leaves this computer, because every request is answered here. */
+export async function openElsewhere(demo, viewport) {
+  const page = await openPage(demo, viewport);
+  const away = 'http://phone.example';
+  await page.route(`${away}/**`, async (route) => {
+    const path = route.request().url().slice(away.length);
+    const got = await fetch(`http://127.0.0.1:${new URL(demo.base).port}${path}`, { headers: { authorization: `Bearer ${demo.token}` } });
+    await route.fulfill({ status: got.status, contentType: got.headers.get('content-type') ?? 'text/plain', body: Buffer.from(await got.arrayBuffer()) });
+  });
+  const go = async (hash) => {
+    await page.goto('about:blank');
+    await page.goto(`${away}/${hash}`);
+    await page.locator('main').first().waitFor();
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(500);
+  };
+  return Object.assign(page, { go });
+}
+
 export const eachSize = (demo, sizes, work) =>
   Promise.all(Object.entries(sizes).map(async ([name, viewport]) => {
     const page = await openPage(demo, viewport);

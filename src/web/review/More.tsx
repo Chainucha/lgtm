@@ -21,16 +21,17 @@ type Props = { review: Review; sending: Sending; reload: () => Promise<void>; on
 
 /** Everything that is not about one decision, as far as there is any. The worker's own words come last, because they are not proof. */
 export function More({ review, sending, reload, onAsk }: Props) {
-  const failed = review.checks.filter((check) => !check.ok).length;
+  // A stopped task shows what failed higher up, because there that is the proof.
+  const checks = review.canRetry ? review.checks.filter(({ ok }) => ok) : review.checks;
+  const failed = checks.filter(({ ok }) => !ok).length;
   const own = review.comments.filter((comment) => comment.decision === null).length;
   const { files, site, overlaps, summary, since } = review;
   return (
     <div className="divide-y divide-faint border-y border-faint empty:hidden">
       {since && <div className="py-3"><Since since={since} /></div>}
       {!review.yourTurn && review.tests && <div className="py-3 empty:hidden"><LostTests tests={review.tests} /></div>}
-      {/* A stopped task shows them higher up, because there they are the proof. */}
-      {review.checks.length > 0 && !(failed && review.canRetry) && (
-        <Fold title={failed ? `${count(failed, 'check')} failed` : `${count(review.checks.length, 'check')} passed`} open={failed > 0 || review.checks.some((check) => check.isNew)}><Checks review={review} /></Fold>
+      {checks.length > 0 && (
+        <Fold title={failed ? `${count(failed, 'check')} failed` : `${count(checks.length, 'check')} passed`} open={failed > 0 || checks.some(({ isNew }) => isNew)}><Checks review={review} checks={checks} /></Fold>
       )}
       {(files.length > 0 || site) && (
         <Fold title={files.length ? `Code, ${count(files.length, 'file')}, ${count(files.reduce((sum, { added, removed }) => sum + added + removed, 0), 'line')}` : 'Code'}>

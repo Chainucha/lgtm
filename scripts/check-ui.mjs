@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { openDemo, openPage } from './demo/browser.mjs';
+import { openDemo, openElsewhere, openPage } from './demo/browser.mjs';
 
 /** Opens a running demo in Chrome and checks what the specification asks of a slice: `node scripts/check-ui.mjs 5 [port]`. Without a number it runs all of them. */
 const WEB = join(import.meta.dirname, '../src/web');
@@ -337,7 +337,76 @@ async function theYes(demo) {
   await small.context().close();
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes };
+// Slice 7: a question, a task that stopped, and how the others stand.
+async function states(demo) {
+  const page = await openPage(demo, PHONE);
+  const sent = [];
+  let told = true;
+  await page.route('**/api/tasks/7/answer', async (route) => {
+    sent.push(route.request().postDataJSON().text);
+    await new Promise((done) => setTimeout(done, 400));
+    await route.fulfill({ json: { told } });
+  });
+  const asks = (review) => (sent.length ? { ...review, question: null, asks: false, alert: 'grey' } : review);
+  const change = await page.answer('/api/tasks/7', asks);
+  const button = bar(page).getByRole('button', { name: 'Send answer' });
+  await page.go('#/task/7');
+  await button.click({ force: true });
+  await page.getByRole('radio', { name: 'No prices' }).click();
+  await page.waitForTimeout(200);
+  check(!sent.length, 'One press on an answer sends it');
+  await page.keyboard.press('ArrowUp');
+  check(await page.getByRole('radio', { name: 'The last prices, with their time' }).isChecked(), 'The arrow keys do not move between the answers');
+  const small = await smallTargets(page);
+  check(!small.length, `The question has small targets: ${small.join(' | ')}`);
+  await button.dblclick();
+  await page.getByText('Sent. Your terminal goes on.').waitFor();
+  check(sent.join('|') === 'The last prices, with their time', `The answer that went out is ${sent.join('|')}`);
+  check(await bar(page).getByRole('link', { name: /^Next: / }).isVisible(), 'After an answer there is no way on');
+
+  sent.length = 0;
+  told = false;
+  await page.go('#/task/7');
+  await page.getByRole('radio', { name: 'Something else' }).click();
+  await page.getByRole('textbox').fill('An empty page');
+  await button.click();
+  await page.getByText('Saved, but your terminal did not get it.').waitFor();
+  check(await page.locator('[data-bar=tab]').isVisible(), 'After an answer that did not arrive the pages are not back');
+
+  sent.length = 0;
+  await page.go('#/task/7');
+  change((review) => ({ ...review, question: null, asks: false }));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.getByText('This question was already answered in the terminal.').waitFor();
+  await page.context().close();
+
+  for (const size of [PHONE, SHORT]) {
+    const stopped = await openPage(demo, size);
+    const tries = await sentBy(stopped);
+    await stopped.go('#/task/6');
+    const end = await stopped.getByText('got 19').boundingBox();
+    check(end.y + end.height <= (await bar(stopped).boundingBox()).y, `${sizeName(size)} you have to scroll to what failed`);
+    await bar(stopped).getByRole('button', { name: 'Add a hint' }).click();
+    await stopped.getByRole('dialog').getByRole('textbox').fill('Skip the header');
+    await stopped.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
+    check(!tries.length, 'A hint starts another try');
+    await bar(stopped).getByRole('button', { name: 'Try again with advice' }).dblclick();
+    await stopped.waitForTimeout(300);
+    check(tries.length === 1 && tries[0].includes('Follow the adviser.') && tries[0].includes('Skip the header'), `Another try sent ${tries.join(' | ')}`);
+    await stopped.context().close();
+  }
+
+  // On another device nothing offers what only the computer can do.
+  const away = await openElsewhere(demo, PHONE);
+  for (const [task, says] of [[6, 'Stopped at Check'], [7, 'Question'], [8, 'Your terminal is at work'], [10, 'Answer it in the terminal on your computer.'], [11, 'Do waits for task 6'], [5, '1 of 5']]) {
+    await away.go(`#/task/${task}`);
+    check(await away.getByText(says).first().isVisible(), `Away from the computer task ${task} does not say "${says}"`);
+    check(!(await away.getByRole('button', { name: 'Show terminal' }).count()) && !(await away.locator('a[href*="localhost"]').count()), `Away from the computer task ${task} has a button or link that does nothing there`);
+  }
+  await away.context().close();
+}
+
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states };
 
 const [slice, port = '4543'] = process.argv.slice(2);
 const demo = await openDemo(Number(port));
