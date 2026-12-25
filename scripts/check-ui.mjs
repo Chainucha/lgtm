@@ -304,7 +304,24 @@ async function order(demo) {
   }
 }
 
-const otherPages = async (demo) => void (await Promise.all([board, order].map((one) => one(demo))));
+async function agents(demo) {
+  const [phone, desk] = await Promise.all([openPage(demo, PHONE, { away: true }), openPage(demo, WIDE)]);
+  await Promise.all([phone, desk].map((page) => page.go('#/agents')));
+  check(await phone.getByRole('heading', { name: 'Agents', level: 1 }).isVisible(), 'Agents on a phone does not say where you are');
+  const small = await smallTargets(phone);
+  check(!small.length, `Agents on a phone has targets below ${FINGER} px: ${small.join(' | ')}`);
+  check(!(await phone.getByText(/Show terminal|Look for the window|Copy folder/).count()), 'Away from the computer Agents offers what works only at the computer');
+  check((await phone.getByText('Answer it in the terminal on your computer.').count()) === 2 && (await phone.getByText('Should I also delete the old table?').isVisible()), 'On a phone Agents does not say what a chat asks, and where you answer');
+  check((await desk.getByRole('button', { name: /^Show terminal of/ }).count()) >= 2, 'At the computer Agents has no Show terminal');
+  for (const page of [phone, desk]) {
+    const waits = await page.locator('main h2').evaluateAll((all) => all.map((title) => title.parentElement.textContent.includes('Waits in the terminal')));
+    check(waits.lastIndexOf(true) < waits.indexOf(false), 'Agents does not begin with the chats that wait for you');
+    check(!page.errors.length, `Agents errors: ${page.errors.join(' | ')}`);
+    await page.context().close();
+  }
+}
+
+const otherPages = async (demo) => void (await Promise.all([board, order, agents].map((one) => one(demo))));
 
 const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 10: otherPages };
 
