@@ -3,8 +3,8 @@ import { Button } from '@/components/ui/button.tsx';
 import { messageOf, type Review, send } from '../api.ts';
 
 /** The adviser writes its labels between two stars. Everything else is plain text. */
-const Marked = ({ text }: { text: string }) => (
-  <p className="max-w-[80ch] break-words whitespace-pre-line">
+export const Marked = ({ text, className = 'max-w-[80ch]' }: { text: string; className?: string }) => (
+  <p className={`break-words whitespace-pre-line ${className}`}>
     {text.split(/\*\*(.+?)\*\*/).map((piece, i) => (i % 2 ? <strong key={i} className="font-medium">{piece}</strong> : piece))}
   </p>
 );

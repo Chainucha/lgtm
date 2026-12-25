@@ -22,6 +22,7 @@ function oldKind({ what, went }: HistoryRow, step: Step | undefined, started: bo
   if (went === 'well') return step?.who === YOU ? 'approved' : 'passed';
   if (went === 'badly') return step?.who === YOU ? 'changes-requested' : started ? 'failed' : 'place-failed';
   if (step && what === `${step.name} started, done by ${step.who}`) return 'started';
+  if (step && what.startsWith(`${step.name} paused until `)) return 'limit-hit';
   return what.startsWith(NEW_TRY) ? 'retried' : null;
 }
 
@@ -77,6 +78,7 @@ export function pathOf(task: Task, history: HistoryRow[], now: string): PathLine
         fails = {};
         arrived = at;
         break;
+      case 'limit-hit':
       case 'place-ready':
       case 'place-failed':
         arrived = at;

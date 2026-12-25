@@ -1,4 +1,3 @@
-import { Check } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Loading } from '@/components/Loading.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -10,6 +9,7 @@ import { isCalm } from './Article.tsx';
 import { draftsOf } from './Comments.tsx';
 import { Decide } from './Decide.tsx';
 import { More } from './More.tsx';
+import { Path } from './Path.tsx';
 import { Scan } from './Scan.tsx';
 import { Tour } from './Tour.tsx';
 
@@ -25,13 +25,7 @@ function Head({ review }: { review: Review }) {
           {review.asksInTerminal && <ShowTaskTerminal task={review.id} />}
         </div>
       </div>
-      <ol aria-label="Steps" className="flex flex-wrap gap-x-5 gap-y-1">
-        {review.steps.map((step) => (
-          <li key={step.name} aria-current={step.state === 'now' ? 'step' : undefined} className={`flex items-center gap-1.5 ${step.state === 'now' ? 'font-bold' : 'text-soft'}`}>
-            {step.state === 'past' && <><Check aria-hidden className="size-4" /><span className="sr-only">Done: </span></>}{step.name}
-          </li>
-        ))}
-      </ol>
+      <Path review={review} />
       {site && (
         <p className="text-soft">
           {site.running

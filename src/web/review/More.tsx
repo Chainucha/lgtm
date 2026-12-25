@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { Review } from '../api.ts';
-import { count, timeOf } from '../words.ts';
+import { count } from '../words.ts';
 import { Changes } from './Changes.tsx';
 import { Checks } from './Checks.tsx';
 import { Comments } from './Comments.tsx';
@@ -33,22 +33,6 @@ export function More({ review, reload }: { review: Review; reload: () => Promise
           {review.summary.proof.map((text, i) => <pre key={i} className="mt-2 font-sans break-words whitespace-pre-wrap text-soft">{text}</pre>)}
         </Fold>
       )}
-      <Fold title="History">
-        <ol className="space-y-1 text-soft">
-          {review.path.map((line, i) => (
-            <li key={i} className="break-words">
-              <time className="mr-2 tabular-nums">{timeOf(line.at)}</time>
-              {line.what}{line.why && `. ${line.why}`}
-              {line.proof.length > 0 && (
-                <details className="ml-4">
-                  <summary className="cursor-pointer text-primary">What was handed over</summary>
-                  <pre className="py-2 font-sans break-words whitespace-pre-wrap">{line.proof.join('\n')}</pre>
-                </details>
-              )}
-            </li>
-          ))}
-        </ol>
-      </Fold>
     </div>
   );
 }

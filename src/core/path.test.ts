@@ -49,6 +49,7 @@ const cases: [string, ReturnType<typeof play>, string[]][] = [
     ['plan passed 1', 'do passed 3', 'check passed 5', 'you passed 6', 'review now 8']],
   ['a usage limit is no failed try', play([start, 'passed', start, { kind: 'limit-hit', run: 2, until: 0 }, start, 'failed', start]),
     ['do passed 1', 'check failed 5 1 do', 'do now 7']],
+  ['a pause begins when the limit is hit', play([start, { kind: 'limit-hit', run: 1, until: 0 }]), ['do now 2']],
   ['a folder that could not be made is no failed try', play([{ kind: 'place-failed', why: 'disk full' }, retry, start]), ['do now 3']],
   ['an abandoned task is nowhere', play([start, 'passed', start, { kind: 'abandoned', why: 'x' }]), ['do passed 1']],
 ];

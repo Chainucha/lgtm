@@ -1,0 +1,76 @@
+import { expect, test } from 'vitest';
+import { quick, type Step } from '../../core/loop.ts';
+import type { Go, PathLine } from '../../core/path.ts';
+import { READY_MADE } from '../../core/ready-made.ts';
+import { type Route, sayLine, sayStep, stateOf, triesOf, wentBack, whyAgain } from './story.ts';
+
+const MINUTE = 60_000;
+const NOW = new Date(2026, 11, 25, 14, 5).getTime();
+const loop: Step[] = quick(READY_MADE.build!).steps;
+
+/** "check failed 1 do" is a first failed try that went back to Do. */
+function route(goes: string[], more: Partial<Route> = {}): Route {
+  const path: PathLine[] = goes.map((text, i) => {
+    const [step = '', went, ...rest] = text.replace('sent back', 'sent-back').split(' ');
+    const from = NOW - (goes.length - i) * 12 * MINUTE;
+    const to = from + 12 * MINUTE;
+    const go: Go = went === 'failed' ? { step, from, to, went, tryNo: Number(rest[0]), back: rest[1] ?? null }
+      : went === 'sent-back' ? { step, from, to, went: 'sent back', back: rest[0] ?? null }
+        : went === 'now' ? { step, from, went } : { step, from, to, went: 'passed' };
+    return { at: from, what: 'words', why: '', proof: [], go };
+  });
+  const at = loop.findIndex(({ id }) => id === path.at(-1)?.go?.step);
+  const steps = loop.map(({ name, who }, i) => ({ name, who, state: i < at ? 'past' as const : i === at ? 'now' as const : 'next' as const }));
+  return { path, loop, steps, state: 'running', waits: false, pausedUntil: null, ...more };
+}
+const words = (one: Route) => loop.map((_, i) => [stateOf(one, i, NOW).text, triesOf(one, i)]);
+
+const failedOnce = route(['do passed', 'check failed 1 do', 'do passed', 'check passed', 'you now'], { state: 'your-turn' });
+
+test.each<[string[], string]>([
+  [['do passed', 'check passed', 'you now'], ''],
+  [['do passed', 'check failed 1 do', 'do now'], 'Check failed once, so Do ran again.'],
+  [['do passed', 'check failed 1 do'], 'Check failed once.'],
+  [['do passed', 'check failed 1 do', 'do passed', 'check failed 2 do', 'do now'], 'Check failed 2 times. Do ran 3 times.'],
+  [['do passed', 'check passed', 'you sent back do', 'do now'], 'You asked for changes once, so Do ran again.'],
+  [['do passed', 'check failed 1 do', 'do passed', 'check passed', 'you sent back do', 'do now'], 'Check failed once, so Do ran again. You asked for changes once, so Do ran again.'],
+  [['do passed', 'check failed 1 do', 'do passed', 'check failed 2 do', 'do passed', 'check passed', 'you sent back do', 'do now'], 'Check failed 2 times. You asked for changes once. Do ran 4 times.'],
+  [['do failed 1', 'do now'], 'Do failed once, so Do ran again.'],
+])('%j is told in one look', (goes, text) => {
+  expect(whyAgain(route(goes))).toBe(text);
+});
+
+test('a finished step says only what is not normal, and the line it went back over is known', () => {
+  expect(words(failedOnce)).toEqual([['2nd run', ''], ['', 'failed 1\u00a0of\u00a02'], ['Your turn', 'if you want changes']]);
+  expect(loop.map((_, i) => wentBack(failedOnce, i))).toEqual([false, true, false]);
+  expect(wentBack(route(['do passed', 'check failed 2', 'check now']), 1)).toBe(false);
+  expect(words(route(['do passed', 'check passed', 'you sent back do', 'do now']))).toEqual([['Now, 12 min', ''], ['', '2 tries'], ['', 'you asked once']]);
+});
+
+test.each<[Partial<Route>, string, string]>([
+  [{ state: 'running' }, 'Now, 12 min', 'text-text'],
+  [{ state: 'needs-you' }, 'Stopped', 'text-red'],
+  [{ state: 'your-turn' }, 'Your turn', 'text-amber'],
+  [{ state: 'ready' }, 'Starts next', 'text-text'],
+  [{ state: 'ready', waits: true }, 'Waits', 'text-text'],
+  [{ state: 'paused', waits: true, pausedUntil: NOW + MINUTE }, 'Paused until 14:06', 'text-text'],
+  [{ state: 'abandoned' }, 'Abandoned here', 'text-dim'],
+])('the step it is on says %j', (more, text, tone) => {
+  expect(stateOf(route(['do passed', 'check now'], more), 1, NOW)).toEqual({ text, tone });
+});
+
+test('without the drawing every step says the same in words', () => {
+  expect(loop.map((_, i) => sayStep(failedOnce, i, NOW))).toEqual([
+    'Step 1 of 3. Done, 2nd run. If it fails, it is tried again, 2 tries.',
+    'Step 2 of 3. Done. Failed once. If it fails, back to Do, 2 tries.',
+    'Step 3 of 3. Your turn. If you want changes, back to Do.',
+  ]);
+});
+
+test('a result says how long it took, and everything else keeps its own words', () => {
+  const said = failedOnce.path.map((line) => sayLine(line, loop));
+  expect(said).toEqual(['Do passed, 12 min', 'Check failed, try 1 of 2, 12 min', 'Do passed, 12 min', 'Check passed, 12 min', 'words']);
+  expect(sayLine({ ...failedOnce.path[0]!, go: null }, loop)).toBe('words');
+  const paused = { ...failedOnce.path[0]!, go: null, what: `Do paused until ${new Date(NOW + 24 * 60 * MINUTE).toISOString()}` };
+  expect(sayLine(paused, loop)).toMatch(/^Do paused until (26 Dec, )?14:05$/);
+});

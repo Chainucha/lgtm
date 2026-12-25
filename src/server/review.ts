@@ -128,7 +128,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       case 'ready': {
         const all = store.tasksInPlay();
         if (state.kind === 'paused' && state.until > Date.now() && !waitsForTasks(task, all)) {
-          return `Waits for the usage limit until ${new Date(state.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+          return `Waits for the usage limit until ${new Date(state.until).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
         }
         const wait = waitsFor(task, all, limits, Date.now());
         return wait ? `${step.name} waits for ${wait}` : `${step.name} starts next`;
