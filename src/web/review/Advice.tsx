@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { ActButton } from '@/components/ActButton.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { messageOf, type Review, send } from '../api.ts';
 
@@ -12,28 +11,27 @@ const Marked = ({ text }: { text: string }) => (
 
 /** A second look at a task that waits for you. It helps you choose and changes nothing by itself. */
 export function Advice({ review, reload }: { review: Review; reload: () => Promise<void> }) {
-  const [busy, setBusy] = useState('');
+  const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const { advice } = review;
   const mayAsk = review.canRetry || review.yourTurn;
   if (!advice && !mayAsk) return null;
-  const act = async (path: 'advice' | 'retry', body?: unknown) => {
-    setBusy(path);
+  const ask = async () => {
+    setBusy(true);
     try {
-      await send('POST', `/api/tasks/${review.id}/${path}`, body);
+      await send('POST', `/api/tasks/${review.id}/advice`);
       setProblem('');
     } catch (error) {
       setProblem(messageOf(error));
     }
     await reload();
-    setBusy('');
+    setBusy(false);
   };
-  const again = (text: string) => <Button variant="outline" size="sm" disabled={!!busy} onClick={() => act('advice')}>{text}</Button>;
-  if (!advice) return <div>{again('Ask the adviser')}{problem && <p role="alert" className="mt-2 text-red">{problem}</p>}</div>;
+  if (!advice) return <div><Button variant="outline" size="sm" disabled={busy} onClick={ask}>Ask the adviser</Button>{problem && <p role="alert" className="mt-2 text-red">{problem}</p>}</div>;
 
   return (
     <section aria-label="Advice" className="space-y-3 rounded-lg bg-panel p-4">
-      <h2 className="font-medium">The adviser</h2>
+      <h2 className="text-[15px] leading-[21px] font-bold">The adviser</h2>
       <div role="status" className="space-y-2">
         {advice.kind === 'asked' && (advice.asksInTerminal
           ? <p className="text-amber">It asks for a permission in Orca first.</p>
@@ -41,12 +39,7 @@ export function Advice({ review, reload }: { review: Review; reload: () => Promi
         {advice.kind === 'none' && <p>No advice. {advice.why}.</p>}
         {advice.kind === 'given' && <Marked text={advice.text} />}
       </div>
-      {advice.kind !== 'asked' && mayAsk && (
-        <div className="flex flex-wrap gap-2">
-          {advice.kind === 'given' && review.canRetry && <ActButton busy={busy === 'retry'} onClick={() => act('retry', { why: `Follow the adviser. ${advice.text}` })}>Try again with this advice</ActButton>}
-          {again('Ask again')}
-        </div>
-      )}
+      {advice.kind !== 'asked' && mayAsk && <Button variant="ghost" size="sm" className="-ml-3" disabled={busy} onClick={ask}>Ask again</Button>}
       {problem && <p role="alert" className="text-red">{problem}</p>}
     </section>
   );

@@ -6,24 +6,27 @@ import { Checks } from './Checks.tsx';
 import { Comments } from './Comments.tsx';
 
 const Fold = ({ title, open = false, children }: { title: string; open?: boolean; children: ReactNode }) => (
-  <details open={open} className="border-t border-faint">
-    <summary className="cursor-pointer py-3 font-medium">{title}</summary>
-    <div className="pb-5">{children}</div>
+  <details open={open}>
+    <summary className="cursor-pointer py-1 font-medium">{title}</summary>
+    <div className="pt-2 pb-4">{children}</div>
   </details>
 );
 
-/** Everything that is not about one decision. The worker's own words come last, because they are not proof. */
+/** Everything that is not about one decision, as far as there is any. The worker's own words come last, because they are not proof. */
 export function More({ review, reload }: { review: Review; reload: () => Promise<void> }) {
   const failed = review.checks.filter((check) => !check.ok).length;
   const own = review.comments.filter((comment) => comment.decision === null).length;
-  const title = review.run === null ? 'Checks have not run yet' : failed ? `${count(failed, 'check')} failed` : review.checks.length ? `${count(review.checks.length, 'check')} passed` : 'No checks';
   return (
-    <div>
-      <Fold title={title} open={failed > 0 || review.checks.some((check) => check.isNew)}><Checks review={review} /></Fold>
-      <Fold title={`Code, ${count(review.files.length, 'file')}`}><Changes review={review} /></Fold>
-      <Fold title={own ? `Comments about the whole task, ${own}` : 'Comment on the whole task'} open={own > 0}>
-        <Comments review={review} decision={null} reload={reload} />
-      </Fold>
+    <div className="space-y-2 empty:hidden">
+      {review.checks.length > 0 && (
+        <Fold title={failed ? `${count(failed, 'check')} failed` : `${count(review.checks.length, 'check')} passed`} open={failed > 0 || review.checks.some((check) => check.isNew)}><Checks review={review} /></Fold>
+      )}
+      {review.files.length > 0 && <Fold title={`Code, ${count(review.files.length, 'file')}`}><Changes review={review} /></Fold>}
+      {(own > 0 || review.yourTurn) && (
+        <Fold title={own ? `Comments about the whole task, ${own}` : 'Comment on the whole task'} open={own > 0}>
+          <Comments review={review} decision={null} reload={reload} />
+        </Fold>
+      )}
       {review.summary && (
         <Fold title={`What ${review.summary.who === 'Your terminal' ? 'your terminal' : review.summary.who} says about it. This is not proof`}>
           <p className="break-words">{review.summary.why}</p>
