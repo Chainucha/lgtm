@@ -4,6 +4,7 @@ import {
   apply, createTask, describe, type HistoryLine, isOpen, type NewTask, NotAllowed, type Task, type TaskEvent,
 } from '../core/task.ts';
 import type { Evidence } from '../core/proof.ts';
+import { BOARD_SCHEMA, createBoardStore } from './board.ts';
 import { blankOut } from './secrets.ts';
 
 const SCHEMA = [
@@ -41,6 +42,7 @@ const SCHEMA = [
      sent INTEGER NOT NULL DEFAULT 0
    ) STRICT;
    CREATE INDEX comments_by_task ON comments (task_id, id);`,
+  BOARD_SCHEMA,
 ];
 
 // Only free text is blanked. A secret can equal a project name or a step id, and those must stay whole.
@@ -156,6 +158,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
   const openTasks = () => allOpen.all().map(parse);
 
   return {
+    board: createBoardStore(db),
     task,
     openTasks,
     nextId: () => nextId.get()!.id as number,

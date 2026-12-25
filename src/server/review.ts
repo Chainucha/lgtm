@@ -13,7 +13,24 @@ import { type Picture, readPictures, sameFiles } from './pictures.ts';
 import type { Project } from '../store/files.ts';
 import type { Comment, HistoryRow, Store } from '../store/store.ts';
 
-export type TaskLine = { id: number; title: string; project: string; now: string; alert: Alert; open: boolean; changedAt: number };
+export type StepLine = { name: string; who: string; state: 'past' | 'now' | 'next' };
+export type TaskLine = {
+  id: number;
+  title: string;
+  project: string;
+  team: string;
+  now: string;
+  alert: Alert;
+  open: boolean;
+  changedAt: number;
+  state: Task['state']['kind'];
+  steps: StepLine[];
+  /** When the agent on this step last gave a sign of life. Null when no agent works on it. */
+  heardAt: number | null;
+  /** How many decisions lgtm had proof for when it last checked, or null before the first check. */
+  proven: number | null;
+  decisions: number;
+};
 
 /** A thing lgtm looked at, with how it looked before when lgtm has a picture of that. */
 export type Shown = Omit<ShowsResult, 'pictures'> & {
@@ -22,8 +39,7 @@ export type Shown = Omit<ShowsResult, 'pictures'> & {
   before: { label: string; pictures: Picture[]; same: boolean } | null;
 };
 
-export type Review = TaskLine & {
-  steps: { name: string; who: string; state: 'past' | 'now' | 'next' }[];
+export type Review = Omit<TaskLine, 'decisions'> & {
   /** The page may approve or ask for changes only while this is true. */
   yourTurn: boolean;
   canRetry: boolean;
@@ -55,6 +71,8 @@ type Options = {
   limits: Limits;
   silentAfterMs: number;
   projectOf: (id: string) => Project;
+  /** The name of the team a project uses now, for a task that did not keep its own. */
+  teamOf: (project: string) => string;
   versionOf: (folder: string) => Promise<string>;
   /** Asked only for a task that is done. */
   mergeStateOf: (project: string, branch: string) => Promise<MergeState>;
@@ -69,7 +87,7 @@ const shorten = (file: FileChange): FileChange =>
 
 export type Reviews = ReturnType<typeof createReviews>;
 
-export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, versionOf, changesSince, mergeStateOf }: Options) {
+export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, mergeStateOf }: Options) {
   const merges = new Map<number, { at: number; state: Promise<MergeState | null> }>();
   /** Null when git can't tell, for example because the project folder is gone. */
   function mergeOf(task: Task): Promise<MergeState | null> {
@@ -107,10 +125,18 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
 
   async function lineOf(task: Task, changedAt: number): Promise<TaskLine> {
     const merge = await mergeOf(task);
+    const at = task.loop.steps.findIndex((step) => step.id === task.step);
+    const evidence = store.evidence(task.id);
     return {
       id: task.id,
       title: task.title,
       project: task.project,
+      team: task.team ?? teamOf(task.project),
+      state: task.state.kind,
+      steps: task.loop.steps.map(({ name, who }, i) => ({ name, who, state: task.state.kind === 'done' || i < at ? 'past' : i === at ? 'now' : 'next' })),
+      heardAt: task.state.kind === 'running' ? (task.state.heardAt ?? null) : null,
+      proven: evidence && judge(task.decisions, evidence, evidence.version).filter(({ verdict }) => verdict === 'proven').length,
+      decisions: task.decisions.length,
       now: task.question ? `Question for you in Orca: ${task.question}` : now(task, merge),
       alert: merge?.state === 'waiting' ? 'amber' : alertOf(task, silentAfterMs, Date.now()),
       open: task.state.kind !== 'done' && task.state.kind !== 'abandoned',
@@ -173,14 +199,12 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const evidence = store.evidence(id);
       const earlier = evidence?.shows.some(({ pictures }) => pictures.length) ? store.evidenceIn(task.project) : [];
       const history = store.history(id);
-      const at = task.loop.steps.findIndex((step) => step.id === task.step);
       const yours = task.loop.steps.findIndex((step) => step.who === YOU);
       const work = task.loop.steps.slice(0, yours).findLast((step) => step.who !== 'lgtm');
       const said = history.findLast((line) => line.step === work?.id && line.went === 'well');
       const approved = task.state.kind === 'your-turn' ? task.state.approved : [];
       return {
         ...(await lineOf(task, store.recentTasks().find((row) => row.task.id === id)?.changedAt ?? 0)),
-        steps: task.loop.steps.map(({ name, who }, i) => ({ name, who, state: task.state.kind === 'done' || i < at ? 'past' : i === at ? 'now' : 'next' })),
         yourTurn: task.state.kind === 'your-turn',
         canRetry: task.state.kind === 'needs-you',
         asksInTerminal: !!task.question || task.state.kind === 'needs-you' || (task.state.kind === 'running' && !!task.state.waiting),

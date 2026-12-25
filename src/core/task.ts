@@ -22,6 +22,8 @@ export type TaskState =
 export type Task = {
   id: number;
   project: string;
+  /** The name of the team it started with. Older tasks don't have one. */
+  team?: string;
   title: string;
   decisions: Decision[];
   parts: Part[];
@@ -46,7 +48,7 @@ export type Task = {
   question?: string;
 };
 
-export type NewTask = Pick<Task, 'project' | 'title' | 'decisions' | 'parts' | 'loop' | 'terminal' | 'place'>;
+export type NewTask = Pick<Task, 'project' | 'title' | 'decisions' | 'parts' | 'loop' | 'terminal' | 'place' | 'team'>;
 
 type Outcome = { why: string; proof: string[] };
 

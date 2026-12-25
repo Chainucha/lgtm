@@ -99,6 +99,7 @@ export function createCommands({ home, store, limits, stopWork, versionOf, remov
       const id = store.nextId();
       const task = store.create({
         project: projectId,
+        team: team.name,
         title,
         decisions: (values.decision ?? []).map((decision, i) => ({ id: `d${i + 1}`, text: decision })),
         parts: (values.part ?? []).map(readPart),

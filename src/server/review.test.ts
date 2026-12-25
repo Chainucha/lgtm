@@ -30,6 +30,7 @@ beforeEach(() => {
   reviews = createReviews({
     proofFolder, store, limits, silentAfterMs: 60_000,
     projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' }),
+    teamOf: () => 'Build',
     versionOf: async () => version,
     mergeStateOf: async () => ({ state: merge, into: 'main' }),
     changesSince: async (folder) => ({ version, files: files[folder] ?? [] }),

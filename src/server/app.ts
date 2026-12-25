@@ -10,14 +10,18 @@ import { onlyFromPage, requireToken } from './access.ts';
 import type { Call } from './commands.ts';
 import type { Reviews } from './review.ts';
 import type { Sessions } from './sessions.ts';
+import { BOARD_VIEWS, type createBoardStore } from '../store/board.ts';
 
 const callBody = z.object({ args: z.array(z.string()), cwd: z.string(), terminal: z.string().nullable() });
 const commentBody = z.object({ decision: z.string().nullable(), text: z.string().trim().min(1).max(10_000) });
 const approveBody = z.object({ parts: z.array(z.string()), version: z.string() });
 const showBody = z.object({ id: z.string() });
+const noteBody = z.object({ text: z.string().max(5_000) });
+const spot = z.number().min(-1e6).max(1e6);
+const placesBody = z.object({ view: z.enum(BOARD_VIEWS), moved: z.array(z.object({ card: z.string().min(1).max(200), x: spot, y: spot })).max(500) });
 const retryBody = z.object({ why: z.string().trim().max(10_000) });
 
-export type Service = { command: (call: Call) => Promise<string>; reviews: Reviews; sessions: Sessions; task: (id: number) => Task };
+export type Service = { command: (call: Call) => Promise<string>; reviews: Reviews; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore> };
 type Options = { token: string; port: number; webDir: string; proofDir: string; service: () => Service };
 
 const idOf = (c: Context) => Number(c.req.param('id'));
@@ -52,6 +56,26 @@ export function createApp({ token, port, webDir, proofDir, service }: Options) {
   app.get('/api/sessions', async (c) => c.json(await service().sessions.list()));
   app.post('/api/sessions/show', async (c) => {
     await service().sessions.show((await readBody(c, showBody)).id);
+    return c.body(null, 204);
+  });
+
+  app.use('/api/board/*', onlyFromPage({ port }));
+  app.get('/api/board', (c) => c.json(service().board.read()));
+  app.put('/api/board/places', async (c) => {
+    const { view, moved } = await readBody(c, placesBody);
+    for (const place of moved) service().board.move({ view, ...place });
+    return c.body(null, 204);
+  });
+  app.delete(`/api/board/places/:view{${BOARD_VIEWS.join('|')}}`, (c) => {
+    service().board.tidy(c.req.param('view') as (typeof BOARD_VIEWS)[number]);
+    return c.body(null, 204);
+  });
+  app.put('/api/board/notes/:note{[a-f0-9-]{36}}', async (c) => {
+    service().board.saveNote({ id: c.req.param('note'), ...(await readBody(c, noteBody)) });
+    return c.body(null, 204);
+  });
+  app.delete('/api/board/notes/:note{[a-f0-9-]{36}}', (c) => {
+    service().board.dropNote(c.req.param('note'));
     return c.body(null, 204);
   });
 

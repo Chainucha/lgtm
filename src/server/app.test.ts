@@ -15,6 +15,9 @@ const reviews = { approve: async (_id: number, parts: string[]) => void approved
 const shown: string[] = [];
 const sessions = { list: async () => [], show: async (id: string) => void shown.push(id), showTask: async () => {} };
 
+const places: unknown[] = [];
+const board = { read: () => ({ places: [], notes: [] }), move: (place: unknown) => void places.push(place), tidy: () => undefined, saveNote: () => undefined, dropNote: () => undefined };
+
 beforeAll(() => {
   const webDir = mkdtempSync(join(tmpdir(), 'lgtm-web-'));
   writeFileSync(join(webDir, 'index.html'), '<title>lgtm</title>');
@@ -22,7 +25,7 @@ beforeAll(() => {
   mkdirSync(join(proofDir, '3', '2'), { recursive: true });
   writeFileSync(join(proofDir, '3', '2', '1-tests.log'), '<b>log</b>');
   writeFileSync(join(proofDir, 'secret.log'), 'no');
-  app = createApp({ token, port: 4517, webDir, proofDir, service: () => ({ command: async () => 'ran', reviews, sessions, task: () => null as never }) });
+  app = createApp({ token, port: 4517, webDir, proofDir, service: () => ({ command: async () => 'ran', reviews, sessions, task: () => null as never, board }) });
 });
 
 const get = (path: string, headers: Record<string, string>) =>
@@ -105,4 +108,17 @@ test('only the page can bring a terminal to the front', async () => {
   expect((await show({ host: cli, authorization: `Bearer ${token}` })).status).toBe(403);
   expect((await show({ host: page, cookie: `lgtm=${token}`, origin: `http://${page}` })).status).toBe(204);
   expect(shown).toEqual(['p1']);
+});
+
+test('only the page moves cards, and only to a real place', async () => {
+  const put = (body: unknown, headers: Record<string, string>) =>
+    app.request(`http://${headers.host}/api/board/places`, { method: 'PUT', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  const mine = { host: page, cookie: `lgtm=${token}`, origin: `http://${page}` };
+  const moved = [{ card: 'task 1', x: 10, y: 20 }];
+  expect((await put({ view: 'project', moved }, { host: cli, authorization: `Bearer ${token}` })).status).toBe(403);
+  expect((await put({ view: 'nope', moved }, mine)).status).toBe(400);
+  expect((await put({ view: 'project', moved: [{ card: 'task 1', x: null, y: 1 }] }, mine)).status).toBe(400);
+  expect(places).toEqual([]);
+  expect((await put({ view: 'project', moved }, mine)).status).toBe(204);
+  expect(places).toEqual([{ view: 'project', card: 'task 1', x: 10, y: 20 }]);
 });

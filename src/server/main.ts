@@ -6,7 +6,7 @@ import { makeCopy, mergeStateOf, removeCopy } from '../folders/copy.ts';
 import { choosePlace } from '../folders/place.ts';
 import { changesSince, commitOf, versionOf } from '../folders/snapshot.ts';
 import { orcaHost } from '../host/orca.ts';
-import { addReadyMadeTeams, readSettings } from '../store/files.ts';
+import { addReadyMadeTeams, readSettings, readTeam } from '../store/files.ts';
 import { blankOut } from '../store/secrets.ts';
 import { openStore } from '../store/store.ts';
 import { APP_HEADER, cliHost, pageHost } from './access.ts';
@@ -81,12 +81,20 @@ function start(): Service {
     },
     sessions: createSessions({ host, openTasks: store.openTasks, projects: projects.all, secretsIn: projects.secretsIn }),
     task: store.task,
+    board: store.board,
     reviews: createReviews({
       proofFolder: PROOF,
       store,
       limits,
       silentAfterMs: settings.silent_minutes * 60_000,
       projectOf: projects.get,
+      teamOf(project) {
+        try {
+          return readTeam(HOME, projects.get(project).team).name;
+        } catch {
+          return 'No team';
+        }
+      },
       versionOf,
       changesSince,
       mergeStateOf,
