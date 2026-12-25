@@ -6,6 +6,7 @@ import { readPatch, sameLines } from '../core/changes.ts';
 import { READY_MADE } from '../core/ready-made.ts';
 import type { Part } from '../core/task.ts';
 import { openStore, type Store } from '../store/store.ts';
+import { readPictures } from './pictures.ts';
 import { createReviews, type Reviews } from './review.ts';
 
 const limits = { agentsAtOnce: 2, openTasksPerProject: 3 };
@@ -189,4 +190,13 @@ test('a page shows how it looked in the last try, and says when nothing changed'
   });
   save(6, 'new');
   expect((await shown()).before).toMatchObject({ same: true });
+});
+
+test('a sharp picture stands as large on the page as what it shows', () => {
+  const start = Buffer.alloc(24);
+  start.writeUInt32BE(780, 16);
+  start.writeUInt32BE(1688, 20);
+  mkdirSync(join(proofFolder, '90', '1'), { recursive: true });
+  writeFileSync(join(proofFolder, '90', '1', 'page-1-phone-2x.png'), start);
+  expect(readPictures(proofFolder, 90, 1, ['page-1-phone-2x.png'])).toMatchObject([{ size: 'phone', width: 390, height: 844 }]);
 });
