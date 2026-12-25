@@ -84,7 +84,7 @@ type NewTask = {
   title: string;
   /** A pair is a decision that follows from an earlier one, by its number. */
   decisions: (string | [under: number, text: string])[];
-  parts?: [risk: Risk, name: string, changesDatabase?: true][];
+  parts?: [risk: Risk, name: string, changesDatabase?: true, decisions?: string[]][];
   team?: 'build' | 'design';
   quickly?: boolean;
   ago: number;
@@ -188,7 +188,7 @@ export async function seed(demo: string) {
     store.create({
       project, title, after, team: name, terminal: `term-${id}`,
       decisions: decisions.map((text, i): Decision => (typeof text === 'string' ? { id: `d${i + 1}`, text } : { id: `d${i + 1}`, text: text[1], after: `d${text[0]}` })),
-      parts: parts.map(([risk, name, changesDatabase = false], i): Part => ({ id: `p${i + 1}`, name, risk, changesDatabase })),
+      parts: parts.map(([risk, name, changesDatabase = false, decisions], i): Part => ({ id: `p${i + 1}`, name, risk, changesDatabase, ...(decisions && { decisions }) })),
       loop: withMerge(quickly ? quick({ adviser, steps }) : { adviser, steps }),
       place: { kind: 'copy', folder, branch: `lgtm/task-${id}`, address: `task-${id}.localhost`, firstPort: 4600 + id * 10 },
     }, now - ago);
@@ -273,7 +273,7 @@ export async function seed(demo: string) {
       'Screening form: the Tier and Content radio groups carry their error for screen readers, as the text fields already do, and a failed submit is announced\nWith role=alert, and "Fix the marked fields." when only field errors exist.',
       [4, 'The queue shows the raw name when a Genre is not in the list'],
     ],
-    parts: [['high', 'Genre history table and the race between two moderators', true], ['medium', 'Genre menu in the queue'], ['low', 'Screening form errors'], ['low', 'Raw Genre name']],
+    parts: [['high', 'Genre history table and the race between two moderators', true, ['d2', 'd3']], ['medium', 'Genre menu in the queue'], ['low', 'Screening form errors'], ['low', 'Raw Genre name']],
     files: {
       'src/filter.js': 'export const filter = (rows, genre) => (genre ? rows.filter((row) => row.genre === genre) : rows);\n',
       'src/history.js': 'export function remember(change) {\n  const row = { ...change, at: Date.now() };\n  return db.insert("genre_history", row);\n}\n\nexport const last = (game) => db.first("genre_history", { game });\n',

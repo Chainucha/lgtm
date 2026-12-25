@@ -3,7 +3,8 @@ import type { Place } from './place.ts';
 import type { Shows } from './proof.ts';
 
 export type Risk = 'low' | 'medium' | 'high';
-export type Part = { id: string; name: string; risk: Risk; changesDatabase: boolean };
+/** `decisions` are the ids of the ones it makes true. Nothing says so for an older part. */
+export type Part = { id: string; name: string; risk: Risk; changesDatabase: boolean; decisions?: string[] };
 /**
  * `after` is the id of the earlier decision this one follows from. `at` is when it was saved.
  * Decisions saved before lgtm kept these have neither.
@@ -147,12 +148,16 @@ export function stepOf(task: Task, id = task.step): Step {
   return step;
 }
 
-const riskOf = (part: Part): Part => (part.changesDatabase ? { ...part, risk: 'high' } : part);
+/** The database makes a part high risk. A decision that does not exist is left out. */
+function checked({ decisions = [], ...part }: Part, known: Decision[]): Part {
+  const own = decisions.filter((id) => known.some((decision) => decision.id === id));
+  return { ...part, ...(part.changesDatabase && { risk: 'high' }), ...(own.length && { decisions: own }) };
+}
 
 function withParts(task: Task, parts: Part[], at: number): Task {
   const { databaseSince = at, ...rest } = task;
-  const checked = { ...rest, parts: parts.map(riskOf) };
-  return parts.some((part) => part.changesDatabase) ? { ...checked, databaseSince } : checked;
+  const next = { ...rest, parts: parts.map((part) => checked(part, task.decisions)) };
+  return parts.some((part) => part.changesDatabase) ? { ...next, databaseSince } : next;
 }
 
 export function createTask(id: number, input: NewTask, at: number): Task {

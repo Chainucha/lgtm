@@ -41,10 +41,12 @@ type Props = {
   sending: Sending;
   /** Stands beside the name of a version. */
   aside?: ReactNode;
+  /** It stands in a block already. */
+  within?: boolean;
 };
 
 /** What lgtm saw for one decision: pictures first, because they say the most. */
-export function Proof({ review, judged, at, onLook, onPick, sending, aside }: Props) {
+export function Proof({ review, judged, at, onLook, onPick, sending, aside, within = false }: Props) {
   const [open, setOpen] = useState<{ comparison: Comparison; at: number } | null>(null);
   const calm = !review.yourTurn && !review.canRetry;
   if (!judged.shows.length) return <NoProof review={review} judged={judged} calm={calm} sending={sending} />;
@@ -64,7 +66,7 @@ export function Proof({ review, judged, at, onLook, onPick, sending, aside }: Pr
       {pages.filter(({ note, pictures }) => note && pictures.length > 0).map(({ what, name, note, result }) => (
         <p key={what} className={`break-words ${calm ? 'text-soft' : result === 'failed' ? 'text-red' : 'text-amber'}`}>{name ?? what}: {note}</p>
       ))}
-      {tests.length > 0 && <Tests tests={tests} calm={calm} />}
+      {tests.length > 0 && <Tests tests={tests} calm={calm} within={within} />}
       {/* On another device this address opens nothing. */}
       {isHere() && review.site && pages.filter(({ kind }) => kind === 'page').map(({ what }) => (
         <Button key={what} asChild variant="link" className="-ml-4"><a href={new URL(what, review.site!.address).href} target="_blank" rel="noreferrer">Open {what} on the live site</a></Button>
@@ -173,7 +175,7 @@ const TEST = {
 };
 
 /** The names show at once, because they say what was proven. */
-export function Tests({ tests, calm }: { tests: Shown[]; calm: boolean }) {
+export function Tests({ tests, calm, within = false }: { tests: Shown[]; calm: boolean; within?: boolean }) {
   const [all, setAll] = useState(false);
   // What did not pass comes first.
   const sorted = [...tests].sort((a, b) => Number(a.result === 'passed') - Number(b.result === 'passed'));
@@ -185,7 +187,7 @@ export function Tests({ tests, calm }: { tests: Shown[]; calm: boolean }) {
           const { Icon, tone, text } = TEST[result];
           const colour = calm ? 'text-soft' : tone;
           return (
-            <li key={what} className="flex gap-3 rounded-lg bg-raised px-4 py-3">
+            <li key={what} className={`flex gap-3 ${within ? '' : 'rounded-lg bg-raised px-4 py-3'}`}>
               <Icon aria-hidden className={`mt-0.5 size-5 shrink-0 ${colour}`} />
               <div className="min-w-0 flex-1">
                 <p className="break-words">{what}</p>

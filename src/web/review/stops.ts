@@ -12,7 +12,7 @@ export type Stop = { key: string; yes: string[] | null } & (
 type Seen = ReadonlySet<string>;
 
 /** A yes to these parts is the last one. */
-export const isLastYes = (parts: Review['parts'], yes: string[]) => parts.every(({ id, approved }) => approved || yes.includes(id));
+const isLastYes = (parts: Review['parts'], yes: string[]) => parts.every(({ id, approved }) => approved || yes.includes(id));
 
 /**
  * The way through a review: what needs your eyes, then all that is proven in one, then each high-risk part, then the yes for the rest.
@@ -55,8 +55,22 @@ export function nextStop(stops: Stop[], from: Stop, passed: (stop: Stop) => bool
   return [...later, ...earlier].find((stop) => !passed(stop)) ?? later[0] ?? null;
 }
 
-/** The first stop before this one that you have not passed. A yes waits for it. */
-export const missedBefore = (stops: Stop[], stop: Stop, passed: (stop: Stop) => boolean): Stop | null =>
-  stops.slice(0, stops.findIndex(({ key }) => key === stop.key)).find((one) => !passed(one)) ?? null;
+/** What the button at the thumb does. A yes is the only one that approves, and it holds the parts it approves. */
+export type Act =
+  | { does: 'next'; to: Stop }
+  /** The yes waits for `left` stops before it. */
+  | { does: 'look'; to: Stop; left: number }
+  | { does: 'send' }
+  | { does: 'approve'; parts: string[]; last: boolean };
+
+/** Null when there is nowhere left to go. A yes and a change can't go together, so a change takes its place. */
+export function actOf(stops: Stop[], stop: Stop, { parts, passed, hasChanges }: { parts: Review['parts']; passed: (stop: Stop) => boolean; hasChanges: boolean }): Act | null {
+  if (stop.yes && hasChanges && stops.at(-1)?.key === stop.key) return { does: 'send' };
+  const missed = stop.yes && stops.slice(0, stops.findIndex(({ key }) => key === stop.key)).filter((one) => !passed(one));
+  if (missed?.length) return { does: 'look', to: missed[0]!, left: missed.length };
+  if (stop.yes && !hasChanges && !passed(stop)) return { does: 'approve', parts: stop.yes, last: isLastYes(parts, stop.yes) };
+  const to = nextStop(stops, stop, passed);
+  return to && { does: 'next', to };
+}
 
 export const decisionsIn = (stop: Stop): string[] => (stop.shows === 'decision' ? [stop.decision] : stop.shows === 'together' ? stop.decisions : []);

@@ -2,10 +2,11 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { brief, decisionsText, historyText, type Known, knownText } from '../core/brief.ts';
 import { isCheckedNext, isMergedByLgtm, MAIN, quick, withMerge } from '../core/loop.ts';
+import { PART, partFrom } from '../core/parts.ts';
 import { judge, readShows } from '../core/proof.ts';
 import { branchOf, type Place } from '../core/place.ts';
 import { isWaiting, type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
-import { apply, type Decision, isOpen, NotAllowed, parentProblem, type Part, type Risk, stepOf, stoppedTerminal, type Task, type TaskEvent } from '../core/task.ts';
+import { apply, type Decision, isOpen, NotAllowed, parentProblem, type Part, stepOf, stoppedTerminal, type Task, type TaskEvent } from '../core/task.ts';
 import { findEnvFiles } from '../folders/env-files.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type Project, readTeam } from '../store/files.ts';
@@ -30,7 +31,7 @@ type Options = {
   choosePlace: (task: { id: number; project: string; projectFolder: string }) => Promise<Place>;
 };
 
-const USAGE = `lgtm start "title" [--decision "text"]... [--decision "under 1 | text"]... [--part "low|medium|high[, database] | name"]... [--after <task>]... [--quick] [--team name] [--project folder]
+const USAGE = `lgtm start "title" [--decision "text"]... [--decision "under 1 | text"]... [--part "low|medium|high[, database][, for 1 2] | name"]... [--after <task>]... [--quick] [--team name] [--project folder]
 lgtm link <task> --after <task>...
 lgtm unlink <task> --after <task>...
 lgtm decide <task> "what the user decided" [--under <number of an earlier decision>]
@@ -49,10 +50,15 @@ const text = { type: 'string' } as const;
 const texts = { type: 'string', multiple: true } as const;
 const flag = { type: 'boolean' } as const;
 
-function readPart(input: string, index: number): Part {
-  const found = /^\s*(low|medium|high)\s*(,\s*database)?\s*\|\s*(.+)$/i.exec(input);
-  if (!found) throw new NotAllowed(`Write a part as "low | name" or "high, database | name", not "${input}"`);
-  return { id: `p${index + 1}`, name: found[3]!.trim(), risk: found[1]!.toLowerCase() as Risk, changesDatabase: !!found[2] };
+const PART_LINE = new RegExp(String.raw`^\s*${PART}\s*$`, 'i');
+/** `known` is how many decisions the same command has. */
+function readPart(input: string, index: number, known: number): Part {
+  const found = PART_LINE.exec(input);
+  if (!found) throw new NotAllowed(`Write a part as "low | name", "high, database | name" or "high, for 1 3 | name" with the numbers of its decisions, not "${input}"`);
+  const part = partFrom(found, index);
+  const wrong = part.decisions?.map((id) => Number(id.slice(1))).find((number) => number < 1 || number > known);
+  if (wrong !== undefined) throw new NotAllowed(`There is no decision ${wrong}: "${input}"`);
+  return part;
 }
 
 /** "under 1 | text" follows from the first --decision of the same command. */
@@ -165,7 +171,7 @@ export function createCommands({ home, store, limits, stopWork, versionOf, leftO
         team: team.name,
         title,
         decisions,
-        parts: (values.part ?? []).map(readPart),
+        parts: (values.part ?? []).map((part, i) => readPart(part, i, decisions.length)),
         after,
         loop: project.merge === 'lgtm' ? withMerge(loop) : loop,
         terminal,

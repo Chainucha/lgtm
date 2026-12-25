@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { Risk } from '../../core/task.ts';
 import type { Verdict } from '../../core/proof.ts';
-import { isLastYes, isPassed, missedBefore, nextStop, stopsOf } from './stops.ts';
+import { actOf, isPassed, nextStop, stopsOf } from './stops.ts';
 
 const P = 'proven', C = 'claim only', J = 'yours to judge', F = 'check failed';
 const decisions = (...list: Verdict[]) => list.map((verdict, i) => ({ decision: { id: `d${i + 1}`, text: '' }, verdict, outOfDate: false, shows: [], look: '', looked: false }));
@@ -29,9 +29,6 @@ test('proof that is out of date is not proven', () => {
 test('without a lower-risk part the last high-risk part has the last yes', () => {
   expect(way([P], [['high'], ['high']])).toBe('decision d1, part p1 yes(p1), part p2 yes(p2)');
   expect(way([P], [['high'], ['low', true]])).toBe('decision d1, part p1 yes(p1)');
-  expect(isLastYes(parts(['high', true], ['high']), ['p2'])).toBe(true);
-  expect(isLastYes(parts(['high'], ['high']), ['p2'])).toBe(false);
-  expect(isLastYes([], [])).toBe(true);
 });
 
 test('a part keeps its stop after its yes, so the numbers stay', () => {
@@ -42,15 +39,42 @@ test('while it is not your turn there is no yes', () => {
   expect(way([P, P, J], [['high'], ['low']], false)).toBe('decision d3, together');
 });
 
-test('on goes to what you have not passed, and a yes waits for all before it', () => {
+test('on goes to what you have not passed, then to what you left out', () => {
   const stops = stopsOf({ decisions: decisions(J, P, P, C), parts: parts(['high'], ['low']), yourTurn: true });
   const passed = (...seen: string[]) => (stop: (typeof stops)[number]) => isPassed(stop, new Set(seen), parts(['high'], ['low']));
-  const [claim, judge, together, high, yes] = stops;
+  const [claim, judge, together, , yes] = stops;
   expect(nextStop(stops, claim!, passed('d4', 'd1'))).toBe(together);
   expect(nextStop(stops, yes!, passed('d4'))).toBe(judge);
   expect(nextStop(stops, claim!, () => true)).toBe(judge);
   expect(nextStop(stops, yes!, () => true)).toBeNull();
-  expect(missedBefore(stops, high!, passed('d4', 'd1', 'd2'))).toBe(together);
-  expect(missedBefore(stops, high!, passed('d4', 'd1', 'd2', 'd3'))).toBeNull();
-  expect(missedBefore(stops, yes!, passed('d4', 'd1', 'd2', 'd3'))).toBe(high);
+});
+
+/** What the button does at each stop, when you have seen these decisions. */
+const acts = (verdicts: Verdict[], risks: [Risk, boolean?][], seen: string[], hasChanges = false) => {
+  const all = parts(...risks);
+  const stops = stopsOf({ decisions: decisions(...verdicts), parts: all, yourTurn: true });
+  const passed = (stop: (typeof stops)[number]) => isPassed(stop, new Set(seen), all);
+  return stops.map((stop) => {
+    const act = actOf(stops, stop, { parts: all, passed, hasChanges });
+    if (act?.does === 'approve') return `approve ${act.parts.join(' ')}${act.last ? ', the last' : ''}`;
+    if (act?.does === 'look') return `look at ${act.left}, first ${act.to.key}`;
+    return act?.does === 'next' ? `next ${act.to.key}` : act?.does;
+  });
+};
+
+test('no stop has a yes before all stops before it are passed', () => {
+  expect(acts([C, J], [['high'], ['low']], ['d1'])).toEqual(['next decision d2', 'next part p1', 'look at 1, first decision d2', 'look at 2, first decision d2']);
+  expect(acts([C, J], [['high'], ['low']], ['d1', 'd2'])).toEqual(['next part p1', 'next part p1', 'approve p1', 'look at 1, first part p1']);
+});
+
+test('each yes is for one high-risk part, and the last one says that it is the last', () => {
+  expect(acts([P], [['high'], ['high']], ['d1'])).toEqual(['next part p1', 'approve p1', 'look at 1, first part p1']);
+  expect(acts([P], [['high', true], ['high']], ['d1'])).toEqual(['next part p2', 'next part p2', 'approve p2, the last']);
+  expect(acts([P], [['high', true], ['low'], ['medium']], ['d1'])).toEqual(['next yes', 'next yes', 'approve p2 p3, the last']);
+  expect(acts([J], [], [])).toEqual(['approve , the last']);
+});
+
+test('while something is to be sent there is no yes', () => {
+  expect(acts([J], [], [], true)).toEqual(['send']);
+  expect(acts([P], [['high'], ['low']], ['d1'], true)).toEqual(['next part p1', 'next yes', 'send']);
 });

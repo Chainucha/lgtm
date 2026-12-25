@@ -51,6 +51,10 @@ A review is a short walk with one proof on each screen. What needs your eyes com
 
 What you want changed is kept until the end. While there is something to send, it takes the place of your yes.
 
+A high-risk part shows the proof of its own decisions. The planner names them, and at the start `--part "high, database, for 1 3 | name"` does the same.
+
+When the merge would stop on something, that button comes before your yes: ask Claude to solve a clash, or look again after you saved your own work. **Approve anyway** stays possible, because the merge checks it once more.
+
 ### Questions
 
 When Claude needs a decision from you, the task page shows the question, with answers to choose from when Claude gave some. Answer there, or in the terminal. lgtm saves an answer from the page as a decision and wakes the terminal. When it can't reach the terminal, the page says so.

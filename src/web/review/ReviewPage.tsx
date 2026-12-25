@@ -65,9 +65,9 @@ type Open = 'steps' | 'decisions' | 'known' | Asking | null;
 
 /** One task. While it is your turn it is a walk from stop to stop, and else it says how it stands. */
 function Task({ review, problem, next, tasks, chat, reload }: Around & { review: Review; problem: string | null; reload: () => Promise<void> }) {
-  const walk = useWalk(review);
-  const sending = useSending(reload);
   const changes = useChanges(review);
+  const walk = useWalk(review, changes.length > 0);
+  const sending = useSending(reload);
   const [looks, setLooks] = useState<Record<string, number>>({});
   const [open, setOpen] = useState<Open>(null);
   const [said, setSaid] = useState<Said | null>(null);
@@ -105,11 +105,11 @@ function Task({ review, problem, next, tasks, chat, reload }: Around & { review:
         </div>
       </main>
       {review.canRetry ? <RetryBar review={review} sending={sending} />
-        : review.yourTurn && stop ? <WalkBar {...props} stop={stop} onSaid={setSaid} tell={setTold} />
+        : review.yourTurn && stop ? <WalkBar {...props} stop={stop} reload={reload} onSaid={setSaid} tell={setTold} />
           : said && <SaidBar review={review} said={said} next={next} />}
       {open === 'steps' && <StepsSheet review={review} onClose={close} />}
       {open === 'decisions' && <DecisionsSheet review={review} walk={walk} changes={changes.length} onClose={close} />}
-      {open === 'known' && <Sheet title={`${count(known.length, 'thing')} to know before your yes`} onClose={close}><HeadsUp known={known} /></Sheet>}
+      {open === 'known' && <Sheet title={`${count(known.length, 'thing')} to know before your yes`} onClose={close}><HeadsUp review={review} known={known} sending={sending} onAsk={setOpen} /></Sheet>}
       {typeof open === 'object' && open && <ChangeSheet review={review} asking={open} reload={reload} onClose={close} />}
     </>
   );

@@ -2,10 +2,12 @@ import type { ReactNode } from 'react';
 import { ActButton } from '@/components/ActButton.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { type Review, send, type TaskLine } from '../api.ts';
-import { type Asking, type Change, sendChanges } from './Comments.tsx';
-import { pickText } from './look.ts';
+import { sendChanges } from './Comments.tsx';
+import { saveAsk } from './HeadsUp.tsx';
+import { troubleIn } from './know.ts';
+import { type Look, pickText } from './look.ts';
 import { type Judged, savePick, versionsOf } from './Proof.tsx';
-import { decisionsIn, isLastYes, type Stop } from './stops.ts';
+import { decisionsIn, type Stop } from './stops.ts';
 import { lookAt, type StopProps } from './Stops.tsx';
 
 /** `yes` is false when you asked for changes. */
@@ -17,74 +19,86 @@ export function Bar({ problem = '', children }: { problem?: string; children: Re
     <section aria-label="Your decision" data-bar="action" className="sticky bottom-0 z-20 border-t border-line bg-header pb-[env(safe-area-inset-bottom)]">
       <div className="mx-auto max-w-180 px-4 py-2 sm:px-6">
         {problem && <p role="alert" className="pb-2 break-words text-red">{problem}</p>}
-        <div className="flex gap-3 max-sm:*:min-w-0 max-sm:*:flex-1 sm:justify-end">{children}</div>
+        <div className="flex gap-3 sm:justify-end">{children}</div>
       </div>
     </section>
   );
 }
 
-const PLAIN = 'px-3 max-sm:whitespace-normal';
-const nameOf = (stop: Stop) => (stop.shows === 'decision' ? 'Next decision' : 'Next');
+/** On a phone the buttons share the row, so the right one stays in its place from stop to stop. */
+const PLAIN = 'px-3 max-sm:min-w-0 max-sm:flex-1 max-sm:whitespace-normal';
 
-type Props = Omit<StopProps, 'known' | 'onLook'> & { stop: Stop; onSaid: (said: Said) => void; tell: (text: string) => void };
+type Props = StopProps & { stop: Stop; reload: () => Promise<void>; onSaid: (said: Said) => void; tell: (text: string) => void };
 
 /** One stop has one thing to press. The last one has your yes, or sends what you want changed. */
-export function WalkBar({ review, walk, stop, sending, changes, looks, onAsk, onSaid, tell }: Props) {
+export function WalkBar({ review, walk, stop, sending, changes, known, looks, onAsk, reload, onSaid, tell }: Props) {
   const { busy, problem, run } = sending;
-  const { next, missed } = walk;
+  const { act } = walk;
   const judged = stop.shows === 'decision' ? review.decisions.find(({ decision }) => decision.id === stop.decision) : undefined;
   const versions = judged && versionsOf(review, judged);
   const shown = versions?.looks[lookAt(review, judged!, looks)];
   const mayUse = shown && versions.picked !== shown.key;
-  const goOn = () => walk.press(() => {
+  const trouble = act?.does === 'approve' && act.last ? troubleIn(known) : undefined;
+  const isMain = !mayUse && !trouble;
+
+  const approve = (parts: string[], last: boolean) => walk.press(() => {
     walk.look();
-    if (next) walk.go(next);
+    void run(async () => {
+      await send('POST', `/api/tasks/${review.id}/approve`, { parts, version: review.version, commit: review.commit });
+      if (last) onSaid({ text: saidYes(review), yes: true });
+    }).then((went) => {
+      if (!went) return;
+      if (stop.shows === 'part') tell(`Approved: ${partOf(review, stop.part)}`);
+      // Only when the page knows the yes, so the next stop never says that this one is still open.
+      if (!last && walk.next) walk.go(walk.next);
+    });
   });
-  const use = (one: Judged) => walk.press(() => {
-    void run(() => savePick(review, one, pickText(shown!))).then((went) => went && onAsk({ about: [one.decision.id], label: `Anything to change in ${shown!.key}?` }));
+  const goOn = (to: Stop) => walk.press(() => {
+    walk.look();
+    walk.go(to);
   });
-  const ask = mayUse
-    ? <ActButton key="use" size="lg" variant={stop.yes ? 'outline' : 'default'} busy={busy} className={`${PLAIN} ${stop.yes ? '' : 'order-1'}`} onClick={() => use(judged!)}>Use {shown.key}</ActButton>
-    : !versions && <Button key="ask" size="lg" variant="outline" className={PLAIN} onClick={() => walk.press(() => onAsk({ about: aboutOf(review, stop) }))}>Ask for a change</Button>;
-  return <Bar problem={problem}>{ask}{main()}</Bar>;
+  const sendAll = () => walk.press(() => {
+    walk.look();
+    void run(() => sendChanges(review, changes)).then((went) => went && onSaid({ text: 'Sent. Your terminal makes the changes.', yes: false }));
+  });
+  const use = (one: Judged, look: Look) => walk.press(() => {
+    void run(() => savePick(review, one, pickText(look))).then((went) => went && onAsk({ about: [one.decision.id], label: `Anything to change in ${look.key}?` }));
+  });
 
   function main() {
-    const last = walk.stops.at(-1) === stop;
-    if (stop.yes && changes.length && last) {
-      const ask = () => walk.press(() => {
-        walk.look();
-        void run(() => sendChanges(review, changes)).then((went) => went && onSaid({ text: 'Sent. Your terminal makes the changes.', yes: false }));
-      });
-      return <ActButton size="lg" busy={busy} className={PLAIN} onClick={ask}>{changes.length === 1 ? 'Send this change' : `Send ${changes.length} changes`}</ActButton>;
+    switch (act?.does) {
+      case undefined:
+        return null;
+      case 'send':
+        return <ActButton key="send" size="lg" busy={busy} className={PLAIN} onClick={sendAll}>{changes.length === 1 ? 'Send this change' : `Send ${changes.length} changes`}</ActButton>;
+      case 'look':
+        return <Button key="next" size="lg" className={PLAIN} onClick={() => walk.press(() => walk.go(act.to))}>Look at {act.left} more first</Button>;
+      case 'next':
+        return <Button key="next" size="lg" variant={isMain ? 'default' : 'outline'} className={PLAIN} onClick={() => goOn(act.to)}>{act.to.shows === 'decision' ? 'Next decision' : 'Next'}</Button>;
+      case 'approve': {
+        const words = trouble ? 'Approve anyway' : !act.last ? 'Approve this part' : review.mergedByLgtm ? 'Approve and merge' : 'Approve';
+        const name = stop.shows === 'part' ? `${words}: ${partOf(review, stop.part)}` : undefined;
+        return <ActButton key="approve" size="lg" busy={busy} aria-label={name} variant={trouble ? 'outline' : 'default'} className={trouble ? 'px-3' : PLAIN} onClick={() => approve(act.parts, act.last)}>{words}</ActButton>;
+      }
     }
-    if (stop.yes && missed) {
-      const left = walk.stops.slice(0, walk.stops.indexOf(stop)).filter((one) => !walk.passed(one)).length;
-      return <Button size="lg" className={PLAIN} onClick={() => walk.press(() => walk.go(missed))}>Look at {left} more first</Button>;
-    }
-    if (!stop.yes || changes.length || walk.passed(stop)) {
-      return next && <Button size="lg" variant={mayUse ? 'outline' : 'default'} className={PLAIN} onClick={goOn}>{nameOf(next)}</Button>;
-    }
-    return <ActButton size="lg" busy={busy} className={PLAIN} onClick={() => approve(stop.yes!)}>{isLastYes(review.parts, stop.yes) ? (review.mergedByLgtm ? 'Approve and merge' : 'Approve') : 'Approve this part'}</ActButton>;
   }
-
-  function approve(yes: string[]) {
-    walk.press(() => {
-      walk.look();
-      const last = isLastYes(review.parts, yes);
-      void run(async () => {
-        await send('POST', `/api/tasks/${review.id}/approve`, { parts: yes, version: review.version, commit: review.commit });
-        // Before the page shows the new state, so a second press finds the bar asleep.
-        if (last) onSaid({ text: saidYes(review), yes: true });
-        else if (next) walk.go(next);
-        if (stop.shows === 'part') tell(`Approved: ${review.parts.find(({ id }) => id === stop.part)?.name}`);
-      });
-    });
+  /** The choice of a version, what helps the merge, or a change. */
+  function other() {
+    if (mayUse) return <ActButton key="use" size="lg" variant={act?.does === 'approve' && !trouble ? 'outline' : 'default'} busy={busy} className={`${PLAIN} ${act?.does === 'approve' && !trouble ? '' : 'order-1'}`} onClick={() => use(judged!, shown)}>Use {shown.key}</ActButton>;
+    if (trouble) return <ActButton key="trouble" size="lg" busy={busy} className={`${PLAIN} order-1`} onClick={() => walk.press(() => void run(trouble.ask ? () => saveAsk(review, trouble.ask!) : reload))}>{trouble.ask?.button ?? 'Look again'}</ActButton>;
+    return !versions && <Button key="ask" size="lg" variant="outline" className={PLAIN} onClick={() => walk.press(() => onAsk({ about: aboutOf(review, stop) }))}>Ask for a change</Button>;
   }
+  return <Bar problem={problem}>{other()}{main()}</Bar>;
 }
 
+const partOf = (review: Review, part: string) => review.parts.find(({ id }) => id === part)?.name;
+
 /** What a comment at this stop can be about. */
-const aboutOf = (review: Review, stop: Stop) =>
-  stop.shows === 'all' ? [null] : stop.shows === 'decision' ? [stop.decision] : [...(stop.shows === 'part' ? review.decisions.map(({ decision }) => decision.id) : decisionsIn(stop)), null];
+function aboutOf(review: Review, stop: Stop) {
+  if (stop.shows === 'decision') return [stop.decision];
+  const inPart = stop.shows === 'part' && (review.parts.find(({ id }) => id === stop.part)?.decisions ?? review.decisions.map(({ decision }) => decision.id));
+  return [...(inPart || decisionsIn(stop)), null];
+}
 
 function saidYes({ steps, mergedByLgtm }: Review): string {
   const after = steps[steps.findIndex(({ state }) => state === 'now') + 1]?.name;

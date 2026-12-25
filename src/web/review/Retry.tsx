@@ -34,8 +34,8 @@ export function RetryBar({ review, sending: { busy, problem, run } }: { review: 
   };
   return (
     <Bar problem={problem}>
-      <ActButton size="lg" busy={busy} variant={advice ? 'outline' : 'default'} className="px-3" onClick={() => void tryAgain('')}>{advice ? 'Without advice' : 'Try again'}</ActButton>
-      {advice && <ActButton size="lg" busy={busy} className="px-3" onClick={() => void tryAgain(`Follow the adviser. ${advice}`)}>Try again with it</ActButton>}
+      <ActButton size="lg" busy={busy} variant={advice ? 'outline' : 'default'} className="px-3 max-sm:flex-1" onClick={() => void tryAgain('')}>{advice ? 'Without advice' : 'Try again'}</ActButton>
+      {advice && <ActButton size="lg" busy={busy} className="px-3 max-sm:flex-1" onClick={() => void tryAgain(`Follow the adviser. ${advice}`)}>Try again with it</ActButton>}
     </Bar>
   );
 }

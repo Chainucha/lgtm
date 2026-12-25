@@ -236,12 +236,14 @@ async function walk(demo) {
   await jump('Everything else');
   check(!(await bar(page).getByRole('button', { name: /^Approve/ }).count()) && (await bar(page).getByRole('button', { name: 'Look at 4 more first' }).count()) === 1, 'The yes does not wait for the stops before it');
   await page.go('#/task/12');
+  await page.waitForTimeout(850);
   await bar(page).getByRole('button', { name: 'Approve and merge' }).dblclick();
   await page.waitForTimeout(300);
   check(sent.filter((one) => one.includes('/approve ')).length === 1, 'A double click says yes twice');
 
   // What you type is kept, and takes the place of the yes.
   await page.go('#/task/12');
+  await page.waitForTimeout(850);
   await bar(page).getByRole('button', { name: 'Ask for a change' }).click();
   await page.getByRole('dialog').getByRole('textbox').fill('Larger still');
   await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
@@ -249,7 +251,93 @@ async function walk(demo) {
   await page.context().close();
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk };
+// Slice 6: the yes. The server is made up here, so it can be slow, and no yes reaches the demo.
+const AWAKE = 850;
+const isFor = (what) => (one) => one.includes(what);
+/** Task 5 with two high-risk parts and all its proof looked at. A yes takes `slow` ms. */
+async function twoRisks(page, slow) {
+  const seen = (review) => ({
+    ...review,
+    decisions: review.decisions.map((one) => ({ ...one, looked: true })),
+    parts: review.parts.map((part, i) => ({ ...part, risk: i < 2 ? 'high' : 'low', approved: approved.has(part.id) })),
+  });
+  const approved = new Set();
+  await page.answer('/api/tasks/5', seen);
+  const sent = [];
+  await page.route('**/api/tasks/5/approve', async (route) => {
+    const { parts } = route.request().postDataJSON();
+    sent.push(parts.join());
+    await new Promise((done) => setTimeout(done, slow));
+    for (const part of parts) approved.add(part);
+    await route.fulfill({ status: 200, body: '{}' });
+  });
+  await page.go('#/task/5');
+  return sent;
+}
+
+async function theYes(demo) {
+  const page = await openPage(demo, PHONE);
+  const sent = await twoRisks(page, 1200);
+  const stopAt = () => page.locator('[data-stop]').getAttribute('data-stop');
+  const approve = bar(page).getByRole('button', { name: /^Approve/ });
+  check((await stopAt()) === 'part p1', `With all proof seen the walk does not begin at the first high-risk part, but at ${await stopAt()}`);
+  check((await page.locator('[data-proof]').first().locator('> li').count()) === 2 && !(await page.getByText('lgtm does not know').count()), 'A part that names its decisions does not show their proof');
+  await page.waitForTimeout(AWAKE);
+  await approve.dblclick();
+  for (let i = 0; i < 4; i++) await approve.click({ timeout: 200 }).catch(() => {});
+  check(sent.join(' ') === 'p1', `A double click, and more while the server is slow, approved ${sent.join(' ')}`);
+  await page.locator('[data-stop="part p2"]').waitFor();
+  const onHeading = () => page.evaluate(() => document.activeElement?.tagName === 'H2');
+  check(await onHeading(), 'After a yes the focus is not on the next heading');
+  await approve.dblclick();
+  check(sent.join(' ') === 'p1', `A press right after the next part came approved ${sent.join(' ')}`);
+  await page.waitForTimeout(AWAKE);
+  await page.locator('[data-stop] h2').focus();
+  for (const key of ['j', 'k', 'y', 'a', 'Enter', ' ']) await page.keyboard.press(key);
+  check(sent.join(' ') === 'p1', `A key approved ${sent.join(' ')}`);
+  await approve.focus();
+  for (let i = 0; i < 6; i++) await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  check(sent.join(' ') === 'p1 p2', `Holding Enter approved ${sent.join(' ')}`);
+  await page.locator('[data-stop=yes]').waitFor();
+  check((await page.getByRole('status').allTextContents()).some(isFor('Approved: ')), 'Nobody who hears the page knows what was approved');
+  await page.waitForTimeout(AWAKE);
+  await approve.click();
+  await page.waitForTimeout(100);
+  check(sent.join(' ') === 'p1 p2 p3,p4', `The last yes approved ${sent.join(' ')}`);
+  await page.context().close();
+
+  // New proof under your finger needs a look first.
+  const small = await openPage(demo, PHONE);
+  const said = await sentBy(small);
+  const change = await small.answer('/api/tasks/12', (review) => review);
+  await small.go('#/task/12');
+  await small.waitForTimeout(AWAKE);
+  change((review) => ({ ...review, version: 'new', decisions: review.decisions.map((one) => ({ ...one, look: 'new', decision: { ...one.decision, text: 'Another decision' } })) }));
+  await small.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await small.getByText('Another decision').waitFor();
+  await bar(small).getByRole('button', { name: 'Approve and merge' }).click();
+  check(!said.some(isFor('/approve ')), 'A press on proof that changed a moment ago says yes');
+
+  // What stops the merge takes the green button.
+  change((review) => ({ ...review, mergeTrouble: { into: 'main', clash: ['src/list.ts'], unsaved: [], folder: 'C:/shop' } }));
+  await small.go('#/task/12');
+  await small.waitForTimeout(AWAKE);
+  check((await bar(small).getByRole('button', { name: 'Approve anyway' }).getAttribute('data-variant')) === 'outline', 'With a clash the yes is still the green button');
+  await small.getByRole('button', { name: 'This would not merge' }).click();
+  check(await small.getByRole('dialog').getByText('src/list.ts').isVisible(), 'A clash does not name its files');
+  await small.keyboard.press('Escape');
+  await bar(small).getByRole('button', { name: 'Ask to solve it' }).click();
+  await small.waitForTimeout(200);
+  check(said.some((one) => one.includes('/comments ') && one.includes('These files clash: src/list.ts.')), 'The green button does not ask to solve the clash');
+  change((review) => ({ ...review, comments: [{ id: 1, at: 1, decision: null, text: 'Larger', sent: false }] }));
+  await small.go('#/task/12');
+  check(!(await bar(small).getByRole('button', { name: /^Approve/ }).count()) && (await bar(small).getByRole('button', { name: 'Send this change' }).count()) === 1, 'A change that waits does not take the place of the yes');
+  check(!small.errors.length, `Slice 6 errors: ${small.errors.join(' | ')}`);
+  await small.context().close();
+}
+
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes };
 
 const [slice, port = '4543'] = process.argv.slice(2);
 const demo = await openDemo(Number(port));

@@ -84,16 +84,18 @@ export type Asking = {
   /** What the comment can be about. With more than one, you choose first. */
   about: About[];
   label?: string;
+  /** What the field starts with. It counts only once you save it. */
+  text?: string;
 };
 
 type SheetProps = { review: Review; asking: Asking; reload: () => Promise<void>; onClose: () => void };
 
 /** What you type is kept until you save or cancel it, also when you close this. */
-export function ChangeSheet({ review, asking: { about, label = 'What should change?' }, reload, onClose }: SheetProps) {
+export function ChangeSheet({ review, asking: { about, label = 'What should change?', text }, reload, onClose }: SheetProps) {
   const [chosen, setChosen] = useState(about.length === 1 ? about[0] : undefined);
   return (
     <Sheet title={chosen === undefined ? 'What is it about?' : label} onClose={onClose}>
-      {chosen !== undefined ? <Form review={review} about={chosen} label={label} reload={reload} onClose={onClose} /> : (
+      {chosen !== undefined ? <Form review={review} about={chosen} label={label} start={text} reload={reload} onClose={onClose} /> : (
         <ul className="space-y-2">
           {about.map((one) => (
             <li key={one}><Button variant="outline" className="h-auto min-h-12 w-full justify-start py-2 text-left whitespace-normal" onClick={() => setChosen(one)}><span className="line-clamp-2 break-words">{nameOf(review, one)}</span></Button></li>
@@ -104,9 +106,15 @@ export function ChangeSheet({ review, asking: { about, label = 'What should chan
   );
 }
 
-type FormProps = Omit<SheetProps, 'asking'> & { about: About; label: string };
-function Form({ review, about, label, reload, onClose }: FormProps) {
-  const [text, setText] = useKept(draftKey(review, about), '');
+type FormProps = Omit<SheetProps, 'asking'> & { about: About; label: string; start: string | undefined };
+function Form({ review, about, label, start = '', reload, onClose }: FormProps) {
+  const [typed, setTyped] = useKept(draftKey(review, about), '');
+  const [suggested, setSuggested] = useState(typed ? '' : start);
+  const text = typed || suggested;
+  const setText = (to: string) => {
+    setSuggested('');
+    setTyped(to);
+  };
   const { busy, problem, run } = useSending(reload);
   const save = async () => {
     if (!text.trim()) return;

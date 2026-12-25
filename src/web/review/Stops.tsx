@@ -9,7 +9,7 @@ import { Arrow } from '../shell/StepRow.tsx';
 import { count, isProven, lacksProof, splitDecision, timeOf } from '../words.ts';
 import { type Asking, type Change, ChangeList, Comments } from './Comments.tsx';
 import { HeadsUp } from './HeadsUp.tsx';
-import type { Known } from './know.ts';
+import { type Known, troubleIn } from './know.ts';
 import { type Judged, Proof, savePick, versionsOf } from './Proof.tsx';
 import type { Stop } from './stops.ts';
 import type { Sending } from './useSending.ts';
@@ -65,17 +65,26 @@ function Heading({ text, ref }: { text: string; ref: Ref<HTMLHeadingElement> }) 
   );
 }
 
-function Decision({ review, walk, sending, looks, onLook, onAsk, judged }: StopProps & { judged: Judged }) {
+type OneProof = Pick<StopProps, 'review' | 'sending' | 'looks' | 'onLook' | 'onAsk'> & { judged: Judged; aside?: ReactNode; within?: boolean };
+/** The proof of one decision, with a way to choose between its versions. */
+const ProofOf = ({ review, sending, looks, onLook, onAsk, judged, ...rest }: OneProof) => (
+  <Proof
+    {...rest} review={review} judged={judged} sending={sending}
+    at={lookAt(review, judged, looks)} onLook={(index) => onLook(judged.decision.id, index)}
+    onPick={(pick, label) => void sending.run(() => savePick(review, judged, pick)).then((went) => went && label && onAsk({ about: [judged.decision.id], label }))}
+  />
+);
+
+function Decision({ judged, ...props }: StopProps & { judged: Judged }) {
+  const { review, walk, sending, onAsk } = props;
   const { id, text, at } = judged.decision;
   const { title, details } = splitDecision(text);
   const when = at === undefined ? '' : timeOf(at);
   return (
     <>
       <Heading ref={walk.heading} text={title} />
-      <Proof
-        review={review} judged={judged} sending={sending}
-        at={lookAt(review, judged, looks)} onLook={(index) => onLook(id, index)}
-        onPick={(pick, label) => void sending.run(() => savePick(review, judged, pick)).then((went) => went && label && onAsk({ about: [id], label }))}
+      <ProofOf
+        {...props} judged={judged}
         aside={review.yourTurn && <Button variant="ghost" className="-mr-2 px-2 text-soft" onClick={() => onAsk({ about: [id] })}>Ask for a change</Button>}
       />
       <Comments review={review} about={id} sending={sending} />
@@ -88,7 +97,7 @@ function Decision({ review, walk, sending, looks, onLook, onAsk, judged }: StopP
 const FOLDED = 5;
 
 function Together({ all, ...props }: StopProps & { all: Judged[] }) {
-  const { review, walk, sending, looks, onLook } = props;
+  const { review, walk, sending } = props;
   const [whole, setWhole] = useState(false);
   const more = whole ? 0 : all.length - FOLDED;
   return (
@@ -105,7 +114,7 @@ function Together({ all, ...props }: StopProps & { all: Judged[] }) {
                   <CircleCheck aria-hidden className="mt-0.5 size-5 shrink-0 text-soft" />
                   <span className="min-w-0 flex-1"><span className="line-clamp-2 break-words">{splitDecision(text).title}</span><span className="block text-small text-soft">{count(tests, 'test')} passed</span></span>
                 </summary>
-                <div className="px-4 pb-4"><Proof review={review} judged={judged} sending={sending} at={looks[id] ?? 0} onLook={(at) => onLook(id, at)} onPick={() => {}} /></div>
+                <div className="px-4 pb-4"><ProofOf {...props} judged={judged} within /></div>
               </details>
               <div className="px-4 pb-3 empty:hidden"><Comments review={review} about={id} sending={sending} /></div>
             </li>
@@ -119,14 +128,35 @@ function Together({ all, ...props }: StopProps & { all: Judged[] }) {
 
 const MARK: Record<Verdict, typeof Eye> = { proven: CircleCheck, 'yours to judge': Eye, 'claim only': CircleDashed, 'check failed': OctagonAlert };
 
-/** No data says which decision belongs to a part, so it shows all of them and says so. */
-function HighRisk({ review, walk, part }: StopProps & { part: Review['parts'][number] }) {
+/** A yes of its own, with the proof of what the part makes true. */
+function HighRisk({ part, ...props }: StopProps & { part: Review['parts'][number] }) {
+  const { review, walk, sending } = props;
+  const own = review.decisions.filter(({ decision }) => part.decisions?.includes(decision.id));
   return (
     <>
       <div>
         <p className="text-label font-bold text-amber">High risk{part.changesDatabase && ', changes the database'}</p>
         <Heading ref={walk.heading} text={part.name} />
       </div>
+      {own.length ? (
+        <ul data-proof className="space-y-3">
+          {own.map((judged) => (
+            <li key={judged.decision.id} className="space-y-3 rounded-lg bg-raised p-4">
+              <h3 className="line-clamp-3 font-medium break-words">{splitDecision(judged.decision.text).title}</h3>
+              <ProofOf {...props} judged={judged} within />
+              <Comments review={review} about={judged.decision.id} sending={sending} />
+            </li>
+          ))}
+        </ul>
+      ) : <AllOf review={review} walk={walk} />}
+    </>
+  );
+}
+
+/** An older part does not say which decisions are its own, so this shows all of them and says so. */
+function AllOf({ review, walk }: Pick<StopProps, 'review' | 'walk'>) {
+  return (
+    <>
       <ul data-proof className="space-y-2">
         {review.decisions.map((judged) => {
           const { decision, shows, verdict } = judged;
@@ -151,7 +181,7 @@ function HighRisk({ review, walk, part }: StopProps & { part: Review['parts'][nu
 }
 
 /** What your yes covers and starts. While a change is not sent, that takes its place, because both can't go together. */
-function Yes({ review, changes, sending, known, stop }: StopProps & { stop: Stop }) {
+function Yes({ review, changes, sending, known, onAsk, stop }: StopProps & { stop: Stop }) {
   if (changes.length) {
     return (
       <>
@@ -165,10 +195,10 @@ function Yes({ review, changes, sending, known, stop }: StopProps & { stop: Stop
   const unproven = review.decisions.filter(lacksProof).length;
   return (
     <div className="space-y-4">
-      {stop.shows === 'all' && <p className="break-words">{covers.join(', ') || 'The whole task'}</p>}
-      {stop.shows === 'all' && <HeadsUp known={known} />}
-      {unproven > 0 && <p className="text-amber">No proof for {count(unproven, 'decision')}. Your yes is saved as "approved without evidence".</p>}
       <After review={review} />
+      {stop.shows === 'all' && <div><p className="text-small text-soft">It covers</p><p className="break-words">{covers.join(', ') || 'The whole task'}</p></div>}
+      {stop.shows === 'all' && <HeadsUp review={review} known={known} sending={sending} onAsk={onAsk} without={troubleIn(known)} />}
+      {unproven > 0 && <p className="text-amber">No proof for {count(unproven, 'decision')}. Your yes is saved as "approved without evidence".</p>}
     </div>
   );
 }

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { type Review, send } from '../api.ts';
-import { decisionsIn, isPassed, missedBefore, nextStop, type Stop, stopsOf } from './stops.ts';
+import { type Act, actOf, decisionsIn, isPassed, nextStop, type Stop, stopsOf } from './stops.ts';
 
 /** A second tap of a double tap comes sooner than this. */
 const STILL_MS = 800;
@@ -10,20 +10,19 @@ export type Walk = {
   /** Undefined only for a task without decisions that is not yours to check now. */
   stop: Stop | undefined;
   next: Stop | null;
-  /** An earlier stop that the yes of this one waits for. */
-  missed: Stop | null;
+  act: Act | null;
   seen: ReadonlySet<string>;
   passed: (stop: Stop) => boolean;
   go: (to: Stop) => void;
   /** Remembers that you looked at what this stop shows. */
   look: () => void;
-  /** Runs the work, unless the stop changed a moment ago. So a double tap never says yes to something you did not see. */
+  /** Runs the work, unless the stop, its proof or its button changed a moment ago. So no press counts for something you did not see. */
   press: (work: () => void) => void;
   heading: React.RefObject<HTMLHeadingElement | null>;
 };
 
 /** Where you are in a review, and what you have passed. */
-export function useWalk(review: Review): Walk {
+export function useWalk(review: Review, hasChanges: boolean): Walk {
   // lgtm keeps what you looked at. This is only what it has not told back yet.
   const [justSeen, setJustSeen] = useState<string[]>([]);
   const seen = new Set(review.decisions.flatMap(({ decision, look, looked }) => (looked || justSeen.includes(look) ? [decision.id] : [])));
@@ -35,14 +34,17 @@ export function useWalk(review: Review): Walk {
   const movedAt = useRef(-STILL_MS);
   const heading = useRef<HTMLHeadingElement>(null);
 
+  const act = stop ? actOf(stops, stop, { parts: review.parts, passed, hasChanges }) : null;
+
   const shown = useRef(stop?.key);
-  useEffect(() => {
+  const sees = [stop?.key, act?.does, review.version, review.commit, ...review.decisions.map(({ look }) => look)].join();
+  useLayoutEffect(() => {
+    movedAt.current = performance.now();
     if (shown.current === stop?.key) return;
     shown.current = stop?.key;
-    movedAt.current = performance.now();
     window.scrollTo(0, 0);
     heading.current?.focus({ preventScroll: true });
-  }, [stop?.key]);
+  }, [sees]);
 
   const look = () => {
     for (const { decision, look: what } of review.decisions) {
@@ -53,9 +55,8 @@ export function useWalk(review: Review): Walk {
     }
   };
   return {
-    stops, stop, seen, passed, look, heading,
+    stops, stop, act, seen, passed, look, heading,
     next: stop ? nextStop(stops, stop, passed) : null,
-    missed: stop ? missedBefore(stops, stop, passed) : null,
     go: (to) => {
       movedAt.current = performance.now();
       setKey(to.key);

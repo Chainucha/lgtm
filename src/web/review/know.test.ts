@@ -1,22 +1,31 @@
 import { expect, test } from 'vitest';
-import { thingsToKnow } from './know.ts';
+import { thingsToKnow, troubleIn } from './know.ts';
+
+const nothing = { mergeTrouble: null, leftOut: [], tests: null };
+const trouble = (clash: string[], unsaved: string[]) => ({ ...nothing, mergeTrouble: { into: 'main', clash, unsaved, folder: 'C:/shop' } });
 
 test('what would stop the merge comes before what is only good to know', () => {
-  const all = thingsToKnow({ mergeTrouble: { into: 'main', clash: ['src/list.ts'], unsaved: ['page.txt'], folder: 'C:/shop' }, leftOut: ['a.ts', 'b.ts'], tests: { gone: ['keeps the genre'], skipped: [], added: 0 } });
-  expect(all.map(({ text }) => text)).toEqual([
-    'This would not merge. main changed the same lines in src/list.ts. Ask Claude to bring this up to date with main first.',
-    'Unsaved work in C:/shop is in the way: page.txt. Save it or undo it there first.',
-    '2 files are not in a commit, so they would not be merged. Ask for a commit first, unless that is right.',
-    '1 test is gone or renamed since this task began.',
+  const all = thingsToKnow({ ...trouble(['src/list.ts'], ['page.txt']), leftOut: ['a.ts', 'b.ts'], tests: { gone: ['keeps the genre'], skipped: ['one', 'two'], added: 0 } });
+  expect(all.map(({ text, names }) => [text, ...names])).toEqual([
+    ['This would not merge. main changed the same lines in src/list.ts.'],
+    ['Unsaved work on your computer is in the way of the merge. Save it or undo it there first: page.txt.'],
+    ['2 files are not in a commit, so they would not be merged:', 'a.ts', 'b.ts'],
+    ['1 test is gone or renamed: keeps the genre.'],
+    ['2 tests are skipped now:', 'one', 'two'],
   ]);
-  expect(all.at(-1)!.names).toEqual(['keeps the genre']);
 });
 
-test('a long list of files gets short in the sentence, and stays whole below it', () => {
-  const [one] = thingsToKnow({ mergeTrouble: { into: 'main', clash: [], unsaved: ['1', '2', '3', '4', '5', '6', '7'], folder: 'C:/shop' }, leftOut: [], tests: null });
-  expect(one).toMatchObject({ text: 'Unsaved work in C:/shop is in the way: 1, 2, 3, 4, 5 and 2 more. Save it or undo it there first.', names: { length: 7 } });
+test('what the worker can solve can be asked with its files, and what only you can solve can not', () => {
+  const [clash, unsaved] = thingsToKnow(trouble(['a.ts', 'b.ts'], ['page.txt']));
+  expect(clash!.ask!.comment).toBe('Bring this up to date with main. These files clash: a.ts, b.ts.');
+  expect(unsaved!.ask).toBeNull();
+});
+
+test('only what stops the merge takes the green button', () => {
+  expect(troubleIn(thingsToKnow({ ...trouble([], ['page.txt']), leftOut: ['a.ts'] }))?.key).toBe('unsaved');
+  expect(troubleIn(thingsToKnow({ ...nothing, leftOut: ['a.ts'], tests: { gone: ['x'], skipped: [], added: 0 } }))).toBeUndefined();
 });
 
 test('without trouble there is nothing to know', () => {
-  expect(thingsToKnow({ mergeTrouble: null, leftOut: [], tests: null })).toEqual([]);
+  expect(thingsToKnow(nothing)).toEqual([]);
 });
