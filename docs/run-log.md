@@ -13,6 +13,10 @@ Limits: no push. The user approves gamerank parts on the page, nobody else. Game
 - [x] 4. The review page compares designs: before and after, and versions side by side
 - [x] 5. `ux-ui-designer` reviews the pages, with github.com/21ar/open-ui as reference, and the fixes are in
 - [x] 6. One more useful feature: a finished task stays under "Needs you" until its branch is merged
+- [x] 9. The board from the Quiet A mock-up (the user, 2026-12-25: "drop that wait and build the board now")
+- [x] 10. The graph
+- [x] 11. The team editor
+- [ ] 12. The adviser
 - [ ] 7. Keep using lgtm for real work on gamerank, and fix what gets in the way (the user, 02:50: "just keep working, you can also test the lgtm flow")
 - [ ] 8. README, skill, plan and wiki are up to date
 
@@ -28,6 +32,10 @@ Limits: no push. The user approves gamerank parts on the page, nobody else. Game
 | 03:40 | Home shows all Orca work, review compares designs, approve bar as rows | 224 tests, a walk through every screen in Chrome without errors |
 | 04:10 | A finished task stays on top until its branch is merged, also with a squashed merge | 228 tests, walk through in Chrome |
 | 04:15 | Found two gamerank repos: `ranking-site` (last work of the user October 12) and `C:\Users\ACER\project` (December 23) | item 7 waits until the user says which one |
+| later | The user asked whether this was a skeleton. It was: a plain list had been called a finished board. The wait before stage 2 is dropped | the board is built for real |
+| later | Five workers: three designs (board, graph, teams), two on the server (task links, saving teams) | all reported PASS, merged |
+| later | Board with cards, drag, notes, undo and keyboard | 60 demo tasks in Chrome, a middle frame takes about 7 ms |
+| 12:10 | Graph and Teams pages | 377 tests, each page used like a person would in Chrome, no console errors |
 
 ## Found in lgtm
 

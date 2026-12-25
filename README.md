@@ -27,7 +27,15 @@ lgtm opens in a tab in Orca. Run `npm start` again to open another tab. Press Ct
 
 A Claude window where you never type `/lgtm` works as before.
 
-The first page lists your tasks and all your other Claude chats in Orca, with what waits for you on top. Click a chat to open its terminal. Chats in your home folder may be private, so lgtm never shows their words.
+## The pages
+
+**Board** shows your tasks and all your other Claude chats in Orca as cards, by project, by team or all together. What waits for you is on the left. Click a card to open it in place. Drag cards where you want them, add notes, and press Ctrl+Z to undo. Chats in your home folder may be private, so lgtm never shows their words.
+
+**List** has the same work as a plain list.
+
+**Graph** shows which task waits for which, and what to do first.
+
+**Teams** shows the steps of a team and who does each one. Change the order, the agents or what happens when a step fails, then save. Running tasks keep their old steps. Changes you didn't save stay in your browser.
 
 ### Compare designs
 

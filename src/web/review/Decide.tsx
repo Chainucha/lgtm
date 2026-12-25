@@ -121,7 +121,7 @@ export function Decide({ review, seen, drafts, next, terminalClosed, reload }: P
   const approve = async (row: Row) => {
     const last = rows.every((one) => one.approved || one === row);
     if (!(await act('approve', { parts: row.parts, version: review.version }))) return;
-    if (last) setSaid(after ? `Approved. ${after} starts next.` : 'Approved. Ready for you to merge.');
+    if (last) setSaid(after ? `Approved. ${after} is next.` : 'Approved. Ready for you to merge.');
     // Never to the next button: a second press must not say yes to something else.
     else names.current.get(row.id)?.focus();
   };
