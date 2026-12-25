@@ -111,6 +111,9 @@
 @keyframes open {
   from { opacity: 0; transform: scale(0.7); }
 }
+@keyframes slide {
+  from { opacity: 0; transform: translateX(12px); }
+}
 @keyframes found {
   50% { outline-color: rgb(210 228 210 / 0.4); }
 }
@@ -141,6 +144,15 @@
   }
   .found {
     animation: found 400ms ease-in-out 320ms;
+  }
+  .way-in {
+    animation: appear 150ms ease-out 150ms backwards;
+  }
+  .picker-in {
+    animation: slide 180ms var(--ease-settle);
+  }
+  .bar-in {
+    animation: count 150ms ease-out;
   }
   .count-in {
     animation: count 160ms var(--ease-settle);

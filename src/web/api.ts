@@ -17,16 +17,19 @@ export class Offline extends Error {
   }
 }
 
-async function ask(path: string, options?: RequestInit): Promise<Response> {
+export async function ask(path: string, options?: RequestInit): Promise<Response> {
   let answer: Response;
   try {
     answer = await fetch(path, options);
   } catch {
     throw new Offline();
   }
-  if (!answer.ok) throw new Error(await answer.text());
+  if (!answer.ok) throw answer.status === 409 ? new OutOfDate(await answer.text()) : new Error(await answer.text());
   return answer;
 }
+
+/** Someone changed the same thing meanwhile. */
+export class OutOfDate extends Error {}
 
 export async function send(method: 'POST' | 'PUT' | 'DELETE', path: string, body: unknown = {}): Promise<void> {
   await ask(path, { method, headers: { 'content-type': 'application/json' }, ...(method !== 'DELETE' && { body: JSON.stringify(body) }) });

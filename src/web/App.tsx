@@ -6,14 +6,15 @@ import { AppHeader } from './shell/AppHeader.tsx';
 import { Notice } from './shell/Notice.tsx';
 import { Toasts } from './shell/Toasts.tsx';
 import { TooltipProvider } from '@/components/ui/tooltip.tsx';
+import { TeamsPage } from './teams/TeamsPage.tsx';
 import { ReviewPage } from './review/ReviewPage.tsx';
 import { tabTitle, WorkList } from './WorkList.tsx';
 import { groupWork } from './work.ts';
 import { timeOf } from './words.ts';
 
-type Open = 'board' | 'list' | 'graph' | number;
-const CANVAS: Open[] = ['board', 'graph'];
-const pageInAddress = (): Open => Number(/^#\/task\/(\d+)$/.exec(location.hash)?.[1] ?? 0) || (location.hash === '#/list' ? 'list' : /^#\/graph(\/|$)/.test(location.hash) ? 'graph' : 'board');
+type Open = 'board' | 'list' | 'graph' | 'teams' | number;
+const CANVAS: Open[] = ['board', 'graph', 'teams'];
+const pageInAddress = (): Open => Number(/^#\/task\/(\d+)$/.exec(location.hash)?.[1] ?? 0) || (location.hash === '#/list' ? 'list' : /^#\/graph(\/|$)/.test(location.hash) ? 'graph' : /^#\/teams(\/|$)/.test(location.hash) ? 'teams' : 'board');
 
 export function App() {
   const tasks = useTasks();
@@ -48,6 +49,7 @@ export function App() {
           <Notice tone="amber">{sessions.value ? `Orca does not answer. You see the chats as they were at ${timeOf(sessions.at)}. Is Orca open?` : 'Orca does not answer, so you only see lgtm tasks. Is Orca open?'}</Notice>
         )}
         {open === 'board' && <BoardPage tasks={tasks} sessions={sessions} />}
+        {open === 'teams' && <TeamsPage />}
         {open === 'graph' && <GraphPage tasks={tasks} sessions={sessions} />}
         {open === 'list' && <WorkList tasks={tasks} sessions={sessions} />}
         {typeof open === 'number' && <ReviewPage key={open} id={open} changedAt={tasks.value?.find((task) => task.id === open)?.changedAt} next={next ?? null} />}
