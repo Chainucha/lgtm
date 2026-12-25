@@ -3,7 +3,7 @@ import type { Alert } from '../../core/alert.ts';
 import type { Mark } from '../board/cards.ts';
 import { ALERT_TEXT } from '../words.ts';
 
-const ICON: Record<Mark, LucideIcon | null> = {
+export const ICON: Record<Mark, LucideIcon | null> = {
   ready: Eye, asks: MessageSquare, merge: GitMerge, stopped: OctagonAlert, silent: Unplug, working: CircleDot, waiting: Clock, finished: CircleCheck, halfway: CirclePause, done: null,
 };
 

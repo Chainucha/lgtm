@@ -21,7 +21,7 @@ import { type Picture, readPictures, sameFiles } from './pictures.ts';
 import type { Project } from '../store/files.ts';
 import type { Comment, Store } from '../store/store.ts';
 
-export type StepLine = { name: string; who: string; state: 'past' | 'now' | 'next' };
+export type StepLine = Pick<Step, 'name' | 'who' | 'does'> & { state: 'past' | 'now' | 'next' };
 export type TaskLine = {
   id: number;
   title: string;
@@ -42,6 +42,8 @@ export type TaskLine = {
   decisions: number;
   /** The tasks this one waits for. The list always holds them for an open task, not for an ended one. */
   after: number[];
+  /** How its work looks, small enough for a list. Lists are mostly read on a phone, so a picture at that width comes first. */
+  picture: Picture | null;
 };
 
 /** A thing lgtm looked at, with how it looked before when lgtm has a picture of that. */
@@ -154,7 +156,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         return 'Ready for you to check';
       case 'running':
         if (stoppedTerminal(task)) return stoppedTerminal(task)!;
-        return state.waiting ? `${step.who} asks for a permission in Orca` : `${step.name}, done by ${step.who === 'main' ? 'your terminal' : step.who}`;
+        return state.waiting ? `${step.who} asks for a permission in the terminal` : `${step.name}, done by ${step.who === 'main' ? 'your terminal' : step.who}`;
       case 'paused':
       case 'ready': {
         const all = store.tasksInPlay();
@@ -172,6 +174,12 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     }
   }
 
+  function pictureOf(id: number, { run, shows }: Evidence): Picture | null {
+    const files = shows.flatMap(({ pictures }) => pictures);
+    const file = files.find((name) => name.includes('phone')) ?? files[0];
+    return file === undefined ? null : (readPictures(proofFolder, id, run, [file])[0] ?? null);
+  }
+
   async function lineOf(task: Task, changedAt: number): Promise<TaskLine> {
     const merge = await mergeOf(task);
     const at = task.loop.steps.findIndex((step) => step.id === task.step);
@@ -182,11 +190,12 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       project: task.project,
       team: task.team ?? teamOf(task.project),
       state: task.state.kind,
-      steps: task.loop.steps.map(({ name, who }, i) => ({ name, who, state: task.state.kind === 'done' || i < at ? 'past' : i === at ? 'now' : 'next' })),
+      steps: task.loop.steps.map(({ name, who, does }, i) => ({ name, who, ...(does && { does }), state: task.state.kind === 'done' || i < at ? 'past' : i === at ? 'now' : 'next' })),
       heardAt: task.state.kind === 'running' ? (task.state.heardAt ?? null) : null,
       proven: evidence && judge(task.decisions, evidence, evidence.version).filter(({ verdict }) => verdict === 'proven').length,
       decisions: task.decisions.length,
       after: task.after,
+      picture: evidence && pictureOf(task.id, evidence),
       now: task.question ? `Question for you: ${task.question}` : now(task, merge),
       alert: merge?.state === 'waiting' ? 'amber' : alertOf(task, silentAfterMs, Date.now(), store.tasksInPlay()),
       open: isOpen(task),

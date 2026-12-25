@@ -246,6 +246,20 @@ test('a page shows how it looked in the last try, and says when nothing changed'
   expect((await shown()).before).toMatchObject({ same: true });
 });
 
+test('a task in a list has one picture, and one at the width of a phone comes first', async () => {
+  const id = toYourTurn();
+  const picture = async () => (await reviews.list()).find((task) => task.id === id)!.picture;
+  expect(await picture()).toBeNull();
+  const start = Buffer.alloc(24);
+  start.writeUInt32BE(390, 16);
+  start.writeUInt32BE(2000, 20);
+  mkdirSync(join(proofFolder, String(id), '4'), { recursive: true });
+  for (const name of ['page-1.png', 'page-2-phone.png']) writeFileSync(join(proofFolder, String(id), '4', name), start);
+  const show = (picture: string) => ({ decision: 'd1', kind: 'page' as const, what: '/', result: 'passed' as const, note: '', pictures: [picture] });
+  store.saveEvidence(id, { run: 4, at: 4, version: 'v1', steady: true, checks: [], shows: [show('page-1.png'), show('page-2-phone.png')] });
+  expect(await picture()).toMatchObject({ src: `/proof/${id}/4/page-2-phone.png`, size: 'phone', height: 2000 });
+});
+
 test('the page gets the loop, the path with its failed tries, and where the task is now', async () => {
   const id = toYourTurn();
   store.comment(id, null, 'more room');
