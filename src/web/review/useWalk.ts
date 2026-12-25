@@ -1,0 +1,67 @@
+import { useEffect, useRef, useState } from 'react';
+import { type Review, send } from '../api.ts';
+import { decisionsIn, isPassed, missedBefore, nextStop, type Stop, stopsOf } from './stops.ts';
+
+/** A second tap of a double tap comes sooner than this. */
+const STILL_MS = 800;
+
+export type Walk = {
+  stops: Stop[];
+  /** Undefined only for a task without decisions that is not yours to check now. */
+  stop: Stop | undefined;
+  next: Stop | null;
+  /** An earlier stop that the yes of this one waits for. */
+  missed: Stop | null;
+  seen: ReadonlySet<string>;
+  passed: (stop: Stop) => boolean;
+  go: (to: Stop) => void;
+  /** Remembers that you looked at what this stop shows. */
+  look: () => void;
+  /** Runs the work, unless the stop changed a moment ago. So a double tap never says yes to something you did not see. */
+  press: (work: () => void) => void;
+  heading: React.RefObject<HTMLHeadingElement | null>;
+};
+
+/** Where you are in a review, and what you have passed. */
+export function useWalk(review: Review): Walk {
+  // lgtm keeps what you looked at. This is only what it has not told back yet.
+  const [justSeen, setJustSeen] = useState<string[]>([]);
+  const seen = new Set(review.decisions.flatMap(({ decision, look, looked }) => (looked || justSeen.includes(look) ? [decision.id] : [])));
+  const stops = stopsOf(review);
+  const passed = (stop: Stop) => isPassed(stop, seen, review.parts);
+  const first = stops.find((stop) => !passed(stop)) ?? stops[0];
+  const [key, setKey] = useState(first?.key);
+  const stop = stops.find((one) => one.key === key) ?? first;
+  const movedAt = useRef(-STILL_MS);
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  const shown = useRef(stop?.key);
+  useEffect(() => {
+    if (shown.current === stop?.key) return;
+    shown.current = stop?.key;
+    movedAt.current = performance.now();
+    window.scrollTo(0, 0);
+    heading.current?.focus({ preventScroll: true });
+  }, [stop?.key]);
+
+  const look = () => {
+    for (const { decision, look: what } of review.decisions) {
+      if (!stop || !decisionsIn(stop).includes(decision.id) || seen.has(decision.id)) continue;
+      setJustSeen((before) => [...before, what]);
+      // When this fails, the look still counts on this page, and you only look once more on another device.
+      send('POST', `/api/tasks/${review.id}/looks`, { decision: decision.id, look: what }).catch(() => {});
+    }
+  };
+  return {
+    stops, stop, seen, passed, look, heading,
+    next: stop ? nextStop(stops, stop, passed) : null,
+    missed: stop ? missedBefore(stops, stop, passed) : null,
+    go: (to) => {
+      movedAt.current = performance.now();
+      setKey(to.key);
+    },
+    press: (work) => {
+      if (performance.now() - movedAt.current >= STILL_MS) work();
+    },
+  };
+}

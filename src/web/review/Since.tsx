@@ -8,7 +8,7 @@ export function Since({ since }: { since: NonNullable<Review['since']> }) {
   if (!since.files.length) return <p className="text-soft">No file changed since {when}.</p>;
   return (
     <details open>
-      <summary className="py-1 font-medium">New since {when}: {count(since.files.length, 'file')}</summary>
+      <summary className="py-3 text-label">New since {when}: {count(since.files.length, 'file')}</summary>
       <div className="pt-2"><Changes files={since.files} /></div>
     </details>
   );
@@ -20,7 +20,7 @@ export function LostTests({ tests: { gone, skipped } }: { tests: NonNullable<Rev
   if (!says.length) return null;
   return (
     <details className="text-amber">
-      <summary className="py-1">{says.join(', and ')}</summary>
+      <summary className="py-3">{says.join(', and ')}</summary>
       <ul className="max-h-60 list-disc space-y-1 overflow-y-auto pt-1 pl-5 text-text">
         {gone.map((name) => <li key={name} className="break-words">{name}</li>)}
         {skipped.map((name) => <li key={name} className="break-words">{name} <span className="text-soft">skipped</span></li>)}

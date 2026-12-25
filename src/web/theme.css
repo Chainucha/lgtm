@@ -127,6 +127,10 @@
     /* What has focus must stop above the bar. */
     scroll-padding: 4rem 0 calc(var(--bar) + 1rem);
   }
+  /* The bar itself is always in sight, so focus in it scrolls nothing. */
+  [data-bar] :is(a, button) {
+    scroll-margin-bottom: calc(-1 * var(--bar) - 1rem);
+  }
   html:has(dialog[open]) {
     overflow: hidden;
   }

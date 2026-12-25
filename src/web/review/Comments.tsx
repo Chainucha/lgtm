@@ -1,112 +1,127 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useReducer, useState } from 'react';
 import { ActButton } from '@/components/ActButton.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { Textarea } from '@/components/ui/textarea.tsx';
-import { messageOf, type Review, send, keep, readKept, useKept } from '../api.ts';
+import { keep, readKept, type Review, send, useKept } from '../api.ts';
+import { Sheet } from '../shell/Sheet.tsx';
+import { splitDecision } from '../words.ts';
+import { type Sending, useSending } from './useSending.ts';
 
-type Props = { review: Review; decision: string | null; label?: string; reload: () => Promise<void> };
+/** Null is the whole task. */
+export type About = string | null;
 
-export const draftKey = (review: Review, decision: string | null) => `draft.${review.id}.${decision ?? 'task'}`;
-
-/** What you typed on this page but did not save. */
-export const draftsOf = (review: Review) =>
+const draftKey = (review: Review, about: About) => `draft.${review.id}.${about ?? 'task'}`;
+const dropDraft = (review: Review, about: About) => keep(draftKey(review, about), '');
+const draftsOf = (review: Review) =>
   [null, ...review.decisions.map(({ decision }) => decision.id)].flatMap((decision) => {
     const text = readKept(draftKey(review, decision), '').trim();
     return text ? [{ decision, text }] : [];
   });
 
-export const dropDraft = (review: Review, decision: string | null) => keep(draftKey(review, decision), '');
+export type Change = { key: string; decision: About; text: string; saved: boolean; remove: () => Promise<unknown> | void };
 
-/** Comments are saved at once and go out together when you ask for the changes. Text you did not save yet is kept too. */
-export function Comments({ review, decision, label, reload }: Props) {
-  const [text, setText] = useKept(draftKey(review, decision), '');
-  const [open, setOpen] = useState(text !== '');
-  const [problem, setProblem] = useState('');
-  const [busy, setBusy] = useState(false);
-  const box = useId();
-  const field = useRef<HTMLTextAreaElement>(null);
-  const wantsFocus = useRef(false);
-  const own = review.comments.filter((comment) => comment.decision === decision);
-
-  // The text can also go out with the change request. Then this box is done.
-  const had = useRef(text);
+/** Everything that would go to the worker: what you saved, and what you typed but did not save. */
+export function useChanges(review: Review): Change[] {
+  const [, look] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
-    if (had.current && !text && document.activeElement !== field.current) setOpen(false);
-    had.current = text;
-  }, [text]);
+    window.addEventListener('lgtm-kept', look);
+    return () => window.removeEventListener('lgtm-kept', look);
+  }, []);
+  if (!review.yourTurn) return [];
+  return [
+    ...review.comments.filter(({ sent }) => !sent).map(({ id, decision, text }) => ({ key: String(id), decision, text, saved: true, remove: () => send('DELETE', `/api/tasks/${review.id}/comments/${id}`) })),
+    ...draftsOf(review).map((draft) => ({ ...draft, key: `draft ${draft.decision}`, saved: false, remove: () => dropDraft(review, draft.decision) })),
+  ];
+}
 
-  // A label from outside means you just did something that this comment goes on with.
-  useEffect(() => {
-    if (!label) return;
-    wantsFocus.current = true;
-    setOpen(true);
-  }, [label]);
-  useEffect(() => {
-    if (!open || !wantsFocus.current) return;
-    field.current?.focus();
-    wantsFocus.current = false;
-  }, [open, label]);
+export async function sendChanges(review: Review, changes: Change[]): Promise<void> {
+  for (const { decision, text } of changes.filter(({ saved }) => !saved)) {
+    await send('POST', `/api/tasks/${review.id}/comments`, { decision, text });
+    dropDraft(review, decision);
+  }
+  await send('POST', `/api/tasks/${review.id}/changes`);
+}
 
-  const act = async (work: () => Promise<void>) => {
-    setBusy(true);
-    try {
-      await work();
-      setProblem('');
-      await reload();
-    } catch (error) {
-      setProblem(messageOf(error));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const close = () => {
-    setText('');
-    setOpen(false);
-  };
-  const save = () =>
-    act(async () => {
-      if (!text.trim()) return;
-      await send('POST', `/api/tasks/${review.id}/comments`, { decision, text });
-      close();
-    });
+const nameOf = (review: Review, about: About) => splitDecision(review.decisions.find(({ decision }) => decision.id === about)?.decision.text ?? 'The whole task').title;
 
+const SHOWN = 'rounded-lg bg-raised px-4 py-3';
+
+/** What goes out when you send your changes, with a way to take each back. */
+export const ChangeList = ({ review, changes, sending }: { review: Review; changes: Change[]; sending: Sending }) => (
+  <ul className="space-y-3">
+    {changes.map(({ key, decision, text, saved, remove }) => (
+      <li key={key} className={SHOWN}>
+        <p className="line-clamp-1 text-small text-soft">{nameOf(review, decision)}{!saved && ', not saved yet'}</p>
+        <div className="flex items-start gap-2">
+          <p className="min-w-0 flex-1 break-words whitespace-pre-wrap">{text}</p>
+          <ActButton variant="ghost" size="sm" className="-mr-2" busy={sending.busy} onClick={() => void sending.run(async () => remove())}>Remove</ActButton>
+        </div>
+      </li>
+    ))}
+  </ul>
+);
+
+/** What you said about one decision or about the whole task. */
+export function Comments({ review, about, sending }: { review: Review; about: About; sending: Sending }) {
+  const own = review.comments.filter(({ decision }) => decision === about);
+  if (!own.length) return null;
   return (
-    <div className="space-y-3 empty:hidden">
-      {own.length > 0 && (
+    <ul className="space-y-2">
+      {own.map(({ id, text, sent }) => (
+        <li key={id} className={`${SHOWN} flex items-start gap-2`}>
+          <div className="min-w-0 flex-1">
+            <p className="text-small text-soft">{sent ? 'You asked, and it was sent' : 'You ask. It goes out at the end'}</p>
+            <p className="break-words whitespace-pre-wrap">{text}</p>
+          </div>
+          {!sent && <ActButton variant="ghost" size="sm" className="-mr-2" busy={sending.busy} onClick={() => void sending.run(() => send('DELETE', `/api/tasks/${review.id}/comments/${id}`))}>Remove</ActButton>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export type Asking = {
+  /** What the comment can be about. With more than one, you choose first. */
+  about: About[];
+  label?: string;
+};
+
+type SheetProps = { review: Review; asking: Asking; reload: () => Promise<void>; onClose: () => void };
+
+/** What you type is kept until you save or cancel it, also when you close this. */
+export function ChangeSheet({ review, asking: { about, label = 'What should change?' }, reload, onClose }: SheetProps) {
+  const [chosen, setChosen] = useState(about.length === 1 ? about[0] : undefined);
+  return (
+    <Sheet title={chosen === undefined ? 'What is it about?' : label} onClose={onClose}>
+      {chosen !== undefined ? <Form review={review} about={chosen} label={label} reload={reload} onClose={onClose} /> : (
         <ul className="space-y-2">
-          {own.map((comment) => (
-            <li key={comment.id} className="flex items-start gap-3 rounded-md bg-panel px-3 py-2">
-              <p className="min-w-0 flex-1 break-words whitespace-pre-wrap">{comment.text}</p>
-              {comment.sent
-                ? <span className="text-soft">Sent</span>
-                : <ActButton variant="ghost" size="sm" busy={busy} onClick={() => act(() => send('DELETE', `/api/tasks/${review.id}/comments/${comment.id}`))}>Remove</ActButton>}
-            </li>
+          {about.map((one) => (
+            <li key={one}><Button variant="outline" className="h-auto min-h-12 w-full justify-start py-2 text-left whitespace-normal" onClick={() => setChosen(one)}><span className="line-clamp-2 break-words">{nameOf(review, one)}</span></Button></li>
           ))}
         </ul>
       )}
-      {review.yourTurn && !open && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className=""
-          onClick={() => {
-            wantsFocus.current = true;
-            setOpen(true);
-          }}
-        >
-          Ask for a change
-        </Button>
-      )}
-      {review.yourTurn && open && (
-        <div className="space-y-2">
-          <label htmlFor={box} className="block text-soft">{label || 'What should change?'}</label>
-          <Textarea ref={field} id={box} value={text} onChange={(event) => setText(event.target.value)} />
-          <div className="flex gap-2">
-            <ActButton variant="secondary" size="sm" busy={busy || !text.trim()} onClick={save}>Save comment</ActButton>
-            <Button variant="ghost" size="sm" onClick={close}>Cancel</Button>
-          </div>
-        </div>
-      )}
+    </Sheet>
+  );
+}
+
+type FormProps = Omit<SheetProps, 'asking'> & { about: About; label: string };
+function Form({ review, about, label, reload, onClose }: FormProps) {
+  const [text, setText] = useKept(draftKey(review, about), '');
+  const { busy, problem, run } = useSending(reload);
+  const save = async () => {
+    if (!text.trim()) return;
+    if (!(await run(() => send('POST', `/api/tasks/${review.id}/comments`, { decision: about, text })))) return;
+    setText('');
+    onClose();
+  };
+  return (
+    <div className="space-y-3">
+      <p className="line-clamp-2 break-words text-soft">{nameOf(review, about)}</p>
+      <Textarea data-first autoFocus aria-label={label} rows={3} value={text} onChange={(event) => setText(event.target.value)} className="min-h-24" />
+      <div className="flex gap-3">
+        <ActButton size="lg" className="max-sm:flex-1" busy={busy || !text.trim()} onClick={() => void save()}>Save comment</ActButton>
+        <Button size="lg" variant="ghost" onClick={() => (setText(''), onClose())}>Cancel</Button>
+      </div>
       {problem && <p role="alert" className="text-red">{problem}</p>}
     </div>
   );

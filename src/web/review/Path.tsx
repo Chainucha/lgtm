@@ -1,56 +1,42 @@
-import { Check, ChevronDown, GitMerge } from 'lucide-react';
-import { useId, useState } from 'react';
+import { Check, GitMerge } from 'lucide-react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { YOU } from '../../core/loop.ts';
 import type { PathLine } from '../../core/path.ts';
-import { type Review, useKept } from '../api.ts';
+import type { Review } from '../api.ts';
 import { rowOf } from '../shell/blocks.ts';
 import { BLOCK } from '../shell/Blocks.tsx';
 import { iconOf, LoopRow, LoopShape } from '../shell/LoopShape.tsx';
+import { Sheet } from '../shell/Sheet.tsx';
 import { useWidth } from '../shell/useWidth.ts';
 import { timeOf, whoIs } from '../words.ts';
 import { Marked } from './Advice.tsx';
+import { TimesLine } from './Since.tsx';
 import { WaitHint } from './WaitHint.tsx';
 import { cameTo, sayLine, sayStep, stateOf, triesOf, wentBack, whyAgain } from './story.ts';
 
 const SHOWN = 8;
-const QUIET = 'text-soft';
 
-/** The steps of this task as a flowchart. What really happened, line by line, waits behind a button. */
-export function Path({ review }: { review: Review }) {
-  const [drawn, setDrawn] = useKept('flowchart', true);
-  const [story, setStory] = useState(false);
-  const id = useId();
+/** All steps with their names, how long they took, and what really happened. */
+export function StepsSheet({ review, onClose }: { review: Review; onClose: () => void }) {
   const again = whyAgain(review);
   return (
-    <section aria-label="Steps" className="space-y-1 pt-2">
-      {drawn ? <Flowchart review={review} /> : <StepNames review={review} />}
-      {again && <p className="pt-1 text-small text-dim">{again}</p>}
-      <div className="-ml-3 flex flex-wrap">
-        <Button variant="ghost" size="sm" className={QUIET} aria-expanded={story} aria-controls={story ? id : undefined} onClick={() => setStory(!story)}>What happened<ChevronDown aria-hidden className={story ? 'rotate-180' : ''} /></Button>
-        <Button variant="ghost" size="sm" className={QUIET} onClick={() => setDrawn(!drawn)}>{drawn ? 'Hide the flowchart' : 'Show the flowchart'}</Button>
-      </div>
-      {story && (
-        <div id={id} className="grid grid-rows-[1fr] transition-[grid-template-rows] duration-180 ease-settle motion-reduce:transition-none starting:grid-rows-[0fr]">
-          <div className="-mx-1 min-h-0 overflow-hidden px-1 pt-2">
-            <Happened review={review} />
-            {review.couldWaitFor !== null && <WaitHint command={`lgtm link ${review.id} --after ${review.couldWaitFor}`} />}
-          </div>
+    <Sheet title="Steps" wide onClose={onClose}>
+      <div className="space-y-6">
+        <Flowchart review={review} />
+        <div className="space-y-1">
+          {again && <p className="text-small text-soft">{again}</p>}
+          <TimesLine times={review.times} open={review.open} />
+          {review.couldWaitFor !== null && <WaitHint command={`lgtm link ${review.id} --after ${review.couldWaitFor}`} />}
         </div>
-      )}
-    </section>
+        <section className="space-y-2">
+          <h3 className="text-label font-bold">What happened</h3>
+          <Happened review={review} />
+        </section>
+      </div>
+    </Sheet>
   );
 }
-
-const StepNames = ({ review }: { review: Review }) => (
-  <ol className="flex flex-wrap gap-x-5 gap-y-1">
-    {review.steps.map((step, i) => (
-      <li key={i} aria-current={step.state === 'now' ? 'step' : undefined} className={`flex items-center gap-1.5 ${step.state === 'now' ? 'font-bold' : 'text-soft'}`}>
-        {step.state === 'past' && <><Check aria-hidden className="size-4" /><span className="sr-only">Done: </span></>}{step.name}
-      </li>
-    ))}
-  </ol>
-);
 
 /** The border of the step it is on, by the colour of its words. */
 const NOW = { 'text-red': 'border-red', 'text-amber': 'border-amber', 'text-text': 'border-text', 'text-dim': 'border-text' };
@@ -114,7 +100,7 @@ function Line({ line, review }: { line: PathLine; review: Review }) {
         <span className="text-small">Now</span>
         <div className="min-w-0 break-words">
           <p>{sayLine(line, review.loop)}</p>
-          <p className="text-small font-medium text-dim">Since {timeOf(at)}</p>
+          <p className="text-small font-medium text-soft">Since {timeOf(at)}</p>
         </div>
       </li>
     );
@@ -124,7 +110,7 @@ function Line({ line, review }: { line: PathLine; review: Review }) {
   const handed = [...(quiet && why ? [why] : []), ...proof];
   return (
     <li className="col-span-2 grid grid-cols-subgrid">
-      <time className="text-small text-dim tabular-nums">{timeOf(at)}</time>
+      <time className="text-small text-soft tabular-nums">{timeOf(at)}</time>
       <div className="min-w-0 break-words">
         <p>{sayLine(line, review.loop)}</p>
         {why && !quiet && <Marked text={why} className="text-small text-soft" />}

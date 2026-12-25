@@ -1,6 +1,5 @@
 import type { Alert } from '../core/alert.ts';
 import type { Judged, Verdict } from '../core/proof.ts';
-import type { MergeTrouble } from '../folders/merge.ts';
 
 export const ALERT_TEXT: Record<Alert, string> = { red: 'text-red', amber: 'text-amber', grey: 'text-soft' };
 
@@ -28,13 +27,7 @@ export function provenLine(decisions: Verdictish[]): string {
 }
 
 const NAMED = 5;
-const named = (files: string[]) => (files.length > NAMED ? `${files.slice(0, NAMED).join(', ')} and ${files.length - NAMED} more` : files.join(', '));
-
-export const troubleLine = ({ into, clash, unsaved, folder }: MergeTrouble): string =>
-  [
-    clash.length && `This work and ${into} change the same lines in ${named(clash)}. Ask Claude to merge ${into} into this work before you say yes.`,
-    unsaved.length && `A merge would overwrite unsaved work in ${folder}: ${named(unsaved)}. Commit or undo it first.`,
-  ].filter(Boolean).join(' ');
+export const named = (files: string[]) => (files.length > NAMED ? `${files.slice(0, NAMED).join(', ')} and ${files.length - NAMED} more` : files.join(', '));
 
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 

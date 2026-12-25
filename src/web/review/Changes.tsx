@@ -11,7 +11,7 @@ export function Changes({ files }: { files: Review['files'] }) {
     <div className="space-y-2">
       {files.map((file) => (
         <details key={file.path} className="rounded-md border border-faint">
-          <summary className="cursor-pointer px-3 py-2 break-all">
+          <summary className="px-3 py-2.5 break-all">
             {file.path} <span className="text-soft">{file.added} added, {file.removed} removed</span>
           </summary>
           <pre className="overflow-x-auto border-t border-faint bg-header py-2 font-mono text-small">

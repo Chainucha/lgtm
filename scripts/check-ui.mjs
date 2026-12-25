@@ -173,7 +173,83 @@ async function home(demo) {
   await phone.context().close();
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home };
+// Slice 5: the walk through a review. No press reaches the demo, so its work stays as it is.
+const STOPS = { 4: 3, 5: 5, 12: 1, 13: 5 };
+const HIGHEST = 344;
+const IN_SIGHT = 200;
+const bar = (page) => page.locator('[data-bar=action]');
+async function sentBy(page) {
+  const sent = [];
+  await page.route(/\/api\/tasks\/\d+\/.+/, (route) => {
+    if (route.request().method() === 'GET') return route.continue();
+    sent.push(`${new URL(route.request().url()).pathname} ${route.request().postData()}`);
+    return route.fulfill({ status: 200, body: '{}' });
+  });
+  return sent;
+}
+
+async function walk(demo) {
+  for (const size of [PHONE, SHORT, WIDE]) {
+    const page = await openPage(demo, size);
+    const sent = await sentBy(page);
+    for (const [task, stops] of Object.entries(STOPS)) {
+      await page.go(`#/task/${task}`);
+      if (stops > 1) check((await page.getByRole('button', { name: new RegExp(`^Stop 1 of ${stops}\\.`) }).count()) === 1, `Task ${task} has not ${stops} stops`);
+      for (let at = 1; at <= stops; at++) {
+        const where = `${sizeName(size)} task ${task}, stop ${at}`;
+        const seen = await page.evaluate(() => {
+          const proof = document.querySelector('[data-proof]')?.getBoundingClientRect();
+          return proof && { top: Math.round(proof.top), shown: Math.round(document.querySelector('[data-bar=action]').getBoundingClientRect().top - proof.top) };
+        });
+        const isYes = at > 1 && at === stops;
+        check(isYes || (seen && seen.top <= HIGHEST && seen.shown >= IN_SIGHT), `${where}: the proof is at ${JSON.stringify(seen)}`);
+        if (seen) console.log(`${where}: proof at ${seen.top}`);
+        if (size !== WIDE) {
+          const small = await smallTargets(page);
+          check(!small.length, `${where} has small targets: ${small.join(' | ')}`);
+        }
+        const next = bar(page).getByRole('button', { name: /^Next/ });
+        if (!(await next.count())) break;
+        await page.waitForTimeout(850);
+        // The second press of a double click must not count for the stop that has just come.
+        const before = await page.locator('[data-stop]').getAttribute('data-stop');
+        await next.dblclick();
+        await page.waitForTimeout(100);
+        const now = await page.getByRole('button', { name: /^Stop \d/ }).getAttribute('aria-label');
+        check(now.startsWith(`Stop ${at + 1} `), `${where}: a double click went from ${before} to ${now}`);
+      }
+      check(!(await page.locator('[data-bar=tab]').isVisible()), `${sizeName(size)} task ${task} has two bars`);
+    }
+    check(sent.every((one) => one.includes('/looks ')), `${sizeName(size)}: going on sent more than looks: ${sent.join(' | ')}`);
+    await page.context().close();
+  }
+
+  // A yes waits for all stops before it, and a high-risk part has its own.
+  const page = await openPage(demo, PHONE);
+  const sent = await sentBy(page);
+  const jump = async (block) => {
+    await page.getByRole('button', { name: /^Stop \d/ }).click();
+    await page.getByRole('dialog').getByRole('button', { name: block }).click();
+    await page.waitForTimeout(850);
+  };
+  await page.go('#/task/5');
+  await jump('Everything else');
+  check(!(await bar(page).getByRole('button', { name: /^Approve/ }).count()) && (await bar(page).getByRole('button', { name: 'Look at 4 more first' }).count()) === 1, 'The yes does not wait for the stops before it');
+  await page.go('#/task/12');
+  await bar(page).getByRole('button', { name: 'Approve and merge' }).dblclick();
+  await page.waitForTimeout(300);
+  check(sent.filter((one) => one.includes('/approve ')).length === 1, 'A double click says yes twice');
+
+  // What you type is kept, and takes the place of the yes.
+  await page.go('#/task/12');
+  await bar(page).getByRole('button', { name: 'Ask for a change' }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('Larger still');
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  check((await bar(page).getByRole('button', { name: 'Send this change' }).count()) === 1 && !(await bar(page).getByRole('button', { name: /^Approve/ }).count()), 'With a change to send there is still a yes');
+  await page.context().close();
+}
+
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk };
 
 const [slice, port = '4543'] = process.argv.slice(2);
 const demo = await openDemo(Number(port));

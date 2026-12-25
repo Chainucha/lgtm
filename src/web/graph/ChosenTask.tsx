@@ -1,13 +1,12 @@
 import { X } from 'lucide-react';
-import { type Ref, useState } from 'react';
-import { messageOf, send, type TaskLine } from '../api.ts';
+import type { Ref } from 'react';
+import type { TaskLine } from '../api.ts';
 import { Actions } from '../board/Actions.tsx';
 import type { Card } from '../board/cards.ts';
-import { ActButton } from '../components/ActButton.tsx';
 import { IconButton } from '../shell/IconButton.tsx';
 import { StatusMark } from '../shell/StatusMark.tsx';
-import { useToast } from '../shell/Toasts.tsx';
 import { type Graph, type Kind, reach } from './links.ts';
+import { StopWaiting } from './StopWaiting.tsx';
 
 const KIND: Record<Kind, string> = { ready: 'Ready', open: 'Not ready yet', never: 'Abandoned, will never be ready' };
 
@@ -38,7 +37,7 @@ export function ChosenTask({ task, graph, cards, onChoose, heading, inList = fal
         {before.map(({ from, kind }) => (
           <li key={from}>
             <TaskButton task={graph.byId.get(from)!} note={KIND[kind]} onChoose={onChoose} />
-            {kind === 'never' && <StopWaiting task={task} other={from} />}
+            {kind === 'never' && <div className="px-2 pb-2"><StopWaiting task={task.id} other={from} /></div>}
           </li>
         ))}
         {unknown.map((id) => <li key={id} className="px-2 py-1"><a href={`#/task/${id}`} className="text-primary underline underline-offset-4">Task {id}</a></li>)}
@@ -68,27 +67,3 @@ const TaskButton = ({ task, note, onChoose }: { task: TaskLine; note: string; on
     <span className="block text-small text-dim">Task {task.id}. {note}</span>
   </button>
 );
-
-/** The only change the page makes to links. You have to decide here anyway, because the task never starts by itself. */
-function StopWaiting({ task, other }: { task: TaskLine; other: number }) {
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState('');
-  const toast = useToast();
-  const stop = async () => {
-    setBusy(true);
-    setProblem('');
-    try {
-      await send('DELETE', `/api/tasks/${task.id}/after/${other}`);
-      toast(`Task ${task.id} no longer waits for task ${other}.`);
-    } catch (error) {
-      setProblem(messageOf(error));
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="space-y-2 px-2 pb-2">
-      <ActButton variant="outline" size="sm" busy={busy} onClick={stop}>Stop waiting for task {other}</ActButton>
-      {problem && <p role="alert" className="text-small text-red">{problem}</p>}
-    </div>
-  );
-}

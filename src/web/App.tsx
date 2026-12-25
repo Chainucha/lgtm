@@ -104,7 +104,7 @@ export function App() {
         {open === 'agents' && <AgentsPage tasks={tasks} sessions={sessions} />}
         {open === 'lessons' && <LessonsPage />}
         {open === 'list' && <WorkList tasks={tasks} sessions={sessions} desk={desk} />}
-        {typeof open === 'number' && <ReviewPage key={open} id={open} changedAt={tasks.value?.find((task) => task.id === open)?.changedAt} next={next ?? null} />}
+        {typeof open === 'number' && <ReviewPage key={open} id={open} changedAt={tasks.value?.find((task) => task.id === open)?.changedAt} next={next ?? null} tasks={tasks.value ?? []} />}
         <TabBar page={page} needs={needs} alert={alert} />
       </div>
       </Toasts>
