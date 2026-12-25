@@ -89,7 +89,7 @@ export function Scan({ toggle, seen, see, ...parts }: LayoutProps) {
             draw={(one) => {
               const chosen = one === current;
               return (
-                <div className={`${BLOCK} overflow-hidden ${chosen ? 'border-text bg-lift ring-1 ring-text' : 'border-input'}`}>
+                <div className={`${BLOCK} overflow-hidden ${chosen ? 'border-text bg-lift ring-1 ring-text ring-inset' : 'border-input'}`}>
                   <button type="button" data-decision={idOf(one)} aria-current={chosen} onClick={() => choose(one)} className={`${PRESS} flex min-h-10 gap-2 px-3 py-2 ${chosen ? 'font-medium' : ''}`}>
                     <DecisionWords branch={one} numbered={isTree} looked={isSeen(one)}>
                       <span className="mt-0.5 block text-[13px] leading-[18px] font-normal"><VerdictText {...one.item} calm={isCalm(review)} /></span>

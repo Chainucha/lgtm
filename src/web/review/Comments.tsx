@@ -88,6 +88,7 @@ export function Comments({ review, decision, label, reload }: Props) {
         <Button
           variant="ghost"
           size="sm"
+          className="max-sm:h-10"
           onClick={() => {
             wantsFocus.current = true;
             setOpen(true);

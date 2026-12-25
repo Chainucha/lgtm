@@ -100,7 +100,7 @@ function ChatHead({ block, now, loud }: Omit<BlockProps, 'gone'>) {
             <SquareTerminal aria-hidden />Show terminal
           </ActButton>
         )}
-        <div className="col-span-full mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 empty:hidden"><FindChat session={session} /></div>
+        <div className="col-span-full mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 empty:hidden max-sm:[&_button]:h-10"><FindChat session={session} /></div>
       </div>
       {unreadable && <p className="mt-2 text-[13px] leading-[18px] text-soft">lgtm can't read {rows.length || over.length ? 'all helpers' : 'the helpers'} of this chat.</p>}
     </div>
