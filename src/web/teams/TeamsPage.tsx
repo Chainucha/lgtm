@@ -293,7 +293,7 @@ function Editor({ row: { id, line }, title, fresh, teams, taken, onGo, onCreate 
         )}
       </div>
       {(draft || justSaved) && (
-        <div {...(draft && { 'data-bar': 'action' })} className="bar-in flex shrink-0 flex-wrap items-center justify-end gap-x-6 gap-y-3 border-t border-line bg-header px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6">
+        <div className="bar-in flex shrink-0 flex-wrap items-center justify-end gap-x-6 gap-y-3 border-t border-line bg-header px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6">
           {/* Long words take a line of their own above the buttons. */}
           <div className="min-w-0 flex-auto">
             <SaveText justSaved={justSaved && !draft} failed={failed} offline={offline} outOfDate={teams.isOutOfDate(id)}>

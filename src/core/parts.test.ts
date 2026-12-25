@@ -13,6 +13,20 @@ test('a planner can say which decisions a part is for', () => {
   ]);
 });
 
+test.each([
+  ['high, for 1, 2, and 3', ['d1', 'd2', 'd3'], false],
+  ['high, for d1 and d3', ['d1', 'd3'], false],
+  ['high, for 1, database', ['d1'], true],
+  ['high, for 1-3', undefined, false],
+  ['high, for all', undefined, false],
+  ['high risk, database, for none', undefined, true],
+])('a high-risk part written as "%s" is never lost', (start, decisions, changesDatabase) => {
+  expect(partsIn(`PART: ${start} | Payment\nPART: low | Button`)).toEqual([
+    { id: 'p1', name: 'Payment', risk: 'high', changesDatabase, ...(decisions && { decisions }) },
+    { id: 'p2', name: 'Button', risk: 'low', changesDatabase: false },
+  ]);
+});
+
 test('a number that no decision has is dropped, so a part never points at nothing', () => {
   const task = createTask(1, {
     project: 'shop', title: 'Filter', decisions: [{ id: 'd1', text: 'in the link' }], parts: [], terminal: 't1',

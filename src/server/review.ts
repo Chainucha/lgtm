@@ -294,14 +294,16 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
   }
 
   /** A test that passes again is the same proof. When nothing shows a decision, only the code can, so every change of the code counts. */
-  function lookOf(task: Task, { decision, verdict, shows }: Judged, run: number | undefined, comments: Comment[], version: string): string {
+  function lookOf(task: Task, { decision, verdict, outOfDate, shows }: Judged, run: number | undefined, comments: Comment[], version: string): string {
     const pictureOf = (file: string) => {
       const path = join(proofFolder, String(task.id), String(run), file);
       return existsSync(path) ? createHash('sha256').update(readFileSync(path)).digest('hex') : 'gone';
     };
     const seen = shows.map(({ kind, what, name, result, note, pictures }) => [kind, what, name, result, note, pictures.map(pictureOf)]);
     const said = comments.filter((comment) => comment.sent && comment.decision === decision.id).length;
-    return createHash('sha256').update(JSON.stringify([decision.text, verdict, seen, said, verdict === 'claim only' ? version : ''])).digest('hex');
+    // Without proof of this code you can only judge the code itself, so other code is something else to look at.
+    const code = outOfDate || verdict === 'claim only' ? version : '';
+    return createHash('sha256').update(JSON.stringify([decision.text, verdict, seen, said, code])).digest('hex');
   }
 
   return {
@@ -319,7 +321,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const yours = task.loop.steps.findIndex((step) => step.who === YOU);
       const work = task.loop.steps.slice(0, yours).findLast((step) => step.who !== 'lgtm');
       const said = history.findLast((line) => line.step === work?.id && line.went === 'well');
-      const approved = task.state.kind === 'your-turn' ? task.state.approved : [];
+      const approved = task.state.kind === 'your-turn' && (task.state.commit ?? null) === commit ? task.state.approved : [];
       const line = await lineOf(task, store.recentTasks().find((row) => row.task.id === id)?.changedAt ?? 0);
       const isYours = task.state.kind === 'your-turn';
       const path = pathOf(task, history, line.now);
@@ -413,6 +415,8 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
 
     async approve(id: number, parts: string[], seen: Pick<Review, 'version' | 'commit'>): Promise<void> {
       const { task } = yourTurn(id);
+      // A yes sends the work on, and a change you wrote on another device would never be sent.
+      if (store.comments(id).some(({ sent }) => !sent)) throw new NotAllowed('You wrote a change that is not sent yet. Load the page again');
       const commit = await newestCommit(task);
       const version = await versionOf(task.place.folder);
       if (version !== seen.version || commit !== seen.commit) throw new NotAllowed('The code changed after this page was loaded. Look at the new version first');

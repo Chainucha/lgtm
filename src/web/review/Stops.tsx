@@ -64,6 +64,8 @@ function Heading({ text, ref }: { text: string; ref: Ref<HTMLHeadingElement> }) 
   );
 }
 
+const Details = ({ text }: { text: string }) => text && <p className="break-words whitespace-pre-line text-soft">{text}</p>;
+
 type OneProof = Pick<StopProps, 'review' | 'sending' | 'looks' | 'onLook' | 'onAsk'> & { judged: Judged; aside?: ReactNode; within?: boolean };
 /** The proof of one decision, with a way to choose between its versions. */
 const ProofOf = ({ review, sending, looks, onLook, onAsk, judged, ...rest }: OneProof) => (
@@ -87,7 +89,7 @@ function Decision({ judged, ...props }: StopProps & { judged: Judged }) {
         aside={review.yourTurn && <Button variant="ghost" className="-mr-2 px-2 text-soft" onClick={() => onAsk({ about: [id] })}>Ask for a change</Button>}
       />
       <Comments review={review} about={id} sending={sending} />
-      {details && <p className="break-words whitespace-pre-line text-soft">{details}</p>}
+      <Details text={details} />
       {when && <p className="text-small text-dim">Decided {when.includes(',') ? 'on' : 'at'} {when}</p>}
     </>
   );
@@ -106,16 +108,17 @@ function Together({ all, same, ...props }: StopProps & { all: Judged[]; same: bo
       <ul data-proof className="space-y-2">
         {(more > 0 ? all.slice(0, FOLDED) : all).map((judged) => {
           const { id, text } = judged.decision;
+          const { title, details } = splitDecision(text);
           const tests = judged.shows.filter(({ kind }) => kind === 'test').length;
           const Icon = MARK[judged.verdict];
           return (
             <li key={id} className="rounded-lg bg-raised">
-              <details>
+              <details className="group">
                 <summary className="flex list-none gap-3 rounded-lg px-4 py-3 [&::-webkit-details-marker]:hidden">
                   <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-soft" />
-                  <span className="min-w-0 flex-1"><span className="line-clamp-2 break-words">{splitDecision(text).title}</span><span className="block text-small text-soft">{isProven(judged) ? `${count(tests, 'test')} passed` : <VerdictText {...judged} calm={!lacksProof(judged)} />}</span></span>
+                  <span className="min-w-0 flex-1"><span className="line-clamp-2 break-words group-open:line-clamp-none">{title}</span><span className="block text-small text-soft">{isProven(judged) ? `${count(tests, 'test')} passed` : <VerdictText {...judged} calm={!lacksProof(judged)} />}</span></span>
                 </summary>
-                <div className="px-4 pb-4"><ProofOf {...props} judged={judged} within /></div>
+                <div className="space-y-3 px-4 pb-4"><Details text={details} /><ProofOf {...props} judged={judged} within /></div>
               </details>
               <div className="px-4 pb-3 empty:hidden"><Comments review={review} about={id} sending={sending} /></div>
             </li>
@@ -143,7 +146,8 @@ function HighRisk({ part, ...props }: StopProps & { part: Review['parts'][number
         <ul data-proof className="space-y-3">
           {own.map((judged) => (
             <li key={judged.decision.id} className="space-y-3 rounded-lg bg-raised p-4">
-              <h3 className="line-clamp-3 font-medium break-words">{splitDecision(judged.decision.text).title}</h3>
+              <h3 className="font-medium break-words">{splitDecision(judged.decision.text).title}</h3>
+              <Details text={splitDecision(judged.decision.text).details} />
               <ProofOf {...props} judged={judged} within />
               <Comments review={review} about={judged.decision.id} sending={sending} />
             </li>

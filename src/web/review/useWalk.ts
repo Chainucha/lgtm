@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { type Review, send } from '../api.ts';
+import { thingsToKnow, troubleIn } from './know.ts';
 import { type Act, actOf, decisionsIn, isPassed, nextStop, type Stop, stopsOf } from './stops.ts';
 
 /** A second tap of a double tap comes sooner than this. */
@@ -26,13 +27,21 @@ export type Walk = {
 
 /** Where you are in a review, and what you have passed. */
 export function useWalk(review: Review, hasChanges: boolean): Walk {
+  // The page may stay open while the work goes on and comes back. Then you start again.
+  const turn = `${review.yourTurn} ${review.since?.at}`;
+  const [startedAt, setStartedAt] = useState(turn);
   // lgtm keeps what you looked at. This is only what it has not told back yet.
   const [justSeen, setJustSeen] = useState<string[]>([]);
   const seen = new Set(review.decisions.flatMap(({ decision, look, looked }) => (looked || justSeen.includes(look) ? [decision.id] : [])));
   const stops = stopsOf(review);
   const passed = (stop: Stop) => isPassed(stop, seen, review.parts);
   const first = stops.find((stop) => !passed(stop)) ?? stops[0];
-  const [key, setKey] = useState(first?.key);
+  const [key, setKey] = useState<string>();
+  if (startedAt !== turn) {
+    setStartedAt(turn);
+    setJustSeen([]);
+    setKey(undefined);
+  } else if (key === undefined && first) setKey(first.key);
   const stop = stops.find((one) => one.key === key) ?? first;
   const movedAt = useRef(-STILL_MS);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -40,7 +49,7 @@ export function useWalk(review: Review, hasChanges: boolean): Walk {
   const act = stop ? actOf(stops, stop, { parts: review.parts, passed, hasChanges }) : null;
 
   const shown = useRef(stop?.key);
-  const sees = [stop?.key, act?.does, review.version, review.commit, ...review.decisions.map(({ look }) => look)].join();
+  const sees = [stop?.key, act?.does, troubleIn(thingsToKnow(review))?.key, review.version, review.commit, ...review.decisions.map(({ look }) => look)].join();
   useLayoutEffect(() => {
     movedAt.current = performance.now();
     if (shown.current === stop?.key) return;

@@ -319,6 +319,16 @@ async function theYes(demo) {
   await bar(small).getByRole('button', { name: 'Approve and merge' }).click();
   check(!said.some(isFor('/approve ')), 'A press on proof that changed a moment ago says yes');
 
+  // Unsaved work was in the way, and it goes just as you press "Look again". The yes takes that place.
+  change((review) => ({ ...review, mergeTrouble: { into: 'main', clash: [], unsaved: ['src/list.ts'], folder: 'C:/shop' } }));
+  await small.go('#/task/12');
+  await bar(small).getByRole('button', { name: 'Look again' }).waitFor();
+  await small.waitForTimeout(AWAKE);
+  change((review) => ({ ...review, mergeTrouble: null }));
+  await small.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await bar(small).getByRole('button', { name: 'Approve and merge' }).click();
+  check(!said.some(isFor('/approve ')), 'A tap on "Look again" says yes when the trouble goes at that moment');
+
   // What stops the merge takes the green button.
   change((review) => ({ ...review, mergeTrouble: { into: 'main', clash: ['src/list.ts'], unsaved: [], folder: 'C:/shop' } }));
   await small.go('#/task/12');
@@ -441,6 +451,15 @@ async function secondLook(demo) {
   change((review) => ({ ...review, decisions: review.decisions.map((one) => ({ ...one, same: one.decision.id !== 'd1', looked: true })) }));
   await page.go('#/task/5');
   check((await page.locator('[data-stop]').getAttribute('data-stop')) === 'part p1', 'Another device starts again from the first stop');
+
+  // The page stays open while the work goes on, and then it is your turn again.
+  const round = (yourTurn, at) => (review) => ({ ...review, yourTurn, since: { ...review.since, at }, decisions: review.decisions.map((one) => ({ ...one, same: yourTurn && one.decision.id !== 'd1', looked: !yourTurn })) });
+  for (const next of [round(false, 1), round(true, 2)]) {
+    change(next);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.waitForTimeout(600);
+  }
+  check((await page.locator('[data-stop]').getAttribute('data-stop')) === 'decision d1', 'A page that stayed open does not start again on a second look');
   await page.context().close();
   const [one, two] = await Promise.all([openPage(demo, PHONE), openPage(demo, DESK)]);
   const looked = (from) => from.evaluate(() => fetch('/api/tasks/12').then((got) => got.json()).then(({ decisions: [first] }) => first));
@@ -631,7 +650,7 @@ async function teams(demo) {
   await fingers('a change');
   const wanted = [saved[1], saved[0], 'Look at it', ...saved.slice(2)].join();
   check((await names()).join() === wanted, `Without dragging the steps became ${(await names()).join()}`);
-  check(!(await page.locator('[data-bar=tab]').isVisible()) && (await page.getByRole('button', { name: 'Save team' }).isVisible()), 'After a change Teams has not Save in place of the tabs');
+  check((await page.locator('[data-bar=tab]').isVisible()) && (await page.getByRole('button', { name: 'Save team' }).isVisible()), 'After a change you can not save the team, or not leave the page');
   await page.go('#/teams');
   check((await names()).join() === wanted, 'A change to a team that is not saved is lost when the page loads again');
   await page.getByRole('heading', { name: 'Build' }).getByRole('button').tap();

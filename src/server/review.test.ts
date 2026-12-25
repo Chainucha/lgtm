@@ -113,6 +113,31 @@ test('an approval counts only for the commit on the page, also when the files lo
   expect(store.task(id).state.kind).toBe('your-turn');
 });
 
+test('a yes to a part ends with a new commit, on the page too', async () => {
+  const id = toYourTurn([LOW, HIGH]);
+  await reviews.approve(id, ['p2'], { version: 'v1', commit });
+  commit = 'c2';
+  expect((await reviews.read(id)).parts.map(({ approved }) => approved)).toEqual([false, false]);
+});
+
+test('new code after you looked must be looked at again before your yes', async () => {
+  const id = toYourTurn();
+  reviews.look(id, 'd1', (await reviews.read(id)).decisions[0]!.look);
+  expect(await lookedAt(id)).toEqual([true]);
+  version = 'v2';
+  expect(await lookedAt(id)).toEqual([false]);
+  reviews.look(id, 'd1', (await reviews.read(id)).decisions[0]!.look);
+  version = 'v3';
+  expect(await lookedAt(id)).toEqual([false]);
+});
+
+test('a yes is refused while a change you wrote is not sent', async () => {
+  const id = toYourTurn();
+  reviews.comment(id, null, 'more room');
+  await expect(reviews.approve(id, [], { version: 'v1', commit })).rejects.toThrow('not sent yet');
+  expect(store.task(id).step).toBe('you');
+});
+
 test('a high-risk part is approved on its own, never as part of a group', async () => {
   const id = toYourTurn([LOW, HIGH]);
   await expect(reviews.approve(id, ['p1', 'p2'], { version: 'v1', commit })).rejects.toThrow('on its own');

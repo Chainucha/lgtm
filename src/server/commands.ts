@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { brief, decisionsText, historyText, type Known, knownText } from '../core/brief.ts';
 import { isCheckedNext, isMergedByLgtm, MAIN, quick, withMerge } from '../core/loop.ts';
-import { PART, partFrom } from '../core/parts.ts';
+import { isClear, PART, partFrom } from '../core/parts.ts';
 import { judge, readShows } from '../core/proof.ts';
 import { branchOf, type Place } from '../core/place.ts';
 import { isWaiting, type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
@@ -54,7 +54,7 @@ const PART_LINE = new RegExp(String.raw`^\s*${PART}\s*$`, 'i');
 /** `known` is how many decisions the same command has. */
 function readPart(input: string, index: number, known: number): Part {
   const found = PART_LINE.exec(input);
-  if (!found) throw new NotAllowed(`Write a part as "low | name", "high, database | name" or "high, for 1 3 | name" with the numbers of its decisions, not "${input}"`);
+  if (!found || !isClear(found)) throw new NotAllowed(`Write a part as "low | name", "high, database | name" or "high, for 1 3 | name" with the numbers of its decisions, not "${input}"`);
   const part = partFrom(found, index);
   const wrong = part.decisions?.map((id) => Number(id.slice(1))).find((number) => number < 1 || number > known);
   if (wrong !== undefined) throw new NotAllowed(`There is no decision ${wrong}: "${input}"`);

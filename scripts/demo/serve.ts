@@ -1,7 +1,8 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
-import { readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { seed } from './seed.ts';
 
@@ -29,9 +30,10 @@ const server: ChildProcess = spawn(process.execPath, ['--import', pathToFileURL(
   stdio: ['ignore', 'inherit', 'inherit'],
   env: { ...process.env, LGTM_HOME: home, LGTM_PORT: String(port), CLAUDE_CONFIG_DIR: claude, DEMO_CODE: code },
 });
-server.on('spawn', () => {
-  // The server writes the token when it starts.
-  setTimeout(() => console.log(`Open http://lgtm.localhost:${port}/?token=${readFileSync(join(home, 'token'), 'utf8').trim()}`), 1_500);
-});
 server.on('exit', (exit) => process.exit(exit ?? 0));
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => server.kill());
+
+// The server writes the token when it starts, which takes long on a busy computer.
+const token = join(home, 'token');
+while (!existsSync(token) || !readFileSync(token, 'utf8').trim()) await sleep(200);
+console.log(`Open http://lgtm.localhost:${port}/?token=${readFileSync(token, 'utf8').trim()}`);

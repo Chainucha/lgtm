@@ -752,6 +752,8 @@ test.each([
   [['link', '1', '--after', '9'], 'no task 9'],
   [['link', '1', '--after', '1'], "can't wait for itself. Nothing changed"],
   [['start', 'x', '--part', 'huge | y'], 'Write a part as'],
+  [['start', 'x', '--decision', 'a', '--part', 'low, for all | y'], 'Write a part as'],
+  [['start', 'x', '--decision', 'a', '--part', 'low, for 1 9 | y'], 'There is no decision 9'],
 ])('lgtm %j explains the mistake', async (args, message) => {
   await begin();
   await round();

@@ -66,6 +66,7 @@ Limits: no push. The user approves gamerank parts on the page, nobody else. Game
 
 - Task 7 is the research in `docs/improve`.
 - Task 8 has the features, the speed work and the seven flow fixes. A fresh reviewer read all of it, and its findings are fixed except one small one, see `docs/improve/decisions.tsv`. Types pass, and so do 619 tests.
-- Task 9 is the new UI, on top of task 8, after `docs/improve/ui-spec.md` on its branch.
+- Task 9 is the new UI, on top of task 8, after `docs/improve/ui-spec.md`. All eleven slices are built, and each has a check in a real browser (`scripts/check-ui.mjs`). A fresh reviewer read it, and its nine findings are fixed, see `docs/improve/decisions.tsv`. Types pass, and so do 674 tests.
+- Task 8 brings database version 7 and task 9 version 8. Back up `~/.lgtm` before either starts for the first time, because an older lgtm can't open it afterwards.
 - Messages were never tried on a real iPhone.
 - `main` stays at `a46d7ac` until the person has checked the tasks.

@@ -414,7 +414,7 @@ A choice of an answer needs two presses, choose and send. Today `Question.tsx` s
 - Phone: no `Show terminal`, no folder path, no `Find`. A waiting chat says `Answer it in the terminal on your computer.` Helpers above three fold into `4 more helpers`.
 - Empty, loading and missing texts stay as they are.
 
-**Teams.** The phone shows the loop from top to bottom, blocks full width, 56 px high, with arrows. A tap opens the step in a sheet with the fields and `Move up`, `Move down`, `Add step after`, `Remove step`, all 44 high. Dragging and the 24 px plus circles are for the desk only. These buttons are there too, so nothing needs a drag (WCAG 2.5.7). The bar shows `Undo` and `Save team` only after a change, and then replaces the tab bar.
+**Teams.** The phone shows the loop from top to bottom, blocks full width, 56 px high, with arrows. A tap opens the step in a sheet with the fields and `Move up`, `Move down`, `Add step after`, `Remove step`, all 44 high. Dragging and the 24 px plus circles are for the desk only. These buttons are there too, so nothing needs a drag (WCAG 2.5.7). The bar with `Undo` and `Save team` shows only after a change. It stands above the tab bar, because you can leave with a change that is not saved.
 
 **Lessons.** Stays. On the phone `Reject` and `Use again` are 44 high, and the lesson is `text-body`, its cause `text-label` `soft`.
 
