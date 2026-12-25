@@ -7,7 +7,7 @@ import { NotAllowed, type Task } from '../core/task.ts';
 import { HostError } from '../host/host.ts';
 import { FileMistake } from '../store/files.ts';
 import { BrokenTeam, FileChanged } from '../store/teams.ts';
-import { onlyFromPage, requireToken } from './access.ts';
+import { onlyFromPage, requireToken, type Tailscale } from './access.ts';
 import type { Adviser } from './adviser.ts';
 import type { Call } from './commands.ts';
 import type { Reviews } from './review.ts';
@@ -28,7 +28,7 @@ const lessonBody = z.object({ state: z.enum(['in use', 'rejected']) });
 const retryBody = z.object({ why: z.string().trim().max(10_000) });
 
 export type Service = { command: (call: Call) => Promise<string>; reviews: Reviews; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore>; teams: Teams; adviser: Adviser };
-type Options = { token: string; port: number; webDir: string; proofDir: string; service: () => Service };
+type Options = { token: string; port: number; tailscale: () => Promise<Tailscale | null>; webDir: string; proofDir: string; service: () => Service };
 
 const idOf = (c: Context) => Number(c.req.param('id'));
 
@@ -38,14 +38,14 @@ async function readBody<T>(c: Context, schema: z.ZodType<T>): Promise<T> {
   return body.data;
 }
 
-export function createApp({ token, port, webDir, proofDir, service }: Options) {
+export function createApp({ token, port, tailscale, webDir, proofDir, service }: Options) {
   const app = new Hono();
   app.use(
     secureHeaders({
       contentSecurityPolicy: { defaultSrc: ["'self'"], frameAncestors: ["'none'"] },
     }),
   );
-  app.use(requireToken({ token, port }));
+  app.use(requireToken({ token, port, tailscale }));
   app.use('/api/*', bodyLimit({ maxSize: 1024 * 1024 }));
   app.onError((error, c) => {
     if (error instanceof BrokenTeam) return c.json({ problems: error.problems } satisfies TeamProblems, 400);
@@ -60,14 +60,14 @@ export function createApp({ token, port, webDir, proofDir, service }: Options) {
   app.get('/api/tasks', async (c) => c.json(await service().reviews.list()));
   app.get('/api/tasks/:id{[0-9]+}', async (c) => c.json(await service().reviews.read(idOf(c))));
 
-  app.use('/api/sessions/*', onlyFromPage({ port }));
+  app.use('/api/sessions/*', onlyFromPage());
   app.get('/api/sessions', async (c) => c.json(await service().sessions.list()));
   app.post('/api/sessions/show', async (c) => {
     await service().sessions.show((await readBody(c, showBody)).id);
     return c.body(null, 204);
   });
 
-  app.use('/api/board/*', onlyFromPage({ port }));
+  app.use('/api/board/*', onlyFromPage());
   app.get('/api/board', (c) => c.json(service().board.read()));
   app.put('/api/board/places', async (c) => {
     const { view, moved } = await readBody(c, placesBody);
@@ -88,7 +88,7 @@ export function createApp({ token, port, webDir, proofDir, service }: Options) {
   });
 
   // The store checks the id, so that a wrong one gets a reason as an answer.
-  app.use('/api/teams/*', onlyFromPage({ port }));
+  app.use('/api/teams/*', onlyFromPage());
   app.get('/api/teams', (c) => c.json(service().teams.list()));
   app.put('/api/teams/:team', async (c) => {
     const { version, team } = await readBody(c, teamBody);
@@ -100,7 +100,7 @@ export function createApp({ token, port, webDir, proofDir, service }: Options) {
     return c.body(null, 204);
   });
 
-  app.use('/api/lessons/*', onlyFromPage({ port }));
+  app.use('/api/lessons/*', onlyFromPage());
   app.get('/api/lessons', (c) => c.json(service().adviser.lessons()));
   app.post('/api/lessons/read', (c) => c.text(service().adviser.readTasks()));
   app.put('/api/lessons/:id{[0-9]+}', async (c) => {
@@ -108,7 +108,7 @@ export function createApp({ token, port, webDir, proofDir, service }: Options) {
     return c.body(null, 204);
   });
 
-  app.use('/api/tasks/:id/*', onlyFromPage({ port }));
+  app.use('/api/tasks/:id/*', onlyFromPage());
   app.post('/api/tasks/:id{[0-9]+}/advice', (c) => {
     service().adviser.ask(idOf(c));
     return c.body(null, 204);

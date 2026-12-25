@@ -25,7 +25,7 @@ beforeEach(() => {
   writeFileSync(join(home, 'shop/.claude/agents/db.md'), '---\nname: db\ndescription: Knows the tables\n---\n');
   writeFileSync(join(home, 'projects/shop.yaml'), `name: Shop\nfolder: ${JSON.stringify(join(home, 'shop'))}\nteam: build\n`);
   const teams = createTeams({ home, projects: () => readProjects(home), claude: join(home, 'claude') });
-  app = createApp({ token, port: 4517, webDir: home, proofDir: home, service: () => ({ teams }) as unknown as Service });
+  app = createApp({ token, port: 4517, tailscale: async () => null, webDir: home, proofDir: home, service: () => ({ teams }) as unknown as Service });
 });
 
 const send = (method: string, path: string, body?: unknown, headers: Record<string, string> = fromPage) =>

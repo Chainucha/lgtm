@@ -112,6 +112,18 @@ Settle the licence before you share lgtm. The download page offers the font free
 
 The server listens on this computer only, and every request needs the token in `.lgtm/token` in your user folder. Delete that file and restart lgtm to get a new token.
 
+### From your phone or another computer
+
+You need Tailscale on both devices, signed in with the same account. lgtm itself keeps listening on this computer only. Tailscale passes the requests on, and lgtm lets in only the account that this computer is signed in with.
+
+1. Add `tailscale: true` to `.lgtm/settings.yaml` and restart lgtm.
+2. Run `tailscale serve --bg 4517`. It stays on after a restart of the computer.
+3. Open the address that `tailscale serve status` shows, on the other device.
+
+`tailscale serve --https=443 off` turns it off. The first visit makes a certificate for the address, and the name of your computer then stands in a public list of certificates. Rename the computer in Tailscale first if that name says too much. Never use `tailscale funnel` for lgtm, because that opens the address to the internet. lgtm would still refuse everyone there.
+
+Whoever holds an unlocked device of yours can approve work in lgtm.
+
 ## What lgtm reads of Claude
 
 To show chats outside Orca and the helpers inside a chat, lgtm reads three kinds of files in Claude's folders: `sessions/<number>.json` for the chats that run, the end of a chat's transcript in `projects`, and the `subagents` folder beside that transcript. It only reads them, and it never opens the `.key` files there. Values from your `.env` files are hidden in everything it shows. A chat in your home folder, or above it, is private: its title, its words and what its helpers do never leave the server. A chat outside Orca that is in none of your projects is private too. The page gets only its state, its times and how many helpers work or are done.
