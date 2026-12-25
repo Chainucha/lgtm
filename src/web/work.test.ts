@@ -3,7 +3,7 @@ import type { SessionLine, TaskLine } from './api.ts';
 import { groupWork, keepOrder, lineOf } from './work.ts';
 
 const NOW = 100 * 24 * 3_600_000;
-const task = (id: number, more: Partial<TaskLine> = {}): TaskLine => ({ id, title: `t${id}`, project: 'shop', now: '', alert: 'grey', open: true, changedAt: NOW - id, team: 'Build', state: 'running', steps: [], heardAt: null, proven: null, decisions: 0, ...more });
+const task = (id: number, more: Partial<TaskLine> = {}): TaskLine => ({ id, title: `t${id}`, project: 'shop', now: '', alert: 'grey', open: true, changedAt: NOW - id, team: 'Build', state: 'running', steps: [], heardAt: null, proven: null, decisions: 0, after: [], ...more });
 const chat = (id: string, more: Partial<SessionLine> = {}): SessionLine => ({
   id, project: 'shop', workspace: '', branch: '', title: id, asked: '', said: '', state: 'idle', since: NOW - 1000, open: true, task: null, ...more,
 });

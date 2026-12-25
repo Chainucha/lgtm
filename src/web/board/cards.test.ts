@@ -6,7 +6,7 @@ import { CARD, cardsOf, keepLanes, lanesOf, layOut } from './cards.ts';
 const NOW = 100 * 24 * 3_600_000;
 const steps = (at: number): TaskLine['steps'] => ['main', 'you', 'code-reviewer'].map((who, i) => ({ name: who, who, state: i < at ? 'past' : i === at ? 'now' : 'next' }));
 const task = (id: number, more: Partial<TaskLine> = {}): TaskLine => ({
-  id, title: `t${id}`, project: 'shop', team: 'Build', now: 'Do, done by your terminal', alert: 'grey', open: true, changedAt: NOW - id, state: 'running', steps: steps(0), heardAt: null, proven: null, decisions: 2, ...more,
+  id, title: `t${id}`, project: 'shop', team: 'Build', now: 'Do, done by your terminal', alert: 'grey', open: true, changedAt: NOW - id, state: 'running', steps: steps(0), heardAt: null, proven: null, decisions: 2, after: [], ...more,
 });
 const chat = (id: string, more: Partial<SessionLine> = {}): SessionLine => ({
   id, project: 'shop', workspace: '', branch: '', title: id, asked: '', said: '', state: 'idle', since: NOW - 1000, open: true, task: null, ...more,
@@ -25,11 +25,11 @@ test('one set of work in three groupings', () => {
 });
 
 test('every card says its status in words, and only what needs you has colour', () => {
-  const cards = cardsOf(groupWork([...mixed, task(5, { alert: 'red', state: 'needs-you' }), task(6, { alert: 'red' }), task(7, { open: false, state: 'done', alert: 'amber' })], [chat('b', { state: 'waiting' })], NOW));
+  const cards = cardsOf(groupWork([...mixed, task(5, { alert: 'red', state: 'needs-you' }), task(6, { alert: 'red' }), task(7, { open: false, state: 'done', alert: 'amber' }), task(8, { alert: 'red', state: 'ready' })], [chat('b', { state: 'waiting' })], NOW));
   const found = Object.fromEntries(cards.map(({ key, status, alert }) => [key, `${alert}: ${status}`]));
   expect(found).toEqual({
     'task 1': 'grey: Working', 'task 2': 'amber: Ready for you', 'task 3': 'grey: Working', 'task 4': 'grey: Waiting',
-    'task 5': 'red: Stopped', 'task 6': 'red: Gone silent', 'task 7': 'amber: Ready to merge', b: 'amber: Waits for you',
+    'task 5': 'red: Stopped', 'task 6': 'red: Gone silent', 'task 7': 'amber: Ready to merge', 'task 8': 'red: Stopped', b: 'amber: Waits for you',
   });
   expect(cards.find(({ key }) => key === 'task 2')!.about).toBe('1 of 2 decisions proven');
 });
