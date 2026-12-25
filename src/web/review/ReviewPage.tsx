@@ -3,11 +3,13 @@ import { Loading } from '@/components/Loading.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { type Review, type TaskLine, useKept, useReview } from '../api.ts';
 import { ShowTaskTerminal } from '../ShowTerminal.tsx';
-import { ALERT_TEXT, splitDecision } from '../words.ts';
+import { ALERT_TEXT } from '../words.ts';
 import { Advice } from './Advice.tsx';
 import { isCalm } from './Article.tsx';
 import { draftsOf } from './Comments.tsx';
 import { Decide } from './Decide.tsx';
+import { readDecisions } from './decided.ts';
+import { DecisionList, DecisionWords } from './DecisionList.tsx';
 import { More } from './More.tsx';
 import { Path } from './Path.tsx';
 import { Scan } from './Scan.tsx';
@@ -56,16 +58,12 @@ function useDrafts(review: Review | null): boolean {
 }
 
 function NotYet({ review }: { review: Review }) {
+  const { tops, isTree } = readDecisions(review.decisions);
   return (
     <div className="space-y-3">
       <p className="text-soft">Not checked yet. You don't need to do anything now.</p>
       <h2 className="text-[15px] leading-[21px] font-bold">What you decided</h2>
-      <ol className="list-decimal space-y-2 pl-5">
-        {review.decisions.map(({ decision }) => {
-          const { title, details } = splitDecision(decision.text);
-          return <li key={decision.id} className="max-w-[80ch] break-words">{title}{details && <span className="block whitespace-pre-line text-soft">{details}</span>}</li>;
-        })}
-      </ol>
+      <DecisionList branches={tops} row={(one, depth) => <p className="flex max-w-[80ch] gap-1 py-1"><DecisionWords branch={one} depth={depth} numbered={isTree} whole /></p>} />
     </div>
   );
 }

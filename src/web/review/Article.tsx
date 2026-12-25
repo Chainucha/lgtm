@@ -1,8 +1,9 @@
 import type { ReactNode, Ref } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import type { Review } from '../api.ts';
-import { isProven } from '../words.ts';
+import { isProven, splitDecision, timeOf } from '../words.ts';
 import { Comments } from './Comments.tsx';
+import type { Decided } from './decided.ts';
 import { Heading } from './Heading.tsx';
 import { Proof } from './Proof.tsx';
 import { VerdictText } from './Verdict.tsx';
@@ -23,7 +24,11 @@ export type LayoutProps = {
 export const isCalm = (review: Review) => !review.yourTurn && !review.canRetry;
 
 type Props = Pick<LayoutProps, 'review' | 'reload' | 'asking' | 'ask'> & {
-  judged: Review['decisions'][number];
+  branch: Decided;
+  /** Shows the number of the decision, where no list does. */
+  numbered?: boolean;
+  /** Goes to the decision this one follows from. */
+  onParent: (parent: Decided) => void;
   headingRef?: Ref<HTMLHeadingElement>;
   /** The list beside it says the verdict already on a wide screen. */
   besideList?: boolean;
@@ -31,12 +36,18 @@ type Props = Pick<LayoutProps, 'review' | 'reload' | 'asking' | 'ask'> & {
 };
 
 /** One decision with its proof, and what you can say about it. */
-export function Article({ judged, review, reload, asking, ask, headingRef, besideList = false, looked }: Props) {
-  const { id, text } = judged.decision;
+export function Article({ branch: { item: judged, number, parent }, numbered = false, onParent, review, reload, asking, ask, headingRef, besideList = false, looked }: Props) {
+  const { id, text, at } = judged.decision;
+  const when = at === undefined ? '' : timeOf(at);
   return (
     <article className="min-w-0 space-y-4">
       <header className="space-y-2">
-        <Heading {...(headingRef && { ref: headingRef })} text={text} />
+        {parent && (
+          <button type="button" onClick={() => onParent(parent)} className="-mt-0.5 mb-0.5 block min-h-6 cursor-pointer rounded-md text-left text-[13px] leading-[18px] break-words text-soft underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring">
+            Follows from {parent.number}, {splitDecision(parent.item.decision.text).title}
+          </button>
+        )}
+        <Heading {...(headingRef && { ref: headingRef })} {...(numbered && { number })} text={text} />
         {!isProven(judged) && <p className={besideList ? 'lg:hidden' : ''}><VerdictText {...judged} calm={isCalm(review)} /></p>}
       </header>
       <Proof key={`proof ${id}`} judged={judged} review={review} reload={reload} goOn={(label) => ask(id, label)} />
@@ -44,6 +55,7 @@ export function Article({ judged, review, reload, asking, ask, headingRef, besid
         {!isCalm(review) && looked}
         <div className="min-w-0 empty:hidden has-[textarea]:w-full has-[ul]:w-full"><Comments key={id} review={review} decision={id} reload={reload} {...(asking?.decision === id && { label: asking.label })} /></div>
       </div>
+      {when && <p className="text-[13px] leading-[18px] text-dim">Decided {when.includes(',') ? 'on' : 'at'} {when}</p>}
     </article>
   );
 }
