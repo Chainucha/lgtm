@@ -360,6 +360,7 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
         </main>
         {openedCard && (
           <Details
+            key={openedCard.key}
             card={openedCard}
             now={now}
             anchor={anchor}

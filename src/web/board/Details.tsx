@@ -6,6 +6,9 @@ import { StatusMark } from '../shell/StatusMark.tsx';
 import { StepTrack } from '../shell/StepTrack.tsx';
 import { Time, Told } from '../SessionRow.tsx';
 import { heardFrom } from '../words.ts';
+import { agentsOfCard } from '../agents/agents.ts';
+import { CardHelpers } from '../agents/HelperTree.tsx';
+import { useSteady } from '../agents/useSteady.ts';
 import { Actions } from './Actions.tsx';
 import { type Card, isPrivate } from './cards.ts';
 
@@ -14,6 +17,7 @@ type Props = { card: Card; now: number; anchor: RefObject<{ getBoundingClientRec
 /** The card, opened in its place with everything lgtm knows about it. */
 export function Details({ card, now, anchor, height, onClose, onClosed, onMove }: Props) {
   const actions = useRef<HTMLDivElement>(null);
+  const { view, gone, handlers } = useSteady(agentsOfCard(card));
   const { item, status, title, mark, alert } = card;
   const task = item.kind === 'task' ? item.task : null;
   const session = item.kind === 'session' ? item.session : null;
@@ -27,6 +31,7 @@ export function Details({ card, now, anchor, height, onClose, onClosed, onMove }
         alignOffset={-1}
         collisionPadding={16}
         aria-label={title}
+        {...handlers}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           (actions.current?.querySelector<HTMLElement>('a, button') ?? (event.currentTarget as HTMLElement)).focus({ preventScroll: true });
@@ -63,6 +68,7 @@ export function Details({ card, now, anchor, height, onClose, onClosed, onMove }
             <p className="text-[13px] break-words text-dim">{[item.project, session.workspace, session.branch].filter(Boolean).join(', ')}</p>
           </>
         ))}
+        {view.live.map((block) => <CardHelpers key={block.key} block={block} now={now} gone={gone} />)}
         <div ref={actions} className="flex flex-wrap items-center gap-2 pt-1"><Actions card={card} /></div>
       </PopoverContent>
     </Popover>

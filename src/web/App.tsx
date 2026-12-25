@@ -3,7 +3,7 @@ import { Offline, OfflineContext, useKept, useSessions, useTasks } from './api.t
 import { BoardPage } from './board/Board.tsx';
 import { GraphPage } from './graph/GraphPage.tsx';
 import { graphOf } from './graph/links.ts';
-import { atWorkIn } from './agents/agents.ts';
+import { atWorkIn, freshChats } from './agents/agents.ts';
 import { AgentsPage } from './agents/AgentsPage.tsx';
 import { AppHeader, type Form, FORMS, type Page } from './shell/AppHeader.tsx';
 import { Notice } from './shell/Notice.tsx';
@@ -18,7 +18,6 @@ import { groupWork, type Item, missingChats, titleOf } from './work.ts';
 import { timeOf } from './words.ts';
 
 type Open = Exclude<Page, 'task'> | number;
-const STALE_MS = 60_000;
 const CANVAS: Open[] = ['board', 'graph', 'teams'];
 /** Null when the address names no page, as when lgtm has just opened. */
 const pageInAddress = (): Open | null => Number(/^#\/task\/(\d+)$/.exec(location.hash)?.[1] ?? 0) || (location.hash === '#/list' ? 'list' : location.hash === '#/agents' ? 'agents' : location.hash === '#/lessons' ? 'lessons' : /^#\/graph(\/|$)/.test(location.hash) ? 'graph' : /^#\/teams(\/|$)/.test(location.hash) ? 'teams' : location.hash ? 'board' : null);
@@ -64,10 +63,7 @@ export function App() {
   const needsYou = groupWork(tasks.value ?? [], sessions.value ?? [], Date.now()).needsYou;
   const needs = needsYou.length;
   const news = useNews(needsYou, !!tasks.value && (!!sessions.value || !!sessions.problem));
-  // Without an answer for a minute, a chat may have ended long ago. Those outside Orca are read apart.
-  const stale = sessions.problem && Date.now() - sessions.at > STALE_MS;
-  const known = (sessions.value ?? []).filter(({ where }) => !stale || (where !== 'orca' && !(sessions.problem instanceof Offline)));
-  const atWork = atWorkIn(groupWork(tasks.value ?? [], known, Date.now()));
+  const atWork = atWorkIn(groupWork(tasks.value ?? [], freshChats(sessions, Date.now()), Date.now()));
   const alert = needsYou.some((item) => item.kind === 'task' && item.task.alert === 'red') ? 'red' : 'amber';
   useEffect(() => {
     document.title = tabTitle(needs);

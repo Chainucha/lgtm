@@ -1,11 +1,12 @@
 import { Check, ChevronDown } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
-import { type Block, firstRows, helpersIn, type HelperLine, moreAbout, overWords, type Row, timeWords } from './agents.ts';
+import { type Block, firstRows, hiddenWords, helpersIn, type HelperLine, moreAbout, overWords, type Row, timeWords } from './agents.ts';
 import { overId } from './useSteady.ts';
 
 const SHOWN = 8;
 const OVER_SHOWN = 10;
+const CARD_SHOWN = 5;
 const LINE = 'border-l border-input pl-3';
 
 /** Something that is over folds before it goes away. */
@@ -33,7 +34,7 @@ function HelperRow({ helper, now, folded = false, from = null, depth = 1 }: Line
       onClick={() => setOpen(!open)}
       className={`flex min-h-9 w-full cursor-pointer flex-wrap items-baseline gap-x-3 rounded-md px-2 py-1.5 text-left leading-[21px] hover:bg-lift focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:flex-nowrap ${over ? 'text-dim' : ''}`}
     >
-      <span className={`min-w-0 font-medium sm:w-36 sm:shrink-0 ${open ? 'break-words' : 'truncate'}`}>
+      <span className={`min-w-0 font-medium sm:max-w-36 sm:shrink-0 @xl:w-36 ${open ? 'break-words' : 'truncate'}`}>
         {state === 'finished' && <Check aria-hidden className="mr-1.5 inline size-4 align-[-3px]" />}{type}
       </span>
       <span className="min-w-0 max-sm:order-last max-sm:basis-full sm:flex-1">
@@ -52,7 +53,7 @@ type RowsProps = { rows: Row[]; now: number; gone: ReadonlySet<string>; depth?: 
 
 /** The lists hang in each other, so the depth can be heard too. Deeper than the indent goes, a row says who started it. */
 export const HelperRows = ({ rows, now, gone, depth = 1, from = null, children }: RowsProps) => (
-  <ul className={depth === 1 ? LINE : depth === 2 ? `ml-3 ${LINE}` : depth === 3 ? 'sm:ml-3 sm:border-l sm:border-input sm:pl-3' : ''}>
+  <ul className={depth === 1 ? `@container ${LINE}` : depth === 2 ? `ml-3 ${LINE}` : depth === 3 ? 'sm:ml-3 sm:border-l sm:border-input sm:pl-3' : ''}>
     {rows.map(({ helper, rows }) => (
       <li key={helper.id}>
         <Folds gone={gone.has(helper.id)}>
@@ -106,8 +107,10 @@ function Over({ block: { key, over }, now }: { block: Block; now: number }) {
   );
 }
 
+type TreeProps = { block: Block; now: number; gone: ReadonlySet<string> };
+
 /** Who works for this chat. What is finished is one line. */
-export function HelperTree({ block, now, gone }: { block: Block; now: number; gone: ReadonlySet<string> }) {
+export function HelperTree({ block, now, gone }: TreeProps) {
   const lines = helpersIn(block.rows);
   const { limit, show } = useMore(lines.map(({ id }) => id), SHOWN);
   const { rows, more } = firstRows(block.rows, limit);
@@ -117,5 +120,21 @@ export function HelperTree({ block, now, gone }: { block: Block; now: number; go
       {more > 0 && <More onClick={show}>Show {more} more{lines.slice(limit).every(({ state }) => state === 'working') ? ' at work' : ''}</More>}
       {block.over.length > 0 && <Over block={block} now={now} />}
     </HelperRows>
+  );
+}
+
+/** The helpers in the details of a card. The Agents page has the rest. */
+export function CardHelpers({ block, now, gone }: TreeProps) {
+  if (!block.rows.length && !block.hidden?.working) return null;
+  return (
+    <div className="space-y-1">
+      {block.hidden && <p className="text-dim">{hiddenWords(block.hidden)}</p>}
+      {block.rows.length > 0 && (
+        <>
+          <HelperRows rows={firstRows(block.rows, CARD_SHOWN).rows} now={now} gone={gone} />
+          <a href="#/agents" className="inline-block rounded-md py-1 text-[13px] leading-[18px] text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">See all on Agents</a>
+        </>
+      )}
+    </div>
   );
 }

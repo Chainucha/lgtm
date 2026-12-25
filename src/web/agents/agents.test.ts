@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
 import type { Helper } from '../../host/host.ts';
-import type { SessionLine, TaskLine } from '../api.ts';
+import { Offline, type SessionLine, type TaskLine } from '../api.ts';
 import { cardsOf } from '../board/cards.ts';
 import { groupWork } from '../work.ts';
-import { agentsOf, atWorkIn, firstRows, goneFrom, hiddenWords, hold, modelName, moreAbout, nobodyWords, overWords, type Row, timeWords } from './agents.ts';
+import { agentsOf, atWorkIn, firstRows, freshChats, goneFrom, hiddenWords, hold, modelName, moreAbout, nobodyWords, overWords, type Row, timeWords } from './agents.ts';
 
 const MIN = 60_000;
 const NOW = 100 * 24 * 60 * MIN;
@@ -84,6 +84,15 @@ test('of a private chat there are only numbers', () => {
 test('the header counts who works, not who waits for you', () => {
   const chats = [chat('a'), chat('b', { state: 'waiting' }), chat('c', { state: 'idle' }), chat('d', { state: 'idle', helpers: [helper('h')] }), chat('main', { task: 3 }), chat('agent', { task: 3 })];
   expect(atWorkIn(groupWork([task(3)], chats, NOW))).toBe(3);
+});
+
+test('after a minute without an answer, chats that may have ended are no longer counted', () => {
+  const value = [chat('in'), chat('out', { where: 'editor' })];
+  const ids = (problem: Error | null, at: number) => freshChats({ value, problem, at }, NOW).map(({ id }) => id);
+  expect(ids(new Error('Orca gave no answer'), NOW - 50_000)).toEqual(['in', 'out']);
+  expect(ids(new Error('Orca gave no answer'), NOW - 70_000)).toEqual(['out']);
+  expect(ids(new Offline(), NOW - 70_000)).toEqual([]);
+  expect(ids(null, 0)).toEqual(['in', 'out']);
 });
 
 const keys = ({ live, added }: ReturnType<typeof view>) => [live, added].map((all) => all.map(({ key }) => key));

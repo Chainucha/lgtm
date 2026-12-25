@@ -4,7 +4,7 @@ import type { SessionLine, TaskLine } from '../api.ts';
 import { helpersAtWork } from '../agents/helpers.ts';
 import { waitingOf } from '../graph/links.ts';
 import { count } from '../words.ts';
-import { type Groups, type Item, keepOrder, lineOf, PRIVATE, titleOf } from '../work.ts';
+import { chatsOf, type Groups, type Item, keepOrder, lineOf, PRIVATE, titleOf } from '../work.ts';
 
 /** How much a card stands out. `old` is work that ended or that nobody touched lately. */
 export type Group = 'needsYou' | 'finished' | 'working' | 'older';
@@ -36,7 +36,7 @@ const OUTSIDE = { waiting: ['Waits for you', 'Waits'], working: ['Working', 'Wor
 type Status = Pick<Card, 'alert' | 'mark' | 'status' | 'short'>;
 /** The chat itself is done, but not what it started. */
 export const waitsForHelpers = (helpers: number, where: SessionLine['where']): Status => ({
-  alert: 'grey', mark: 'working', status: `Waits for ${count(helpers, 'helper')}${where === 'orca' ? '' : ' outside Orca'}`, short: where === 'orca' ? 'Working' : 'Works outside Orca',
+  alert: 'grey', mark: 'working', status: `Waits for ${count(helpers, 'helper')}${where === 'orca' ? '' : ' outside Orca'}`, short: where === 'orca' ? 'Working' : 'Works outside',
 });
 
 /** What a chat does. The words also say where, when that is not in Orca. */
@@ -48,7 +48,14 @@ export function chatStatus(chat: SessionLine): Status {
   const base = { alert: mark === 'asks' ? 'amber' : 'grey', mark } as const;
   if (where === 'orca') return { ...base, status: word };
   const [long, short] = OUTSIDE[state === 'waiting' || state === 'working' ? state : 'open'];
-  return { ...base, status: `${long} outside Orca`, short: `${short} outside Orca` };
+  return { ...base, status: `${long} outside Orca`, short: `${short} outside` };
+}
+
+/** The number of helpers stands behind the status, only while they work. Far away there is no room for it. */
+function withHelpers(item: Item, status: Status): Status {
+  const helpers = chatsOf(item).reduce((sum, chat) => sum + helpersAtWork(chat), 0);
+  if (!helpers || !status.status.startsWith('Working')) return status;
+  return { ...status, status: `${status.status}, ${count(helpers, 'helper')}`, short: status.short ?? status.status };
 }
 
 const STATE = {
@@ -80,7 +87,7 @@ function read(item: Item, group: Group, tasks: ReadonlyMap<number, TaskLine>): C
   if (item.kind === 'session') {
     const { label, text } = lineOf(item.session);
     const about = item.session.state === 'working' && text ? `${label}: ${text}` : text;
-    return { ...base, ...chatStatus(item.session), title: titleOf(item.session), about: item.session.private ? PRIVATE : about };
+    return { ...base, ...withHelpers(item, chatStatus(item.session)), title: titleOf(item.session), about: item.session.private ? PRIVATE : about };
   }
   const { task, session } = item;
   const { alert, title } = task;
@@ -93,7 +100,7 @@ function read(item: Item, group: Group, tasks: ReadonlyMap<number, TaskLine>): C
   if (alert === 'amber' && task.state === 'done') return { ...base, alert, mark: 'merge', status: 'Ready to merge', title, about };
   if (alert === 'amber' && task.state !== 'your-turn') return asks;
   const [mark, status] = STATE[task.state];
-  return { ...base, alert, mark, status, title, about };
+  return { ...base, ...withHelpers(item, { alert, mark, status }), title, about };
 }
 
 export function cardsOf(groups: Groups): Card[] {

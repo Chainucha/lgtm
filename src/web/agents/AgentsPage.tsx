@@ -44,7 +44,10 @@ function Agents({ tasks, chats, missing, nobody }: Props) {
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 pt-4 sm:px-6 sm:pt-6">
         <h1 className="sr-only">Agents</h1>
         <div {...handlers}>
-        {!live.length && !added.length && <EmptyState title={nobody}>When Claude works in one of your projects, you see it here, with the helpers it starts.</EmptyState>}
+        {!live.length && !added.length && (
+          // The shapes behind the words hang down further than the words.
+          <div className="min-h-88"><EmptyState title={nobody}>When Claude works in one of your projects, you see it here, with the helpers it starts.</EmptyState></div>
+        )}
         {blocks(live)}
         {earlier.length > 0 && <Earlier cards={earlier} now={now} />}
         {blocks(added)}

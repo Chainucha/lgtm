@@ -54,10 +54,23 @@ test('a chat outside Orca says so, and is amber only when it waits', () => {
     const card = cardOf(more);
     return [card.alert, card.status, shortOf(card)];
   };
-  expect(words({ where: 'terminal', state: 'waiting' })).toEqual(['amber', 'Waits for you outside Orca', 'Waits outside Orca']);
-  expect(words({ where: 'editor', state: 'working' })).toEqual(['grey', 'Working outside Orca', 'Works outside Orca']);
-  expect(words({ where: 'elsewhere', state: 'idle' })).toEqual(['grey', 'Open outside Orca', 'Open outside Orca']);
+  expect(words({ where: 'terminal', state: 'waiting' })).toEqual(['amber', 'Waits for you outside Orca', 'Waits outside']);
+  expect(words({ where: 'editor', state: 'working' })).toEqual(['grey', 'Working outside Orca', 'Works outside']);
+  expect(words({ where: 'elsewhere', state: 'idle' })).toEqual(['grey', 'Open outside Orca', 'Open outside']);
   expect(words({ state: 'finished' })).toEqual(['grey', 'Finished, not looked at yet', 'Finished']);
+});
+
+test('a card carries the number of helpers only while they work, and not where there is no room', () => {
+  const helper = (id: string, state: 'working' | 'finished' | 'silent' = 'working') => ({ id, parent: null, type: 'Explore', about: '', model: null, startedAt: NOW, heardAt: NOW, state });
+  const words = (more: Partial<SessionLine>) => [cardOf(more).status, shortOf(cardOf(more))];
+  const helpers = [helper('1'), helper('2'), helper('3', 'finished'), helper('4', 'silent')];
+  expect(words({ state: 'working', helpers })).toEqual(['Working, 2 helpers', 'Working']);
+  expect(words({ state: 'working', helpers, where: 'editor' })).toEqual(['Working outside Orca, 2 helpers', 'Works outside']);
+  expect(words({ state: 'working', helpers: helpers.slice(2) })).toEqual(['Working', 'Working']);
+  expect(words({ state: 'waiting', helpers })).toEqual(['Waits for you', 'Waits for you']);
+  expect(cardOf({ state: 'finished', helpers })).toMatchObject({ status: 'Waits for 2 helpers', group: 'working' });
+  const chats = [chat('main', { task: 1, helpers: [helper('1')] }), chat('agent', { task: 1, step: 'Do', state: 'working', helpers: [helper('2')] })];
+  expect(cardsOf(groupWork([task(1)], chats, NOW))[0]!.status).toBe('Working, 2 helpers');
 });
 
 test('a lane shows a few older chats until you ask for the rest', () => {

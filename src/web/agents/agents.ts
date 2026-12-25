@@ -1,7 +1,7 @@
 import type { Alert } from '../../core/alert.ts';
 import { type Branch, treeOf } from '../../core/decisions.ts';
 import type { Helper } from '../../host/host.ts';
-import type { SessionLine, TaskLine } from '../api.ts';
+import { type Loaded, Offline, type SessionLine, type TaskLine } from '../api.ts';
 import { type Card, chatStatus, type Mark, waitsForHelpers } from '../board/cards.ts';
 import { ago, count, timeOf } from '../words.ts';
 import { chatsOf, type Groups, titleOf } from '../work.ts';
@@ -38,6 +38,7 @@ export type Block = {
 export type AgentsView = { missing: string[]; live: Block[]; added: Block[]; earlier: Card[] };
 
 const DAY_MS = 24 * 3_600_000;
+const STALE_MS = 60_000;
 
 const isOver = ({ state }: HelperLine) => state === 'finished' || state === 'stopped';
 const isAtWork = ({ state }: HelperLine) => state === 'working' || state === 'waiting';
@@ -93,16 +94,25 @@ export function blockOf(card: Card): Block | null {
   };
 }
 
+const works = ({ item }: Card) => chatsOf(item).some(isBusy);
+/** The same for only one card. */
+export const agentsOfCard = (card: Card): AgentsView => ({ missing: [], live: works(card) ? [blockOf(card)!] : [], added: [], earlier: works(card) ? [] : [card] });
+
 /** Who works now, those that wait for you first, and what was at work in the last day. */
 export function agentsOf(cards: Card[], missing: string[], now: number): AgentsView {
-  const [live, rest] = [cards.filter(({ item }) => chatsOf(item).some(isBusy)), cards.filter(({ item }) => chatsOf(item).length && !chatsOf(item).some(isBusy))];
   const waits = ({ mark }: Block) => Number(mark !== 'asks');
   return {
     missing,
-    live: live.map((card) => blockOf(card)!).sort((a, b) => waits(a) - waits(b) || a.at - b.at),
+    live: cards.filter(works).map((card) => blockOf(card)!).sort((a, b) => waits(a) - waits(b) || a.at - b.at),
     added: [],
-    earlier: rest.filter(({ item }) => now - item.at < DAY_MS).sort((a, b) => b.item.at - a.item.at),
+    earlier: cards.filter((card) => !works(card) && chatsOf(card.item).length > 0 && now - card.item.at < DAY_MS).sort((a, b) => b.item.at - a.item.at),
   };
+}
+
+/** Without an answer for a minute, a chat may have ended long ago. While Orca is silent, those outside it are still read. */
+export function freshChats({ value, problem, at }: Loaded<SessionLine[]>, now: number): SessionLine[] {
+  if (!value || !problem || now - at <= STALE_MS) return value ?? [];
+  return problem instanceof Offline ? [] : value.filter(({ where }) => where !== 'orca');
 }
 
 /** What waits for you is in the other number of the header. */
