@@ -12,6 +12,7 @@ import { BrokenTeam, FileChanged } from '../store/teams.ts';
 import { onlyFromPage, requireToken, type Tailscale } from './access.ts';
 import type { Adviser } from './adviser.ts';
 import type { Call } from './commands.ts';
+import type { Messages } from './messages.ts';
 import type { Reviews } from './review.ts';
 import type { Sessions } from './sessions.ts';
 import type { TeamProblems, Teams } from './teams.ts';
@@ -21,6 +22,8 @@ const callBody = z.object({ args: z.array(z.string()), cwd: z.string(), terminal
 const commentBody = z.object({ decision: z.string().nullable(), text: z.string().trim().min(1).max(10_000) });
 const answerBody = z.object({ question: z.string(), text: z.string().trim().min(1).max(10_000) });
 const lookBody = z.object({ decision: z.string(), look: z.string().regex(/^[0-9a-f]{64}$/) });
+const phoneBody = z.object({ endpoint: z.string().max(2_000), keys: z.object({ p256dh: z.string().regex(/^[\w-]{87}=?$/), auth: z.string().regex(/^[\w-]{22}(==)?$/) }) });
+const endpointBody = z.object({ endpoint: z.string().max(2_000) });
 const approveBody = z.object({ parts: z.array(z.string()), version: z.string() });
 const showBody = z.object({ id: z.string() });
 const noteBody = z.object({ text: z.string().max(5_000) });
@@ -31,7 +34,7 @@ const teamBody = versionBody.extend({ team: z.unknown() });
 const lessonBody = z.object({ state: z.enum(['in use', 'rejected']) });
 const retryBody = z.object({ why: z.string().trim().max(10_000) });
 
-export type Service = { command: (call: Call) => Promise<string>; reviews: Reviews; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore>; teams: Teams; adviser: Adviser };
+export type Service = { command: (call: Call) => Promise<string>; reviews: Reviews; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore>; teams: Teams; adviser: Adviser; messages: Messages };
 type Options = { token: string; port: number; tailscale: () => Promise<Tailscale | null>; webDir: string; proofDir: string; service: () => Service };
 
 const idOf = (c: Context) => Number(c.req.param('id'));
@@ -115,6 +118,23 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
   app.post('/api/lessons/read', (c) => c.text(service().adviser.readTasks()));
   app.put('/api/lessons/:id{[0-9]+}', async (c) => {
     service().adviser.choose(idOf(c), (await readBody(c, lessonBody)).state);
+    return c.body(null, 204);
+  });
+
+  app.use('/api/phones/*', onlyFromPage());
+  app.get('/api/phones', (c) => c.json({ publicKey: service().messages.publicKey }));
+  app.post('/api/phones', async (c) => {
+    const { endpoint, keys } = await readBody(c, phoneBody);
+    // The access check has compared this address with the ones lgtm has.
+    service().messages.add({ endpoint, ...keys }, c.req.header('origin')!);
+    return c.body(null, 204);
+  });
+  app.post('/api/phones/remove', async (c) => {
+    service().messages.remove((await readBody(c, endpointBody)).endpoint);
+    return c.body(null, 204);
+  });
+  app.post('/api/phones/test', async (c) => {
+    await service().messages.test((await readBody(c, endpointBody)).endpoint);
     return c.body(null, 204);
   });
 

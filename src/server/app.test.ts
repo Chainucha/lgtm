@@ -14,6 +14,7 @@ let app: ReturnType<typeof createApp>;
 const approved: string[][] = [];
 const unlinked: number[][] = [];
 let tasks: unknown[] = [];
+const phonesAdded: string[] = [];
 const reviews = { approve: async (_id: number, parts: string[]) => void approved.push(parts), stopWaiting: (...ids: number[]) => void unlinked.push(ids), list: () => tasks } as unknown as Reviews;
 
 const shown: string[] = [];
@@ -31,7 +32,7 @@ beforeAll(() => {
   mkdirSync(join(proofDir, '3', '2'), { recursive: true });
   writeFileSync(join(proofDir, '3', '2', '1-tests.log'), '<b>log</b>');
   writeFileSync(join(proofDir, 'secret.log'), 'no');
-  app = createApp({ token, port: 4517, tailscale: async () => (tailscaleOn ? { host: far, login: 'me@example.com' } : null), webDir, proofDir, service: () => ({ command: async () => 'ran', reviews, sessions, task: () => null as never, board, teams: null as never, adviser: null as never }) });
+  app = createApp({ token, port: 4517, tailscale: async () => (tailscaleOn ? { host: far, login: 'me@example.com' } : null), webDir, proofDir, service: () => ({ command: async () => 'ran', reviews, sessions, task: () => null as never, board, teams: null as never, adviser: null as never, messages: { add: (phone: { endpoint: string }, page: string) => void phonesAdded.push(`${phone.endpoint} ${page}`) } as never }) });
 });
 
 const get = (path: string, headers: Record<string, string>) =>
@@ -117,6 +118,18 @@ test('logs open as plain text, and nothing else in the folder opens', async () =
   for (const path of ['/proof/secret.log', '/proof/3/2/..%2f..%2fsecret.log', '/proof/3/../secret.log', '/proof/3/2/1-tests.LOG']) {
     expect((await get(path, { host: page, cookie })).status).toBe(404);
   }
+});
+
+test('only the page turns messages on, and lgtm keeps the address that the page really has', async () => {
+  const add = (headers: Record<string, string>, keys: unknown = { p256dh: 'A'.repeat(87), auth: 'B'.repeat(22) }) =>
+    app.request(`http://${headers.host}/api/phones`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ endpoint: 'https://web.push.apple.com/a', keys, page: 'https://evil.example' }) });
+  const own = { host: page, cookie: `lgtm=${token}`, origin: `http://${page}` };
+  expect((await add({ host: cli, authorization: `Bearer ${token}` })).status).toBe(403);
+  expect((await add({ ...own, origin: 'https://evil.example' })).status).toBe(403);
+  expect((await add(own, { p256dh: 'short', auth: 'x' })).status).toBe(400);
+  expect(phonesAdded).toEqual([]);
+  expect((await add(own)).status).toBe(204);
+  expect(phonesAdded).toEqual([`https://web.push.apple.com/a http://${page}`]);
 });
 
 test('only the page can bring a terminal to the front', async () => {

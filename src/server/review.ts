@@ -29,6 +29,8 @@ export type TaskLine = {
   now: string;
   alert: Alert;
   open: boolean;
+  /** A question waits for your answer. */
+  asks: boolean;
   changedAt: number;
   state: Task['state']['kind'];
   steps: StepLine[];
@@ -180,7 +182,8 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       after: task.after,
       now: task.question ? `Question for you: ${task.question}` : now(task, merge),
       alert: merge?.state === 'waiting' ? 'amber' : alertOf(task, silentAfterMs, Date.now(), store.tasksInPlay()),
-      open: task.state.kind !== 'done' && task.state.kind !== 'abandoned',
+      open: isOpen(task),
+      asks: isOpen(task) && task.question !== undefined,
       changedAt,
     };
   }
@@ -343,7 +346,8 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     async answer(id: number, question: string, text: string): Promise<{ told: boolean }> {
       const task = store.task(id);
       if (task.question !== question) throw new NotAllowed('This question was answered already, or there is a newer one. Load the page again');
-      store.record(id, { kind: 'decided', text });
+      // An answer such as "No" says nothing without its question.
+      store.record(id, { kind: 'decided', text: `${text}\nYour answer to: ${question}` });
       const told = await wake(task.terminal, `lgtm task ${id}: your question is answered`, `Run: lgtm history ${id}`).then(() => true, () => false);
       return { told };
     },

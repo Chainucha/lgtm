@@ -9,6 +9,7 @@ import type { Evidence } from '../core/proof.ts';
 import { BOARD_SCHEMA, createBoardStore } from './board.ts';
 import { createLessonStore, LESSON_SCHEMA } from './lessons.ts';
 import { createLookStore, LOOK_SCHEMA } from './looks.ts';
+import { createPhoneStore, PHONE_SCHEMA } from './phones.ts';
 import { blankOut } from './secrets.ts';
 
 const SCHEMA = [
@@ -52,7 +53,8 @@ const SCHEMA = [
   'ALTER TABLE history ADD COLUMN kind TEXT;',
   // Nothing changes in the tables. An older lgtm would take the steps Test together and Merge for more checks, so it must not open this.
   'SELECT 1;',
-  LOOK_SCHEMA,
+  `${LOOK_SCHEMA}
+   ${PHONE_SCHEMA}`,
 ];
 
 // An open task, or one that an open task comes after.
@@ -203,6 +205,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
   return {
     board: createBoardStore(db),
     looks: createLookStore(db),
+    phones: createPhoneStore(db),
     lessons: createLessonStore(db, { inOneGo, parse, clean: (project, text) => blankOut(text, secretsOf(project)) }),
     task,
     openTasks,

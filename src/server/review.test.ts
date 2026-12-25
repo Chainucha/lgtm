@@ -283,7 +283,7 @@ function comeAgain(id: number, evidence: Partial<Evidence> = {}) {
   store.record(id, { kind: 'started' });
   store.record(id, { kind: 'passed', run: 4, why: 'ok', proof: [] });
   store.record(id, { kind: 'started' });
-  store.saveEvidence(id, { ...store.evidence(id)!, run: 5, at: Date.now(), version, ...evidence });
+  store.saveEvidence(id, { ...store.evidence(id)!, run: 5, at: Date.now() + 1_000, version, ...evidence });
   store.record(id, { kind: 'passed', run: 5, why: 'ok', proof: [] });
 }
 
@@ -372,7 +372,7 @@ test('your answer on the page is saved as a decision and wakes the terminal that
   expect(await reviews.read(id)).toMatchObject({ question: 'Which date?', options: ['Today', 'Tomorrow'] });
   expect(await reviews.answer(id, 'Which date?', 'Today')).toEqual({ told: true });
   expect(woken).toEqual([`t1 lgtm task ${id}: your question is answered`]);
-  expect(store.task(id).decisions.at(-1)).toMatchObject({ text: 'Today' });
+  expect(store.task(id).decisions.at(-1)).toMatchObject({ text: 'Today\nYour answer to: Which date?' });
   expect(await reviews.read(id)).toMatchObject({ question: null, options: [] });
 });
 
@@ -383,5 +383,5 @@ test('an answer to an older question is refused, and a closed terminal does not 
   expect(store.task(id).question).toBe('Which place?');
   terminalOpen = false;
   expect(await reviews.answer(id, 'Which place?', 'Bangkok')).toEqual({ told: false });
-  expect(store.task(id).decisions.at(-1)).toMatchObject({ text: 'Bangkok' });
+  expect(store.task(id).decisions.at(-1)).toMatchObject({ text: 'Bangkok\nYour answer to: Which place?' });
 });

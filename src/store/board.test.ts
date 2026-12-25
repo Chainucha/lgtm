@@ -47,7 +47,7 @@ test('a database from before the board keeps its tasks', () => {
   store.create({ project: 'p', title: 'old task', decisions: [], parts: [], loop, terminal: 't', place: { kind: 'normal', folder: 'f' } });
   store.close();
   const db = new DatabaseSync(file);
-  db.exec('DROP TABLE looks; DROP TABLE board_places; DROP TABLE board_notes; DROP TABLE lessons; DROP TABLE tasks_read; DROP TABLE learning; ALTER TABLE history DROP COLUMN kind; PRAGMA user_version = 2');
+  db.exec('DROP TABLE looks; DROP TABLE phones; DROP TABLE board_places; DROP TABLE board_notes; DROP TABLE lessons; DROP TABLE tasks_read; DROP TABLE learning; ALTER TABLE history DROP COLUMN kind; PRAGMA user_version = 2');
   db.close();
   const again = openStore(file, options);
   expect(again.task(1).title).toBe('old task');

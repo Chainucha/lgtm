@@ -52,6 +52,12 @@ export function App() {
     window.addEventListener('hashchange', change);
     return () => window.removeEventListener('hashchange', change);
   }, []);
+  // A tap on a message while lgtm is open already.
+  useEffect(() => {
+    const go = ({ data }: MessageEvent<{ navigate: string }>) => void (location.hash = new URL(data.navigate).hash);
+    navigator.serviceWorker?.addEventListener('message', go);
+    return () => navigator.serviceWorker?.removeEventListener('message', go);
+  }, []);
 
   const linked = useMemo(() => graphOf(tasks.value ?? []).links.length > 0, [tasks.value]);
   const first = useMedia('(max-width: 639px)') ? 'list' : 'board';
