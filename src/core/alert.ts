@@ -1,5 +1,5 @@
 import { neverReady } from './schedule.ts';
-import { isOpen, type Task } from './task.ts';
+import { isOpen, stoppedTerminal, type Task } from './task.ts';
 
 /** Red needs you now, amber is ready for you, grey is normal. */
 export type Alert = 'red' | 'amber' | 'grey';
@@ -11,7 +11,7 @@ export function alertOf(task: Task, silentAfterMs: number, at: number, all: Task
     case 'your-turn':
       return 'amber';
     case 'running':
-      if (task.state.waiting) return 'amber';
+      if (task.state.waiting || stoppedTerminal(task)) return 'amber';
       return task.state.heardAt !== undefined && at - task.state.heardAt > silentAfterMs ? 'red' : 'grey';
     default:
       return 'grey';

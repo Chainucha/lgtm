@@ -5,7 +5,7 @@ import { HOME, PORT } from '../config.ts';
 import { makeCopy, mergeStateOf, removeCopy } from '../folders/copy.ts';
 import { branchOf } from '../core/place.ts';
 import { choosePlace } from '../folders/place.ts';
-import { backToMain, baseOf, moveMain, putTogether, tipOf } from '../folders/merge.ts';
+import { backToMain, baseOf, mergeTrouble, moveMain, putTogether, tipOf } from '../folders/merge.ts';
 import { changesSince, commitOf, versionOf, versionsUpTo } from '../folders/snapshot.ts';
 import { claudeChats } from '../host/claude.ts';
 import { orcaHost } from '../host/orca.ts';
@@ -103,9 +103,9 @@ function start(): Service {
       return { state: 'tested', into: together.into, commit: together.commit, evidence };
     },
     async merge(task, tested) {
-      const into = await moveMain(projects.get(task.project).folder, tested);
-      if (task.place.kind === 'normal') await backToMain(task.place.folder, branchOf(task.id));
-      return into;
+      const merged = await moveMain(projects.get(task.project).folder, tested);
+      if (merged.state === 'merged' && task.place.kind === 'normal') await backToMain(task.place.folder, branchOf(task.id));
+      return merged;
     },
     baseOf,
     knownFor: knowledge.for,
@@ -148,6 +148,10 @@ function start(): Service {
     mergeStateOf,
     newestCommit,
     leftOut,
+    async mergeTrouble(task) {
+      const commit = await newestCommit(task);
+      return commit ? mergeTrouble(projects.get(task.project).folder, commit) : null;
+    },
   });
   const messages = createMessages({ phones: store.phones, keys: loadSenderKeys(HOME), list: reviews.list });
   setInterval(driver.round, ROUND_MS);

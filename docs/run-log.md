@@ -61,3 +61,11 @@ Limits: no push. The user approves gamerank parts on the page, nobody else. Game
 - Fixed in task 6: the user missed a step for testing and merging. lgtm tests each task alone and stops at "ready for you to merge". Nobody tests approved tasks together.
 - Fixed in task 6: `lgtm history` said "ready for you to merge" also after a merge.
 - The user said "Done" while task 5 had no yes on the page. Always read the approval from lgtm, never from the chat.
+
+## Improvement run, paused on 26 December 2026 at the usage limit
+
+- Task 8 has the features, the speed work and the seven flow fixes, merged. Types pass, and so do 615 tests.
+- Task 8 still needs: the README and the skill text for `--option` and answers on the page, a look at the flow fixes and the merged page in the demo, a review of the whole difference by a fresh reviewer, then `lgtm done 8 --run 1`.
+- Known gap in the flow: when the work itself breaks `npm ci`, Test together stops as "not judged", and no button sends it back to Do.
+- Task 9 has slice 1 of `docs/improve/ui-spec.md` and the demo in `scripts/demo`. Slices 2 to 11 follow. Merge `lgtm/task-8` into it first, and link it after task 8.
+- `main` stays at `a46d7ac` until the person has checked both tasks.

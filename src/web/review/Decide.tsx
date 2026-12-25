@@ -59,9 +59,9 @@ export function Decide({ review, seen, drafts, next, terminalClosed, reload }: P
   };
 
   if (review.canRetry) {
-    const { advice, loop } = review;
-    const here = loop[review.steps.findIndex(({ state }) => state === 'now')];
-    const again = loop.find(({ id }) => id === here?.if_fails);
+    const { advice, loop, retryStep } = review;
+    const at = loop.findIndex(({ id }) => id === retryStep);
+    const again = review.steps[at]?.state === 'past' ? loop[at] : undefined;
     const tryAgain = async (advised: string) => {
       if (await act('retry', { why: [advised, reason.trim()].filter(Boolean).join('\n') })) setReason('');
     };

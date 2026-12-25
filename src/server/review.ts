@@ -9,9 +9,10 @@ import { isMergedByLgtm, type Step, YOU } from '../core/loop.ts';
 import { type HistoryRow, type PathLine, pathOf } from '../core/path.ts';
 import { type CheckResult, type Evidence, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { isWaiting, type Limits, neverReady, waitsFor, waitsForTasks } from '../core/schedule.ts';
-import { isOpen, NotAllowed, type Part, stepOf, type Task } from '../core/task.ts';
+import { isOpen, NotAllowed, type Part, retryStep, stepOf, stoppedTerminal, type Task } from '../core/task.ts';
 import { compareTests, type TestChange, type TestList } from '../core/test-list.ts';
 import { type Times, timesOf } from '../core/times.ts';
+import type { MergeTrouble } from '../folders/merge.ts';
 import { type Host, TERMINAL_CLOSED } from '../host/host.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type AdviceView, viewAdvice } from './adviser.ts';
@@ -54,6 +55,8 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   /** The page may approve or ask for changes only while this is true. */
   yourTurn: boolean;
   canRetry: boolean;
+  /** The id of the step where another try would begin. */
+  retryStep: string;
   /** The task waits for you in a terminal, not on this page. */
   asksInTerminal: boolean;
   terminalClosed: boolean;
@@ -84,6 +87,8 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   mergedByLgtm: boolean;
   /** While you check: files that are in no commit of the task's branch, so lgtm would not merge them. */
   leftOut: string[];
+  /** While you check: what would stop the merge right now, or null when nothing would. */
+  mergeTrouble: MergeTrouble | null;
   /** The steps with who does them, how many tries they have and where they go back to. */
   loop: Step[];
   /** What really happened, oldest first. The last line is where the task is now. */
@@ -112,6 +117,7 @@ type Options = {
   /** The newest commit on the task's branch, or null without a branch. */
   newestCommit: (task: Task) => Promise<string | null>;
   leftOut: (task: Task) => Promise<string[]>;
+  mergeTrouble: (task: Task) => Promise<MergeTrouble | null>;
   changesSince: (folder: string, commit: string) => Promise<{ version: string; files: FileChange[] }>;
   versionsUpTo: (folder: string, commit: string) => Promise<string[]>;
   testsIn: (project: string, version: string) => TestList | null;
@@ -126,7 +132,7 @@ const shorten = (file: FileChange): FileChange =>
 
 export type Reviews = ReturnType<typeof createReviews>;
 
-export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, versionsUpTo, testsIn, mergeStateOf, newestCommit, leftOut, wake }: Options) {
+export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, versionsUpTo, testsIn, mergeStateOf, newestCommit, leftOut, mergeTrouble, wake }: Options) {
   const merges = new Map<number, { at: number; state: Promise<MergeState | null> }>();
   /** Null when git can't tell, for example because the project folder is gone. */
   function mergeOf(task: Task): Promise<MergeState | null> {
@@ -147,11 +153,12 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       case 'your-turn':
         return 'Ready for you to check';
       case 'running':
+        if (stoppedTerminal(task)) return stoppedTerminal(task)!;
         return state.waiting ? `${step.who} asks for a permission in Orca` : `${step.name}, done by ${step.who === 'main' ? 'your terminal' : step.who}`;
       case 'paused':
       case 'ready': {
         const all = store.tasksInPlay();
-        if (state.kind === 'paused' && state.until > Date.now() && !waitsForTasks(task, all)) {
+        if (state.kind === 'paused' && state.why === undefined && state.until > Date.now() && !waitsForTasks(task, all)) {
           return `Waits for the usage limit until ${new Date(state.until).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
         }
         const wait = waitsFor(task, all, limits, Date.now());
@@ -280,7 +287,8 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const task = store.task(id);
       const { version, files } = await changesOf(task);
       const mergedByLgtm = isMergedByLgtm(task.loop);
-      const [overlaps, site, left] = await Promise.all([overlapsOf(task, files), siteOf(task), mergedByLgtm && task.state.kind === 'your-turn' ? leftOut(task) : []]);
+      const willMerge = mergedByLgtm && task.state.kind === 'your-turn';
+      const [overlaps, site, left, trouble] = await Promise.all([overlapsOf(task, files), siteOf(task), willMerge ? leftOut(task) : [], willMerge ? mergeTrouble(task).catch(() => null) : null]);
       const evidence = store.evidence(id);
       const comments = store.comments(id);
       const looks = store.looks.of(id);
@@ -299,7 +307,8 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         ...line,
         yourTurn: isYours,
         canRetry: task.state.kind === 'needs-you',
-        asksInTerminal: !!task.question || neverReady(task, store.tasksInPlay()).length > 0 || task.state.kind === 'needs-you' || (task.state.kind === 'running' && !!task.state.waiting),
+        retryStep: retryStep(task).id,
+        asksInTerminal: !!task.question || !!stoppedTerminal(task) || neverReady(task, store.tasksInPlay()).length > 0 || task.state.kind === 'needs-you' || (task.state.kind === 'running' && !!task.state.waiting),
         terminalClosed: task.state.kind === 'needs-you' && task.state.why === TERMINAL_CLOSED,
         question: task.question ?? null,
         options: task.options ?? [],
@@ -328,9 +337,10 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         advice: viewAdvice(task),
         mergedByLgtm,
         leftOut: left,
+        mergeTrouble: trouble,
         loop: task.loop.steps,
         path,
-        pausedUntil: waits && task.state.kind === 'paused' && task.state.until > Date.now() ? task.state.until : null,
+        pausedUntil: waits && task.state.kind === 'paused' && task.state.why === undefined && task.state.until > Date.now() ? task.state.until : null,
         waits,
         couldWaitFor: couldWaitFor(task),
       };

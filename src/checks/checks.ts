@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { closestNames } from '../core/match.ts';
 import type { CheckResult, Evidence, Shows, ShowsResult } from '../core/proof.ts';
 import type { TestList } from '../core/test-list.ts';
 import { versionOf } from '../folders/snapshot.ts';
@@ -53,11 +54,14 @@ async function runOne(check: Check, i: number, { folder, proofFolder, clean, sig
   }
 }
 
-function lookUp(shows: Shows, tests: TestResult[]): ShowsResult {
+function lookUp(shows: Shows, tests: TestResult[], clean: Work['clean']): ShowsResult {
   const found = findTests(tests, shows.what);
   if (found.some(({ result }) => result === 'failed')) return { ...shows, result: 'failed', note: 'This test failed', pictures: [] };
   if (found.length && found.every(({ result }) => result === 'passed')) return { ...shows, result: 'passed', note: '', pictures: [] };
-  return { ...shows, result: 'missing', note: found.length ? 'This test was skipped' : 'No test with this name ran', pictures: [] };
+  if (found.length || !tests.length) return { ...shows, result: 'missing', note: found.length ? 'This test was skipped' : 'No test with this name ran', pictures: [] };
+  const close = closestNames(shows.what, tests.map(({ name }) => name)).map((name) => `"${clean(name)}"`);
+  const note = `No test with this name ran. ${close.length ? `The closest ${close.length === 1 ? 'name is' : 'names are'} ${close.join(', ')}` : 'No other name comes close'}`;
+  return { ...shows, result: 'missing', misnamed: true, note, pictures: [] };
 }
 
 /** The address of a file in the task's folder, or null when it is not there. A link out of the folder counts as not there. */
@@ -106,7 +110,7 @@ export async function runChecks(work: Work): Promise<Evidence> {
   }
   const pages = await lookAt(work.shows.filter(({ kind }) => kind === 'page'), work);
   const designs = await lookAt(work.shows.filter(({ kind }) => kind === 'design'), work);
-  const shows = work.shows.map((item) => (item.kind === 'test' ? lookUp(item, tests) : (item.kind === 'page' ? pages : designs).shift()!));
+  const shows = work.shows.map((item) => (item.kind === 'test' ? lookUp(item, tests, work.clean) : (item.kind === 'page' ? pages : designs).shift()!));
   const steady = version === (await versionOf(work.folder));
   if (steady && tests.length && checks.every(({ ok }) => ok)) {
     const named = (skipped: boolean) => tests.filter(({ result }) => (result === 'skipped') === skipped).map(({ name }) => name);
