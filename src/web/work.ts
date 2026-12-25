@@ -72,7 +72,7 @@ export function lineOf({ state, asked, said }: SessionLine): { label: string; te
 export const titleOf = ({ private: hidden, title, asked, workspace, project }: SessionLine) => (hidden ? 'Private chat' : title || lines(asked)[0] || workspace || project);
 export const PRIVATE = "It is not in one of your projects, so lgtm doesn't show what it is about.";
 
-export const START = 'Start Claude in a project folder, in Orca or in any terminal. Type /lgtm when you want proof at the end.';
+export const START = 'Start Claude in a project folder on your computer. Type /lgtm when you want proof at the end.';
 
 const RUNS = { terminal: 'Runs in a terminal outside Orca', editor: 'Runs in an editor', elsewhere: 'Runs outside Orca' };
 /** lgtm can only show terminals in Orca. For any other chat it says where to look. */

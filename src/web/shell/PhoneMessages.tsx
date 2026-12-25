@@ -1,4 +1,4 @@
-import { Bell } from 'lucide-react';
+import { Bell, ChevronDown } from 'lucide-react';
 import { ActButton } from '../components/ActButton.tsx';
 import { usePhoneMessages } from './phone.ts';
 
@@ -7,9 +7,9 @@ export function PhoneMessages() {
   const { state, said, problem, busy, turnOn, turnOff, test } = usePhoneMessages();
   if (state === 'loading' || state === 'cannot') return null;
   return (
-    <details>
-      <summary className="px-4 font-bold"><Bell aria-hidden className="mr-2 inline size-4" />Messages on this device, {state === 'on' ? 'on' : 'off'}</summary>
-      <div className="space-y-3 px-4 pt-2">
+    <details className="group/fold">
+      <summary className="flex h-12 list-none items-center gap-2 text-label text-soft [&::-webkit-details-marker]:hidden"><Bell aria-hidden className="size-4" /><span className="min-w-0 flex-1 truncate">Messages on this device, {state === 'on' ? 'on' : 'off'}</span><ChevronDown aria-hidden className="size-4 shrink-0 group-open/fold:rotate-180" /></summary>
+      <div className="space-y-3 pb-4">
         <p className="text-soft">One message when a task needs you, and none when work goes well. It names only the number of the task. It goes through Apple or Google, encrypted, so they see that a message was sent and not what it says.</p>
         {state === 'add first' && <p>First add lgtm to your Home Screen: tap Share, then Add to Home Screen. Open it from there.</p>}
         {state === 'refused' && <p>Messages are blocked for lgtm. Allow them in the settings of this device.</p>}

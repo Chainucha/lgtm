@@ -51,8 +51,6 @@ export function Details({ card, now, anchor, height, onClose, onClosed, onMove }
         {task && (
           <>
             <p className="break-words text-soft">{card.about}</p>
-            {/* The status above says that already. */}
-            {card.about !== task.now && task.now !== 'Ready for you to check' && <p className="break-words text-soft">{task.now}</p>}
             <StepTrack steps={task.steps} named />
             <p className="text-small text-dim">
               {[`${item.project}, task ${task.id}, ${task.team}`, task.open && task.heardAt ? heardFrom(task.heardAt, now) : ''].filter(Boolean).join(', ')}

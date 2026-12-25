@@ -15,7 +15,7 @@ const chat = (id: string, { helpers = [], ...more }: Partial<SessionLine> = {}):
   helpers, helperCount: { working: helpers.filter(({ state }) => state === 'working').length, done: helpers.filter(({ state }) => state === 'finished').length }, helpersUnreadable: false, ...more,
 });
 const task = (id: number, more: Partial<TaskLine> = {}): TaskLine => ({
-  id, title: `t${id}`, project: 'shop', now: '', alert: 'grey', open: true, changedAt: NOW, team: 'Build', state: 'running', heardAt: null, asks: false, proven: null, decisions: 0, after: [],
+  id, title: `t${id}`, project: 'shop', now: '', alert: 'grey', open: true, changedAt: NOW, team: 'Build', state: 'running', heardAt: null, asks: false, proven: null, decisions: 0, after: [], picture: null,
   steps: [{ name: 'Do', who: 'main', state: 'past' }, { name: 'Code review', who: 'code-reviewer', state: 'now' }], ...more,
 });
 const view = (chats: SessionLine[], tasks: TaskLine[] = [], missing: string[] = []) => agentsOf(cardsOf(groupWork(tasks, chats, NOW)), missing, NOW);
@@ -34,7 +34,7 @@ test('open are the chats that wait, work, or have a helper at work, and the rest
     chat('silent', { state: 'idle', since: ago(90), helpers: [helper('s', { state: 'silent' })] }),
     chat('old', { state: 'idle', since: ago(25 * 60) }),
   ]);
-  expect(live.map(({ key, status, alert }) => `${key}: ${status}, ${alert}`)).toEqual(['waits: Waits for you, amber', 'long: Working, grey', 'works: Working, grey', 'goes on: Waits for 1 helper, grey']);
+  expect(live.map(({ key, status, alert }) => `${key}: ${status}, ${alert}`)).toEqual(['waits: Waits in the terminal, amber', 'long: Working, grey', 'works: Working, grey', 'goes on: Waits for 1 helper, grey']);
   expect(earlier.map(({ key, status }) => `${key}: ${status}`)).toEqual(['finished: Finished, not looked at yet', 'looked at: Looked at', 'silent: Looked at']);
 });
 
@@ -73,7 +73,7 @@ test('all chats of a task are one block, with the agent of the step as a helper'
 
 test('the button of a task goes to the agent that waits for you', () => {
   const chats = [chat('main', { task: 3 }), chat('agent', { task: 3, step: 'Code review', state: 'waiting', since: ago(2) })];
-  expect(view(chats, [task(3)]).live[0]).toMatchObject({ alert: 'amber', status: 'Waits for you', session: { id: 'agent' }, at: ago(2) });
+  expect(view(chats, [task(3)]).live[0]).toMatchObject({ alert: 'amber', status: 'Waits in the terminal', session: { id: 'agent' }, at: ago(2) });
 });
 
 test('of a private chat there are only numbers', () => {
@@ -111,7 +111,7 @@ test('while you point at the list nothing comes, goes or changes place, and only
   expect(names(held.live[0]!.rows)).toEqual(['1', '2']);
   expect(held.live[0]!.rows[0]!.helper.state).toBe('finished');
   expect(held.live[0]).toMatchObject({ news: 1, over: [{ id: '0' }] });
-  expect(held.live[1]!.status).toBe('Waits for you');
+  expect(held.live[1]!.status).toBe('Waits in the terminal');
   expect(held.missing).toEqual([]);
   expect(hold(held, after)).toEqual(held);
   expect([...goneFrom(held, after)]).toEqual(['1']);

@@ -28,7 +28,14 @@ export async function openPage({ base, token, browser }, viewport) {
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(500);
   };
-  return Object.assign(page, { errors, go });
+  /** Answers a path of the server with something made from its real answer. `change` can be called with another function later. */
+  const answer = async (path, change) => {
+    const real = await page.evaluate((from) => fetch(from).then((got) => got.json()), path);
+    let now = change;
+    await page.route(`**${path}`, (route) => route.fulfill({ json: now(structuredClone(real)) }));
+    return (next) => void (now = next);
+  };
+  return Object.assign(page, { errors, go, answer });
 }
 
 export const eachSize = (demo, sizes, work) =>

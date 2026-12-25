@@ -3,7 +3,8 @@ import type { Alert } from '../../core/alert.ts';
 import type { SessionLine, TaskLine } from '../api.ts';
 import { helpersAtWork } from '../agents/helpers.ts';
 import { waitingOf } from '../graph/links.ts';
-import { count } from '../words.ts';
+import { MAIN } from '../../core/loop.ts';
+import { count, timeOf } from '../words.ts';
 import { chatsOf, type Groups, type Item, keepOrder, lineOf, PRIVATE, titleOf } from '../work.ts';
 
 /** How much a card stands out. `old` is work that ended or that nobody touched lately. */
@@ -21,10 +22,16 @@ const NO_PROJECT = 'No project';
 /** A lane shows this much older work until you ask for the rest. */
 export const OLDER_SHOWN = 3;
 
-const provenOf = (proven: number | null, all: number) => (proven === null ? '' : `${proven} of ${all} decisions proven`);
+/** How much of a review is left for you. What a test proved needs no look at a picture. */
+function eyesOf({ proven, decisions }: TaskLine): string {
+  if (!decisions) return 'No decisions were written down';
+  const left = decisions - (proven ?? 0);
+  if (!left) return decisions === 1 ? 'Its decision is proven' : `All ${decisions} decisions are proven`;
+  return decisions === 1 ? 'Its decision needs your eyes' : `${left} of ${decisions} decisions ${left === 1 ? 'needs' : 'need'} your eyes`;
+}
 
 const CHAT = {
-  waiting: ['asks', 'Waits for you'],
+  waiting: ['asks', 'Waits in the terminal'],
   working: ['working', 'Working'],
   finished: ['finished', 'Finished, not looked at yet'],
   stopped: ['halfway', 'Stopped halfway'],
@@ -58,27 +65,17 @@ function withHelpers(item: Item, status: Status): Status {
   return { ...status, status: `${status.status}, ${count(helpers, 'helper')}`, short: status.short ?? status.status };
 }
 
+/** What a task does while it needs nothing from you. */
 const STATE = {
   running: ['working', 'Working'],
   ready: ['waiting', 'Waiting'],
   paused: ['waiting', 'Waiting'],
-  'your-turn': ['ready', 'Ready for you'],
-  'needs-you': ['stopped', 'Stopped'],
   done: ['done', 'Done'],
   abandoned: ['done', 'Abandoned'],
 } as const;
 
 /** The words of a status where there is little room. */
-export const shortOf = ({ status, short }: Card) => short ?? ({ 'Waits for you in Orca': 'Waits for you', 'Finished, not looked at yet': 'Finished' })[status] ?? status;
-
-/** The line under a task in the List: why it needs you, then the rest. A quiet task has only the rest. */
-export function wordsOf({ status, about, alert }: Pick<Card, 'status' | 'about' | 'alert'>): { word: string; rest: string } {
-  if (alert === 'grey') return { word: '', rest: about };
-  // "Stopped at Do. ..." and "Question for you in Orca: ..." begin with the reason themselves.
-  if (!about.startsWith(status) && !about.startsWith('Question for you')) return { word: `${status}.`, rest: about };
-  const [word = about] = /^.*?[.:](?=\s)/.exec(about) ?? [];
-  return { word, rest: about.slice(word.length).trim() };
-}
+export const shortOf = ({ status, short }: Card) => short ?? ({ 'Waits in the terminal': 'Waits for you', 'Finished, not looked at yet': 'Finished' })[status] ?? status;
 
 export const isPrivate = (item: Item) => item.kind === 'session' && item.session.private;
 
@@ -91,14 +88,21 @@ function read(item: Item, group: Group, tasks: ReadonlyMap<number, TaskLine>): C
   }
   const { task, session } = item;
   const { alert, title } = task;
-  const about = task.state === 'your-turn' ? provenOf(task.proven, task.decisions) || task.now : task.now;
-  const asks = { ...base, alert: 'amber', mark: 'asks', status: 'Waits for you in Orca', title, about: task.now } as const;
-  if (alert === 'grey' && task.open && session?.state === 'waiting') return asks;
+  const about = task.now;
+  const step = task.steps.find(({ state }) => state === 'now');
+  // What lgtm says begins with the status, and the card says that already.
+  const after = (start: string) => (about.startsWith(start) ? about.slice(start.length) : about);
+  if (alert === 'grey' && task.open && session?.state === 'waiting') return { ...base, alert: 'amber', mark: 'asks', status: 'Waits in the terminal', title, about: lineOf(session).text || about };
+  if (task.asks) return { ...base, alert, mark: 'asks', status: 'Question', title, about: after('Question for you: ') };
   const waiting = waitingOf(task, tasks);
   if (waiting) return { ...base, alert, mark: 'waiting', status: waiting.text, short: waiting.short, title, about };
-  if (alert === 'red' && task.state !== 'needs-you') return { ...base, alert, mark: 'silent', status: 'Gone silent', title, about };
-  if (alert === 'amber' && task.state === 'done') return { ...base, alert, mark: 'merge', status: 'Ready to merge', title, about };
-  if (alert === 'amber' && task.state !== 'your-turn') return asks;
+  if (task.state === 'needs-you') return { ...base, alert, mark: 'stopped', status: step ? `Stopped at ${step.name}` : 'Stopped', short: 'Stopped', title, about: after(`Stopped at ${step?.name}. `) };
+  if (alert === 'red') return { ...base, alert, mark: 'silent', status: 'Gone silent', title, about: task.heardAt && step ? `${step.name}, no sign of life since ${timeOf(task.heardAt)}` : about };
+  if (task.state === 'your-turn') return { ...base, alert, mark: 'ready', status: 'Ready for you', title, about: eyesOf(task) };
+  if (alert === 'amber' && task.state === 'done') return { ...base, alert, mark: 'merge', status: 'Ready to merge', title, about: after('Done. ') };
+  // lgtm watches your terminal only while it does the step itself. Of an agent it knows that it waits.
+  if (alert === 'amber' && task.state !== 'running') return { ...base, alert, mark: 'waiting', status: 'Waits for you', title, about };
+  if (alert === 'amber') return step?.who === MAIN ? { ...base, alert, mark: 'halfway', status: 'Your terminal stopped', title, about } : { ...base, alert, mark: 'asks', status: 'Waits in the terminal', short: 'Waits for you', title, about };
   const [mark, status] = STATE[task.state];
   return { ...base, ...withHelpers(item, { alert, mark, status }), title, about };
 }

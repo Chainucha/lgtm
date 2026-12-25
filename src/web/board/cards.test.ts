@@ -1,12 +1,12 @@
 import { expect, test } from 'vitest';
 import type { SessionLine, TaskLine } from '../api.ts';
 import { groupWork } from '../work.ts';
-import { cardsOf, keepLanes, type Lane, lanesOf, layOut, rowFor, shortOf, sizeOf, startZoom, wordsOf } from './cards.ts';
+import { cardsOf, keepLanes, type Lane, lanesOf, layOut, rowFor, shortOf, sizeOf, startZoom } from './cards.ts';
 
 const NOW = 100 * 24 * 3_600_000;
 const steps = (at: number): TaskLine['steps'] => ['main', 'you', 'code-reviewer'].map((who, i) => ({ name: who, who, state: i < at ? 'past' : i === at ? 'now' : 'next' }));
 const task = (id: number, more: Partial<TaskLine> = {}): TaskLine => ({
-  id, title: `t${id}`, project: 'shop', team: 'Build', now: 'Do, done by your terminal', alert: 'grey', open: true, changedAt: NOW - id, state: 'running', steps: steps(0), heardAt: null, asks: false, proven: null, decisions: 2, after: [], ...more,
+  id, title: `t${id}`, project: 'shop', team: 'Build', now: 'Do, done by your terminal', alert: 'grey', open: true, changedAt: NOW - id, state: 'running', steps: steps(0), heardAt: null, asks: false, proven: null, decisions: 2, after: [], picture: null, ...more,
 });
 const chat = (id: string, more: Partial<SessionLine> = {}): SessionLine => ({
   id, project: 'shop', workspace: '', branch: '', title: id, asked: '', said: '', state: 'idle', since: NOW - 1000, open: true, task: null, step: null, where: 'orca', folder: '', private: false, helpersPrivate: false, helpers: [], helperCount: { working: 0, done: 0 }, helpersUnreadable: false, ...more,
@@ -29,17 +29,9 @@ test('every card says its status in words, and only what needs you has colour', 
   const found = Object.fromEntries(cards.map(({ key, status, alert }) => [key, `${alert}: ${status}`]));
   expect(found).toEqual({
     'task 1': 'grey: Working', 'task 2': 'amber: Ready for you', 'task 3': 'grey: Working', 'task 4': 'grey: Waiting',
-    'task 5': 'red: Stopped', 'task 6': 'red: Gone silent', 'task 7': 'amber: Ready to merge', b: 'amber: Waits for you',
+    'task 5': 'red: Stopped at main', 'task 6': 'red: Gone silent', 'task 7': 'amber: Ready to merge', b: 'amber: Waits in the terminal',
   });
-  expect(cards.find(({ key }) => key === 'task 2')!.about).toBe('1 of 2 decisions proven');
-});
-
-test('in the list, red and amber come with their reason first', () => {
-  const words = (status: string, about: string, alert: 'red' | 'amber' | 'grey' = 'red') => Object.values(wordsOf({ status, about, alert }));
-  expect(words('Gone silent', 'Code review, done by code-reviewer')).toEqual(['Gone silent.', 'Code review, done by code-reviewer']);
-  expect(words('Stopped', 'Stopped at Do. Tests fail')).toEqual(['Stopped at Do.', 'Tests fail']);
-  expect(words('Waits for you in Orca', 'Question for you: Which one?', 'amber')).toEqual(['Question for you:', 'Which one?']);
-  expect(words('Working', 'Do, done by your terminal', 'grey')).toEqual(['', 'Do, done by your terminal']);
+  expect(cards.find(({ key }) => key === 'task 2')!.about).toBe('1 of 2 decisions needs your eyes');
 });
 
 const cardOf = (more: Partial<SessionLine>) => cardsOf(groupWork([], [chat('a', more)], NOW))[0]!;
@@ -67,7 +59,7 @@ test('a card carries the number of helpers only while they work, and not where t
   expect(words({ state: 'working', helpers })).toEqual(['Working, 2 helpers', 'Working']);
   expect(words({ state: 'working', helpers, where: 'editor' })).toEqual(['Working outside Orca, 2 helpers', 'Works outside']);
   expect(words({ state: 'working', helpers: helpers.slice(2) })).toEqual(['Working', 'Working']);
-  expect(words({ state: 'waiting', helpers })).toEqual(['Waits for you', 'Waits for you']);
+  expect(words({ state: 'waiting', helpers })).toEqual(['Waits in the terminal', 'Waits for you']);
   expect(cardOf({ state: 'finished', helpers })).toMatchObject({ status: 'Waits for 2 helpers', group: 'working' });
   const chats = [chat('main', { task: 1, helpers: [helper('1')] }), chat('agent', { task: 1, step: 'Do', state: 'working', helpers: [helper('2')] })];
   expect(cardsOf(groupWork([task(1)], chats, NOW))[0]!.status).toBe('Working, 2 helpers');

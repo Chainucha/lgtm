@@ -119,7 +119,61 @@ async function shell(demo) {
   await wide.context().close();
 }
 
-const SLICES = { 1: theme, 2: shell };
+/** The rows and the card that show open work, each with what its picture draws. */
+async function openAll(page) {
+  await page.evaluate(() => document.querySelectorAll('details').forEach((fold) => (fold.open = true)));
+  const more = page.getByRole('button', { name: /^Show \d+ more$/ });
+  if (await more.count()) await more.click();
+}
+
+// Slice 3: pictures of work.
+async function pictures(demo) {
+  const phone = await openPage(demo, PHONE);
+  await phone.go('');
+  await openAll(phone);
+  const empty = await phone.locator('[data-picture]').evaluateAll((all) => all.filter((one) => !(one instanceof HTMLImageElement) && !one.querySelector('[data-step-block], svg')).length);
+  check(!empty, `${empty} pictures of work are empty`);
+  const linked = await phone.locator('main a[href^="#/task/"]').evaluateAll((all) => all.map((link) => [link.hash, !!link.closest('li, article')?.querySelector('[data-picture]')]));
+  check(linked.length === 13 && linked.every(([, drawn]) => drawn), `Not every task has a picture: ${JSON.stringify(linked)}`);
+  await phone.context().close();
+}
+
+// Slice 4: Home.
+const CARD = '[data-now-card]';
+async function home(demo) {
+  for (const size of [PHONE, SHORT]) {
+    const phone = await openPage(demo, size);
+    await phone.go('');
+    check(/^\d+ needs? you$/.test(await phone.getByRole('heading', { level: 1 }).textContent()), 'Home does not begin with how many need you');
+    check((await phone.locator(CARD).count()) === 1, 'Home has not one card');
+    const button = await phone.locator(`${CARD} a`).boundingBox();
+    const tab = await phone.locator('[data-bar=tab]').boundingBox();
+    check(button && button.y + button.height <= tab.y, `${sizeName(size)} the button of the card is under the tab bar`);
+    await openAll(phone);
+    const small = await smallTargets(phone);
+    check(!small.length, `${sizeName(size)} Home has small targets: ${small.join(' | ')}`);
+    await phone.locator('main button[aria-haspopup=dialog]').first().click();
+    await phone.getByRole('dialog').getByText('It said').waitFor();
+    await phone.keyboard.press('Escape');
+    check(!(await phone.getByRole('dialog').count()), 'Escape does not close what a chat said');
+    await phone.context().close();
+  }
+
+  // New work must not move what is under your finger.
+  const phone = await openPage(demo, PHONE);
+  const change = await phone.answer('/api/tasks', (all) => all.filter(({ id }) => id !== 6));
+  await phone.go('');
+  const where = () => phone.locator(`${CARD}, main li`).evaluateAll((all) => all.map((one) => `${one.querySelector('a, button').textContent} ${Math.round(one.getBoundingClientRect().y)}`).join());
+  const before = await where();
+  change((all) => all);
+  await phone.getByRole('button', { name: '1 new' }).waitFor({ timeout: 10_000 });
+  check((await where()) === before, 'New work moves the rows');
+  await phone.getByRole('button', { name: '1 new' }).click();
+  await phone.locator(CARD).getByRole('heading', { name: 'Import the scores from the old site' }).waitFor();
+  await phone.context().close();
+}
+
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home };
 
 const [slice, port = '4543'] = process.argv.slice(2);
 const demo = await openDemo(Number(port));
