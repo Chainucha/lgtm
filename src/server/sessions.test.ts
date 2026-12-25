@@ -108,8 +108,21 @@ test.each([
   const secret = { ...base, title: 'private title', asked: 'private question', said: 'private answer', helpers, helpersUnreadable: true };
   const lines = await only(sessions(rows, [], [secret], { 'C:/Users/me': { top: 'C:/Users/me', project: 'C:/Users/me', branch: 'private-branch' } }));
   expect(lines).toHaveLength(1);
-  expect(JSON.stringify(lines).replace('"private":true', '')).not.toMatch(/private|Users/);
-  expect(lines[0]).toMatchObject({ project: 'No project', title: '', folder: '', private: true, helpers: [], helperCount: { working: 1, done: 1 }, helpersUnreadable: false });
+  expect(JSON.stringify(lines).replace('"private":true', '').replace('"helpersPrivate":true', '')).not.toMatch(/private|Users/);
+  expect(lines[0]).toMatchObject({ project: 'No project', title: '', folder: '', private: true, helpersPrivate: true, helpers: [], helperCount: { working: 1, done: 1 }, helpersUnreadable: false });
+});
+
+test('a chat in the home folder shows its helpers while it works on a task, and never its own words', async () => {
+  const home = { folder: 'C:/Users/me', title: 'personal', asked: 'personal', said: 'personal' };
+  const rows = [session({ ...home, branch: 'personal', helperIds: ['h1'] }), session({ ...home, id: 'other', terminal: 't2', helperIds: ['h2'] })];
+  const chats = [chat({ ...home, helpers: [helper({ about: 'Try top-s3cret' })] }), chat({ ...home, id: 'c2', helpers: [helper({ id: 'h2', about: 'personal' })] })];
+  const task = { id: 7, terminal: 't1', state: { kind: 'your-turn' }, place: { kind: 'normal', folder: 'C:/code/api' } } as unknown as Task;
+  const lines = await only(sessions(rows, [task], chats));
+  expect(lines).toMatchObject([
+    { task: 7, private: true, title: '', helpersPrivate: false, helpers: [{ id: 'h1', about: 'Try [hidden]' }] },
+    { task: null, private: true, title: '', helpersPrivate: true, helpers: [] },
+  ]);
+  expect(JSON.stringify(lines)).not.toMatch(/personal|Users/);
 });
 
 test('a chat in a home folder that is a Git project stays private in every folder of that project', async () => {

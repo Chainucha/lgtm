@@ -11,7 +11,7 @@ const NOW = 100 * 24 * 60 * MIN;
 const ago = (minutes: number) => NOW - minutes * MIN;
 const helper = (id: string, more: Partial<Helper> = {}): Helper => ({ id, parent: null, type: 'Explore', about: `about ${id}`, model: null, startedAt: ago(9), heardAt: NOW, state: 'working', ...more });
 const chat = (id: string, { helpers = [], ...more }: Partial<SessionLine> = {}): SessionLine => ({
-  id, project: 'shop', workspace: '', branch: 'main', title: id, asked: '', said: '', state: 'working', since: ago(10), open: true, task: null, step: null, where: 'orca', folder: '', private: false,
+  id, project: 'shop', workspace: '', branch: 'main', title: id, asked: '', said: '', state: 'working', since: ago(10), open: true, task: null, step: null, where: 'orca', folder: '', private: false, helpersPrivate: false,
   helpers, helperCount: { working: helpers.filter(({ state }) => state === 'working').length, done: helpers.filter(({ state }) => state === 'finished').length }, helpersUnreadable: false, ...more,
 });
 const task = (id: number, more: Partial<TaskLine> = {}): TaskLine => ({
@@ -77,9 +77,14 @@ test('the button of a task goes to the agent that waits for you', () => {
 });
 
 test('of a private chat there are only numbers', () => {
-  const block = only({ private: true, title: '', state: 'finished', helperCount: { working: 1, done: 2 } });
+  const block = only({ private: true, helpersPrivate: true, title: '', state: 'finished', helperCount: { working: 1, done: 2 } });
   expect(block).toMatchObject({ title: 'Private chat', place: '', status: 'Waits for 1 helper', rows: [], hidden: { working: 1, done: 2 } });
   expect([hiddenWords({ working: 1, done: 2 }), hiddenWords({ working: 0, done: 1 })]).toEqual(['3 helpers, 1 at work', '1 helper finished']);
+});
+
+test('a private chat that works on a task shows its helpers under the task', () => {
+  const block = view([chat('main', { task: 3, private: true, title: '', helpers: [helper('coder')] })], [task(3)]).live[0]!;
+  expect(block).toMatchObject({ title: 't3', hidden: null, rows: [{ helper: { id: 'coder' } }] });
 });
 
 test('the header counts who works, not who waits for you', () => {
@@ -145,7 +150,7 @@ test('what is finished, left out or private is one block each, straight from the
   const drawing = drawingOf(block, 2);
   expect(arrows(drawing)).toEqual(['a -> 1', '1 -> 2', 'a -> more a', 'a -> over a']);
   expect(drawing.children.slice(1).map(({ item }) => item)).toMatchObject([{ more: 1, atWork: true }, { over: [{ id: '4' }, { id: '5' }] }]);
-  expect(arrows(drawingOf(only({ private: true, helperCount: { working: 1, done: 2 } }), 8))).toEqual(['a -> counted a']);
+  expect(arrows(drawingOf(only({ private: true, helpersPrivate: true, helperCount: { working: 1, done: 2 } }), 8))).toEqual(['a -> counted a']);
 });
 
 test('the time of a helper says what is going on', () => {

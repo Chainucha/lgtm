@@ -126,7 +126,7 @@ Whoever holds an unlocked device of yours can approve work in lgtm.
 
 ## What lgtm reads of Claude
 
-To show chats outside Orca and the helpers inside a chat, lgtm reads three kinds of files in Claude's folders: `sessions/<number>.json` for the chats that run, the end of a chat's transcript in `projects`, and the `subagents` folder beside that transcript. It only reads them, and it never opens the `.key` files there. Values from your `.env` files are hidden in everything it shows. A chat in your home folder, or above it, is private: its title, its words and what its helpers do never leave the server. A chat outside Orca that is in none of your projects is private too. The page gets only its state, its times and how many helpers work or are done.
+To show chats outside Orca and the helpers inside a chat, lgtm reads three kinds of files in Claude's folders: `sessions/<number>.json` for the chats that run, the end of a chat's transcript in `projects`, and the `subagents` folder beside that transcript. It only reads them, and it never opens the `.key` files there. Values from your `.env` files are hidden in everything it shows. A chat in your home folder, or above it, is private: its title, its words and what its helpers do never leave the server. While its terminal has an open lgtm task, you do see its helpers and what they do, but still not its title or its words. A chat outside Orca that is in none of your projects is private too. The page gets only its state, its times and how many helpers work or are done.
 
 ## Check a change
 

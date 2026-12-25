@@ -28,7 +28,7 @@ export type Block = {
   place: string;
   rows: Row[];
   over: HelperLine[];
-  /** The helpers of private chats, of which only the numbers are known. */
+  /** Private helpers, of which only the numbers are known. */
   hidden: SessionLine['helperCount'] | null;
   unreadable: boolean;
   /** So many helpers started since you point at the list. They wait, because a new row would push the others down. */
@@ -73,7 +73,7 @@ export function blockOf(card: Card): Block | null {
   const rows = rowsOf(treeOf(helpers, ({ id, parent }) => ({ id, ...(parent !== null && { after: parent }) })));
   const open = new Set(helpersIn(rows));
 
-  const quiet = chats.filter((chat) => chat.private).map(({ helperCount }) => helperCount);
+  const quiet = chats.filter((chat) => chat.helpersPrivate).map(({ helperCount }) => helperCount);
   const hidden = { working: quiet.reduce((sum, { working }) => sum + working, 0), done: quiet.reduce((sum, { done }) => sum + done, 0) };
   const working = [...open].filter(({ state }) => state === 'working');
   const asks = chats.find(({ state }) => state === 'waiting');
