@@ -214,12 +214,12 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
   const changesOf = async (task: Task) =>
     task.base && task.placeReady ? changesSince(task.place.folder, task.base) : { version: '', files: [] };
 
-  async function overlapsOf(task: Task, files: FileChange[]): Promise<Review['overlaps']> {
+  async function overlapsOf(task: Task, code: Promise<{ files: FileChange[] }>): Promise<Review['overlaps']> {
     const others = store.openTasks().filter((other) => other.id !== task.id && other.project === task.project);
     const all = await Promise.all(
       others.map(async (other) => {
         const changes = await changesOf(other).catch(() => ({ files: [] }));
-        return { task: other.id, title: other.title, files: sameLines(files, changes.files) };
+        return { task: other.id, title: other.title, files: sameLines((await code).files, changes.files) };
       }),
     );
     return all.filter((overlap) => overlap.files.length > 0);
@@ -268,7 +268,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     return path.flatMap(({ go }) => (go && go.step === yours && go.went !== 'now' ? [{ at: go.to, approved: go.went === 'passed' }] : []));
   }
 
-  async function sinceOf(task: Task, answers: { at: number; approved: boolean }[], files: FileChange[], comments: Comment[]): Promise<Review['since']> {
+  async function sinceOf(task: Task, answers: { at: number; approved: boolean }[], code: Promise<{ files: FileChange[] }>, comments: Comment[]): Promise<Review['since']> {
     const [before, last] = [answers.at(-2), answers.at(-1)];
     if (!last) return null;
     const seen = store.allEvidence(task.id).findLast(({ at }) => at <= last.at);
@@ -276,6 +276,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     // The commit is gone when somebody cleaned up the branch.
     const now = await changesSince(task.place.folder, seen.commit).catch(() => null);
     if (!now) return null;
+    const { files } = await code;
     // Newer work from the main branch is not a change of this task.
     const own = seen.base === task.base ? now.files : now.files.filter(({ path }) => files.some((file) => file.path === path));
     const asked = comments.filter(({ sent, at }) => sent && at <= last.at && at > (before?.at ?? 0)).map(({ decision, text }) => ({ decision, text }));
@@ -310,10 +311,6 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const task = store.task(id);
       // Read before the code. A commit made in between then makes your yes fail, and never counts unseen.
       const commit = await newestCommit(task);
-      const { version, files } = await changesOf(task);
-      const mergedByLgtm = isMergedByLgtm(task.loop);
-      const willMerge = mergedByLgtm && task.state.kind === 'your-turn';
-      const [overlaps, site, left, trouble] = await Promise.all([overlapsOf(task, files), siteOf(task), willMerge ? leftOut(task) : [], willMerge ? mergeTrouble(task).catch(() => null) : null]);
       const evidence = store.evidence(id);
       const comments = store.comments(id);
       const looks = store.looks.of(id);
@@ -328,7 +325,19 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const path = pathOf(task, history, line.now);
       const answers = answersOf(task, path);
       const answeredAt = answers.at(-1)?.at ?? 0;
-      const [since, tests] = await Promise.all([isYours ? sinceOf(task, answers, files, comments) : null, isYours ? testsOf(task, evidence) : null]);
+      const mergedByLgtm = isMergedByLgtm(task.loop);
+      const willMerge = mergedByLgtm && isYours;
+      // Each of these asks Git several things, which is slow on Windows. So none waits for another.
+      const code = changesOf(task);
+      const [{ version, files }, overlaps, site, left, trouble, since, tests] = await Promise.all([
+        code,
+        overlapsOf(task, code),
+        siteOf(task),
+        willMerge ? leftOut(task) : [],
+        willMerge ? mergeTrouble(task).catch(() => null) : null,
+        isYours ? sinceOf(task, answers, code, comments) : null,
+        isYours ? testsOf(task, evidence) : null,
+      ]);
       const waits = isWaiting(task) && waitsFor(task, store.tasksInPlay(), limits, Date.now()) !== null;
       return {
         ...line,
