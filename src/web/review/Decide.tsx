@@ -26,11 +26,19 @@ function rowsOf({ parts }: Review): Row[] {
   ];
 }
 
+/** The page may stay open while the work goes on, and then "Approved" alone is no longer true. */
+function sinceThen({ steps, state, canRetry, mergedByLgtm }: Review, { text, yes }: { text: string; yes: boolean }): string {
+  if (!yes || canRetry) return text;
+  if (state === 'done') return mergedByLgtm ? 'Approved. Everything passed, and it is merged.' : text;
+  const isBack = steps.find(({ who }) => who === 'you')?.state === 'next';
+  return isBack ? `It did not pass, so it is back at ${steps.find((step) => step.state === 'now')?.name}. You check it once more when it is ready.` : text;
+}
+
 /** The only place where a task gets your yes. */
 export function Decide({ review, seen, drafts, next, terminalClosed, reload }: Props) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
-  const [said, setSaid] = useState('');
+  const [said, setSaid] = useState<{ text: string; yes: boolean } | null>(null);
   const [open, setOpen] = useState(false);
   const names = useRef(new Map<string, HTMLElement>());
   const act = async (path: string, body?: unknown): Promise<boolean> => {
@@ -73,7 +81,7 @@ export function Decide({ review, seen, drafts, next, terminalClosed, reload }: P
     return (
       <Bar problem={problem}>
         <div className="flex flex-wrap items-center gap-4">
-          <p role="status" className="min-w-0 flex-1 basis-60">{said}</p>
+          <p role="status" className="min-w-0 flex-1 basis-60">{sinceThen(review, said)}</p>
           {next
             ? <Button asChild variant="outline" className="h-auto min-h-9 max-w-full whitespace-normal"><a href={`#/task/${next.id}`}><span className="line-clamp-2">Next: {next.title}</span></a></Button>
             : <p className="text-soft">Nothing else needs you. <a href="#/" className="rounded-md text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">All work</a></p>}
@@ -90,7 +98,7 @@ export function Decide({ review, seen, drafts, next, terminalClosed, reload }: P
         if (!(await act('comments', { decision, text }))) return;
         dropDraft(review, decision);
       }
-      if (await act('changes')) setSaid('Sent. Your terminal makes the changes.');
+      if (await act('changes')) setSaid({ text: 'Sent. Your terminal makes the changes.', yes: false });
     };
     return (
       <Bar problem={problem}>
@@ -124,10 +132,12 @@ export function Decide({ review, seen, drafts, next, terminalClosed, reload }: P
   const first = rows.find(({ approved }) => !approved);
   const after = review.steps[review.steps.findIndex((step) => step.state === 'now') + 1]?.name;
   const unproven = review.decisions.filter(lacksProof).length;
+  const { mergedByLgtm, leftOut } = review;
+  const merges = (row: Row) => mergedByLgtm && rows.every((one) => one.approved || one === row);
   const approve = async (row: Row) => {
     const last = rows.every((one) => one.approved || one === row);
     if (!(await act('approve', { parts: row.parts, version: review.version }))) return;
-    if (last) setSaid(after ? `Approved. ${after} is next.` : 'Approved. Ready for you to merge.');
+    if (last) setSaid({ text: after ? `Approved. ${after} is next.${mergedByLgtm ? ' lgtm merges it when everything passes.' : ''}` : 'Approved. Ready for you to merge.', yes: true });
     // Never to the next button: a second press must not say yes to something else.
     else names.current.get(row.id)?.focus();
   };
@@ -135,6 +145,12 @@ export function Decide({ review, seen, drafts, next, terminalClosed, reload }: P
     <Bar problem={problem}>
       <p className={unseen ? 'text-soft' : ''}>{unseen ? `Looked at ${review.decisions.length - unseen} of ${count(review.decisions.length, 'decision')}` : 'You looked at everything.'}</p>
       {unproven > 0 && <p className="text-amber">No proof for {count(unproven, 'decision')}. Your yes is saved as "approved without evidence".</p>}
+      {leftOut.length > 0 && (
+        <details className="text-amber">
+          <summary>{count(leftOut.length, 'file')} not in a commit, so lgtm would not merge {leftOut.length === 1 ? 'it' : 'them'}. Ask for a commit first, unless that is right.</summary>
+          <ul className="max-h-24 list-disc overflow-y-auto pl-5 text-[13px]">{leftOut.map((file) => <li key={file} className="break-all">{file}</li>)}</ul>
+        </details>
+      )}
       {draft}
       <ul className="max-h-[40dvh] divide-y divide-faint overflow-y-auto">
         {rows.map((row) => (
@@ -157,11 +173,13 @@ export function Decide({ review, seen, drafts, next, terminalClosed, reload }: P
             </div>
             {row.approved
               ? <span className="min-w-28 text-center text-soft">Approved</span>
-              : <ActButton busy={busy} variant={row === first && !unseen ? 'default' : 'outline'} aria-label={`Looks right: ${row.name}`} onClick={() => approve(row)} className="h-10 min-w-28">Looks right</ActButton>}
+              : <ActButton busy={busy} variant={row === first && !unseen ? 'default' : 'outline'} aria-label={`${merges(row) ? 'Approve and merge' : 'Looks right'}: ${row.name}`} onClick={() => approve(row)} className="h-10 min-w-28">{merges(row) ? 'Approve and merge' : 'Looks right'}</ActButton>}
           </li>
         ))}
       </ul>
-      {after && <p className="text-[13px] text-soft">After the last yes: {after} starts.</p>}
+      {mergedByLgtm
+        ? <p className="text-[13px] text-soft">After the last yes{after === 'Test together' ? '' : ` and ${after}`}, lgtm tests this with the newest main branch and merges it on this computer. It never pushes.</p>
+        : after && <p className="text-[13px] text-soft">After the last yes: {after} starts.</p>}
     </Bar>
   );
 }

@@ -57,10 +57,10 @@ export function LoopShape({ steps, label, step, gap = () => null, note, lit, cam
           </li>
         ))}
       </ol>
-      {ends && <><div className={room}><Gap look={look} solid>{gap(steps.length)}</Gap></div><Cap>Ready for you to merge</Cap></>}
+      {ends && <><div className={room}><Gap look={look} solid>{gap(steps.length)}</Gap></div><Cap>Tested with main and merged, or merged by you</Cap></>}
       {dragged === undefined && (
         <>
-          {ways.map((way) => <WayBack key={way.target} way={way} lit={way.sources.filter(lit)} look={look} />)}
+          {ways.map((way) => <WayBack key={way.target} way={way} both={ways.some(({ sources }) => sources.includes(way.target))} lit={way.sources.filter(lit)} look={look} />)}
           {steps.map(({ id }, i) => note(i) && (
             <p key={id} aria-hidden style={{ top: `${first + i * pitch - 0.55}rem`, left: `calc(100% - var(--side) + ${1.75 + ways.length * 0.75}rem)` }} className={`way-in absolute text-[13px] leading-tight text-dim ${side}`}>
               {note(i)}
@@ -87,20 +87,22 @@ const Gap = ({ look, solid, children }: { look: keyof typeof SIZE; solid: boolea
 };
 
 /** The words at the steps say the same, so the arrows are only for the eye. */
-function WayBack({ way: { target, sources, out }, lit, look }: { way: Way; lit: number[]; look: keyof typeof LOOK }) {
+function WayBack({ way: { target, sources, out }, both, lit, look }: { way: Way; both: boolean; lit: number[]; look: keyof typeof LOOK }) {
   const { pitch, first } = SIZE[look];
   const middle = (i: number) => first + i * pitch;
-  const at = { left: 'calc(100% - var(--side))', width: `${1.25 + out * 0.75}rem`, top: `${middle(target)}rem` };
+  // Another arrow leaves the middle of this step, so this one comes in below it.
+  const end = middle(target) + (both ? 0.875 : 0);
+  const at = { left: 'calc(100% - var(--side))', width: `${1.25 + out * 0.75}rem`, top: `${end}rem` };
   const { line, arrow, lit: litLine, litArrow } = LOOK[look];
   const back = (from: number, colour: string) => (
-    <div key={`${colour} ${from}`} style={{ ...at, height: `${(from - target) * pitch + 0.125}rem` }} className={`absolute rounded-r-lg border-y-2 border-r-2 ${colour} ${side}`} />
+    <div key={`${colour} ${from}`} style={{ ...at, height: `${middle(from) - end + 0.125}rem` }} className={`absolute rounded-r-lg border-y-2 border-r-2 ${colour} ${side}`} />
   );
   return (
     <div aria-hidden className={`way-in ${side}`}>
       {back(sources.at(-1)!, line)}
       {sources.slice(0, -1).map((i) => <div key={i} style={{ ...at, top: `${middle(i)}rem` }} className={`absolute border-t-2 ${line} ${side}`} />)}
       {lit.map((i) => back(i, litLine))}
-      <Head to="left" style={{ left: 'calc(100% - var(--side))', top: `calc(${middle(target)}rem - 4px)` }} className={`${lit.length ? litArrow : arrow} ${side}`} />
+      <Head to="left" style={{ left: 'calc(100% - var(--side))', top: `calc(${end}rem - 4px)` }} className={`${lit.length ? litArrow : arrow} ${side}`} />
     </div>
   );
 }

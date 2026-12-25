@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { alertOf, mayOfferToStopAsking } from './alert.ts';
-import { loopProblems, quick } from './loop.ts';
+import { loopProblems, quick, withMerge } from './loop.ts';
 import { READY_MADE } from './ready-made.ts';
 import { projectIsFull, waitsFor } from './schedule.ts';
 import { apply, createTask, NotAllowed, type NewTask, type Part, type Task, type TaskEvent } from './task.ts';
@@ -133,7 +133,7 @@ const custom = structuredClone(build);
 custom.steps[2]!.tries = 1;
 custom.steps.splice(1, 0, { id: 'copy', name: 'Copy', who: 'language-checker', hands_over: 'Text', tries: 2, if_fails: 'plan' });
 const loops = {
-  ...Object.fromEntries(Object.entries(READY_MADE).flatMap(([id, team]) => [[`${id}, standard`, team], [`${id}, quick`, quick(team)]])),
+  ...Object.fromEntries(Object.entries(READY_MADE).flatMap(([id, team]) => [[`${id}, standard`, team], [`${id}, quick`, quick(team)], [`${id}, merged by lgtm`, withMerge(team)], [`${id}, quick, merged by lgtm`, withMerge(quick(team))]])),
   'a custom loop': custom,
 };
 

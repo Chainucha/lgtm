@@ -1,4 +1,4 @@
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, GitMerge } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { YOU } from '../../core/loop.ts';
@@ -62,9 +62,9 @@ function Flowchart({ review }: { review: Review }) {
   const now = Date.now();
   const row = rowOf(loop.length, width);
   const step = (i: number) => {
-    const { name, who } = loop[i]!;
+    const { name, who, does } = loop[i]!;
     const { text, tone } = stateOf(review, i, now);
-    const Icon = iconOf(who);
+    const Icon = does === 'merge' ? GitMerge : iconOf(who);
     const { state } = steps[i]!;
     const look = state === 'now' ? `border-2 bg-lift ${NOW[tone]}` : cameTo(review, i) ? 'border-input' : 'border-dashed border-input';
     const said = <span aria-hidden className={`text-[13px] leading-[18px] ${tone} ${state === 'now' ? 'font-medium' : ''}`}>{text}</span>;
@@ -74,12 +74,13 @@ function Flowchart({ review }: { review: Review }) {
           <Icon aria-hidden className="size-5 shrink-0" />
           <span className="min-w-0 flex-1">
             <span className={`${row ? 'line-clamp-2' : 'block truncate'} leading-[21px] ${state === 'now' ? 'font-bold' : 'font-medium'}`}>{name}</span>
-            {!row && <span className="block truncate text-[13px] leading-[18px] text-soft">{whoIs(who)}</span>}
+            {/* Below the name, so a long name on a phone keeps the whole width. */}
+            {!row && <span className="flex justify-between gap-2 text-[13px] leading-[18px] text-soft"><span className="truncate">{whoIs(who)}</span>{text && <span className="shrink-0">{said}</span>}</span>}
           </span>
           {state === 'past' && <Check aria-hidden className="size-4 shrink-0 text-soft" />}
         </span>
         {row && <span className="truncate text-[13px] leading-[18px] text-soft">{whoIs(who)}</span>}
-        {text && (row ? said : <span className="max-w-24 shrink-0 text-right leading-none">{said}</span>)}
+        {row && text && said}
         <span className="sr-only">{sayStep(review, i, now)}</span>
       </div>
     );

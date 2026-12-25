@@ -3,10 +3,15 @@ import { brief, type Known } from '../core/brief.ts';
 import { isCheckedNext, LGTM, MAIN, YOU } from '../core/loop.ts';
 import { type Evidence, readShows, whatFailed } from '../core/proof.ts';
 import { type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
-import { isOpen, stepOf, type Task } from '../core/task.ts';
+import { branchOf } from '../core/place.ts';
+import { isOpen, stepOf, type Task, type TaskEvent } from '../core/task.ts';
+import type { Together } from '../folders/merge.ts';
 import type { Agent, Answer, Host } from '../host/host.ts';
 import { limitEnds } from '../host/usage-limit.ts';
 import type { Store } from '../store/store.ts';
+
+/** The approved work on top of the newest main branch, with what the checks said about both together. */
+export type TestedTogether = Exclude<Together, { state: 'ready' }> | { state: 'tested'; into: string; commit: string; evidence: Evidence };
 
 type Options = {
   store: Store;
@@ -14,8 +19,13 @@ type Options = {
   limits: Limits;
   makePlace: (task: Task) => Promise<void>;
   check: (task: Task, run: number, signal: AbortSignal) => Promise<Evidence>;
+  testTogether: (task: Task, commit: string, run: number, signal: AbortSignal) => Promise<TestedTogether>;
+  /** Moves the main branch to the tested commit, and tells its name. */
+  merge: (task: Task, tested: string) => Promise<string>;
   versionOf: (folder: string) => Promise<string>;
   commitOf: (folder: string) => Promise<string>;
+  /** Where the task's own changes start by now. */
+  baseOf: (folder: string, base: string) => Promise<string>;
   knownFor: (task: Task) => Known;
   /** For the cheap model in tests. */
   model?: string;
@@ -34,10 +44,15 @@ const checkLines = ({ checks, shows }: Evidence) => [
   ...shows.filter(({ result }) => result !== 'passed').map(({ what, note }) => `${what}: ${note}`),
 ];
 
+function resultOf(evidence: Evidence): { passed: boolean; why: string } {
+  const failed = whatFailed(evidence);
+  return { passed: !failed, why: failed ?? (evidence.checks.length ? 'All checks passed' : 'The project file lists no checks') };
+}
+
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Moves every open task on by one step at a time. It keeps nothing itself, so a new server continues from the store. */
-export function createDriver({ store, host, limits, makePlace, check, versionOf, commitOf, knownFor, model }: Options) {
+export function createDriver({ store, host, limits, makePlace, check, testTogether, merge, versionOf, commitOf, baseOf, knownFor, model }: Options) {
   const busy = new Set<number>();
   const reminded = new Set<string>();
   const checking = new Map<number, AbortController>();
@@ -50,7 +65,46 @@ export function createDriver({ store, host, limits, makePlace, check, versionOf,
     return turn;
   }
 
-  async function runChecks(id: number): Promise<void> {
+  type Result = Omit<Extract<TaskEvent, { kind: 'passed' }>, 'kind' | 'run'> & { passed: boolean };
+
+  async function runChecks(task: Task, run: number, signal: AbortSignal): Promise<Result> {
+    if (task.base) {
+      const base = await baseOf(task.place.folder, task.base);
+      if (base !== task.base) store.setBase(task.id, base);
+    }
+    const before = store.lastEvidenceIn(task.project)?.checks.map(({ command }) => command);
+    const seen = await check(task, run, signal);
+    const evidence = before
+      ? { ...seen, checks: seen.checks.map((one) => (before.includes(one.command) ? one : { ...one, isNew: true })) }
+      : seen;
+    store.saveEvidence(task.id, evidence);
+    return { ...resultOf(evidence), proof: checkLines(evidence) };
+  }
+
+  /** Its evidence goes into the history only. The page shows the one you approved. */
+  async function runTogether(task: Task, run: number, signal: AbortSignal): Promise<Result> {
+    const branch = branchOf(task.id);
+    if (!task.approvedCommit) return { passed: true, why: `There is no branch ${branch}, so there is nothing to merge`, proof: [] };
+    const seen = await testTogether(task, task.approvedCommit, run, signal);
+    const { into } = seen;
+    if (seen.state === 'nothing') return { passed: true, why: `${into} has this work already`, proof: [] };
+    if (seen.state === 'clash') {
+      return { passed: false, why: `This work and ${into} change the same lines in ${seen.files.join(', ')}. Merge ${into} into ${branch}, solve it there and commit`, proof: [] };
+    }
+    const { passed, why } = resultOf(seen.evidence);
+    const proof = checkLines(seen.evidence);
+    return passed
+      ? { passed, why: `${why}, together with the newest ${into}`, proof, testedCommit: seen.commit }
+      : { passed, why: `${why}. It passed alone, and fails together with the newest ${into}. Merge ${into} into ${branch}, solve it there and commit`, proof };
+  }
+
+  async function runMerge(task: Task): Promise<Result> {
+    if (!task.testedCommit) return { passed: true, why: 'There was nothing to merge', proof: [] };
+    return { passed: true, why: `The work is in ${await merge(task, task.testedCommit)} on this computer. lgtm did not push it`, proof: [] };
+  }
+
+  /** Does a step that is lgtm's own. */
+  async function doOwnStep(id: number): Promise<void> {
     // The task may have changed while other checks ran.
     let task = store.task(id);
     if (!isOpen(task) || stepOf(task).who !== LGTM) return;
@@ -63,20 +117,18 @@ export function createDriver({ store, host, limits, makePlace, check, versionOf,
     const stopper = new AbortController();
     checking.set(id, stopper);
     try {
-      const before = store.lastEvidenceIn(task.project)?.checks.map(({ command }) => command);
-      const seen = await check(task, run, stopper.signal);
-      const evidence = before
-        ? { ...seen, checks: seen.checks.map((one) => (before.includes(one.command) ? one : { ...one, isNew: true })) }
-        : seen;
-      store.saveEvidence(id, evidence);
-      const failed = whatFailed(evidence);
-      const why = failed ?? (evidence.checks.length ? 'All checks passed' : 'The project file lists no checks');
-      store.record(id, { kind: failed ? 'failed' : 'passed', run, why, proof: checkLines(evidence) });
+      const { does } = stepOf(task);
+      const work = does === 'merge' ? runMerge(task) : does === 'test-together' ? runTogether(task, run, stopper.signal) : runChecks(task, run, stopper.signal);
+      const { passed, ...result } = await work;
+      store.record(id, { kind: passed ? 'passed' : 'failed', run, ...result });
     } catch (error) {
       if (!stopper.signal.aborted) store.record(id, { kind: 'failed', outside: true, run, why: message(error), proof: [] });
     } finally {
       checking.delete(id);
     }
+    // Still in the same turn. Another merge in between would make this test one about an older main branch.
+    const now = store.task(id);
+    if (now.state.kind === 'ready' && stepOf(now).does === 'merge') await doOwnStep(id);
   }
 
   async function giveToMain(task: Task, run: number): Promise<void> {
@@ -151,7 +203,7 @@ export function createDriver({ store, host, limits, makePlace, check, versionOf,
   async function moveOn(task: Task): Promise<void> {
     const { state } = task;
     if (stepOf(task).who === LGTM && task.placeReady && (state.kind === 'ready' || state.kind === 'running')) {
-      return takeTurn(() => runChecks(task.id));
+      return takeTurn(() => doOwnStep(task.id));
     }
     if (state.kind === 'ready' && !task.placeReady) {
       // A copy made later has what was merged meanwhile.

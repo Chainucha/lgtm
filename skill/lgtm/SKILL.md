@@ -36,7 +36,9 @@ A message arrives in this terminal with a subject such as "lgtm task 3: Do". It 
 - You may use your own helper agents inside a step. Keep to two at once, because lgtm runs agents too.
 - When only the user can decide, run `lgtm ask 3 "question"`, ask it here as well, and save the answer with `lgtm decide 3 "answer"`. When the answer follows from a decision in `lgtm history 3`, add its number: `lgtm decide 3 "answer" --under 2`.
 - Never approve the result for the user, and never start code review yourself.
-- Don't merge or push. The user does that.
+- Don't merge into the main branch, and never push. After the user's yes, lgtm tests the work together with the main branch and merges it on this computer. In a project with `merge: hand` the user merges.
+- lgtm merges only what is in a commit on the task's branch. When `lgtm done` lists files that are in no commit, commit the ones that belong to the task.
+- When the work clashes with the main branch, lgtm sends it back. Merge the main branch into the task's branch, solve it there and commit.
 - Run `lgtm retry 3`, `lgtm abandon 3 --why "reason"` or `lgtm remove 3` only when the user says so.
 - When the user wants a task to wait for another, run `lgtm link 5 --after 3`. Run `lgtm unlink 5 --after 3` only when the user says so.
 - Run `lgtm advice 3` or `lgtm learn` only when the user asks for the adviser. lgtm asks it by itself when a task has failed twice.

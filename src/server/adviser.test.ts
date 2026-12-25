@@ -52,10 +52,10 @@ function connect() {
     run, at: 0, version: 'v1', steady: true, shows: [],
     checks: [{ name: 'Tests', command: 'npm test', ok: testsPass, seconds: 1, log: '', end: testsPass ? '' : 'expected 1, got 2' }],
   });
-  driver = createDriver({ store, host: orca.host, limits, makePlace: async () => {}, check, versionOf: async () => 'v1', commitOf: async () => 'c1', knownFor: knowledge.for });
+  driver = createDriver({ store, host: orca.host, limits, makePlace: async () => {}, check, versionOf: async () => 'v1', commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: async () => ({ state: 'nothing', into: 'main' }), merge: async () => 'main', knownFor: knowledge.for });
   const command = createCommands({
-    home, store, limits, stopWork: driver.stop, versionOf: async () => 'v1', removeCopy: async () => {},
-    findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const }, isNew: false }),
+    home, store, limits, stopWork: driver.stop, versionOf: async () => 'v1', leftOut: async () => [], removeCopy: async () => {},
+    findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: 'hand' as const }, isNew: false }),
     choosePlace: async () => ({ kind: 'normal', folder: 'C:/shop' }),
     knownFor: knowledge.for, askAdviser: adviser.ask, readTasks: adviser.readTasks,
   });

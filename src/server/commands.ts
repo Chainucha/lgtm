@@ -1,9 +1,9 @@
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { brief, decisionsText, historyText, type Known, knownText } from '../core/brief.ts';
-import { isCheckedNext, MAIN, quick } from '../core/loop.ts';
+import { isCheckedNext, isMergedByLgtm, MAIN, quick, withMerge } from '../core/loop.ts';
 import { judge, readShows } from '../core/proof.ts';
-import type { Place } from '../core/place.ts';
+import { branchOf, type Place } from '../core/place.ts';
 import { isWaiting, type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { apply, type Decision, isOpen, NotAllowed, parentProblem, type Part, type Risk, stepOf, type Task, type TaskEvent } from '../core/task.ts';
 import { findEnvFiles } from '../folders/env-files.ts';
@@ -20,6 +20,8 @@ type Options = {
   limits: Limits;
   stopWork: (task: Task) => Promise<void>;
   versionOf: (folder: string) => Promise<string>;
+  /** The files that a merge of the task's branch would leave out. */
+  leftOut: (task: Task) => Promise<string[]>;
   removeCopy: (task: Task) => Promise<void>;
   findProject: (cwd: string) => Promise<{ id: string; project: Project; isNew: boolean }>;
   knownFor: (task: Pick<Task, 'id' | 'title' | 'decisions' | 'project'>) => Known;
@@ -42,6 +44,7 @@ lgtm advice <task>
 lgtm learn
 lgtm ports`;
 
+const FILES_NAMED = 8;
 const text = { type: 'string' } as const;
 const texts = { type: 'string', multiple: true } as const;
 const flag = { type: 'boolean' } as const;
@@ -82,7 +85,7 @@ function readId(input: string | undefined, example: string): number {
 
 const readAfter = (after: string[] = []) => after.map((id) => readId(id, '--after 3'));
 
-export function createCommands({ home, store, limits, stopWork, versionOf, removeCopy, findProject, choosePlace, knownFor, askAdviser, readTasks }: Options) {
+export function createCommands({ home, store, limits, stopWork, versionOf, leftOut, removeCopy, findProject, choosePlace, knownFor, askAdviser, readTasks }: Options) {
   /** Give the terminal only for a command that does the task's work, because lgtm wakes that terminal from then on. */
   function taskFrom(input: string | undefined, terminal: string | null = null): Task {
     const task = store.task(readId(input, 'lgtm history 3'));
@@ -111,7 +114,7 @@ export function createCommands({ home, store, limits, stopWork, versionOf, remov
       case 'needs-you':
         return `stopped at ${step.name}, it needs you: ${state.why}`;
       case 'done':
-        return 'done, ready for you to merge';
+        return isMergedByLgtm(task.loop) ? 'done and merged by lgtm' : `done. Merge ${branchOf(task.id)} yourself if you did not yet`;
       case 'abandoned':
         return `abandoned: ${state.why}`;
     }
@@ -156,6 +159,7 @@ export function createCommands({ home, store, limits, stopWork, versionOf, remov
       const decisions = (values.decision ?? []).map(readDecision);
       const team = readTeam(home, values.team ? teamId(values.team) : project.team);
       const id = store.nextId();
+      const loop = values.quick ? quick(team) : { adviser: team.adviser, steps: team.steps };
       const task = store.create({
         project: projectId,
         team: team.name,
@@ -163,7 +167,7 @@ export function createCommands({ home, store, limits, stopWork, versionOf, remov
         decisions,
         parts: (values.part ?? []).map(readPart),
         after,
-        loop: values.quick ? quick(team) : { adviser: team.adviser, steps: team.steps },
+        loop: project.merge === 'lgtm' ? withMerge(loop) : loop,
         terminal,
         place: await choosePlace({ id, project: projectId, projectFolder: project.folder }),
       });
@@ -171,6 +175,7 @@ export function createCommands({ home, store, limits, stopWork, versionOf, remov
         `Task ${task.id} started in ${project.name}${isNew ? ', a new project for lgtm' : ''}: ${where(task)}.`,
         `Steps: ${task.loop.steps.map((step) => step.name).join(', ')}.`,
         isNew ? `Checks: ${project.checks.map((check) => check.name).join(', ') || 'none found'}. They are in ${join(home, 'projects', `${projectId}.yaml`)}.` : '',
+        isNew ? "After the user's yes, lgtm tests the work together with the main branch and merges it on this computer. It never pushes. Put merge: hand in the project file when the user wants to merge it themselves." : '',
         isNew && findEnvFiles(project.folder).length ? 'This project has .env files. lgtm does not copy them and does not start the site, because they may belong to the real site. The project file can change that.' : '',
         task.place.kind === 'copy' ? `Another task uses the normal folder, so this one gets its own copy: ${task.place.folder}` : '',
         'lgtm wakes this terminal when there is something to do here.',
@@ -195,7 +200,7 @@ export function createCommands({ home, store, limits, stopWork, versionOf, remov
       return change(taskFrom(id, terminal), { kind: 'asked', question }, 'Saved. Ask the user here too.');
     },
 
-    done(args, { terminal }) {
+    async done(args, { terminal }) {
       const { values, positionals } = parseArgs({
         args, allowPositionals: true, options: { run: text, why: text, proof: texts, shows: texts, failed: flag },
       });
@@ -213,7 +218,12 @@ export function createCommands({ home, store, limits, stopWork, versionOf, remov
       if (task.state.kind === 'running' && task.state.run === run && isCheckedNext(task.loop, task.step)) {
         store.record(task.id, { kind: 'shows-set', shows });
       }
-      return change(task, { kind: values.failed ? 'failed' : 'passed', run, why: values.why, proof: values.proof ?? [] }, 'Saved.');
+      const saved = await change(task, { kind: values.failed ? 'failed' : 'passed', run, why: values.why, proof: values.proof ?? [] }, 'Saved.');
+      if (values.failed || !isMergedByLgtm(task.loop) || !isCheckedNext(task.loop, task.step)) return saved;
+      const files = await leftOut(task).catch(() => []);
+      if (!files.length) return saved;
+      const more = files.length > FILES_NAMED ? ` and ${files.length - FILES_NAMED} more` : '';
+      return `${saved}\nNot in a commit on ${branchOf(task.id)}, so they would not be merged: ${files.slice(0, FILES_NAMED).join(', ')}${more}. Commit now what belongs to this task.`;
     },
 
     async history(args) {

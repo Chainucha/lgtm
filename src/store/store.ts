@@ -49,6 +49,8 @@ const SCHEMA = [
   LESSON_SCHEMA,
   // What a line is about. Older lines keep null, see core/path.ts.
   'ALTER TABLE history ADD COLUMN kind TEXT;',
+  // Nothing changes in the tables. An older lgtm would take the steps Test together and Merge for more checks, so it must not open this.
+  'SELECT 1;',
 ];
 
 // An open task, or one that an open task comes after.

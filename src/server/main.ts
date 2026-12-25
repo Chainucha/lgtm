@@ -3,7 +3,9 @@ import { serve } from '@hono/node-server';
 import { runChecks } from '../checks/checks.ts';
 import { HOME, PORT } from '../config.ts';
 import { makeCopy, mergeStateOf, removeCopy } from '../folders/copy.ts';
+import { branchOf } from '../core/place.ts';
 import { choosePlace } from '../folders/place.ts';
+import { backToMain, baseOf, moveMain, putTogether, tipOf } from '../folders/merge.ts';
 import { changesSince, commitOf, versionOf } from '../folders/snapshot.ts';
 import { claudeChats } from '../host/claude.ts';
 import { orcaHost } from '../host/orca.ts';
@@ -13,6 +15,7 @@ import { blankOut } from '../store/secrets.ts';
 import { openStore } from '../store/store.ts';
 import { APP_HEADER, cliHost, pageHost } from './access.ts';
 import type { Limits } from '../core/schedule.ts';
+import type { Task } from '../core/task.ts';
 import { createAdviser } from './adviser.ts';
 import { createApp, type Service } from './app.ts';
 import { createCommands } from './commands.ts';
@@ -53,6 +56,14 @@ function start(): Service {
     folderOf: (project) => projects.get(project).folder,
     ...(model && { model }),
   });
+  const cleanFor = (task: Task) => (text: string) => blankOut(text, projects.secretsOf(task.project));
+  const proofOf = (task: Task, run: number) => join(PROOF, String(task.id), String(run));
+  const newestCommit = (task: Task) => tipOf(projects.get(task.project).folder, branchOf(task.id));
+  /** The files that a merge of the task's branch would leave out. */
+  async function leftOut(task: Task): Promise<string[]> {
+    const commit = (await newestCommit(task)) ?? task.base;
+    return commit ? (await changesSince(task.place.folder, commit)).files.map(({ path }) => path) : [];
+  }
   const driver = createDriver({
     store,
     host,
@@ -73,11 +84,24 @@ function start(): Service {
         checks,
         ...(site && address && { site: { run: site.run, address } }),
         shows: task.shows,
-        proofFolder: join(PROOF, String(task.id), String(run)),
-        clean: (text) => blankOut(text, projects.secretsOf(task.project)),
+        proofFolder: proofOf(task, run),
+        clean: cleanFor(task),
         signal,
       });
     },
+    async testTogether(task, approved, run, signal) {
+      const { folder, checks, env_files } = projects.get(task.project);
+      const together = await putTogether(folder, approved, `Merge lgtm task ${task.id}: ${task.title}`, env_files);
+      if (together.state !== 'ready') return together;
+      const evidence = await runChecks({ run, folder: together.folder, checks, shows: [], proofFolder: proofOf(task, run), clean: cleanFor(task), signal });
+      return { state: 'tested', into: together.into, commit: together.commit, evidence };
+    },
+    async merge(task, tested) {
+      const into = await moveMain(projects.get(task.project).folder, tested);
+      if (task.place.kind === 'normal') await backToMain(task.place.folder, branchOf(task.id));
+      return into;
+    },
+    baseOf,
     knownFor: knowledge.for,
     ...(model && { model }),
   });
@@ -93,6 +117,7 @@ function start(): Service {
       if (task.place.kind === 'copy') await removeCopy(projects.get(task.project).folder, task.place);
     },
     versionOf,
+    leftOut,
     findProject: projects.find,
     choosePlace: (task) => choosePlace(task, store.openTasks()),
   });
@@ -128,6 +153,8 @@ function start(): Service {
       versionOf,
       changesSince,
       mergeStateOf,
+      newestCommit,
+      leftOut,
     }),
   };
 }
