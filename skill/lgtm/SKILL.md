@@ -17,6 +17,7 @@ What the user added: $ARGUMENTS
 2. Run one command:
    `lgtm start "short title" --decision "first decision" --decision "second decision"`
    - Add `--quick` when the user says quick. Quick has no plan, so add the parts yourself: `--part "low | name"`, `--part "high, database | name"`. A part that changes the database is always high.
+   - Add `--after 3` when the user says this work must wait for task 3.
    - Add `--team name` when the user names a team, and `--project folder` when the project is not the current folder.
 3. Tell the user the task number and end your turn. Don't wait or check again and again. lgtm wakes this terminal.
 
@@ -37,4 +38,5 @@ A message arrives in this terminal with a subject such as "lgtm task 3: Do". It 
 - Never approve the result for the user, and never start code review yourself.
 - Don't merge or push. The user does that.
 - Run `lgtm retry 3`, `lgtm abandon 3 --why "reason"` or `lgtm remove 3` only when the user says so.
+- When the user wants a task to wait for another, run `lgtm link 5 --after 3`. Run `lgtm unlink 5 --after 3` only when the user says so.
 - `lgtm ports` shows where each open task runs.

@@ -102,16 +102,106 @@ test('every command that is run twice changes nothing the second time', async ()
     ['start', 'Filter the list'],
     ['ask', '1', 'Which colour?'],
     ['decide', '1', 'Blue'],
+    ['start', 'Another', '--after', '1'],
+    ['start', 'A third'],
+    ['link', '2', '--after', '3', '--after', '1'],
+    ['unlink', '2', '--after', '3'],
+    ['link', '2', '--after', '3'],
+    ['unlink', '2', '--after', '3', '--after', '1'],
     ['done', '1', '--run', '2', '--why', 'it filters'],
-    ['abandon', '1', '--why', 'not needed'],
+    ...['1', '2', '3'].map((id) => ['abandon', id, '--why', 'not needed']),
   ]) {
     await lgtm(...args);
-    const [task, history] = [store.task(1), store.history(1)];
+    const all = () => store.recentTasks().map(({ task }) => ({ task, history: store.history(task.id) }));
+    const before = all();
     expect(await lgtm(...args)).toContain('Nothing changed');
-    expect(store.task(1)).toEqual(task);
-    expect(store.history(1)).toEqual(history);
+    expect(all()).toEqual(before);
   }
   expect(store.openTasks()).toEqual([]);
+});
+
+/** Takes a quick task from Do to done, with your yes in between. */
+async function finishQuick(id: number) {
+  await round();
+  await lgtm('done', String(id), '--run', '1', '--why', 'it works');
+  await round();
+  store.record(id, { kind: 'approved', parts: [] });
+}
+
+test('a task that waits for another starts by itself when that one is done', async () => {
+  await lgtm('start', 'Saved filters', '--quick');
+  expect(await lgtm('start', 'Share a filter', '--quick', '--after', '1')).toContain('Task 2 started in Shop: Do waits for task 1.');
+  await round();
+  await round();
+  expect(orca.wakes.map(({ subject }) => subject)).toEqual(['lgtm task 1: Do']);
+  expect(await lgtm('history', '2')).toContain('Now: Do waits for task 1\n');
+
+  await finishQuick(1);
+  expect(store.task(1).state.kind).toBe('done');
+  await round();
+  expect(orca.wakes.map(({ subject }) => subject)).toEqual(['lgtm task 1: Do', 'lgtm task 2: Do']);
+  expect(await lgtm('history', '2')).toContain('lgtm done 2 --run 1');
+});
+
+test('a waiting task goes on after a new server, also when the task before it ended meanwhile', async () => {
+  await lgtm('start', 'One', '--quick');
+  await lgtm('start', 'Two', '--quick', '--after', '1');
+  await finishQuick(1);
+  store.close();
+  connect();
+  await round();
+  expect(orca.wakes.at(-1)!.subject).toBe('lgtm task 2: Do');
+});
+
+test('a task after an abandoned one says how to go on, and starts when the link is gone', async () => {
+  for (const title of ['One', 'Two']) await lgtm('start', title, '--quick');
+  await lgtm('link', '2', '--after', '1');
+  await lgtm('abandon', '1', '--why', 'not needed');
+  await round();
+  expect(orca.wakes).toEqual([]);
+  expect(await lgtm('history', '2')).toContain('Do waits for task 1, which was abandoned. Run lgtm unlink 2 --after 1 to go on without it, or abandon this one too');
+  expect(await lgtm('unlink', '2', '--after', '1')).toBe('Saved. Task 2: Do starts next.');
+  await round();
+  expect(orca.wakes.map(({ subject }) => subject)).toEqual(['lgtm task 2: Do']);
+});
+
+test('a link to a running task lets its step finish and holds the next one', async () => {
+  await begin();
+  await lgtm('start', 'Another');
+  await round();
+  expect(await lgtm('link', '2', '--after', '1')).toBe('Saved. Task 2: Plan is being done by tech-lead. The next step waits for task 1.');
+  orca.says(PLAN);
+  await round();
+  await round();
+  expect(store.task(2)).toMatchObject({ step: 'do', state: { kind: 'ready' }, fails: {} });
+  expect(await lgtm('history', '2')).toContain('Now: Do waits for task 1\n');
+});
+
+test('checks at work go on when a link comes in between', async () => {
+  let finish = () => {};
+  check = (_task, run) => new Promise((resolve) => (finish = () => resolve(seen(run))));
+  await untilCheck();
+  await lgtm('start', 'Another');
+  const working = round();
+  await vi.waitFor(() => expect(store.task(1).state.kind).toBe('running'));
+  expect(await lgtm('link', '1', '--after', '2')).toContain('Check is being done by lgtm. The next step waits for task 2');
+  finish();
+  await working;
+  expect(store.task(1).state.kind).toBe('your-turn');
+});
+
+test('the copy for a waiting task is made when its turn comes, so it has the latest code', async () => {
+  let made = 0;
+  makePlace = async () => void made++;
+  await lgtm('start', 'One', '--quick');
+  place = { kind: 'copy', folder: 'C:/shop.worktrees/task-2', branch: 'lgtm/task-2', address: 'task-2.localhost', firstPort: 4600 };
+  await lgtm('start', 'Two', '--quick', '--after', '1');
+  await finishQuick(1);
+  expect(made).toBe(0);
+  await round();
+  await round();
+  expect(made).toBe(1);
+  expect(orca.wakes.at(-1)!.subject).toBe('lgtm task 2: Do');
 });
 
 test('looking at a task from another terminal does not move it there', async () => {
@@ -361,13 +451,13 @@ test('an agent that waits for a permission, and a question, are shown in amber',
   await round();
   orca.becomes('waiting');
   await round();
-  expect(alertOf(store.task(1), 1e9, Date.now())).toBe('amber');
+  expect(alertOf(store.task(1), 1e9, Date.now(), store.openTasks())).toBe('amber');
   expect(await lgtm('history', '1')).toContain('waits for you');
   orca.becomes('working');
   await round();
-  expect(alertOf(store.task(1), 1e9, Date.now())).toBe('grey');
+  expect(alertOf(store.task(1), 1e9, Date.now(), store.openTasks())).toBe('grey');
   await lgtm('ask', '1', 'Which colour?');
-  expect(alertOf(store.task(1), 1e9, Date.now())).toBe('amber');
+  expect(alertOf(store.task(1), 1e9, Date.now(), store.openTasks())).toBe('amber');
 });
 
 test('an agent that asks whether you trust the folder waits for you and is not a failed try', async () => {
@@ -377,11 +467,11 @@ test('an agent that asks whether you trust the folder waits for you and is not a
   expect(orca.agents()).toHaveLength(1);
   expect(orca.newest().told).toEqual([]);
   expect(store.task(1).fails).toEqual({});
-  expect(alertOf(store.task(1), 1e9, Date.now())).toBe('amber');
+  expect(alertOf(store.task(1), 1e9, Date.now(), store.openTasks())).toBe('amber');
   orca.starts('ready');
   await round();
   expect(orca.newest().told).toHaveLength(1);
-  expect(alertOf(store.task(1), 1e9, Date.now())).toBe('grey');
+  expect(alertOf(store.task(1), 1e9, Date.now(), store.openTasks())).toBe('grey');
 });
 
 test('an agent that does not start within a minute counts as failed', async () => {
@@ -441,6 +531,12 @@ test.each([
   [['history', 'abc'], 'number of the task'],
   [['history', '9'], 'no task 9'],
   [['start', 'x', '--nope'], '--nope'],
+  [['start', 'x', '--after', '9'], 'no task 9'],
+  [['start', 'x', '--after', 'one'], 'number of the task'],
+  [['link', '1'], 'lgtm link 5 --after 3'],
+  [['unlink', '1'], 'lgtm unlink 5 --after 3'],
+  [['link', '1', '--after', '9'], 'no task 9'],
+  [['link', '1', '--after', '1'], "can't wait for itself. Nothing changed"],
   [['start', 'x', '--part', 'huge | y'], 'Write a part as'],
 ])('lgtm %j explains the mistake', async (args, message) => {
   await begin();

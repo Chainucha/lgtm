@@ -2,7 +2,7 @@ import { readResult } from '../core/answer.ts';
 import { brief } from '../core/brief.ts';
 import { isCheckedNext, LGTM, MAIN, YOU } from '../core/loop.ts';
 import { type Evidence, readShows, whatFailed } from '../core/proof.ts';
-import { type Limits, waitsFor } from '../core/schedule.ts';
+import { type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { isOpen, stepOf, type Task } from '../core/task.ts';
 import type { Agent, Answer, Host } from '../host/host.ts';
 import { limitEnds } from '../host/usage-limit.ts';
@@ -54,7 +54,7 @@ export function createDriver({ store, host, limits, makePlace, check, versionOf,
     let task = store.task(id);
     if (!isOpen(task) || stepOf(task).who !== LGTM) return;
     if (task.state.kind !== 'running') {
-      if (waitsFor(task, store.openTasks(), limits, Date.now())) return;
+      if (waitsFor(task, store.tasksInPlay(), limits, Date.now())) return;
       task = store.record(id, { kind: 'started' });
     }
     if (task.state.kind !== 'running') return;
@@ -153,6 +153,8 @@ export function createDriver({ store, host, limits, makePlace, check, versionOf,
       return takeTurn(() => runChecks(task.id));
     }
     if (state.kind === 'ready' && !task.placeReady) {
+      // A copy made later has what was merged meanwhile.
+      if (waitsForTasks(task, store.tasksInPlay())) return;
       try {
         await makePlace(task);
         store.record(task.id, { kind: 'place-ready' });
@@ -164,7 +166,7 @@ export function createDriver({ store, host, limits, makePlace, check, versionOf,
 
     if (state.kind === 'ready' || state.kind === 'paused') {
       if (stepOf(task).who === YOU) return;
-      if (waitsFor(task, store.openTasks(), limits, Date.now())) return;
+      if (waitsFor(task, store.tasksInPlay(), limits, Date.now())) return;
       if (!task.base) store.setBase(task.id, await commitOf(task.place.folder));
       return moveOn(store.record(task.id, { kind: 'started' }));
     }

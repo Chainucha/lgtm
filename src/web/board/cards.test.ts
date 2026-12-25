@@ -6,7 +6,7 @@ import { cardsOf, keepLanes, type Lane, lanesOf, layOut, rowFor, sizeOf, startZo
 const NOW = 100 * 24 * 3_600_000;
 const steps = (at: number): TaskLine['steps'] => ['main', 'you', 'code-reviewer'].map((who, i) => ({ name: who, who, state: i < at ? 'past' : i === at ? 'now' : 'next' }));
 const task = (id: number, more: Partial<TaskLine> = {}): TaskLine => ({
-  id, title: `t${id}`, project: 'shop', team: 'Build', now: 'Do, done by your terminal', alert: 'grey', open: true, changedAt: NOW - id, state: 'running', steps: steps(0), heardAt: null, proven: null, decisions: 2, ...more,
+  id, title: `t${id}`, project: 'shop', team: 'Build', now: 'Do, done by your terminal', alert: 'grey', open: true, changedAt: NOW - id, state: 'running', steps: steps(0), heardAt: null, proven: null, decisions: 2, after: [], ...more,
 });
 const chat = (id: string, more: Partial<SessionLine> = {}): SessionLine => ({
   id, project: 'shop', workspace: '', branch: '', title: id, asked: '', said: '', state: 'idle', since: NOW - 1000, open: true, task: null, ...more,

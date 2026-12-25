@@ -3,7 +3,7 @@ import { type FileChange, sameLines } from '../core/changes.ts';
 import { branchOf } from '../core/place.ts';
 import { YOU } from '../core/loop.ts';
 import { type CheckResult, judge, type Judged, type ShowsResult } from '../core/proof.ts';
-import { type Limits, waitsFor } from '../core/schedule.ts';
+import { type Limits, neverReady, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { NotAllowed, type Part, stepOf, type Task } from '../core/task.ts';
 import { TERMINAL_CLOSED } from '../host/host.ts';
 import { portIsFree } from '../folders/place.ts';
@@ -30,6 +30,8 @@ export type TaskLine = {
   /** How many decisions lgtm had proof for when it last checked, or null before the first check. */
   proven: number | null;
   decisions: number;
+  /** The tasks this one waits for. The list always holds them for an open task, not for an ended one. */
+  after: number[];
 };
 
 /** A thing lgtm looked at, with how it looked before when lgtm has a picture of that. */
@@ -110,9 +112,12 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       case 'running':
         return state.waiting ? `${step.who} asks for a permission in Orca` : `${step.name}, done by ${step.who === 'main' ? 'your terminal' : step.who}`;
       case 'paused':
-        return `Waits for the usage limit until ${new Date(state.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
       case 'ready': {
-        const wait = waitsFor(task, store.openTasks(), limits, Date.now());
+        const all = store.tasksInPlay();
+        if (state.kind === 'paused' && state.until > Date.now() && !waitsForTasks(task, all)) {
+          return `Waits for the usage limit until ${new Date(state.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+        }
+        const wait = waitsFor(task, all, limits, Date.now());
         return wait ? `${step.name} waits for ${wait}` : `${step.name} starts next`;
       }
       case 'done':
@@ -137,8 +142,9 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       heardAt: task.state.kind === 'running' ? (task.state.heardAt ?? null) : null,
       proven: evidence && judge(task.decisions, evidence, evidence.version).filter(({ verdict }) => verdict === 'proven').length,
       decisions: task.decisions.length,
+      after: task.after,
       now: task.question ? `Question for you in Orca: ${task.question}` : now(task, merge),
-      alert: merge?.state === 'waiting' ? 'amber' : alertOf(task, silentAfterMs, Date.now()),
+      alert: merge?.state === 'waiting' ? 'amber' : alertOf(task, silentAfterMs, Date.now(), store.tasksInPlay()),
       open: task.state.kind !== 'done' && task.state.kind !== 'abandoned',
       changedAt,
     };
@@ -207,7 +213,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         ...(await lineOf(task, store.recentTasks().find((row) => row.task.id === id)?.changedAt ?? 0)),
         yourTurn: task.state.kind === 'your-turn',
         canRetry: task.state.kind === 'needs-you',
-        asksInTerminal: !!task.question || task.state.kind === 'needs-you' || (task.state.kind === 'running' && !!task.state.waiting),
+        asksInTerminal: !!task.question || neverReady(task, store.tasksInPlay()).length > 0 || task.state.kind === 'needs-you' || (task.state.kind === 'running' && !!task.state.waiting),
         terminalClosed: task.state.kind === 'needs-you' && task.state.why === TERMINAL_CLOSED,
         question: task.question ?? null,
         version,
@@ -257,6 +263,15 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       });
       store.record(id, { kind: 'changes-requested', why: why.join('\n') });
       store.sendComments(id);
+    },
+
+    /** The page ends a wait only when it would never end by itself. Every other order is decided in the terminal. */
+    stopWaiting(id: number, other: number): void {
+      if (!store.task(id).after.includes(other)) throw new NotAllowed(`Task ${id} doesn't wait for task ${other}`);
+      if (store.task(other).state.kind !== 'abandoned') {
+        throw new NotAllowed(`Task ${other} was not abandoned, so the page keeps this link. To remove it anyway, run lgtm unlink ${id} --after ${other}`);
+      }
+      store.record(id, { kind: 'unlinked', after: [other] });
     },
 
     retry(id: number, why: string): void {

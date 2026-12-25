@@ -10,7 +10,8 @@ const page = 'lgtm.localhost:4517';
 const cli = '127.0.0.1:4517';
 let app: ReturnType<typeof createApp>;
 const approved: string[][] = [];
-const reviews = { approve: async (_id: number, parts: string[]) => void approved.push(parts), list: () => [] } as unknown as Reviews;
+const unlinked: number[][] = [];
+const reviews = { approve: async (_id: number, parts: string[]) => void approved.push(parts), stopWaiting: (...ids: number[]) => void unlinked.push(ids), list: () => [] } as unknown as Reviews;
 
 const shown: string[] = [];
 const sessions = { list: async () => [], show: async (id: string) => void shown.push(id), showTask: async () => {} };
@@ -90,6 +91,17 @@ test('only the page can approve, a command with the right token can not', async 
   expect(approved).toEqual([]);
   expect((await approve({ host: page, cookie: `lgtm=${token}`, origin: `http://${page}` })).status).toBe(204);
   expect(approved).toEqual([['p1']]);
+});
+
+test('only the page can remove a link this way', async () => {
+  const remove = (path: string, headers: Record<string, string>) => app.request(`http://${headers.host}${path}`, { method: 'DELETE', headers });
+  const mine = { host: page, cookie: `lgtm=${token}`, origin: `http://${page}` };
+  expect((await remove('/api/tasks/5/after/3', { host: cli, authorization: `Bearer ${token}` })).status).toBe(403);
+  expect((await remove('/api/tasks/5/after/3', { host: page, cookie: `lgtm=${token}` })).status).toBe(403);
+  expect((await remove('/api/tasks/5/after/x', mine)).status).toBe(404);
+  expect(unlinked).toEqual([]);
+  expect((await remove('/api/tasks/5/after/3', mine)).status).toBe(204);
+  expect(unlinked).toEqual([[5, 3]]);
 });
 
 test('logs open as plain text, and nothing else in the folder opens', async () => {

@@ -114,6 +114,43 @@ test('a done task asks for you until its branch is merged', async () => {
   expect((await reviews.list()).find(({ id }) => id === two)).toMatchObject({ alert: 'grey', now: 'Done and merged into main' });
 });
 
+test('the list says what a task waits for, and asks for you when that was abandoned', async () => {
+  const input = { project: 'shop', title: 'Filter', decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal' as const, folder: 'C:/shop' } };
+  store.create(input);
+  const { id } = store.create({ ...input, after: [1] });
+  const line = async () => (await reviews.list()).find((task) => task.id === id);
+  expect(await line()).toMatchObject({ after: [1], now: 'Plan waits for task 1', alert: 'grey' });
+  store.record(1, { kind: 'abandoned', why: 'not needed' });
+  const stuck = { now: 'Plan waits for task 1, which was abandoned. Run lgtm unlink 2 --after 1 to go on without it, or abandon this one too', alert: 'amber' };
+  expect(await line()).toMatchObject(stuck);
+  expect(await reviews.read(id)).toMatchObject({ ...stuck, asksInTerminal: true });
+});
+
+test('the page removes a link only when the task before it was abandoned', () => {
+  const input = { project: 'shop', title: 'Filter', decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal' as const, folder: 'C:/shop' } };
+  store.create(input);
+  store.create(input);
+  const { id } = store.create({ ...input, after: [1] });
+  expect(() => reviews.stopWaiting(id, 1)).toThrow('Task 1 was not abandoned, so the page keeps this link. To remove it anyway, run lgtm unlink 3 --after 1');
+  expect(() => reviews.stopWaiting(id, 2)).toThrow("Task 3 doesn't wait for task 2");
+  expect(store.task(id).after).toEqual([1]);
+
+  store.record(1, { kind: 'abandoned', why: 'not needed' });
+  reviews.stopWaiting(id, 1);
+  expect(store.task(id).after).toEqual([]);
+  expect(store.history(id).at(-1)!.what).toBe('No longer waits for task 1');
+});
+
+test('a paused task names the task it waits for as soon as the limit is over', async () => {
+  const input = { project: 'shop', title: 'Filter', decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal' as const, folder: 'C:/shop' } };
+  store.create(input);
+  const { id } = store.create(input);
+  store.record(id, { kind: 'started' });
+  store.record(id, { kind: 'linked', after: [1] });
+  store.record(id, { kind: 'limit-hit', run: 1, until: Date.now() - 1 });
+  expect((await reviews.read(id)).now).toBe('Plan waits for task 1');
+});
+
 test('warns when two tasks change the same lines of a file', async () => {
   const one = toYourTurn([], true, 'C:/a');
   const two = toYourTurn([], true, 'C:/b');

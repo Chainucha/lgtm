@@ -1,12 +1,35 @@
 import { isAgent } from './loop.ts';
-import { isOpen, stepOf, type Task } from './task.ts';
+import { isOpen, namesOf, stepOf, type Task } from './task.ts';
 
 export type Limits = { agentsAtOnce: number; openTasksPerProject: number };
 
 const agentAtWork = (task: Task) => task.state.kind === 'running' && isAgent(stepOf(task));
 
-/** Why the task's next step can't start now, or null when it can. */
+export const isWaiting = ({ state }: Task) => state.kind === 'ready' || state.kind === 'paused';
+
+/** The tasks this one comes after that were abandoned, while they keep it from starting. */
+export const neverReady = (task: Task, all: Task[]) =>
+  isWaiting(task) ? task.after.filter((id) => all.some((other) => other.id === id && other.state.kind === 'abandoned')) : [];
+
+/**
+ * The tasks this one still waits for, or null when all of them are ready.
+ * Ready means done: every step passed and you approved the result. Its branch may not be merged yet.
+ * An abandoned task never gets ready, so you decide how the task after it goes on.
+ */
+export function waitsForTasks(task: Task, all: Task[]): string | null {
+  const never = neverReady(task, all);
+  if (never.length) {
+    const [were, them] = never.length === 1 ? ['was', 'it'] : ['were', 'them'];
+    return `${namesOf(never)}, which ${were} abandoned. Run lgtm unlink ${task.id} ${never.map((id) => `--after ${id}`).join(' ')} to go on without ${them}, or abandon this one too`;
+  }
+  const waiting = task.after.filter((id) => all.find((other) => other.id === id)?.state.kind !== 'done');
+  return waiting.length ? namesOf(waiting) : null;
+}
+
+/** Why the task's next step can't start now, or null when it can. `all` holds the open tasks and the ones they come after. */
 export function waitsFor(task: Task, all: Task[], limits: Limits, at: number): string | null {
+  const tasks = waitsForTasks(task, all);
+  if (tasks) return tasks;
   if (!task.placeReady) return 'its copy of the folder';
   if (task.state.kind === 'paused' && task.state.until > at) {
     return `the usage limit, until ${new Date(task.state.until).toISOString()}`;
@@ -20,6 +43,8 @@ export function waitsFor(task: Task, all: Task[], limits: Limits, at: number): s
         other.project === task.project &&
         isOpen(other) &&
         other.databaseSince !== undefined &&
+        // A task that waits for others lets the next one go first. Otherwise the two could wait for each other.
+        !(isWaiting(other) && waitsForTasks(other, all)) &&
         (other.databaseSince < since || (other.databaseSince === since && other.id < task.id)),
     );
     if (first) return `task ${first.id}, which also changes the database`;

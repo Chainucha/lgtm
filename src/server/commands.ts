@@ -4,7 +4,7 @@ import { brief, historyText } from '../core/brief.ts';
 import { isCheckedNext, MAIN, quick } from '../core/loop.ts';
 import { judge, readShows } from '../core/proof.ts';
 import type { Place } from '../core/place.ts';
-import { type Limits, waitsFor } from '../core/schedule.ts';
+import { isWaiting, type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { apply, isOpen, NotAllowed, type Part, type Risk, stepOf, type Task, type TaskEvent } from '../core/task.ts';
 import { findEnvFiles } from '../folders/env-files.ts';
 import { portIsFree } from '../folders/place.ts';
@@ -24,7 +24,9 @@ type Options = {
   choosePlace: (task: { id: number; project: string; projectFolder: string }) => Promise<Place>;
 };
 
-const USAGE = `lgtm start "title" [--decision "text"]... [--part "low|medium|high[, database] | name"]... [--quick] [--team name] [--project folder]
+const USAGE = `lgtm start "title" [--decision "text"]... [--part "low|medium|high[, database] | name"]... [--after <task>]... [--quick] [--team name] [--project folder]
+lgtm link <task> --after <task>...
+lgtm unlink <task> --after <task>...
 lgtm decide <task> "what the user decided"
 lgtm ask <task> "question for the user"
 lgtm done <task> --run <number> --why "text" [--proof "text"]... [--shows "1 | test | title"]... [--shows "2 | page | /path"]... [--shows "3 | design | name | /path or file"]... [--failed]
@@ -44,16 +46,27 @@ function readPart(input: string, index: number): Part {
   return { id: `p${index + 1}`, name: found[3]!.trim(), risk: found[1]!.toLowerCase() as Risk, changesDatabase: !!found[2] };
 }
 
+function readId(input: string | undefined, example: string): number {
+  if (!input || !/^\d+$/.test(input)) throw new NotAllowed(`Give the number of the task, for example: ${example}`);
+  return Number(input);
+}
+
+const readAfter = (after: string[] = []) => after.map((id) => readId(id, '--after 3'));
+
 export function createCommands({ home, store, limits, stopWork, versionOf, removeCopy, findProject, choosePlace }: Options) {
   /** Give the terminal only for a command that does the task's work, because lgtm wakes that terminal from then on. */
   function taskFrom(input: string | undefined, terminal: string | null = null): Task {
-    if (!input || !/^\d+$/.test(input)) throw new NotAllowed('Give the number of the task, for example: lgtm history 3');
-    const task = store.task(Number(input));
+    const task = store.task(readId(input, 'lgtm history 3'));
     if (terminal) store.setTerminal(task.id, terminal);
     return task;
   }
 
   function where(task: Task): string {
+    const later = isOpen(task) && !isWaiting(task) && waitsForTasks(task, store.tasksInPlay());
+    return later ? `${now(task)}. The next step waits for ${later}` : now(task);
+  }
+
+  function now(task: Task): string {
     const { state } = task;
     const step = stepOf(task);
     switch (state.kind) {
@@ -61,7 +74,7 @@ export function createCommands({ home, store, limits, stopWork, versionOf, remov
         return `${step.name} is being done by ${step.who === MAIN ? 'the main terminal' : step.who}${state.waiting ? ', which waits for you in its terminal' : ''}`;
       case 'ready':
       case 'paused': {
-        const wait = waitsFor(task, store.openTasks(), limits, Date.now());
+        const wait = waitsFor(task, store.tasksInPlay(), limits, Date.now());
         return wait ? `${step.name} waits for ${wait}` : `${step.name} starts next`;
       }
       case 'your-turn':
@@ -82,10 +95,17 @@ export function createCommands({ home, store, limits, stopWork, versionOf, remov
     return `${changes ? said : 'Nothing changed.'} Task ${task.id}: ${where(after)}.`;
   }
 
+  function changeLinks(kind: 'linked' | 'unlinked', args: string[], example: string): Promise<string> {
+    const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { after: texts } });
+    const after = readAfter(values.after);
+    if (!after.length) throw new NotAllowed(`Say which task comes first: ${example}`);
+    return change(taskFrom(positionals[0]), { kind, after }, 'Saved.');
+  }
+
   const commands: Record<string, (args: string[], call: Call) => Promise<string> | string> = {
     async start(args, { cwd, terminal }) {
       const { values, positionals } = parseArgs({
-        args, allowPositionals: true, options: { decision: texts, part: texts, quick: flag, team: text, project: text },
+        args, allowPositionals: true, options: { decision: texts, part: texts, after: texts, quick: flag, team: text, project: text },
       });
       const title = positionals.join(' ').trim();
       if (!title) throw new NotAllowed('Give the task a title: lgtm start "title"');
@@ -95,6 +115,7 @@ export function createCommands({ home, store, limits, stopWork, versionOf, remov
       const known = store.openTasks().find((task) => task.project === projectId && task.title === title);
       if (known) return `Nothing changed. Task ${known.id} has this title already: ${where(known)}.`;
 
+      const after = readAfter(values.after);
       const team = readTeam(home, values.team ?? project.team);
       const id = store.nextId();
       const task = store.create({
@@ -103,6 +124,7 @@ export function createCommands({ home, store, limits, stopWork, versionOf, remov
         title,
         decisions: (values.decision ?? []).map((decision, i) => ({ id: `d${i + 1}`, text: decision })),
         parts: (values.part ?? []).map(readPart),
+        after,
         loop: values.quick ? quick(team) : { adviser: team.adviser, steps: team.steps },
         terminal,
         place: await choosePlace({ id, project: projectId, projectFolder: project.folder }),
@@ -116,6 +138,9 @@ export function createCommands({ home, store, limits, stopWork, versionOf, remov
         'lgtm wakes this terminal when there is something to do here.',
       ].filter(Boolean).join('\n');
     },
+
+    link: (args) => changeLinks('linked', args, 'lgtm link 5 --after 3'),
+    unlink: (args) => changeLinks('unlinked', args, 'lgtm unlink 5 --after 3'),
 
     decide(args, { terminal }) {
       const [id, ...words] = args;
