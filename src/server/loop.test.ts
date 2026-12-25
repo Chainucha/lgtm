@@ -5,8 +5,9 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { NOTHING_KNOWN } from '../core/brief.ts';
 import { alertOf } from '../core/alert.ts';
 import type { CheckResult, Evidence, ShowsResult } from '../core/proof.ts';
-import type { Task } from '../core/task.ts';
+import { RETRY_AFTER_MS, type Task } from '../core/task.ts';
 import type { Place } from '../core/place.ts';
+import type { Merged } from '../folders/merge.ts';
 import { fakeHost } from '../host/fake.ts';
 import { addReadyMadeTeams, readTeam } from '../store/files.ts';
 import { openStore, type Store } from '../store/store.ts';
@@ -16,6 +17,8 @@ import { createDriver, type TestedTogether } from './driver.ts';
 
 const limits = { agentsAtOnce: 2, openTasksPerProject: 3 };
 const PLAN = 'Use a query parameter.\n\nPART: low | Filter button\nPART: medium, database | Saved filters\n\n**LGTM: passed - covers both decisions**';
+
+const MERGED: Merged = { state: 'merged', into: 'main' };
 
 let home: string;
 let store: Store;
@@ -27,7 +30,7 @@ let version: string;
 let mergeBy: 'lgtm' | 'hand';
 let leftOut: string[];
 let testTogether: (task: Task, commit: string, run: number) => Promise<TestedTogether>;
-let merge: (task: Task, tested: string) => Promise<string>;
+let merge: (task: Task, tested: string) => Promise<Merged>;
 let removeCopy: () => void;
 let round: () => Promise<void>;
 let lgtm: (...args: string[]) => Promise<string>;
@@ -61,7 +64,7 @@ beforeEach(() => {
   mergeBy = 'hand';
   leftOut = [];
   testTogether = async (task, commit, run) => ({ state: 'tested', into: 'main', commit: `${commit} on main ${task.id}`, evidence: seen(run) });
-  merge = async () => 'main';
+  merge = async () => MERGED;
   removeCopy = () => {};
   check = async (task, run) => seen(run, task.shows.map((shows) => ({ ...shows, result: 'passed', note: '', pictures: [] })));
   connect();
@@ -77,6 +80,8 @@ const seen = (run: number, shows: ShowsResult[] = [], ok = true): Evidence => {
 };
 
 const begin = () => lgtm('start', 'Filter the list', '--decision', 'Keep the filter in the link');
+/** Moves the clock, so a test doesn't wait for a pause. */
+const later = (ms: number) => vi.useFakeTimers({ now: Date.now() + ms, toFake: ['Date'] });
 
 test('a task takes the team by its file or its name, and a wrong name gets the list', async () => {
   await lgtm('start', 'One', '--team', 'design');
@@ -264,6 +269,7 @@ test('trying again from another terminal moves the task there', async () => {
   await lgtm('start', 'Fix a typo', '--quick');
   orca.breaks('That terminal is closed');
   await round();
+  later(RETRY_AFTER_MS);
   await round();
   expect(store.task(1).state.kind).toBe('needs-you');
   orca.breaks(null);
@@ -356,6 +362,7 @@ test('a change request reaches the terminal, also when it was closed at first', 
   store.record(1, { kind: 'changes-requested', why: 'make it blue' });
   orca.breaks('The terminal of this task is closed');
   await round();
+  later(RETRY_AFTER_MS);
   await round();
   expect(store.task(1).state).toMatchObject({ kind: 'needs-you', why: 'The terminal of this task is closed' });
   orca.breaks(null);
@@ -485,8 +492,9 @@ test('an agent that stops twice hands the task to you', async () => {
     await round();
     orca.becomes('gone');
     await round();
+    later(RETRY_AFTER_MS);
   }
-  expect(store.task(1).state).toEqual({ kind: 'needs-you', why: 'tech-lead stopped before it was finished' });
+  expect(store.task(1).state).toEqual({ kind: 'needs-you', why: 'tech-lead stopped before it was finished', unjudged: true });
   expect(await lgtm('retry', '1')).toContain('Trying again');
 });
 
@@ -504,7 +512,7 @@ test('a usage limit waits for its end and is not a failed try', async () => {
   expect(orca.agents()).toHaveLength(2);
 });
 
-test('an agent without a result is asked once more, then it counts as failed', async () => {
+test('an agent without a result is asked once more, and then its step is done again', async () => {
   await begin();
   await round();
   orca.says('I had a look.');
@@ -512,7 +520,8 @@ test('an agent without a result is asked once more, then it counts as failed', a
   expect(orca.newest().told[1]).toContain('no LGTM line');
   orca.says('Still looking.');
   await round();
-  expect(store.history(1).at(-1)).toMatchObject({ went: 'badly', why: 'tech-lead gave no result', proof: ['Still looking.'] });
+  expect(store.history(1).at(-1)).toMatchObject({ kind: 'broke', why: 'tech-lead gave no result', proof: ['Still looking.'] });
+  expect(store.task(1)).toMatchObject({ step: 'plan', state: { kind: 'paused' }, fails: {} });
 });
 
 test('an answer that was cut off is asked for once more, shorter', async () => {
@@ -554,7 +563,7 @@ test('an agent that asks whether you trust the folder waits for you and is not a
   expect(alertOf(store.task(1), 1e9, Date.now(), store.openTasks())).toBe('grey');
 });
 
-test('an agent that does not start within a minute counts as failed', async () => {
+test('an agent that does not start within a minute is closed, and its step is done again', async () => {
   vi.useFakeTimers({ now: 0, toFake: ['Date'] });
   orca.starts('starting');
   await begin();
@@ -562,16 +571,59 @@ test('an agent that does not start within a minute counts as failed', async () =
   expect(store.task(1).state.kind).toBe('running');
   vi.setSystemTime(60_000);
   await round();
-  expect(store.history(1).at(-1)).toMatchObject({ went: 'badly', why: 'tech-lead did not start within a minute' });
+  expect(store.history(1).at(-1)).toMatchObject({ kind: 'broke', why: 'tech-lead did not start within a minute' });
   expect(orca.newest().closed).toBe(true);
 });
 
-test('when Orca is not there the task stops after two tries and says why', async () => {
+test('when Orca is not there the task says what it waits for, tries again after a pause, and then stops', async () => {
   await begin();
   orca.breaks('The orca command was not found');
   await round();
   await round();
-  expect(store.task(1).state).toEqual({ kind: 'needs-you', why: 'The orca command was not found' });
+  expect(await lgtm('history', '1')).toContain('Now: Plan waits for a second try in half a minute. The orca command was not found\n');
+  later(RETRY_AFTER_MS);
+  await round();
+  expect(store.task(1).state).toEqual({ kind: 'needs-you', why: 'The orca command was not found', unjudged: true });
+});
+
+test('a program that fails is no failed try of the work', async () => {
+  await untilCheck();
+  check = async () => Promise.reject(new Error('The disk is full'));
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'check', state: { kind: 'paused' } });
+  later(RETRY_AFTER_MS);
+  check = async (_task, run) => seen(run, [], false);
+  await round();
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'do', fails: { check: 1 } });
+});
+
+test('when the terminal of the code reviewer closes after your yes, only the review is done again', async () => {
+  mergeBy = 'lgtm';
+  await lgtm('start', 'Filter the list');
+  await round();
+  orca.says('LGTM: passed - ok');
+  await round();
+  await workAndApprove(1);
+  const until = async (state: string) => {
+    for (let i = 0; i < 2; i++) {
+      await round();
+      orca.becomes('gone');
+      await round();
+      later(RETRY_AFTER_MS);
+    }
+    expect(store.task(1)).toMatchObject({ step: 'review', state: { kind: state }, approvedCommit: 'c7' });
+  };
+  await until('needs-you');
+  expect(await lgtm('retry', '1')).toContain('Trying again. Task 1: Code review starts next');
+  await until('needs-you');
+  await lgtm('retry', '1');
+  await round();
+  orca.says('LGTM: passed - ok');
+  await round();
+  await round();
+  expect(store.task(1).state.kind).toBe('done');
+  expect(went(1).filter((what) => /^(Do|You)/.test(what))).toEqual(['Do passed', 'You approved the result']);
 });
 
 test('a task with its own copy starts when the copy is ready, and other tasks go on meanwhile', async () => {
@@ -642,7 +694,7 @@ test('after your yes lgtm tests the work with the newest main branch and merges 
   const merged: string[] = [];
   merge = async (_, tested) => {
     merged.push(tested);
-    return 'main';
+    return MERGED;
   };
   await approveQuick();
   expect(merged).toEqual([]);
@@ -654,7 +706,8 @@ test('after your yes lgtm tests the work with the newest main branch and merges 
 });
 
 test('a project with "merge: hand" ends with your yes, and lgtm tests and merges nothing more', async () => {
-  testTogether = merge = async () => expect.fail('lgtm must not do this');
+  testTogether = async () => expect.fail('lgtm must not do this');
+  merge = async () => expect.fail('lgtm must not do this');
   await lgtm('start', 'Filter the list', '--quick');
   await workAndApprove(1);
   await round();
@@ -688,8 +741,7 @@ test('when main got other commits after the test, lgtm tests again before it mer
   };
   merge = async (_, commit) => {
     if (tested.length === 1) main = 2;
-    if (commit !== `on ${main}`) throw new Error('main got other commits after the test');
-    return 'main';
+    return { state: commit === `on ${main}` ? 'merged' : 'moved', into: 'main' };
   };
   await approveQuick();
   await round();
@@ -708,7 +760,7 @@ test('two approved tasks are tested and merged one after the other', async () =>
   };
   merge = async ({ id }) => {
     order.push(`merge ${id}`);
-    return 'main';
+    return MERGED;
   };
   await approveQuick(1, 'One');
   mergeBy = 'lgtm';
@@ -730,9 +782,12 @@ test('a program that fails while lgtm tests approved work costs you no second ye
   };
   await approveQuick();
   await round();
-  expect(store.task(1)).toMatchObject({ step: 'lgtm:together', state: { kind: 'ready' }, approvedCommit: 'c7' });
+  expect(store.task(1)).toMatchObject({ step: 'lgtm:together', state: { kind: 'paused' }, approvedCommit: 'c7' });
+  later(RETRY_AFTER_MS);
   await round();
   expect(store.task(1).state).toMatchObject({ kind: 'needs-you', why: 'npm ci failed' });
+  await lgtm('retry', '1');
+  expect(store.task(1)).toMatchObject({ step: 'lgtm:together', state: { kind: 'ready' }, approvedCommit: 'c7' });
 });
 
 test('a new server goes on with a merge that was cut off', async () => {
@@ -745,7 +800,7 @@ test('a new server goes on with a merge that was cut off', async () => {
   const merged: string[] = [];
   merge = async (_, commit) => {
     merged.push(commit);
-    return 'main';
+    return MERGED;
   };
   await round();
   expect(merged).toEqual(['tested']);

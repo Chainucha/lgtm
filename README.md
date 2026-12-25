@@ -47,7 +47,7 @@ The other two pages are under **More**.
 
 ## The adviser
 
-When a task fails twice, lgtm asks your `adviser` agent once what to do differently. The answer appears beside the task. It never starts the task again, that stays your choice. A closed terminal or an Orca error doesn't count as a failed try here. You can switch this off for a team in its **Team actions** menu, and Quick has it off. You can also press **Ask the adviser** on any task that waits for you.
+When a task fails twice, lgtm asks your `adviser` agent once what to do differently. The answer appears beside the task. It never starts the task again, that stays your choice. A closed terminal or an Orca error is no failed try. You can switch this off for a team in its **Team actions** menu, and Quick has it off. You can also press **Ask the adviser** on any task that waits for you.
 
 An ended task that had trouble can teach something. Press **Read them now** on the Lessons page, or run `lgtm learn`. One reading covers up to five tasks. lgtm checks that each lesson points to a real line in the history. When nothing proves the cause, the lesson gives none. New tasks get the lessons that fit, and up to three pages of your wiki. lgtm finds those itself, so it costs no agent.
 
@@ -79,6 +79,10 @@ The first task of a project uses your normal folder. While it is open, each furt
 Task 5 goes on by itself as soon as task 3 is done, which means every step passed and you approved it. When lgtm merges task 3, task 5 starts with its code. In a project where you merge by hand, lgtm doesn't wait for that, so task 5 mostly starts without it.
 
 When task 3 is abandoned, task 5 never starts by itself. It moves to "Needs you" and tells you how to go on without task 3.
+
+### When a program fails
+
+When a terminal closes, or Orca or Git fails, nobody has judged the work. So the task stays at its step, waits half a minute and tries that step once more. The page says what it waits for. The second time the task stops, and **Try again** repeats only that step. It never costs you a second yes.
 
 ### Test together and merge
 

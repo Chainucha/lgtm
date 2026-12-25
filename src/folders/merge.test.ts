@@ -48,7 +48,7 @@ test('the work is put on the newest main in a separate folder, and main moves on
   expect(at('main')).toBe(main);
   expect(existsSync(join(project, 'work.txt'))).toBe(false);
 
-  expect(await moveMain(project, commit)).toBe('main');
+  expect(await moveMain(project, commit)).toEqual({ state: 'merged', into: 'main' });
   expect(at('main')).toBe(commit);
   expect(read('work.txt')).toBe('work');
   expect(git(project, 'status', '--porcelain')).toBe('');
@@ -90,7 +90,7 @@ test('a clash names the files, and the folder is clean for the next task', async
 test('main is not moved when it got other commits after the test', async () => {
   const { commit } = ready(await together(commitOn('lgtm/task-1', 'work.txt', 'work')));
   const main = commitOn('main', 'other.txt', 'other');
-  await expect(moveMain(project, commit)).rejects.toThrow('main got other commits after the test');
+  expect(await moveMain(project, commit)).toEqual({ state: 'moved', into: 'main' });
   expect(at('main')).toBe(main);
 });
 

@@ -2,10 +2,10 @@ import { readResult } from '../core/answer.ts';
 import { brief, type Known } from '../core/brief.ts';
 import { isCheckedNext, LGTM, MAIN, YOU } from '../core/loop.ts';
 import { type Evidence, readShows, whatFailed } from '../core/proof.ts';
-import { type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
+import { isWaiting, type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { branchOf } from '../core/place.ts';
 import { isOpen, stepOf, type Task, type TaskEvent } from '../core/task.ts';
-import type { Together } from '../folders/merge.ts';
+import type { Merged, Together } from '../folders/merge.ts';
 import type { Agent, Answer, Host } from '../host/host.ts';
 import { limitEnds } from '../host/usage-limit.ts';
 import type { Store } from '../store/store.ts';
@@ -20,8 +20,8 @@ type Options = {
   makePlace: (task: Task) => Promise<void>;
   check: (task: Task, run: number, signal: AbortSignal) => Promise<Evidence>;
   testTogether: (task: Task, commit: string, run: number, signal: AbortSignal) => Promise<TestedTogether>;
-  /** Moves the main branch to the tested commit, and tells its name. */
-  merge: (task: Task, tested: string) => Promise<string>;
+  /** Moves the main branch to the tested commit. */
+  merge: (task: Task, tested: string) => Promise<Merged>;
   versionOf: (folder: string) => Promise<string>;
   commitOf: (folder: string) => Promise<string>;
   /** Where the task's own changes start by now. */
@@ -100,7 +100,10 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
 
   async function runMerge(task: Task): Promise<Result> {
     if (!task.testedCommit) return { passed: true, why: 'There was nothing to merge', proof: [] };
-    return { passed: true, why: `The work is in ${await merge(task, task.testedCommit)} on this computer. lgtm did not push it`, proof: [] };
+    const { state, into } = await merge(task, task.testedCommit);
+    return state === 'merged'
+      ? { passed: true, why: `The work is in ${into} on this computer. lgtm did not push it`, proof: [] }
+      : { passed: false, why: `${into} got other commits after the test, so lgtm tests again first`, proof: [] };
   }
 
   /** Does a step that is lgtm's own. */
@@ -122,7 +125,7 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
       const { passed, ...result } = await work;
       store.record(id, { kind: passed ? 'passed' : 'failed', run, ...result });
     } catch (error) {
-      if (!stopper.signal.aborted) store.record(id, { kind: 'failed', outside: true, run, why: message(error), proof: [] });
+      if (!stopper.signal.aborted) store.record(id, { kind: 'broke', run, why: message(error), proof: [] });
     } finally {
       checking.delete(id);
     }
@@ -151,7 +154,6 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
     if (ready === 'waiting') return store.heard(task.id, true);
     if (ready === 'starting') {
       if (Date.now() - launchedAt < START_LIMIT_MS) return;
-      await host.stopAgent(agent).catch(() => {});
       throw new Error(`${stepOf(task).who} did not start within a minute`);
     }
     await host.giveWork(agent, brief(task, store.history(task.id), knownFor(task)));
@@ -170,7 +172,7 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
     reminded.delete(key);
 
     if (until !== null) store.record(task.id, { kind: 'limit-hit', run, until });
-    else if (!result) store.record(task.id, { kind: 'failed', run, why: `${stepOf(task).who} gave no result`, proof: [text] });
+    else if (!result) store.record(task.id, { kind: 'broke', run, why: `${stepOf(task).who} gave no result`, proof: [text] });
     else {
       if (result.passed && result.parts.length && !task.parts.length) {
         store.record(task.id, { kind: 'parts-set', parts: result.parts });
@@ -191,7 +193,7 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
   async function follow(task: Task, run: number, agent: Agent): Promise<void> {
     const state = await host.look(agent);
     if (state === 'gone') {
-      store.record(task.id, { kind: 'failed', outside: true, run, why: `${stepOf(task).who} stopped before it was finished`, proof: [] });
+      store.record(task.id, { kind: 'broke', run, why: `${stepOf(task).who} stopped before it was finished`, proof: [] });
       await host.stopAgent(agent).catch(() => {});
       return;
     }
@@ -202,7 +204,7 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
 
   async function moveOn(task: Task): Promise<void> {
     const { state } = task;
-    if (stepOf(task).who === LGTM && task.placeReady && (state.kind === 'ready' || state.kind === 'running')) {
+    if (stepOf(task).who === LGTM && task.placeReady && (isWaiting(task) || state.kind === 'running')) {
       return takeTurn(() => doOwnStep(task.id));
     }
     if (state.kind === 'ready' && !task.placeReady) {
@@ -231,7 +233,8 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
       else if (state.agent) await giveToAgent(task, state.run, state.agent, state.heardAt ?? 0);
       else await launch(task, state.run);
     } catch (error) {
-      store.record(task.id, { kind: 'failed', outside: true, run: state.run, why: message(error), proof: [] });
+      if (state.agent) await host.stopAgent(state.agent).catch(() => {});
+      store.record(task.id, { kind: 'broke', run: state.run, why: message(error), proof: [] });
     }
   }
 

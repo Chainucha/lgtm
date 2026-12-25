@@ -7,6 +7,8 @@ export type Together =
   | { state: 'clash'; into: string; files: string[] }
   | { state: 'ready'; into: string; folder: string; commit: string };
 
+export type Merged = { state: 'merged' | 'moved'; into: string };
+
 export const togetherFolder = (project: string) => `${project}.worktrees/test-together`;
 
 const linesOf = (text: string) => text.split(/\r?\n/).filter(Boolean);
@@ -60,19 +62,19 @@ async function folderOn(project: string, branch: string): Promise<string | null>
 const filesInTheWay = (error: unknown) => linesOf(String((error as { stderr?: string }).stderr ?? '')).flatMap((line) => (line.startsWith('\t') ? [line.trim()] : []));
 
 /**
- * Moves the main branch to the commit that was tested, on this computer only. It refuses when the main branch has
- * other commits by now, because then nobody tested the result. Unsaved work in your folder is never overwritten.
+ * Moves the main branch to the commit that was tested, on this computer only. It answers `moved` when the main branch
+ * has other commits by now, because then nobody tested the result. Unsaved work in your folder is never overwritten.
  */
-export async function moveMain(project: string, tested: string): Promise<string> {
+export async function moveMain(project: string, tested: string): Promise<Merged> {
   const into = await mainBranch(project);
   const main = await git(project, 'rev-parse', `refs/heads/${into}`);
-  if (await has(project, main, tested)) return into;
-  if ((await git(project, 'rev-parse', `${tested}^1`)) !== main) throw new Error(`${into} got other commits after the test`);
+  if (await has(project, main, tested)) return { state: 'merged', into };
+  if ((await git(project, 'rev-parse', `${tested}^1`)) !== main) return { state: 'moved', into };
 
   const folder = await folderOn(project, into);
   if (!folder) {
     await git(project, 'update-ref', `refs/heads/${into}`, tested, main);
-    return into;
+    return { state: 'merged', into };
   }
   try {
     await git(folder, 'merge', '--ff-only', tested);
@@ -80,7 +82,7 @@ export async function moveMain(project: string, tested: string): Promise<string>
     const files = filesInTheWay(error);
     throw files.length ? new Error(`${folder} has unsaved work in ${files.join(', ')}, and the merge would overwrite it. Commit it or undo it first`) : error;
   }
-  return into;
+  return { state: 'merged', into };
 }
 
 /** After the merge your normal folder goes back to the main branch, unless it has unsaved changes or you went elsewhere. */

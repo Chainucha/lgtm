@@ -3,7 +3,7 @@ import { alertOf, mayOfferToStopAsking } from './alert.ts';
 import { loopProblems, quick, withMerge } from './loop.ts';
 import { READY_MADE } from './ready-made.ts';
 import { projectIsFull, waitsFor } from './schedule.ts';
-import { apply, createTask, NotAllowed, type NewTask, type Part, type Task, type TaskEvent } from './task.ts';
+import { apply, createTask, NotAllowed, RETRY_AFTER_MS, type NewTask, type Part, type Task, type TaskEvent } from './task.ts';
 import { label, walk } from './walk.ts';
 
 const build = READY_MADE.build!;
@@ -48,6 +48,22 @@ test('a usage limit pauses the task, continues at the same step and is not a fai
   const again = apply(paused, start, until);
   expect(again).toMatchObject({ step: 'check', state: { kind: 'running' }, fails: {} });
   expect(play(again, fail(4)).state.kind).toBe('ready');
+});
+
+test('a program that fails keeps the task at its step: first a pause, then a stop, and another try repeats only that step', () => {
+  const broke = (run: number): TaskEvent => ({ kind: 'broke', run, why: 'Orca is closed', proof: [] });
+  const paused = play(atCheck(), broke(3));
+  expect(paused).toMatchObject({ step: 'check', state: { kind: 'paused', until: RETRY_AFTER_MS, why: 'Orca is closed' }, fails: {} });
+  expect(waitsFor(paused, [paused], limits, RETRY_AFTER_MS - 1)).toBe('a second try in half a minute. Orca is closed');
+  const stopped = apply(apply(paused, start, RETRY_AFTER_MS), broke(4), RETRY_AFTER_MS);
+  expect(stopped).toMatchObject({ step: 'check', state: { kind: 'needs-you', why: 'Orca is closed' } });
+  expect(stopped.advice).toBeUndefined();
+  expect(play(stopped, { kind: 'retried', why: '' })).toMatchObject({ step: 'check', state: { kind: 'ready' } });
+});
+
+test('another try of work that failed goes back to Do, also for a task that was saved before lgtm told the two apart', () => {
+  const stopped: Task = { ...atCheck(), state: { kind: 'needs-you', why: 'Failed: Tests' } };
+  expect(play(stopped, { kind: 'retried', why: '' })).toMatchObject({ step: 'do', state: { kind: 'ready' } });
 });
 
 test('a late or repeated answer from an older run changes nothing', () => {
@@ -147,6 +163,7 @@ test.each(Object.entries(loops))('%s: every path is safe', (_name, loop) => {
     if (from.step !== to.step && order.indexOf(from.step) <= yours && order.indexOf(to.step) > yours) {
       expect(event.kind).toBe('approved');
     }
+    if (event.kind === 'broke') expect(to.step).toBe(from.step);
     for (const step of loop.steps) expect(to.fails[step.id] ?? 0).toBeLessThanOrEqual(step.tries);
   }
 

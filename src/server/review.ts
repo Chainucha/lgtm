@@ -6,7 +6,7 @@ import { isMergedByLgtm, type Step, YOU } from '../core/loop.ts';
 import { type PathLine, pathOf } from '../core/path.ts';
 import { type CheckResult, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { isWaiting, type Limits, neverReady, waitsFor, waitsForTasks } from '../core/schedule.ts';
-import { isOpen, NotAllowed, type Part, stepOf, type Task } from '../core/task.ts';
+import { isOpen, NotAllowed, type Part, retryStep, stepOf, type Task } from '../core/task.ts';
 import { TERMINAL_CLOSED } from '../host/host.ts';
 import { portIsFree } from '../folders/place.ts';
 import { join } from 'node:path';
@@ -48,6 +48,8 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   /** The page may approve or ask for changes only while this is true. */
   yourTurn: boolean;
   canRetry: boolean;
+  /** The id of the step where another try would begin. */
+  retryStep: string;
   /** The task waits for you in a terminal, not on this page. */
   asksInTerminal: boolean;
   terminalClosed: boolean;
@@ -134,7 +136,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       case 'paused':
       case 'ready': {
         const all = store.tasksInPlay();
-        if (state.kind === 'paused' && state.until > Date.now() && !waitsForTasks(task, all)) {
+        if (state.kind === 'paused' && state.why === undefined && state.until > Date.now() && !waitsForTasks(task, all)) {
           return `Waits for the usage limit until ${new Date(state.until).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
         }
         const wait = waitsFor(task, all, limits, Date.now());
@@ -242,6 +244,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         ...line,
         yourTurn: task.state.kind === 'your-turn',
         canRetry: task.state.kind === 'needs-you',
+        retryStep: retryStep(task).id,
         asksInTerminal: !!task.question || neverReady(task, store.tasksInPlay()).length > 0 || task.state.kind === 'needs-you' || (task.state.kind === 'running' && !!task.state.waiting),
         terminalClosed: task.state.kind === 'needs-you' && task.state.why === TERMINAL_CLOSED,
         question: task.question ?? null,
@@ -264,7 +267,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         leftOut: left,
         loop: task.loop.steps,
         path: pathOf(task, history, line.now),
-        pausedUntil: waits && task.state.kind === 'paused' && task.state.until > Date.now() ? task.state.until : null,
+        pausedUntil: waits && task.state.kind === 'paused' && task.state.why === undefined && task.state.until > Date.now() ? task.state.until : null,
         waits,
         couldWaitFor: couldWaitFor(task),
       };

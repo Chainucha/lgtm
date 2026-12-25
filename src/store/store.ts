@@ -70,6 +70,7 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
   switch (event.kind) {
     case 'passed':
     case 'failed':
+    case 'broke':
       return { ...event, why: clean(event.why), proof: event.proof.map(clean) };
     case 'changes-requested':
     case 'retried':

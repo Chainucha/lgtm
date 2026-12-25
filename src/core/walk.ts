@@ -13,8 +13,11 @@ function choices(task: Task): TaskEvent[] {
       return [{ kind: 'started' }];
     case 'running':
       return [
+        // Only a merge can meet something that you have to solve first.
+        ...(stepOf(task).does === 'merge' ? [{ kind: 'broke' as const, run, why: '', proof: [], stop: true as const }] : []),
         { kind: 'passed', run, why: '', proof: [] },
         { kind: 'failed', run, why: '', proof: [] },
+        { kind: 'broke', run, why: '', proof: [] },
         { kind: 'limit-hit', run, until: AT },
       ];
     case 'your-turn':
@@ -27,8 +30,14 @@ function choices(task: Task): TaskEvent[] {
   }
 }
 
+function stateName({ state }: Task): string {
+  if (state.kind === 'running' && state.again) return 'running, second try';
+  if (state.kind === 'paused' && state.why !== undefined) return 'waits for a second try';
+  return state.kind === 'needs-you' && state.unjudged ? 'needs-you, not judged' : state.kind;
+}
+
 export function label(task: Task): string {
-  const where = isOpen(task) ? `${stepOf(task).name} ${task.state.kind}` : task.state.kind;
+  const where = isOpen(task) ? `${stepOf(task).name} ${stateName(task)}` : task.state.kind;
   const failed = Object.entries(task.fails).map(([id, n]) => `${id} failed ${n}`);
   return failed.length ? `${where} (${failed.join(', ')})` : where;
 }
@@ -41,7 +50,7 @@ export function walk(loop: Loop): Move[] {
   const moves: Move[] = [];
   for (const from of queue) {
     for (const event of choices(from)) {
-      const to = apply(from, event, AT);
+      const to = apply(from, event, from.state.kind === 'paused' ? from.state.until : AT);
       moves.push({ from, event, to });
       if (seen.has(label(to))) continue;
       seen.add(label(to));

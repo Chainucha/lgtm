@@ -41,6 +41,7 @@ export function waitsFor(task: Task, all: Task[], limits: Limits, at: number): s
   if (tasks) return tasks;
   if (!task.placeReady) return 'its copy of the folder';
   if (task.state.kind === 'paused' && task.state.until > at) {
+    if (task.state.why !== undefined) return `a second try in half a minute. ${task.state.why}`;
     return `the usage limit, until ${new Date(task.state.until).toISOString()}`;
   }
 

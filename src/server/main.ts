@@ -97,9 +97,9 @@ function start(): Service {
       return { state: 'tested', into: together.into, commit: together.commit, evidence };
     },
     async merge(task, tested) {
-      const into = await moveMain(projects.get(task.project).folder, tested);
-      if (task.place.kind === 'normal') await backToMain(task.place.folder, branchOf(task.id));
-      return into;
+      const merged = await moveMain(projects.get(task.project).folder, tested);
+      if (merged.state === 'merged' && task.place.kind === 'normal') await backToMain(task.place.folder, branchOf(task.id));
+      return merged;
     },
     baseOf,
     knownFor: knowledge.for,

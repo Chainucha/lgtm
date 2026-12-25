@@ -18,6 +18,9 @@ export const ADVICE_LATE_MS = 2 * 60_000;
 /** The adviser is asked by itself only after this many failed tries of the work. */
 export const FAILS_BEFORE_ADVICE = 2;
 
+/** The wait between two tries when a program failed. A closed Orca would otherwise use up both within seconds. */
+export const RETRY_AFTER_MS = 30_000;
+
 /** One piece of work for the adviser, as far as it got. */
 export type Errand = { at: number; given: boolean; agent?: AgentRef; waiting?: boolean };
 
@@ -29,12 +32,17 @@ export type Advice =
 
 export type TaskState =
   | { kind: 'ready' }
-  /** `given` is false until the work has reached whoever does the step. `waiting` means the agent needs a person. */
-  | { kind: 'running'; run: number; given: boolean; agent?: AgentRef; version?: string; heardAt?: number; waiting?: boolean }
-  | { kind: 'paused'; until: number }
+  /**
+   * `given` is false until the work has reached whoever does the step. `waiting` means the agent needs a person.
+   * `again` means this is the second try after a program failed.
+   */
+  | { kind: 'running'; run: number; given: boolean; agent?: AgentRef; version?: string; heardAt?: number; waiting?: boolean; again?: true }
+  /** With `why`, a program failed and the step gets a second try. Without it, the usage limit was reached. */
+  | { kind: 'paused'; until: number; why?: string }
   /** `commit` is the one that the parts in `approved` were approved at. */
   | { kind: 'your-turn'; approved: string[]; commit?: string }
-  | { kind: 'needs-you'; why: string }
+  /** `unjudged` means nobody found a mistake in the work, so another try repeats only this step. */
+  | { kind: 'needs-you'; why: string; unjudged?: true }
   | { kind: 'done' }
   | { kind: 'abandoned'; why: string };
 
@@ -88,8 +96,9 @@ export type TaskEvent =
   | { kind: 'launched'; run: number; agent: AgentRef; version?: string }
   | { kind: 'given'; run: number }
   | ({ kind: 'passed'; run: number; testedCommit?: string } & Outcome)
-  /** `outside` means a program around the work failed, such as a closed terminal. Nobody judged the work itself. */
-  | ({ kind: 'failed'; run: number; outside?: true } & Outcome)
+  | ({ kind: 'failed'; run: number } & Outcome)
+  /** A program around the work failed, such as a closed terminal. Nobody judged the work itself. `stop` means that only you can solve it. */
+  | ({ kind: 'broke'; run: number; stop?: true } & Outcome)
   | { kind: 'limit-hit'; run: number; until: number }
   | { kind: 'parts-set'; parts: Part[] }
   | { kind: 'shows-set'; shows: Shows[] }
@@ -165,16 +174,18 @@ function finishStep(task: Task): Task {
   return next ? enter({ ...task, fails }, next.id) : { ...withoutAdvice(task), fails, state: { kind: 'done' } };
 }
 
-function failStep(task: Task, why: string, outside: boolean, at: number): Task {
+function failStep(task: Task, why: string, at: number): Task {
   const step = stepOf(task);
   const count = (task.fails[step.id] ?? 0) + 1;
   const failed = { ...task, fails: { ...task.fails, [step.id]: count } };
-  // When a program failed while lgtm tested approved work, nobody judged the work. It needs no change and no second yes.
-  const back = outside && step.does === 'test-together' ? step.id : (step.if_fails ?? step.id);
-  if (count < step.tries) return enter(failed, back);
+  if (count < step.tries) return enter(failed, step.if_fails ?? step.id);
   const stopped: Task = { ...failed, state: { kind: 'needs-you', why } };
-  return task.loop.adviser && !outside && count >= FAILS_BEFORE_ADVICE ? askAdviser(stopped, at) : stopped;
+  return task.loop.adviser && count >= FAILS_BEFORE_ADVICE ? askAdviser(stopped, at) : stopped;
 }
+
+/** The step where another try of a stopped task begins. */
+export const retryStep = (task: Task): Step =>
+  stepOf(task, (task.state.kind === 'needs-you' && task.state.unjudged ? undefined : stepOf(task).if_fails) ?? task.step);
 
 /** What you approved at another commit no longer counts, because you have not seen what will be merged. */
 const stillApproved = (state: Extract<TaskState, { kind: 'your-turn' }>, commit: string | undefined) => (state.commit === commit ? state.approved : []);
@@ -239,7 +250,8 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       if (!due) return refuse();
       const run = task.runs + 1;
       const heard = isAgent(stepOf(task)) ? { heardAt: at } : {};
-      return { ...task, runs: run, state: { kind: 'running', run, given: false, ...heard } };
+      const again = state.kind === 'paused' && state.why !== undefined ? { again: true as const } : {};
+      return { ...task, runs: run, state: { kind: 'running', run, given: false, ...heard, ...again } };
     }
     case 'launched':
     case 'given':
@@ -247,6 +259,7 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       return { ...task, state: { ...state, ...(event.kind === 'given' ? { given: true } : { agent: event.agent, ...(event.version && { version: event.version }) }) } };
     case 'passed':
     case 'failed':
+    case 'broke':
     case 'limit-hit':
       if (event.run > task.runs) return refuse();
       if (state.kind !== 'running' || state.run !== event.run) return task;
@@ -255,7 +268,11 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
         const { testedCommit: _, ...rest } = task;
         return finishStep({ ...rest, ...(event.testedCommit && { testedCommit: event.testedCommit }) });
       }
-      if (event.kind === 'failed') return failStep(task, event.why, !!event.outside, at);
+      if (event.kind === 'failed') return failStep(task, event.why, at);
+      if (event.kind === 'broke') {
+        const { why, stop } = event;
+        return { ...task, state: stop || state.again ? { kind: 'needs-you', why, unjudged: true } : { kind: 'paused', until: at + RETRY_AFTER_MS, why } };
+      }
       return { ...task, state: { kind: 'paused', until: event.until } };
     case 'parts-set':
       if (!isOpen(task) || state.kind === 'your-turn') return refuse();
@@ -288,9 +305,7 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       return enter({ ...task, fails: {} }, to);
     }
     case 'retried':
-      return state.kind === 'needs-you'
-        ? enter({ ...task, fails: {} }, stepOf(task).if_fails ?? task.step)
-        : refuse();
+      return state.kind === 'needs-you' ? enter({ ...task, fails: {} }, retryStep(task).id) : refuse();
     case 'advice-asked':
       if (state.kind !== 'needs-you' && state.kind !== 'your-turn') return refuse();
       return task.advice?.kind === 'asked' ? task : askAdviser(task, at);
@@ -335,6 +350,8 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
       return line(`${step.name} passed`, 'well', event.why, event.proof);
     case 'failed':
       return line(`${step.name} failed, try ${after.fails[step.id]} of ${step.tries}`, 'badly', event.why, event.proof);
+    case 'broke':
+      return line(`${step.name} could not go on, so ${after.state.kind === 'needs-you' ? 'the task stopped' : 'lgtm tries it once more'}`, null, event.why, event.proof);
     case 'limit-hit':
       return line(`${step.name} paused until ${new Date(event.until).toISOString()}`, null, 'Usage limit reached');
     case 'parts-set':
@@ -359,7 +376,7 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'changes-requested':
       return line(`You asked for changes, back to ${stepOf(after).name}`, 'badly', event.why);
     case 'retried':
-      return line(`${NEW_TRY}, back to ${stepOf(after).name}`, null, event.why);
+      return line(after.step === before.step ? `${NEW_TRY} of ${step.name}` : `${NEW_TRY}, back to ${stepOf(after).name}`, null, event.why);
     case 'abandoned':
       return line('You abandoned the task', null, event.why);
     case 'advice-asked':
