@@ -1,28 +1,28 @@
-import { Background, type OnNodesChange, ReactFlow, ReactFlowProvider } from '@xyflow/react';
+import { type OnNodesChange, ReactFlow, ReactFlowProvider } from '@xyflow/react';
 import { PanelLeftOpen, StickyNote, Undo2 } from 'lucide-react';
+import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu.tsx';
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BoardView } from '../../store/board.ts';
 import { type Loaded, type SessionLine, type TaskLine, useKept, useOffline } from '../api.ts';
 import { Button } from '@/components/ui/button.tsx';
-import { Choice } from '../components/Choice.tsx';
 import { Count } from '../shell/Count.tsx';
 import { EmptyState, GhostCards } from '../shell/EmptyState.tsx';
+import { HeaderTools, ToolButton } from '../shell/HeaderTools.tsx';
 import { Notice } from '../shell/Notice.tsx';
-import { PageToolbar } from '../shell/PageToolbar.tsx';
 import { useToast } from '../shell/Toasts.tsx';
 import { useMedia } from '../shell/useMedia.ts';
-import { groupWork } from '../work.ts';
+import { groupWork, keepOrder } from '../work.ts';
 import { useLevel } from './AtLevel.tsx';
 import { type CardNode, CardView } from './Card.tsx';
-import { cardsOf, keepLanes, type Lane, lanesOf, layOut, type Level, NOTE, rowFor, sizeOf, startZoom, ZOOM } from './cards.ts';
+import { type Card, cardsOf, keepLanes, type Lane, lanesOf, layOut, type Level, NOTE, rowFor, sizeOf, startZoom, ZOOM } from './cards.ts';
 import { Details } from './Details.tsx';
 import { type LaneNode, LaneView } from './Lane.tsx';
 import { NeedsPanel } from './NeedsPanel.tsx';
 import { EDGE, FLY_MS, glide, MAX_ZOOM, MIN_ZOOM, useCanvas } from './useCanvas.ts';
-import { ZoomTools } from './ZoomTools.tsx';
 import { type NoteActions, type NoteNode, NoteView } from './Note.tsx';
 import { type Moves, noteCard, type Spot, useBoard } from './useBoard.ts';
-import { boardKeys } from './useKeys.ts';
+import { boardKeys, usePageKeys } from './useKeys.ts';
+import { OneOf, SizeItems, ViewMenu } from './ViewMenu.tsx';
 
 type BoardNode = CardNode | NoteNode | LaneNode;
 
@@ -77,15 +77,19 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
   const cards = useMemo(() => cardsOf(groupWork(tasks, sessions, now)), [tasks, sessions, now]);
   const movedKeys = Object.keys(board.places).filter((id) => !isNote(id));
   const next = useMemo(() => lanesOf(cards, view, unfolded, new Set(movedKeys)), [cards, view, unfolded, movedKeys.join()]);
-  const shown = useRef<{ view: BoardView; lanes: Lane[]; row: number | null; room: typeof room }>({ view, lanes: next, row: null, room });
+  const shown = useRef<{ view: BoardView; lanes: Lane[]; needs: Card[]; row: number | null; room: typeof room }>({ view, lanes: next, needs: [], row: null, room });
   const lanes = held && shown.current.view === view ? keepLanes(shown.current.lanes, next) : next;
   const row = rowFor(lanes, room, shown.current.view === view && shown.current.room === room ? shown.current.row : null);
   useEffect(() => {
-    shown.current = { view, lanes, row, room };
+    shown.current = { view, lanes, needs, row, room };
   });
   const layout = layOut(lanes, row);
   const onBoard = lanes.flatMap((lane) => lane.cards);
-  const needs = cards.filter(({ group }) => group === 'needsYou');
+  const nextNeeds = cards.filter(({ group }) => group === 'needsYou');
+  const needs = held ? keepOrder(shown.current.needs, nextNeeds) : nextNeeds;
+  // The panel comes and goes only while you point somewhere else, or the board would slide under your click.
+  const [asks, setAsks] = useState(needs.length > 0);
+  if (!held && asks !== needs.length > 0) setAsks(needs.length > 0);
   const tabStop = onBoard.some(({ key }) => key === stop) || board.notes.some(({ id }) => noteCard(id) === stop) ? stop : (onBoard[0]?.key ?? null);
 
   const setUndos = (next: (() => void)[]) => {
@@ -257,48 +261,50 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
     window.addEventListener('keydown', listen);
     return () => window.removeEventListener('keydown', listen);
   }, []);
-  const onKeyDown = boardKeys({
+  usePageKeys(boardKeys({
     flow, needs: needs.map(({ key }) => key), focus, zoom: zoomTo, showAll,
     move: (id, by) => {
       const { x, y } = board.placeOf(id) ?? layout.cards.get(id) ?? flow.getNode(id)!.position;
       if (!offline) place(id, { x: x + by.x, y: y + by.y });
     },
-  });
+  }));
 
   const openedCard = onBoard.find(({ key }) => key === opened);
   const anchor = useRef({ getBoundingClientRect: () => new DOMRect() });
   anchor.current.getBoundingClientRect = () => element(opened ?? '')?.getBoundingClientRect() ?? new DOMRect();
-  const panelShown = roomy ? panel : over;
-  const showPanel = roomy ? setPanel : setOver;
+  const panelShown = asks && (roomy ? panel : over);
+  const showPanel = (shown: boolean) => (event: MouseEvent) => {
+    (roomy ? setPanel : setOver)(shown);
+    // The button you pressed is gone now, so the keyboard goes on at the one that takes it back.
+    if (event.detail === 0) setTimeout(() => document.querySelector<HTMLElement>(shown ? '[data-hide-panel]' : '#tools-first button')?.focus());
+  };
   const loudest = needs.some(({ alert }) => alert === 'red') ? 'red' : 'amber';
 
   return (
     <>
       {board.problem && <Notice tone="red">{board.problem}</Notice>}
-      <div className="relative flex min-h-0 flex-1">
+      <HeaderTools first>
+        {needs.length > 0 && !panelShown && <ToolButton name="Needs you" Icon={PanelLeftOpen} variant="outline" onClick={showPanel(true)}><Count n={needs.length} alert={loudest} /></ToolButton>}
+      </HeaderTools>
+      <HeaderTools>
+        {undoable && <ToolButton name="Undo" Icon={Undo2} title="Ctrl+Z" onClick={undo} />}
+        <ViewMenu>
+          <OneOf label="Group by" value={view} options={VIEWS} onChange={change} />
+          <DropdownMenuSeparator />
+          <SizeItems onLevel={zoomTo} onShowAll={showAll} />
+          {movedKeys.length > 0 && <DropdownMenuItem inset onSelect={putBack}>Put {movedKeys.length === 1 ? '1 card' : `${movedKeys.length} cards`} back</DropdownMenuItem>}
+        </ViewMenu>
+        <ToolButton name="Note" aria-label="Add note" Icon={StickyNote} disabled={offline} onClick={addNote} />
+      </HeaderTools>
+      <div className="relative flex min-h-0 flex-1" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}>
+        {!needs.length && <p className="sr-only">Nothing needs you</p>}
         {panelShown && (
           <div className={roomy ? '' : 'absolute inset-y-0 left-0 z-20 shadow-float max-sm:inset-x-0'}>
-            <NeedsPanel cards={cards} tasks={tasks} now={now} onFind={find} onHide={() => showPanel(false)} />
+            <NeedsPanel needs={needs} now={now} loud={!opened} onFind={find} onHide={showPanel(false)} />
           </div>
         )}
         <main className="flex min-w-0 flex-1 flex-col" onPointerDown={() => setOver(false)}>
           <h1 className="sr-only">Board</h1>
-          <PageToolbar
-            left={
-              <>
-                {!panelShown && <Button variant="outline" size="sm" onPointerDown={(event) => event.stopPropagation()} onClick={() => showPanel(true)}><PanelLeftOpen aria-hidden />Needs you<Count n={needs.length} alert={loudest} /></Button>}
-                <span aria-hidden className="text-dim max-md:hidden">Group by</span>
-                <Choice even label="Group by" value={view} options={VIEWS} onChange={change} />
-              </>
-            }
-            right={
-              <>
-                {undoable && <Button variant="ghost" size="sm" title="Ctrl+Z" onClick={undo}><Undo2 aria-hidden />Undo</Button>}
-                {movedKeys.length > 0 && !phone && <Button variant="ghost" size="sm" onClick={putBack}>Put {movedKeys.length === 1 ? '1 card' : `${movedKeys.length} cards`} back</Button>}
-                <Button variant="outline" size="sm" disabled={offline} onClick={addNote}><StickyNote aria-hidden />{phone ? 'Note' : 'Add note'}</Button>
-              </>
-            }
-          />
           <div
             ref={box}
             role="group"
@@ -306,9 +312,6 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
             data-moving={moving || undefined}
             data-picked={picked ? true : undefined}
             className={`relative min-h-0 flex-1 ${ready ? '' : 'opacity-0'}`}
-            onPointerEnter={() => setHeld(true)}
-            onPointerLeave={() => setHeld(false)}
-            onKeyDown={onKeyDown}
             onClickCapture={putDown}
             onFocus={(event) => {
               const id = (event.target as HTMLElement).closest<HTMLElement>('.react-flow__node')?.dataset.id;
@@ -339,10 +342,8 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
               nodesFocusable={false}
               elementsSelectable={false}
               disableKeyboardA11y
-              attributionPosition="bottom-left"
-            >
-              <Background gap={24} size={1.5} color="var(--color-faint)" />
-            </ReactFlow>
+              proOptions={{ hideAttribution: true }}
+            />
             {!cards.length && !board.notes.length && (
               <div className="absolute inset-0 flex bg-page">
                 <EmptyState title="No work yet">Open a terminal in Orca and start with Claude. Type /lgtm when you want proof at the end.</EmptyState>
@@ -355,7 +356,6 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
                 </p>
               </div>
             )}
-            <ZoomTools level={level} onLevel={zoomTo} onShowAll={showAll} />
           </div>
         </main>
         {openedCard && (

@@ -21,7 +21,7 @@ export function Choice<T extends string | number>({ label, value, options, onCha
           aria-pressed={option.value === value}
           aria-label={option.name}
           onClick={() => onChange(option.value)}
-          className={`relative min-w-8 cursor-pointer rounded-sm px-3 ${tall ? 'h-10' : 'h-8'} text-soft hover:text-text focus-visible:outline-2 focus-visible:outline-ring aria-pressed:text-text ${even ? '' : 'aria-pressed:bg-secondary'}`}
+          className={`relative min-w-8 cursor-pointer rounded-sm px-3 max-sm:px-2 ${tall ? 'h-10' : 'h-8'} text-soft hover:text-text focus-visible:outline-2 focus-visible:outline-ring aria-pressed:text-text ${even ? '' : 'aria-pressed:bg-secondary'}`}
         >
           {option.text}
         </button>

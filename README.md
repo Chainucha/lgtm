@@ -29,11 +29,15 @@ A Claude window where you never type `/lgtm` works as before.
 
 ## The pages
 
-**Board** shows your tasks and all your other Claude chats, in Orca and outside it, as cards, by project, by team or all together. What waits for you is on the left. Click a card to open it in place. Drag cards where you want them, add notes, and press Ctrl+Z to undo. Chats in your home folder may be private, so lgtm never shows their words.
+**Work** has three forms, and opens in the one you used last. On a phone it starts with List.
+
+**Board** shows your tasks and all your other Claude chats, in Orca and outside it, as cards, by project, by team or all together. What waits for you is on the left. Click a card to open it in place. Drag cards where you want them, add notes, and press Ctrl+Z to undo. **View** has the groups and the sizes, with their keys. Chats in your home folder may be private, so lgtm never shows their words.
 
 **List** has the same work as a plain list.
 
-**Graph** shows which task waits for which, and what to do first.
+**Order** shows which task waits for which, and what to do first. You see it only while a task waits for another.
+
+The other two pages are under **More**.
 
 **Teams** shows the steps of a team and who does each one. Change the order, the agents or what happens when a step fails, then save. Running tasks keep their old steps. Changes you didn't save stay in your browser.
 
@@ -41,9 +45,9 @@ A Claude window where you never type `/lgtm` works as before.
 
 ## The adviser
 
-When a task fails twice, lgtm asks your `adviser` agent once what to do differently. The answer appears beside the task. It never starts the task again, that stays your choice. A closed terminal or an Orca error doesn't count as a failed try here. Each team has a switch for this, and Quick has it off. You can also press **Ask the adviser** on any task that waits for you.
+When a task fails twice, lgtm asks your `adviser` agent once what to do differently. The answer appears beside the task. It never starts the task again, that stays your choice. A closed terminal or an Orca error doesn't count as a failed try here. You can switch this off for a team in its **Team actions** menu, and Quick has it off. You can also press **Ask the adviser** on any task that waits for you.
 
-An ended task that had trouble can teach something. Press **Read them now** on the Lessons page, or run `lgtm learn`. One reading covers up to five tasks. lgtm checks that each lesson points to a real line in the history. When nothing proves the cause, the lesson says so. New tasks get the lessons that fit, and up to three pages of your wiki. lgtm finds those itself, so it costs no agent.
+An ended task that had trouble can teach something. Press **Read them now** on the Lessons page, or run `lgtm learn`. One reading covers up to five tasks. lgtm checks that each lesson points to a real line in the history. When nothing proves the cause, the lesson gives none. New tasks get the lessons that fit, and up to three pages of your wiki. lgtm finds those itself, so it costs no agent.
 
 Put this in `.lgtm/settings.yaml` to use a wiki. lgtm only reads it, and the adviser writes to it after each reading.
 
@@ -94,7 +98,9 @@ A decision counts as proven only when a test that lgtm ran shows it by name. For
 
 Your teams, projects and settings are YAML files in `.lgtm` in your user folder.
 
-## Font
+## Thanks
+
+The Board and Order are drawn with [React Flow](https://reactflow.dev), which is free under the MIT licence.
 
 The page uses [Anakotmai](https://peoplesparty.or.th/font-anakotmai/) by Cadson Demak, included in `src/web/fonts`.
 

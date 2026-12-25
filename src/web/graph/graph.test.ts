@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { TaskLine } from '../api.ts';
-import { layOutGraph, NODE, SINGLE } from './layout.ts';
+import { layOutGraph, NODE } from './layout.ts';
 import { firstUp, graphOf, heldBy, reach, waitingOf } from './links.ts';
 
 const task = (id: number, after: number[] = [], more: Partial<TaskLine> = {}): TaskLine => ({
@@ -10,9 +10,9 @@ const done = { open: false, state: 'done' } as const;
 const gone = { open: false, state: 'abandoned' } as const;
 const words = (of: TaskLine, ...others: TaskLine[]) => waitingOf(of, new Map(others.map((one) => [one.id, one])));
 
-test('an ended task shows only while an open one waits for it, or while it needs you', () => {
-  const { tasks } = graphOf([task(1, [], done), task(2, [], done), task(3, [1]), task(4, [], { ...done, alert: 'amber' })]);
-  expect(tasks.map(({ id }) => id)).toEqual([1, 3, 4]);
+test('only linked tasks show, and an ended one only while an open one waits for it', () => {
+  const { tasks } = graphOf([task(1, [], done), task(2, [1], done), task(3, [1]), task(4, [], { alert: 'amber' })]);
+  expect(tasks.map(({ id }) => id)).toEqual([1, 3]);
 });
 
 test('a line says whether the earlier task is ready, open or abandoned', () => {
@@ -33,16 +33,16 @@ test('why a task does not start, in words', () => {
 test('the task that frees the most work comes first, then red, then the oldest', () => {
   const graph = graphOf([
     task(1, [], { alert: 'red', state: 'needs-you' }), task(2, [], { alert: 'amber', state: 'your-turn' }), task(3, [2]), task(4, [3]), task(5, [3], done),
-    task(6, [], { alert: 'amber', state: 'your-turn', changedAt: 0 }),
+    task(6, [], { alert: 'amber', state: 'your-turn', changedAt: 0 }), task(7, [1]), task(8, [6]), task(9, [], { alert: 'red' }),
   ]);
-  expect(firstUp(graph).map(({ task: { id }, held }) => [id, held])).toEqual([[2, 2], [1, 0], [6, 0]]);
+  expect(firstUp(graph).map(({ task: { id }, held }) => [id, held])).toEqual([[2, 2], [1, 1], [6, 1]]);
   expect(heldBy(graph, 2).sort()).toEqual([3, 4]);
 });
 
 test('a circle in the data does not hang the page', () => {
   const graph = graphOf([task(1, [3]), task(2, [1]), task(3, [2]), task(4, [4])]);
   expect(graph.links).toHaveLength(2);
-  expect(layOutGraph(graph).cards.size).toBe(4);
+  expect(layOutGraph(graph).cards.size).toBe(3);
 });
 
 /** The same tasks and links every time, in three projects. */
@@ -73,9 +73,9 @@ const cases: [string, TaskLine[]][] = [
 
 test.each(cases)('%s: nothing overlaps, and no line lies on a card or on a line of another task', (_, tasks) => {
   const graph = graphOf(tasks);
-  const { cards, lines, lanes } = layOutGraph(graph, new Set(['shop', 'p0', 'p1', 'p2']));
-  const boxes = [...cards].map(([id, { x, y, single }]) => ({ id, x, y, ...(single ? SINGLE : NODE) }));
-  expect(boxes).toHaveLength(tasks.length);
+  const { cards, lines, lanes } = layOutGraph(graph);
+  const boxes = [...cards].map(([id, { x, y }]) => ({ id, x, y, ...NODE }));
+  expect(boxes).toHaveLength(graph.tasks.length);
   expect(boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height))).toEqual([]);
   expect(boxes.every(({ x, y, width, height }) => lanes.some((lane) => y > lane.y && y + height < lane.y + lane.height && x > lane.x && x + width < lane.x + lane.width))).toBe(true);
 
@@ -102,7 +102,7 @@ test('time runs to the right, also between projects', () => {
 
 test('a change of status changes no place', () => {
   const tasks = many(20, 18);
-  const places = (all: TaskLine[]) => [...layOutGraph(graphOf(all), new Set(['p0', 'p1', 'p2'])).cards];
+  const places = (all: TaskLine[]) => [...layOutGraph(graphOf(all)).cards];
   expect(places(tasks.map((one) => ({ ...one, state: 'running', alert: 'red' })))).toEqual(places(tasks));
 });
 

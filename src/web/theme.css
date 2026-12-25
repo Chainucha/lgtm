@@ -31,7 +31,6 @@
   --color-raised: #2e3139;
   --color-lift: #343842;
   --color-note: #3b3c2c;
-  --color-note-line: #6b6c48;
   --shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 12px rgb(0 0 0 / 0.18);
   --shadow-float: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 8px 16px rgb(0 0 0 / 0.3), 0 20px 48px rgb(0 0 0 / 0.4);
   --ease-settle: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -89,13 +88,14 @@
   }
 }
 
+/* The marks above Thai letters stand higher than their line, so those of the first hidden line would show at the bottom. */
+[class*='line-clamp-'] {
+  clip-path: inset(0 0 2px);
+}
+
 /* The canvas has its own dark mode with another background. */
 .react-flow {
   --xy-background-color: transparent;
-  --xy-attribution-background-color: transparent;
-}
-.react-flow__attribution a {
-  color: var(--color-dim);
 }
 
 [data-picked] .react-flow__pane {

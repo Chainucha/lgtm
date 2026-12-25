@@ -1,5 +1,5 @@
 import type { ReactFlowInstance } from '@xyflow/react';
-import type { KeyboardEvent } from 'react';
+import { useEffect, useRef } from 'react';
 import type { Level } from './cards.ts';
 
 const STEP = 24;
@@ -30,11 +30,22 @@ type Keys = {
   showAll: () => void;
 };
 
+/** Listens on the whole page, except in a menu or a window. The View menu shows these keys, so they work wherever you are. */
+export function usePageKeys(onKey: (event: KeyboardEvent) => void) {
+  const latest = useRef(onKey);
+  latest.current = onKey;
+  useEffect(() => {
+    const listen = (event: KeyboardEvent) => !(event.target as HTMLElement).closest?.('[role=menu], [role=dialog]') && latest.current(event);
+    window.addEventListener('keydown', listen);
+    return () => window.removeEventListener('keydown', listen);
+  }, []);
+}
+
 /** Keys on the canvas. Tab stops at one card, and the arrows go to the others. */
 export function boardKeys({ flow, needs, focus, move, along, zoom, showAll }: Keys) {
-  return (event: KeyboardEvent<HTMLElement>) => {
+  return (event: KeyboardEvent) => {
     const target = event.target as HTMLElement;
-    if (target.closest('textarea, input') || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (target.closest('textarea, input, select') || event.ctrlKey || event.metaKey || event.altKey) return;
     const all = flow.getNodes().filter(({ type }) => type === 'card' || type === 'note').map(({ id, position, width = 0, height = 0 }) => ({ id, x: position.x + width / 2, y: position.y + height / 2 }));
     const id = target.closest<HTMLElement>('.react-flow__node')?.dataset.id;
     const here = all.find((one) => one.id === id);
@@ -42,7 +53,7 @@ export function boardKeys({ flow, needs, focus, move, along, zoom, showAll }: Ke
     const run = () => {
       if (arrow && here && event.shiftKey && move) return move(here.id, { x: arrow[0] * STEP, y: arrow[1] * STEP });
       if (arrow && here) return focus(along?.(here.id, event.key) ?? nextIn(here, all, arrow)?.id ?? here.id);
-      if (event.key === 'Home' && all[0]) return focus(all[0].id);
+      if (event.key === 'Home' && here && all[0]) return focus(all[0].id);
       if (event.key.toLowerCase() === 'n' && needs.length) return focus(needs[(needs.indexOf(id ?? '') + 1) % needs.length]!);
       if (LEVELS[event.key]) return zoom(LEVELS[event.key]!);
       if (event.key === '0') return showAll();

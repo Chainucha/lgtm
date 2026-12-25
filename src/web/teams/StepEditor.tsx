@@ -73,8 +73,7 @@ export function StepEditor({ team, at, roles, problems, savedWho, focus, onChang
     <div ref={form} className="space-y-5" onBlur={onLeaveField}>
       <div key={step.id} className="level-in space-y-5">
         <header>
-          <p className="text-[13px] text-dim">Step {at + 1} of {team.steps.length}</p>
-          <h3 className="text-[17px] leading-[23px] font-medium break-words">{step.name || 'No name yet'}</h3>
+          <h3 className="text-[13px] text-dim">Step {at + 1} of {team.steps.length}</h3>
           {problems.filter(({ field }) => !field).map(({ text }) => <p key={text} className="mt-1 text-[13px] text-red">{text}</p>)}
         </header>
         <FieldRow label="Step name" problem={problem('name')}>

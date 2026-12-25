@@ -17,7 +17,7 @@ export const NoteView = memo(function NoteView({ data: { id, text, actions, fres
   return (
     <div
       style={{ width: NOTE.width * zoom, height: NOTE.height * zoom, transform: `scale(${1 / zoom})`, transformOrigin: '0 0' }}
-      className={`flex flex-col rounded-md border border-note-line bg-note focus-within:border-ring ${dragging ? 'shadow-float' : 'shadow-card'} ${fresh ? 'card-in' : ''}`}
+      className={`flex flex-col rounded-md border border-transparent bg-note focus-within:border-ring ${dragging ? 'shadow-float' : ''} ${fresh ? 'card-in' : ''}`}
     >
       <div className="flex h-7 shrink-0 cursor-grab items-center justify-between px-0.5 text-dim active:cursor-grabbing">
         <IconButton name="Move note" size="icon-xs" data-title tabIndex={stop ? 0 : -1} onClick={() => actions.pick(id)}><GripVertical aria-hidden /></IconButton>
