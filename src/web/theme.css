@@ -84,7 +84,7 @@
 
 /* The canvas has its own dark mode with another background. */
 .react-flow {
-  background: transparent;
+  --xy-background-color: transparent;
 }
 
 /* Cards fly to their new place, but follow the mouse without delay. */

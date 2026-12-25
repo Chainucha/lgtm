@@ -18,7 +18,7 @@ type BoardNode = CardNode | NoteNode | LaneNode;
 const VIEWS: { value: BoardView; text: string }[] = [{ value: 'project', text: 'Project' }, { value: 'team', text: 'Team' }, { value: 'overall', text: 'Overall' }];
 const FOUND_FOR_MS = 2_500;
 const MOVE_MS = 350;
-const ALL = { padding: 0.06, minZoom: 0.35, maxZoom: 1 };
+const ALL = { padding: '28px' as const, minZoom: 0.35, maxZoom: 1 };
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const glide = () => ({ duration: calm() ? 0 : MOVE_MS });
 const viewportKey = (view: BoardView) => `board.${view}.viewport`;
