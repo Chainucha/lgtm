@@ -39,7 +39,7 @@ A subject such as "lgtm task 3: Do is not finished" is a reminder. You stopped w
 - When only the user can decide, run `lgtm ask 3 "question"`, ask it here as well, and save the answer with `lgtm decide 3 "answer"`. When the answer follows from a decision in `lgtm history 3`, add its number: `lgtm decide 3 "answer" --under 2`.
 - Never approve the result for the user, and never start code review yourself.
 - Don't merge into the main branch, and never push. After the user's yes, lgtm tests the work together with the main branch and merges it on this computer. In a project with `merge: hand` the user merges.
-- lgtm merges only what is in a commit on the task's branch. When `lgtm done` lists files that are in no commit, commit the ones that belong to the task.
+- lgtm merges only what is in a commit on the task's branch. `lgtm done` refuses while files are in no commit, and lists them. Commit the ones that belong to the task and run it again. Add `--leave` only when the rest belongs to something else, and tell the user which files you left out.
 - When the work clashes with the main branch, lgtm sends it back. Merge the main branch into the task's branch, solve it there and commit.
 - Run `lgtm retry 3`, `lgtm abandon 3 --why "reason"` or `lgtm remove 3` only when the user says so.
 - When the user wants a task to wait for another, run `lgtm link 5 --after 3`. Run `lgtm unlink 5 --after 3` only when the user says so.

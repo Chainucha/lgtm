@@ -984,12 +984,30 @@ test('a new server goes on with a merge that was cut off', async () => {
   expect(store.task(1).state.kind).toBe('done');
 });
 
-test('Claude hears about files that no commit has, because a merge would leave them out', async () => {
+test('"lgtm done" is refused while files of the task are in no commit, until they are committed or left out on purpose', async () => {
   mergeBy = 'lgtm';
-  await lgtm('start', 'Filter the list', '--quick');
+  await lgtm('start', 'Filter the list', '--quick', '--decision', 'Keep the filter');
   await round();
   leftOut = ['src/new.ts'];
-  expect(await lgtm('done', '1', '--run', '1', '--why', 'ok')).toContain('Not in a commit on lgtm/task-1, so they would not be merged: src/new.ts.');
+  const done = ['done', '1', '--run', '1', '--why', 'ok', '--shows', '1 | test | x'];
+  const before = store.task(1);
+  await expect(lgtm(...done)).rejects.toThrow('Nothing was saved. These files are in no commit on lgtm/task-1, so they would not be merged: src/new.ts. Commit what belongs to this task and run the command again, or add --leave to leave them out');
+  expect(store.task(1)).toEqual(before);
+
+  const said = await lgtm(...done, '--leave');
+  expect(said).toContain('Saved. Task 1: Check');
+  expect(said).toContain('Left out of the merge: src/new.ts');
+  expect(await lgtm(...done)).toContain('Nothing changed.');
+});
+
+test('"lgtm done" does not look at commits when the step failed, or when you merge by hand', async () => {
+  leftOut = ['src/new.ts'];
+  await lgtm('start', 'By hand', '--quick');
+  mergeBy = 'lgtm';
+  await lgtm('start', 'Not possible', '--quick');
+  await round();
+  expect(await lgtm('done', '1', '--run', '1', '--why', 'ok')).toContain('Saved.');
+  expect(await lgtm('done', '2', '--run', '1', '--why', 'no way', '--failed')).toContain('Saved.');
 });
 
 test('an unknown command shows all commands', async () => {
