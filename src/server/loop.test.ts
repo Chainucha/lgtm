@@ -361,13 +361,13 @@ test('an agent that waits for a permission, and a question, are shown in amber',
   await round();
   orca.becomes('waiting');
   await round();
-  expect(alertOf(store.task(1), 1e9, Date.now())).toBe('amber');
+  expect(alertOf(store.task(1), 1e9, Date.now(), store.openTasks())).toBe('amber');
   expect(await lgtm('history', '1')).toContain('waits for you');
   orca.becomes('working');
   await round();
-  expect(alertOf(store.task(1), 1e9, Date.now())).toBe('grey');
+  expect(alertOf(store.task(1), 1e9, Date.now(), store.openTasks())).toBe('grey');
   await lgtm('ask', '1', 'Which colour?');
-  expect(alertOf(store.task(1), 1e9, Date.now())).toBe('amber');
+  expect(alertOf(store.task(1), 1e9, Date.now(), store.openTasks())).toBe('amber');
 });
 
 test('an agent that asks whether you trust the folder waits for you and is not a failed try', async () => {
@@ -377,11 +377,11 @@ test('an agent that asks whether you trust the folder waits for you and is not a
   expect(orca.agents()).toHaveLength(1);
   expect(orca.newest().told).toEqual([]);
   expect(store.task(1).fails).toEqual({});
-  expect(alertOf(store.task(1), 1e9, Date.now())).toBe('amber');
+  expect(alertOf(store.task(1), 1e9, Date.now(), store.openTasks())).toBe('amber');
   orca.starts('ready');
   await round();
   expect(orca.newest().told).toHaveLength(1);
-  expect(alertOf(store.task(1), 1e9, Date.now())).toBe('grey');
+  expect(alertOf(store.task(1), 1e9, Date.now(), store.openTasks())).toBe('grey');
 });
 
 test('an agent that does not start within a minute counts as failed', async () => {

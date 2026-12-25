@@ -46,6 +46,8 @@ export type Task = {
   base?: string;
   /** A question that waits for your answer. */
   question?: string;
+  /** The tasks that must be ready before this one starts its next step. */
+  after: number[];
 };
 
 export type NewTask = Pick<Task, 'project' | 'title' | 'decisions' | 'parts' | 'loop' | 'terminal' | 'place' | 'team'>;
@@ -66,6 +68,7 @@ export type TaskEvent =
   | { kind: 'shows-set'; shows: Shows[] }
   | { kind: 'asked'; question: string }
   | { kind: 'decided'; text: string }
+  | { kind: 'linked' | 'unlinked'; after: number[] }
   /** `unproven` holds the decisions that nothing showed when you approved. */
   | { kind: 'approved'; parts: string[]; unproven?: string[] }
   | { kind: 'changes-requested'; why: string; to?: string }
@@ -75,6 +78,9 @@ export type TaskEvent =
 export class NotAllowed extends Error {}
 
 export const isOpen = (task: Task) => task.state.kind !== 'done' && task.state.kind !== 'abandoned';
+
+const LIST = new Intl.ListFormat('en-GB');
+export const namesOf = (ids: number[]) => `${ids.length === 1 ? 'task' : 'tasks'} ${LIST.format(ids.map(String))}`;
 
 export function stepOf(task: Task, id = task.step): Step {
   const step = task.loop.steps.find((s) => s.id === id);
@@ -101,6 +107,7 @@ export function createTask(id: number, input: NewTask, at: number): Task {
     runs: 0,
     fails: {},
     shows: [],
+    after: [],
     placeReady: input.place.kind === 'normal',
   };
   return withParts(task, input.parts, at);
@@ -189,6 +196,14 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       const added = { id: `d${task.decisions.length + 1}`, text: event.text };
       return known ? rest : { ...rest, decisions: [...task.decisions, added] };
     }
+    case 'linked':
+    case 'unlinked': {
+      const after = event.kind === 'linked'
+        ? [...new Set([...task.after, ...event.after])]
+        : task.after.filter((id) => !event.after.includes(id));
+      if (after.length === task.after.length) return task;
+      return isOpen(task) ? { ...task, after } : refuse();
+    }
     case 'approved':
       return state.kind === 'your-turn' ? approve(task, state.approved, event.parts) : refuse();
     case 'changes-requested': {
@@ -240,6 +255,10 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
       return line(`Question for you: ${event.question}`);
     case 'decided':
       return line(`You decided: ${event.text}`);
+    case 'linked':
+      return line(`Waits for ${namesOf(after.after.filter((id) => !before.after.includes(id)))} from now on`);
+    case 'unlinked':
+      return line(`No longer waits for ${namesOf(before.after.filter((id) => !after.after.includes(id)))}`);
     case 'approved': {
       const names = before.parts.filter((part) => event.parts.includes(part.id)).map((part) => part.name);
       const what = names.length ? `You approved ${names.join(', ')}` : 'You approved the result';

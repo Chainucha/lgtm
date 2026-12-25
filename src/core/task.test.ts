@@ -24,11 +24,11 @@ const atYou = (more: Partial<NewTask> = {}) => play(make(1, more), start, pass(1
 test('the first failed check stays grey and goes back to Do, the second stops the task in red', () => {
   const once = play(atCheck(), fail(3));
   expect(once).toMatchObject({ step: 'do', state: { kind: 'ready' } });
-  expect(alertOf(once, MINUTE, 0)).toBe('grey');
+  expect(alertOf(once, MINUTE, 0, [once])).toBe('grey');
 
   const twice = play(once, start, pass(4), start, fail(5));
   expect(twice.state).toEqual({ kind: 'needs-you', why: 'a test broke' });
-  expect(alertOf(twice, MINUTE, 0)).toBe('red');
+  expect(alertOf(twice, MINUTE, 0, [twice])).toBe('red');
 });
 
 test('a step with no earlier step to go back to is tried again itself', () => {
@@ -40,7 +40,7 @@ test('a step with no earlier step to go back to is tried again itself', () => {
 test('a usage limit pauses the task, continues at the same step and is not a failed try', () => {
   const until = 5 * MINUTE;
   const paused = play(atCheck(), { kind: 'limit-hit', run: 3, until });
-  expect(alertOf(paused, MINUTE, 0)).toBe('grey');
+  expect(alertOf(paused, MINUTE, 0, [paused])).toBe('grey');
   expect(waitsFor(paused, [paused], limits, until - 1)).toContain('usage limit');
   expect(() => apply(paused, start, until - 1)).toThrow(NotAllowed);
   expect(waitsFor(paused, [paused], limits, until)).toBeNull();
@@ -61,7 +61,7 @@ test('a late or repeated answer from an older run changes nothing', () => {
 test('low and medium parts are approved together, each high part on its own', () => {
   const parts = [part('text'), part('list', { risk: 'medium' }), part('login', { risk: 'high' }), part('prices', { changesDatabase: true })];
   const task = atYou({ parts });
-  expect(alertOf(task, MINUTE, 0)).toBe('amber');
+  expect(alertOf(task, MINUTE, 0, [task])).toBe('amber');
   expect(() => play(task, { kind: 'approved', parts: ['text', 'prices'] })).toThrow('high-risk');
   expect(() => play(task, { kind: 'approved', parts: [] })).toThrow(NotAllowed);
 
@@ -118,8 +118,8 @@ test('a project takes three open tasks', () => {
 
 test('an agent that is silent for too long turns the task red', () => {
   const running = play(make(1), start);
-  expect(alertOf(running, 10 * MINUTE, 10 * MINUTE)).toBe('grey');
-  expect(alertOf(running, 10 * MINUTE, 10 * MINUTE + 1)).toBe('red');
+  expect(alertOf(running, 10 * MINUTE, 10 * MINUTE, [running])).toBe('grey');
+  expect(alertOf(running, 10 * MINUTE, 10 * MINUTE + 1, [running])).toBe('red');
 });
 
 test('lgtm may offer to stop a routine question, never the review of proof', () => {

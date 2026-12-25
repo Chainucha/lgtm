@@ -80,6 +80,8 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
     case 'given':
     case 'limit-hit':
     case 'approved':
+    case 'linked':
+    case 'unlinked':
       return event;
   }
 }
@@ -143,7 +145,8 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
   const dropComment = db.prepare('DELETE FROM comments WHERE id = ? AND task_id = ? AND sent = 0');
   const sendComments = db.prepare('UPDATE comments SET sent = 1 WHERE task_id = ?');
 
-  const parse = (row: Record<string, unknown>) => JSON.parse(row.body as string) as Task;
+  /** Tasks saved before they could wait for each other have no `after`. */
+  const parse = (row: Record<string, unknown>): Task => ({ after: [], ...JSON.parse(row.body as string) });
   const save = (task: Task, at: number) => {
     saveTask.run(task.id, task.project, Number(isOpen(task)), JSON.stringify(task), at);
   };

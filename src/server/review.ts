@@ -138,7 +138,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       proven: evidence && judge(task.decisions, evidence, evidence.version).filter(({ verdict }) => verdict === 'proven').length,
       decisions: task.decisions.length,
       now: task.question ? `Question for you in Orca: ${task.question}` : now(task, merge),
-      alert: merge?.state === 'waiting' ? 'amber' : alertOf(task, silentAfterMs, Date.now()),
+      alert: merge?.state === 'waiting' ? 'amber' : alertOf(task, silentAfterMs, Date.now(), store.openTasks()),
       open: task.state.kind !== 'done' && task.state.kind !== 'abandoned',
       changedAt,
     };
