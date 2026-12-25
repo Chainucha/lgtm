@@ -40,6 +40,7 @@ Limits: no push. The user approves gamerank parts on the page, nobody else. Game
 | 14:30 | lgtm task 2, the first task on lgtm itself: chats outside Orca, Agents page, calmer pages, path and decision tree. One designer and four `poteto-agent`s | 498 tests, every page used in Chrome with made-up data, then looked at with a copy of the real data |
 | 17:30 | The user reviewed task 2 on their iPhone over Tailscale and asked for two changes: blocks with arrows instead of indented lists. Built by one `poteto-agent` | 509 tests, pictures at 390 and 1440 px, a read-only copy of the real data |
 | 23:30 | The user approved tasks 2, 3 and 4 from their phone. Combined in a separate copy, tested together, merged into main and live. Two small clashes, README and one test file | 524 tests, ten pages at two widths on a copy of the real data, database version 4 to 5 with every task kept |
+| 00:10 | Tasks 5 (helpers of a home-folder chat with a task) and 6 (Test together, then Merge) approved by the user, merged one after the other with the new merge code itself, and live. ranking-site is set to `merge: hand` | 551 tests on both together, database version 5 to 6 with every task kept. Demo with three tasks: the third passed alone, failed together and was sent back |
 
 ## Found in lgtm
 
@@ -57,5 +58,6 @@ Limits: no push. The user approves gamerank parts on the page, nobody else. Game
 - Open: the first task of a project works in the normal folder. For lgtm itself that is the folder it is served from, so a build changes the page you are using. For task 2 the live lgtm ran from a second checkout.
 - Open: agents that lgtm starts in a folder Claude does not trust yet stop at the trust question.
 - Fixed in task 4: a picture file was photographed inside a small window, so a phone showed it at half width and blurry.
-- Open: the user missed a step for testing and merging. lgtm tests each task alone and stops at "ready for you to merge". Nobody tests approved tasks together.
-- Open: `lgtm history` still says "ready for you to merge" after a merge. The page says it right.
+- Fixed in task 6: the user missed a step for testing and merging. lgtm tests each task alone and stops at "ready for you to merge". Nobody tests approved tasks together.
+- Fixed in task 6: `lgtm history` said "ready for you to merge" also after a merge.
+- The user said "Done" while task 5 had no yes on the page. Always read the approval from lgtm, never from the chat.
