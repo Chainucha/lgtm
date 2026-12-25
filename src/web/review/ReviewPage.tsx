@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button.tsx';
 import { type Review, send, type TaskLine, useKept, useReview } from '../api.ts';
 import { BLOCK } from '../shell/Blocks.tsx';
 import { ShowTaskTerminal } from '../ShowTerminal.tsx';
-import { ALERT_TEXT } from '../words.ts';
+import { ALERT_TEXT, troubleLine } from '../words.ts';
 import { Advice } from './Advice.tsx';
 import { isCalm } from './Article.tsx';
 import { draftsOf } from './Comments.tsx';
@@ -37,6 +37,7 @@ function Head({ review }: { review: Review }) {
             : <>This task’s site is not running. Start it in <span className="break-all">{review.folder}</span> with <code className="font-mono text-text">{site.start}</code></>}
         </p>
       )}
+      {review.mergeTrouble && <p className="break-words text-amber">{troubleLine(review.mergeTrouble)}</p>}
       {review.overlaps.map((overlap) => (
         <p key={overlap.task} className="text-amber">
           Task {overlap.task}, {overlap.title}, changes the same lines in {overlap.files.join(', ')}. Merge one of them first.

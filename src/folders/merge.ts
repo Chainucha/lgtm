@@ -7,6 +7,9 @@ export type Together =
   | { state: 'clash'; into: string; files: string[] }
   | { state: 'ready'; into: string; folder: string; commit: string };
 
+/** `in the way` means unsaved files in the folder that has the main branch open. Nothing was changed then. */
+export type Merged = { state: 'merged' | 'moved'; into: string } | { state: 'in the way'; into: string; folder: string; files: string[] };
+
 export const togetherFolder = (project: string) => `${project}.worktrees/test-together`;
 
 const linesOf = (text: string) => text.split(/\r?\n/).filter(Boolean);
@@ -56,31 +59,42 @@ async function folderOn(project: string, branch: string): Promise<string | null>
   return folder && existsSync(folder) ? folder : null;
 }
 
-/** Git lists the files in the way with a tab in front. */
-const filesInTheWay = (error: unknown) => linesOf(String((error as { stderr?: string }).stderr ?? '')).flatMap((line) => (line.startsWith('\t') ? [line.trim()] : []));
+/** Files in this folder with unsaved work that a move from one commit to another would overwrite. It takes no lock, so it never disturbs your own Git commands. */
+async function filesInTheWay(folder: string, from: string, to: string): Promise<string[]> {
+  const list = async (...args: string[]) => (await git(folder, '--no-optional-locks', ...args)).split('\0').filter(Boolean);
+  const [moved, changed, added] = await Promise.all([
+    list('diff', '--name-only', '--no-renames', '-z', from, to),
+    list('diff', '--name-only', '--no-renames', '-z', 'HEAD'),
+    list('ls-files', '--others', '--exclude-standard', '--full-name', '-z'),
+  ]);
+  // A file can also stand where the merge needs a folder, or the other way round.
+  const within = (one: string, other: string) => one === other || one.startsWith(`${other}/`);
+  return [...changed, ...added].filter((file) => moved.some((other) => within(file, other) || within(other, file)));
+}
 
 /**
- * Moves the main branch to the commit that was tested, on this computer only. It refuses when the main branch has
- * other commits by now, because then nobody tested the result. Unsaved work in your folder is never overwritten.
+ * Moves the main branch to the commit that was tested, on this computer only. It answers `moved` when the main branch
+ * has other commits by now, because then nobody tested the result. Unsaved work in your folder is never overwritten.
  */
-export async function moveMain(project: string, tested: string): Promise<string> {
+export async function moveMain(project: string, tested: string): Promise<Merged> {
   const into = await mainBranch(project);
   const main = await git(project, 'rev-parse', `refs/heads/${into}`);
-  if (await has(project, main, tested)) return into;
-  if ((await git(project, 'rev-parse', `${tested}^1`)) !== main) throw new Error(`${into} got other commits after the test`);
+  if (await has(project, main, tested)) return { state: 'merged', into };
+  if ((await git(project, 'rev-parse', `${tested}^1`)) !== main) return { state: 'moved', into };
 
   const folder = await folderOn(project, into);
   if (!folder) {
     await git(project, 'update-ref', `refs/heads/${into}`, tested, main);
-    return into;
+    return { state: 'merged', into };
   }
   try {
     await git(folder, 'merge', '--ff-only', tested);
   } catch (error) {
-    const files = filesInTheWay(error);
-    throw files.length ? new Error(`${folder} has unsaved work in ${files.join(', ')}, and the merge would overwrite it. Commit it or undo it first`) : error;
+    const files = await filesInTheWay(folder, main, tested);
+    if (!files.length) throw error;
+    return { state: 'in the way', into, folder, files };
   }
-  return into;
+  return { state: 'merged', into };
 }
 
 /** After the merge your normal folder goes back to the main branch, unless it has unsaved changes or you went elsewhere. */
@@ -89,6 +103,24 @@ export async function backToMain(folder: string, branch: string): Promise<void> 
   if ((await gitSays(folder, 'branch', '--show-current')) !== branch) return;
   if ((await gitSays(folder, 'status', '--porcelain', '--untracked-files=no')) !== '') return;
   await gitSays(folder, 'switch', into);
+}
+
+/** What would stop a merge right now. `folder` has the main branch open, and `unsaved` are its files that the merge would overwrite. */
+export type MergeTrouble = { into: string; clash: string[]; unsaved: string[]; folder: string | null };
+
+/** Looks ahead without changing anything. It is only true for this moment, so the merge itself still decides. */
+export async function mergeTrouble(project: string, commit: string): Promise<MergeTrouble | null> {
+  const into = await mainBranch(project);
+  const main = await git(project, 'rev-parse', `refs/heads/${into}`);
+  const merged = await git(project, 'merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', main, commit).catch((error: { code?: unknown; stdout?: string }) => {
+    // Git ends with 1 when the two clash, and lists the files after the result.
+    if (error.code === 1 && error.stdout) return error.stdout;
+    throw error;
+  });
+  const [tree, ...clash] = merged.split('\0').filter(Boolean);
+  const folder = await folderOn(project, into);
+  const unsaved = folder ? await filesInTheWay(folder, main, tree!) : [];
+  return clash.length || unsaved.length ? { into, clash, unsaved, folder } : null;
 }
 
 export const tipOf = (project: string, branch: string): Promise<string | null> => gitSays(project, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`);

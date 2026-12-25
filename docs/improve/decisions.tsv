@@ -6,3 +6,8 @@ ts	phase	decision	why	evidence	result
 2026-12-25T17:29:37Z	research	Leave out opening a task's site over Tailscale	It is a new exposure, and only the person may choose that	ui.md change 4	asked at the end
 2026-12-25T17:29:38Z	research	Leave out reusing a check result and the later list	The first can hide a forgotten file, the second can become a second to-do list	flow-features.md fix 4, feature 5	not built
 2026-12-25T17:29:38Z	speed	Compress and keep files, load big pages later. Don't send code lines separately	Compression alone takes the largest real review from 680 KB to 191 KB	commit 4e805da, speed.mjs	list 2.1 s to 1.0 s, next visit 929 KB to 3 KB
+2026-12-25T17:41:00Z	features	Take what changed since the last look from saved commits, with no new storage	The history already says when the person last looked	commit e1f5413, review.test.ts	works on the demo on two devices
+2026-12-25T17:41:01Z	features	Write the message encryption in 40 lines instead of adding a package with four more	Node has the parts, and the standard has an example to test against	web-push.test.ts matches RFC 8291	commit 7198bde, not tried on a real iPhone
+2026-12-25T17:41:01Z	features	Messages name only the number of a task	They lie on a lock screen and pass through Apple	messages.test.ts	off until the person turns them on
+2026-12-25T17:41:02Z	scope	Left the gap analysis from the wiki out	The person asked for it and then took the request back	their message	nothing from it was added
+2026-12-25T17:41:02Z	ui	Specification first, then two builders after each other	One builder for eleven slices would lose track, two at once would edit the same files	docs/improve/ui-spec.md on task 9	slices 1 to 5 started

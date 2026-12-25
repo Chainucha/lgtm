@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Evidence } from '../core/proof.ts';
 import type { Limits } from '../core/schedule.ts';
+import { RETRY_AFTER_MS } from '../core/task.ts';
 import { fakeHost } from '../host/fake.ts';
 import { addReadyMadeTeams } from '../store/files.ts';
 import { openStore, type Store } from '../store/store.ts';
@@ -52,7 +53,7 @@ function connect() {
     run, at: 0, version: 'v1', steady: true, shows: [],
     checks: [{ name: 'Tests', command: 'npm test', ok: testsPass, seconds: 1, log: '', end: testsPass ? '' : 'expected 1, got 2' }],
   });
-  driver = createDriver({ store, host: orca.host, limits, makePlace: async () => {}, check, versionOf: async () => 'v1', commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: async () => ({ state: 'nothing', into: 'main' }), merge: async () => 'main', knownFor: knowledge.for });
+  driver = createDriver({ store, host: orca.host, limits, makePlace: async () => {}, check, versionOf: async () => 'v1', commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: async () => ({ state: 'nothing', into: 'main' }), merge: async () => ({ state: 'merged', into: 'main' }), knownFor: knowledge.for });
   const command = createCommands({
     home, store, limits, stopWork: driver.stop, versionOf: async () => 'v1', leftOut: async () => [], removeCopy: async () => {},
     findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: 'hand' as const }, isNew: false }),
@@ -154,8 +155,10 @@ test('nobody is asked in Quick, after one failed try, or when a program around t
   await lgtm('start', 'Other');
   orca.breaks('Orca does not answer');
   await driver.round();
+  vi.useFakeTimers({ now: Date.now() + RETRY_AFTER_MS, toFake: ['Date'] });
   await driver.round();
-  expect(store.task(2)).toMatchObject({ state: { kind: 'needs-you', why: 'Orca does not answer' }, fails: { plan: 2 } });
+  vi.useRealTimers();
+  expect(store.task(2)).toMatchObject({ state: { kind: 'needs-you', why: 'Orca does not answer' }, fails: {} });
   expect(adviceOf(2)).toBeUndefined();
 
   orca.breaks(null);

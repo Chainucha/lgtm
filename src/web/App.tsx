@@ -76,7 +76,9 @@ export function App() {
   const alert = needsYou.some((item) => item.kind === 'task' && item.task.alert === 'red') ? 'red' : 'amber';
   useEffect(() => {
     document.title = tabTitle(needs);
-  }, [needs]);
+    // The icon on your Home Screen has the number of the last message until the page corrects it.
+    if (tasks.value) navigator.setAppBadge?.(needs).catch(() => {});
+  }, [needs, !tasks.value]);
 
   const offline = tasks.problem instanceof Offline;
   const next = tasks.value?.filter((task) => task.id !== open && task.alert !== 'grey').sort((a, b) => Number(b.alert === 'red') - Number(a.alert === 'red') || a.changedAt - b.changedAt)[0];

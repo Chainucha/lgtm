@@ -1,5 +1,4 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { Device } from '../server/web-push.ts';
 
 export const PHONE_SCHEMA = `CREATE TABLE phones (
      endpoint TEXT PRIMARY KEY,
@@ -9,6 +8,8 @@ export const PHONE_SCHEMA = `CREATE TABLE phones (
      at INTEGER NOT NULL
    ) STRICT;`;
 
+/** The address and keys that a browser gives when you allow notifications. */
+export type Device = { endpoint: string; p256dh: string; auth: string };
 /** A browser that wants messages. `page` is the address it opens lgtm with. */
 export type Phone = Device & { page: string };
 

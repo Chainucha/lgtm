@@ -74,6 +74,8 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
   switch (event.kind) {
     case 'passed':
     case 'failed':
+    case 'broke':
+    case 'misnamed':
       return { ...event, why: clean(event.why), proof: event.proof.map(clean) };
     case 'changes-requested':
     case 'retried':
@@ -96,6 +98,7 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
     case 'started':
     case 'launched':
     case 'given':
+    case 'watched':
     case 'limit-hit':
     case 'approved':
     case 'linked':

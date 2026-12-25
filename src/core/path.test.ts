@@ -59,6 +59,18 @@ test.each(cases)('%s, also in a history from before the lines had a kind', (_nam
   expect(goesOf({ ...played, history: played.history.map((line) => ({ ...line, kind: null })) })).toEqual(goes);
 });
 
+test('a program that failed is no failed try, and the step goes on where it was', () => {
+  const broke: TaskEvent = { kind: 'broke', run: 2, why: 'Orca is closed', proof: [], stop: true };
+  const played = play([start, 'passed', start, broke, retry, start, 'failed', start]);
+  expect(goesOf(played)).toEqual(['do passed 1', 'check failed 6 1 do', 'do now 8']);
+  expect(pathOf(played.task, played.history, '').map(({ what }) => what)).toContain('Check could not go on, so the task stopped');
+});
+
+test('a wrong test name is no failed try either', () => {
+  const played = play([start, 'passed', start, { kind: 'misnamed', run: 2, why: 'x', proof: [] }, start, 'passed', start, 'failed', start]);
+  expect(goesOf(played)).toEqual(['do passed 1', 'do passed 5', 'check failed 7 1 do', 'do now 9']);
+});
+
 test('a new line is read by its kind, whatever its words are', () => {
   const [, { task, history }, goes] = cases[0]!;
   expect(goesOf({ task, history: history.map((line) => ({ ...line, what: 'other words' })) })).toEqual(goes);

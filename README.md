@@ -47,7 +47,7 @@ The other two pages are under **More**.
 
 ## The adviser
 
-When a task fails twice, lgtm asks your `adviser` agent once what to do differently. The answer appears beside the task. It never starts the task again, that stays your choice. A closed terminal or an Orca error doesn't count as a failed try here. You can switch this off for a team in its **Team actions** menu, and Quick has it off. You can also press **Ask the adviser** on any task that waits for you.
+When a task fails twice, lgtm asks your `adviser` agent once what to do differently. The answer appears beside the task. It never starts the task again, that stays your choice. A closed terminal or an Orca error is no failed try. You can switch this off for a team in its **Team actions** menu, and Quick has it off. You can also press **Ask the adviser** on any task that waits for you.
 
 An ended task that had trouble can teach something. Press **Read them now** on the Lessons page, or run `lgtm learn`. One reading covers up to five tasks. lgtm checks that each lesson points to a real line in the history. When nothing proves the cause, the lesson gives none. New tasks get the lessons that fit, and up to three pages of your wiki. lgtm finds those itself, so it costs no agent.
 
@@ -80,15 +80,25 @@ Task 5 goes on by itself as soon as task 3 is done, which means every step passe
 
 When task 3 is abandoned, task 5 never starts by itself. It moves to "Needs you" and tells you how to go on without task 3.
 
+### When a program fails
+
+When a terminal closes, or Orca or Git fails, nobody has judged the work. So the task stays at its step, waits half a minute and tries that step once more. The page says what it waits for. The second time the task stops, and **Try again** repeats only that step. It never costs you a second yes.
+
+### When your terminal stops
+
+While a step is your terminal's turn, lgtm looks at its chat. When the chat does nothing for five minutes, lgtm reminds it once. When that doesn't help within five more minutes, or the terminal is closed, the card turns amber and says why. The step is still open, so `lgtm done` counts at any time. A chat that waits for you or for its helpers is left alone, and so is a task with an open question.
+
 ### Test together and merge
 
 Every task ends with two steps that lgtm does itself.
 
 **Test together** puts the work on top of your newest main branch, in a folder of its own beside the project, and runs all checks there. Your own folder and your main branch stay as they are. One task goes after the other, so each is tested with the ones merged before it. When the work clashes or a check fails, it goes back to Do, and you check the solution again. The second failure stops the task.
 
-**Merge** moves your main branch to exactly what was tested, on this computer only. lgtm never pushes and never fetches, so get the newest work from your server yourself. When the main branch has other commits by then, lgtm tests again first. When you have unsaved work that the merge would overwrite, lgtm leaves everything as it is and tells you which files.
+**Merge** moves your main branch to exactly what was tested, on this computer only. lgtm never pushes and never fetches, so get the newest work from your server yourself. When the main branch has other commits by then, lgtm tests again first. When you have unsaved work that the merge would overwrite, lgtm leaves everything as it is, stops and tells you which files. Commit or undo them and press **Try again**. lgtm then merges what it already tested, without new checks.
 
-Your yes covers the commit you looked at. What is committed later is not merged. The page warns you about files that are in no commit.
+While you check, the page already says when a merge would clash with your main branch, or overwrite unsaved work there, with the names of the files. It only looks and changes nothing.
+
+Your yes covers the commit you looked at. What is committed later is not merged. When files are in no commit, `lgtm done` refuses and lists them. Claude commits them, or leaves them out on purpose with `--leave`, and then the page still names them.
 
 To merge a project by hand, put this in `.lgtm/projects/<name>.yaml`. It counts for tasks you start from then on. A done task then stays under "Needs you" until its work is in your main branch, or until you delete the branch.
 
@@ -98,7 +108,7 @@ merge: hand
 
 ### Checks
 
-The first task of a project writes `.lgtm/projects/<name>.yaml` with the checks it finds in `package.json`. lgtm runs only what this file lists, so change it when a check is missing or too slow:
+The first task of a project writes `.lgtm/projects/<name>.yaml` with the checks it finds in `package.json`. lgtm runs the checks of one task at a time, over all projects, and a card that waits for that names the other task. lgtm runs only what this file lists, so change it when a check is missing or too slow:
 
 ```yaml
 checks:
@@ -112,7 +122,7 @@ site:
 
 `env_files: leave` is the default, so a copy gets no `.env` files. In a project that has them, lgtm also doesn't start the site, because they may belong to the real site. Add `site`, or set `env_files: copy`, only when they point to a test database.
 
-A decision counts as proven only when a test that lgtm ran shows it by name. For that, the test command must write a JUnit list to `{results}`. lgtm takes pictures of pages with your installed Chrome or Edge, and starts the site for that when it is not running.
+A decision counts as proven only when a test that lgtm ran shows it by name. For that, the test command must write a JUnit list to `{results}`. When Claude names a test that is not in that list, the task goes back to it once with the closest names. That is no failed try. The second time you see the decision without proof. lgtm takes pictures of pages with your installed Chrome or Edge, and starts the site for that when it is not running.
 
 Your teams, projects and settings are YAML files in `.lgtm` in your user folder.
 

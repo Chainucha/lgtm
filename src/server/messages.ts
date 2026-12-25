@@ -2,9 +2,9 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { NotAllowed } from '../core/task.ts';
-import type { createPhoneStore, Phone } from '../store/phones.ts';
+import type { createPhoneStore, Device, Phone } from '../store/phones.ts';
 import type { TaskLine } from './review.ts';
-import { type Device, encrypt, newSenderKeys, type SenderKeys, senderHeader } from './web-push.ts';
+import { encrypt, newSenderKeys, type SenderKeys, senderHeader } from './web-push.ts';
 
 /** What you do at once needs no message. */
 const SETTLE_MS = 20_000;
