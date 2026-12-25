@@ -41,6 +41,15 @@ const STATE = {
 /** The words of a status where there is little room. */
 export const shortOf = ({ status, short }: Card) => short ?? ({ 'Waits for you in Orca': 'Waits for you', 'Finished, not looked at yet': 'Finished' })[status] ?? status;
 
+/** The line under a task in the List: why it needs you, then the rest. A quiet task has only the rest. */
+export function wordsOf({ status, about, alert }: Pick<Card, 'status' | 'about' | 'alert'>): { word: string; rest: string } {
+  if (alert === 'grey') return { word: '', rest: about };
+  // "Stopped at Do. ..." and "Question for you in Orca: ..." begin with the reason themselves.
+  if (!about.startsWith(status) && !about.startsWith('Question for you')) return { word: `${status}.`, rest: about };
+  const [word = about] = /^.*?[.:](?=\s)/.exec(about) ?? [];
+  return { word, rest: about.slice(word.length).trim() };
+}
+
 export const isPrivate = (item: Item) => item.kind === 'session' && !item.session.title && !item.session.asked;
 
 function read(item: Item, group: Group, tasks: ReadonlyMap<number, TaskLine>): Card {

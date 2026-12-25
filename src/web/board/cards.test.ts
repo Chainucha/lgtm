@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { SessionLine, TaskLine } from '../api.ts';
 import { groupWork } from '../work.ts';
-import { cardsOf, keepLanes, type Lane, lanesOf, layOut, rowFor, sizeOf, startZoom } from './cards.ts';
+import { cardsOf, keepLanes, type Lane, lanesOf, layOut, rowFor, sizeOf, startZoom, wordsOf } from './cards.ts';
 
 const NOW = 100 * 24 * 3_600_000;
 const steps = (at: number): TaskLine['steps'] => ['main', 'you', 'code-reviewer'].map((who, i) => ({ name: who, who, state: i < at ? 'past' : i === at ? 'now' : 'next' }));
@@ -32,6 +32,14 @@ test('every card says its status in words, and only what needs you has colour', 
     'task 5': 'red: Stopped', 'task 6': 'red: Gone silent', 'task 7': 'amber: Ready to merge', b: 'amber: Waits for you',
   });
   expect(cards.find(({ key }) => key === 'task 2')!.about).toBe('1 of 2 decisions proven');
+});
+
+test('in the list, red and amber come with their reason first', () => {
+  const words = (status: string, about: string, alert: 'red' | 'amber' | 'grey' = 'red') => Object.values(wordsOf({ status, about, alert }));
+  expect(words('Gone silent', 'Code review, done by code-reviewer')).toEqual(['Gone silent.', 'Code review, done by code-reviewer']);
+  expect(words('Stopped', 'Stopped at Do. Tests fail')).toEqual(['Stopped at Do.', 'Tests fail']);
+  expect(words('Waits for you in Orca', 'Question for you in Orca: Which one?', 'amber')).toEqual(['Question for you in Orca:', 'Which one?']);
+  expect(words('Working', 'Do, done by your terminal', 'grey')).toEqual(['', 'Do, done by your terminal']);
 });
 
 test('a chat without words says why it has none', () => {
