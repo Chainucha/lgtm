@@ -1,12 +1,14 @@
 import type { BoardView } from '../../store/board.ts';
 import type { Alert } from '../../core/alert.ts';
+import type { TaskLine } from '../api.ts';
+import { waitingOf } from '../graph/links.ts';
 import { type Groups, type Item, keepOrder, lineOf, titleOf } from '../work.ts';
 
 /** How much a card stands out. `old` is work that ended or that nobody touched lately. */
 export type Group = 'needsYou' | 'finished' | 'working' | 'older';
 export type Mark = 'ready' | 'asks' | 'merge' | 'stopped' | 'silent' | 'working' | 'waiting' | 'finished' | 'halfway' | 'done';
 /** `small` is how it is drawn. While you point at the board it can differ from the group, so nothing jumps. */
-export type Card = { key: string; item: Item; group: Group; alert: Alert; mark: Mark; status: string; title: string; about: string; small: boolean };
+export type Card = { key: string; item: Item; group: Group; alert: Alert; mark: Mark; status: string; short?: string; title: string; about: string; small: boolean };
 export type Lane = { key: string; name: string; note: string; alert: Alert; cards: Card[]; older: number; hidden: number; canFold: boolean };
 
 const GROUPS: Group[] = ['needsYou', 'finished', 'working', 'older'];
@@ -36,11 +38,11 @@ const STATE = {
 } as const;
 
 /** The words of a status where there is little room. */
-export const shortOf = ({ status }: Card) => ({ 'Waits for you in Orca': 'Waits for you', 'Finished, not looked at yet': 'Finished' })[status] ?? status;
+export const shortOf = ({ status, short }: Card) => short ?? ({ 'Waits for you in Orca': 'Waits for you', 'Finished, not looked at yet': 'Finished' })[status] ?? status;
 
 export const isPrivate = (item: Item) => item.kind === 'session' && !item.session.title && !item.session.asked;
 
-function read(item: Item, group: Group): Card {
+function read(item: Item, group: Group, tasks: ReadonlyMap<number, TaskLine>): Card {
   const base = { key: item.key, item, group, small: group === 'older' };
   if (item.kind === 'session') {
     const { label, text } = lineOf(item.session);
@@ -59,6 +61,8 @@ function read(item: Item, group: Group): Card {
   const about = task.state === 'your-turn' ? provenOf(task.proven, task.decisions) || task.now : task.now;
   const asks = { ...base, alert: 'amber', mark: 'asks', status: 'Waits for you in Orca', title, about: task.now } as const;
   if (alert === 'grey' && task.open && session?.state === 'waiting') return asks;
+  const waiting = waitingOf(task, tasks);
+  if (waiting) return { ...base, alert, mark: 'waiting', status: waiting.text, short: waiting.short, title, about };
   if (alert === 'red' && task.state !== 'needs-you') return { ...base, alert, mark: 'silent', status: 'Gone silent', title, about };
   if (alert === 'amber' && task.state === 'done') return { ...base, alert, mark: 'merge', status: 'Ready to merge', title, about };
   if (alert === 'amber' && task.state !== 'your-turn') return asks;
@@ -66,7 +70,11 @@ function read(item: Item, group: Group): Card {
   return { ...base, alert, mark, status, title, about };
 }
 
-export const cardsOf = (groups: Groups): Card[] => GROUPS.flatMap((group) => groups[group].map((item) => read(item, group)));
+export function cardsOf(groups: Groups): Card[] {
+  const all = GROUPS.flatMap((group) => groups[group].map((item) => ({ item, group })));
+  const tasks = new Map(all.flatMap(({ item }) => (item.kind === 'task' ? [[item.task.id, item.task] as const] : [])));
+  return all.map(({ item, group }) => read(item, group, tasks));
+}
 
 function stageOf({ item, group }: Card): string {
   if (group === 'needsYou') return STAGES[0]!;

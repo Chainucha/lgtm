@@ -1,11 +1,12 @@
-import { LayoutGrid, List, type LucideIcon } from 'lucide-react';
+import { LayoutGrid, List, type LucideIcon, Waypoints } from 'lucide-react';
 import type { Alert } from '../../core/alert.ts';
 import { Count } from './Count.tsx';
 
-export type Page = 'board' | 'list' | 'task';
+export type Page = 'board' | 'list' | 'graph' | 'task';
 const PAGES: { page: Page; name: string; to: string; Icon: LucideIcon }[] = [
   { page: 'board', name: 'Board', to: '#/', Icon: LayoutGrid },
   { page: 'list', name: 'List', to: '#/list', Icon: List },
+  { page: 'graph', name: 'Graph', to: '#/graph', Icon: Waypoints },
 ];
 
 export function AppHeader({ page, needs, alert }: { page: Page; needs: number; alert: Alert }) {
@@ -18,7 +19,7 @@ export function AppHeader({ page, needs, alert }: { page: Page; needs: number; a
             key={own}
             href={to}
             aria-current={own === page ? 'page' : undefined}
-            className="group relative flex items-center gap-2 px-3 text-soft after:absolute after:inset-x-3 after:bottom-0 after:h-px after:bg-transparent hover:text-text hover:after:bg-soft focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-[current=page]:font-bold aria-[current=page]:text-text aria-[current=page]:after:h-[3px] aria-[current=page]:after:bg-text"
+            className="group relative flex items-center gap-2 px-3 text-soft max-sm:px-2 max-sm:text-[13px] max-sm:[&>svg]:hidden after:absolute after:inset-x-3 after:bottom-0 after:h-px after:bg-transparent hover:text-text hover:after:bg-soft focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-[current=page]:font-bold aria-[current=page]:text-text aria-[current=page]:after:h-[3px] aria-[current=page]:after:bg-text"
           >
             <Icon aria-hidden className="size-4" />
             {/* The hidden bold copy keeps the width, so the others don't move. */}

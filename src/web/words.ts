@@ -46,6 +46,9 @@ export function ago(since: number, now: number): string {
 
 export const heardFrom = (at: number, now: number) => (now - at < MINUTE ? 'heard from just now' : `heard from ${ago(at, now)} ago`);
 
+/** Who does a step, as a person would say it. */
+export const whoIs = (who: string) => ({ main: 'Your terminal', you: 'You' })[who] ?? who;
+
 const clock = { hour: '2-digit', minute: '2-digit' } as const;
 export function timeOf(at: number, now = Date.now()): string {
   const date = new Date(at);

@@ -1,6 +1,6 @@
-import { Background, type OnNodesChange, ReactFlow, ReactFlowProvider, useReactFlow } from '@xyflow/react';
-import { Maximize, PanelLeftOpen, StickyNote, Undo2 } from 'lucide-react';
-import { type MouseEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Background, type OnNodesChange, ReactFlow, ReactFlowProvider } from '@xyflow/react';
+import { PanelLeftOpen, StickyNote, Undo2 } from 'lucide-react';
+import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BoardView } from '../../store/board.ts';
 import { type Loaded, type SessionLine, type TaskLine, useKept, useOffline } from '../api.ts';
 import { Button } from '@/components/ui/button.tsx';
@@ -18,6 +18,8 @@ import { cardsOf, keepLanes, type Lane, lanesOf, layOut, type Level, NOTE, rowFo
 import { Details } from './Details.tsx';
 import { type LaneNode, LaneView } from './Lane.tsx';
 import { NeedsPanel } from './NeedsPanel.tsx';
+import { EDGE, FLY_MS, glide, MAX_ZOOM, MIN_ZOOM, useCanvas } from './useCanvas.ts';
+import { ZoomTools } from './ZoomTools.tsx';
 import { type NoteActions, type NoteNode, NoteView } from './Note.tsx';
 import { type Moves, noteCard, type Spot, useBoard } from './useBoard.ts';
 import { boardKeys } from './useKeys.ts';
@@ -25,15 +27,10 @@ import { boardKeys } from './useKeys.ts';
 type BoardNode = CardNode | NoteNode | LaneNode;
 
 const VIEWS: { value: BoardView; text: string }[] = [{ value: 'project', text: 'Project' }, { value: 'team', text: 'Team' }, { value: 'overall', text: 'Overall' }];
-const LEVELS: { value: Level; text: string }[] = [{ value: 'far', text: 'Far' }, { value: 'middle', text: 'Middle' }, { value: 'close', text: 'Close' }];
 const FOUND_FOR_MS = 4_000;
-const FLY_MS = 320;
-const EDGE = 20;
-const MIN_ZOOM = 0.4;
 /** Dropped this close to its own place, a card goes back into it. */
 const NEAR = 24;
 const UNDO_STEPS = 20;
-const glide = () => ({ duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : FLY_MS });
 const viewportKey = (view: BoardView) => `lgtm.board.${view}.viewport`;
 const isNote = (id: string) => id.startsWith(noteCard(''));
 
@@ -64,21 +61,8 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
   const phone = useMedia('(max-width: 639px)');
   // On a phone there is room for one thing, so it starts with what needs you.
   const [over, setOver] = useState(phone && tasks.some(({ alert }) => alert !== 'grey'));
-  const flow = useReactFlow<BoardNode>();
+  const { flow, box, room, element, goTo, focusOn, focus, showAll } = useCanvas<BoardNode>();
   const level = useLevel();
-  const box = useRef<HTMLDivElement>(null);
-  const [room, setRoom] = useState({ width: 1080, height: 756 });
-  useLayoutEffect(() => {
-    const measure = () => {
-      const { clientWidth, clientHeight } = box.current!;
-      shown.current.row = null;
-      setRoom({ width: clientWidth - EDGE * 2, height: clientHeight - EDGE * 2 });
-    };
-    measure();
-    const watch = new ResizeObserver(measure);
-    watch.observe(box.current!);
-    return () => watch.disconnect();
-  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
@@ -93,11 +77,11 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
   const cards = useMemo(() => cardsOf(groupWork(tasks, sessions, now)), [tasks, sessions, now]);
   const movedKeys = Object.keys(board.places).filter((id) => !isNote(id));
   const next = useMemo(() => lanesOf(cards, view, unfolded, new Set(movedKeys)), [cards, view, unfolded, movedKeys.join()]);
-  const shown = useRef<{ view: BoardView; lanes: Lane[]; row: number | null }>({ view, lanes: next, row: null });
+  const shown = useRef<{ view: BoardView; lanes: Lane[]; row: number | null; room: typeof room }>({ view, lanes: next, row: null, room });
   const lanes = held && shown.current.view === view ? keepLanes(shown.current.lanes, next) : next;
-  const row = rowFor(lanes, room, shown.current.view === view ? shown.current.row : null);
+  const row = rowFor(lanes, room, shown.current.view === view && shown.current.room === room ? shown.current.row : null);
   useEffect(() => {
-    shown.current = { view, lanes, row };
+    shown.current = { view, lanes, row, room };
   });
   const layout = layOut(lanes, row);
   const onBoard = lanes.flatMap((lane) => lane.cards);
@@ -206,19 +190,6 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
   }, [view, flow]);
   const keepViewport = () => sessionStorage.setItem(viewportKey(view), JSON.stringify(flow.getViewport()));
 
-  const element = (id: string) => box.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`) ?? null;
-  const goTo = (id: string, zoom: number) => {
-    const node = flow.getNode(id);
-    if (node) void flow.setCenter(node.position.x + node.width! / 2, node.position.y + node.height! / 2, { zoom, ...glide() });
-  };
-  const focus = (id: string) => {
-    const at = element(id);
-    if (!at) return;
-    setStop(id);
-    at.querySelector<HTMLElement>('[data-title]')?.focus({ preventScroll: true });
-    const [card, view] = [at.getBoundingClientRect(), box.current!.getBoundingClientRect()];
-    if (card.left < view.left || card.right > view.right || card.top < view.top || card.bottom > view.bottom) goTo(id, flow.getZoom());
-  };
   const find = (id: string) => {
     setOver(false);
     const lane = next.find((one) => one.cards.some(({ key }) => key === id));
@@ -231,19 +202,13 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
   // The inside of a card is drawn again at another level. The focus must survive that.
   const hadFocus = useRef(false);
   useEffect(() => {
-    if (hadFocus.current && document.activeElement === document.body && tabStop) element(tabStop)?.querySelector<HTMLElement>('[data-title]')?.focus({ preventScroll: true });
+    if (hadFocus.current && document.activeElement === document.body && tabStop) focusOn(tabStop);
   }, [level]);
 
   const zoomTo = (to: Level) => {
     const about = opened ?? found ?? (hadFocus.current ? tabStop : null);
     if (about) goTo(about, ZOOM[to]);
     else void flow.zoomTo(ZOOM[to], glide());
-  };
-  // A board that is too big even at the smallest size starts at its top, where the work that needs you is.
-  const showAll = () => {
-    const { x, y, width, height } = flow.getNodesBounds(flow.getNodes());
-    const zoom = Math.max(MIN_ZOOM, Math.min(1, room.width / width, room.height / height));
-    void flow.setViewport({ x: EDGE + Math.max(0, (room.width - width * zoom) / 2) - x * zoom, y: EDGE - y * zoom, zoom }, glide());
   };
   const centreOf = (width: number, height: number): Spot => {
     const view = box.current!.getBoundingClientRect();
@@ -361,7 +326,7 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
               onMoveStart={(event) => event && setOpened(null)}
               onMoveEnd={keepViewport}
               minZoom={MIN_ZOOM}
-              maxZoom={2}
+              maxZoom={MAX_ZOOM}
               panOnScroll
               zoomOnDoubleClick={false}
               deleteKeyCode={null}
@@ -390,10 +355,7 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
                 </p>
               </div>
             )}
-            <div data-tools className="absolute right-4 bottom-4 flex items-center gap-1 rounded-lg border border-line bg-header p-1 shadow-float">
-              <Choice even label="How close" value={level} options={LEVELS} onChange={zoomTo} />
-              <Button variant="ghost" size="sm" onClick={showAll}><Maximize aria-hidden />Show all</Button>
-            </div>
+            <ZoomTools level={level} onLevel={zoomTo} onShowAll={showAll} />
           </div>
         </main>
         {openedCard && (
@@ -403,7 +365,7 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
             anchor={anchor}
             height={element(openedCard.key)?.getBoundingClientRect().height ?? 0}
             onClose={() => setOpened(null)}
-            onClosed={() => element(openedCard.key)?.querySelector<HTMLElement>('[data-title]')?.focus({ preventScroll: true })}
+            onClosed={() => focusOn(openedCard.key)}
             onMove={() => (setPicked(openedCard.key), setOpened(null))}
           />
         )}

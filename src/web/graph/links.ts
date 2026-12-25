@@ -1,0 +1,66 @@
+import type { TaskLine } from '../api.ts';
+
+/** `ready`: the result is there. `open`: not yet. `never`: the earlier task was abandoned. */
+export type Kind = 'ready' | 'open' | 'never';
+export type Link = { from: number; to: number; kind: Kind };
+export type Graph = { tasks: TaskLine[]; byId: Map<number, TaskLine>; links: Link[] };
+
+/** The same rule as in the scheduler: a task may start when the ones before it are done. */
+const kindOf = ({ state }: TaskLine): Kind => (state === 'done' ? 'ready' : state === 'abandoned' ? 'never' : 'open');
+
+/** Everything you reach from a task, in one direction. */
+export function reach(links: Link[], start: number, way: 'before' | 'after'): Set<number> {
+  const found = new Set<number>();
+  const visit = (id: number) => {
+    for (const { from, to } of links) {
+      const next = way === 'after' ? (from === id ? to : null) : to === id ? from : null;
+      if (next === null || found.has(next)) continue;
+      found.add(next);
+      visit(next);
+    }
+  };
+  visit(start);
+  return found;
+}
+
+/** Open tasks, what they wait for, and what needs you. Chains get shorter while work gets done. */
+export function graphOf(all: TaskLine[]): Graph {
+  const wanted = new Set(all.filter(({ open }) => open).flatMap(({ after }) => after));
+  const tasks = all.filter(({ id, open, alert }) => open || alert !== 'grey' || wanted.has(id)).sort((a, b) => a.id - b.id);
+  const byId = new Map(tasks.map((task) => [task.id, task]));
+  const links: Link[] = [];
+  for (const { id, after } of tasks) {
+    for (const from of after) {
+      const before = byId.get(from);
+      // A circle can't be made in lgtm. If one is there anyway, the page must not hang on it.
+      if (before && from !== id && !reach(links, id, 'after').has(from)) links.push({ from, to: id, kind: kindOf(before) });
+    }
+  }
+  return { tasks, byId, links };
+}
+
+/** The open tasks that can't go on before this one is done. */
+export const heldBy = ({ links, byId }: Graph, id: number) => [...reach(links, id, 'after')].filter((one) => byId.get(one)!.open);
+
+/** What needs you, with the task that frees the most work first. */
+export function firstUp(graph: Graph): { task: TaskLine; held: number }[] {
+  return graph.tasks
+    .filter(({ alert }) => alert !== 'grey')
+    .map((task) => ({ task, held: heldBy(graph, task.id).length }))
+    .sort((a, b) => b.held - a.held || Number(b.task.alert === 'red') - Number(a.task.alert === 'red') || a.task.changedAt - b.task.changedAt);
+}
+
+export type Waiting = { text: string; short: string; never: boolean };
+
+/** Why a task that has not started does not start, in words. Null when no other task holds it up. */
+export function waitingOf(task: TaskLine, byId: ReadonlyMap<number, TaskLine>): Waiting | null {
+  if (task.state !== 'ready') return null;
+  const before = task.after.flatMap((id) => byId.get(id) ?? []).filter((one) => kindOf(one) !== 'ready');
+  const never = before.find((one) => kindOf(one) === 'never');
+  if (never) return { text: `Task ${never.id} was abandoned`, short: 'Never starts', never: true };
+  const [first] = before;
+  if (!first) return null;
+  if (before.length > 1) return { text: `Waiting for ${before.length} tasks`, short: `After ${before.length} tasks`, never: false };
+  if (first.alert === 'red') return { text: `Waiting, task ${first.id} stopped`, short: `Task ${first.id} stopped`, never: false };
+  return { text: `Waiting for task ${first.id}`, short: `After task ${first.id}`, never: false };
+}

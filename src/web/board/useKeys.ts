@@ -23,23 +23,25 @@ type Keys = {
   flow: Pick<ReactFlowInstance<any>, 'getNodes'>;
   needs: string[];
   focus: (id: string) => void;
-  move: (id: string, by: { x: number; y: number }) => void;
+  move?: (id: string, by: { x: number; y: number }) => void;
+  /** Where an arrow goes, when something else than the place decides it. */
+  along?: (id: string, arrow: string) => string | null;
   zoom: (level: Level) => void;
   showAll: () => void;
 };
 
 /** Keys on the canvas. Tab stops at one card, and the arrows go to the others. */
-export function boardKeys({ flow, needs, focus, move, zoom, showAll }: Keys) {
+export function boardKeys({ flow, needs, focus, move, along, zoom, showAll }: Keys) {
   return (event: KeyboardEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
     if (target.closest('textarea, input') || event.ctrlKey || event.metaKey || event.altKey) return;
-    const all = flow.getNodes().filter(({ type }) => type !== 'lane').map(({ id, position, width = 0, height = 0 }) => ({ id, x: position.x + width / 2, y: position.y + height / 2 }));
+    const all = flow.getNodes().filter(({ type }) => type === 'card' || type === 'note').map(({ id, position, width = 0, height = 0 }) => ({ id, x: position.x + width / 2, y: position.y + height / 2 }));
     const id = target.closest<HTMLElement>('.react-flow__node')?.dataset.id;
     const here = all.find((one) => one.id === id);
     const arrow = ARROWS[event.key];
     const run = () => {
-      if (arrow && here && event.shiftKey) return move(here.id, { x: arrow[0] * STEP, y: arrow[1] * STEP });
-      if (arrow && here) return focus(nextIn(here, all, arrow)?.id ?? here.id);
+      if (arrow && here && event.shiftKey && move) return move(here.id, { x: arrow[0] * STEP, y: arrow[1] * STEP });
+      if (arrow && here) return focus(along?.(here.id, event.key) ?? nextIn(here, all, arrow)?.id ?? here.id);
       if (event.key === 'Home' && all[0]) return focus(all[0].id);
       if (event.key.toLowerCase() === 'n' && needs.length) return focus(needs[(needs.indexOf(id ?? '') + 1) % needs.length]!);
       if (LEVELS[event.key]) return zoom(LEVELS[event.key]!);

@@ -43,7 +43,7 @@ function Title({ data, size, cut }: { data: CardData; size: string; cut: string 
   );
 }
 
-const news = (card: Card) => (card.alert !== 'grey' || card.mark === 'finished' ? 'font-bold' : card.mark === 'waiting' ? 'font-medium text-soft' : 'font-medium');
+export const newsOf = (card: Card) => (card.alert !== 'grey' || card.mark === 'finished' ? 'font-bold' : card.mark === 'waiting' ? 'font-medium text-soft' : 'font-medium');
 
 function Live({ data, level }: { data: CardData; level: Level }) {
   const { card, now, inProject } = data;
@@ -53,7 +53,7 @@ function Live({ data, level }: { data: CardData; level: Level }) {
     return (
       <div className="flex h-full flex-col px-2.5 py-1.5">
         <StatusMark mark={card.mark} alert={card.alert} text={shortOf(card)} />
-        <Title data={data} size={`text-[13px] leading-[17px] ${news(card)}`} cut="line-clamp-3" />
+        <Title data={data} size={`text-[13px] leading-[17px] ${newsOf(card)}`} cut="line-clamp-3" />
         {task && <div className="mt-auto pb-0.5"><StepTrack steps={task.steps} /></div>}
       </div>
     );
@@ -65,7 +65,7 @@ function Live({ data, level }: { data: CardData; level: Level }) {
         <StatusMark mark={card.mark} alert={card.alert} text={card.status} />
         <Time at={card.item.at} now={now} className="text-dim" />
       </div>
-      <Title data={data} size={`${close ? 'text-[20px] leading-[26px]' : 'text-[17px] leading-[23px]'} ${news(card)}`} cut="line-clamp-2" />
+      <Title data={data} size={`${close ? 'text-[20px] leading-[26px]' : 'text-[17px] leading-[23px]'} ${newsOf(card)}`} cut="line-clamp-2" />
       {close && session?.asked && session.said
         ? <Said asked={session.asked} said={session.said} />
         : <p className={`text-[15px] leading-[21px] break-words text-soft ${task && !close ? 'line-clamp-1' : 'line-clamp-3'}`}>{card.about}</p>}
@@ -105,7 +105,7 @@ function Older({ data, level }: { data: CardData; level: Level }) {
   return (
     <div className="px-4 py-2.5">
       <div className="flex items-baseline justify-between gap-3">
-        <Title data={data} size="min-w-0 text-[15px] leading-[21px] font-medium text-soft" cut="block truncate" />
+        <Title data={data} size="min-w-0 text-[15px] leading-[21px] font-medium text-soft" cut={card.about ? 'block truncate' : 'line-clamp-2'} />
         <Time at={card.item.at} now={now} className="text-dim" />
       </div>
       <p className="line-clamp-2 text-[13px] leading-[18px] break-words text-dim">{status && <span className="text-soft">{status}. </span>}{card.about}</p>
@@ -114,7 +114,7 @@ function Older({ data, level }: { data: CardData; level: Level }) {
   );
 }
 
-const frameOf = ({ alert, small }: Card) => (alert === 'red' ? 'border-2 border-red bg-raised shadow-card' : alert === 'amber' ? 'border-2 border-amber bg-raised shadow-card' : small ? 'border border-transparent bg-quiet' : 'border border-faint bg-raised shadow-card');
+export const frameOf = ({ alert, small }: Card) => (alert === 'red' ? 'border-2 border-red bg-raised shadow-card' : alert === 'amber' ? 'border-2 border-amber bg-raised shadow-card' : small ? 'border border-transparent bg-quiet' : 'border border-faint bg-raised shadow-card');
 
 export const CardView = memo(function CardView({ data, dragging }: NodeProps<CardNode>) {
   const level = useLevel();

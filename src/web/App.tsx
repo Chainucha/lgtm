@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Offline, OfflineContext, useSessions, useTasks } from './api.ts';
 import { BoardPage } from './board/Board.tsx';
+import { GraphPage } from './graph/GraphPage.tsx';
 import { AppHeader } from './shell/AppHeader.tsx';
 import { Notice } from './shell/Notice.tsx';
 import { Toasts } from './shell/Toasts.tsx';
@@ -10,8 +11,9 @@ import { tabTitle, WorkList } from './WorkList.tsx';
 import { groupWork } from './work.ts';
 import { timeOf } from './words.ts';
 
-type Open = 'board' | 'list' | number;
-const pageInAddress = (): Open => Number(/^#\/task\/(\d+)$/.exec(location.hash)?.[1] ?? 0) || (location.hash === '#/list' ? 'list' : 'board');
+type Open = 'board' | 'list' | 'graph' | number;
+const CANVAS: Open[] = ['board', 'graph'];
+const pageInAddress = (): Open => Number(/^#\/task\/(\d+)$/.exec(location.hash)?.[1] ?? 0) || (location.hash === '#/list' ? 'list' : /^#\/graph(\/|$)/.test(location.hash) ? 'graph' : 'board');
 
 export function App() {
   const tasks = useTasks();
@@ -39,13 +41,14 @@ export function App() {
     <OfflineContext value={offline}>
       <TooltipProvider delayDuration={400}>
       <Toasts>
-      <div className={`flex flex-col ${open === 'board' ? 'h-dvh overflow-hidden' : 'min-h-screen'}`}>
+      <div className={`flex flex-col ${CANVAS.includes(open) ? 'h-dvh overflow-hidden' : 'min-h-screen'}`}>
         <AppHeader page={typeof open === 'number' ? 'task' : open} needs={needs} alert={alert} />
         {tasks.problem && <Notice tone="red">{tasks.problem.message}{tasks.value && ` You see how it was at ${timeOf(tasks.at)}.`}</Notice>}
         {open === 'board' && !tasks.problem && sessions.problem && (
           <Notice tone="amber">{sessions.value ? `Orca does not answer. You see the chats as they were at ${timeOf(sessions.at)}. Is Orca open?` : 'Orca does not answer, so you only see lgtm tasks. Is Orca open?'}</Notice>
         )}
         {open === 'board' && <BoardPage tasks={tasks} sessions={sessions} />}
+        {open === 'graph' && <GraphPage tasks={tasks} sessions={sessions} />}
         {open === 'list' && <WorkList tasks={tasks} sessions={sessions} />}
         {typeof open === 'number' && <ReviewPage key={open} id={open} changedAt={tasks.value?.find((task) => task.id === open)?.changedAt} next={next ?? null} />}
       </div>
