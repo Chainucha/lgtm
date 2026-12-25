@@ -70,6 +70,13 @@ const seen = (run: number, shows: ShowsResult[] = [], ok = true): Evidence => {
 
 const begin = () => lgtm('start', 'Filter the list', '--decision', 'Keep the filter in the link');
 
+test('a task takes the team by its file or its name, and a wrong name gets the list', async () => {
+  await lgtm('start', 'One', '--team', 'design');
+  await lgtm('start', 'Two', '--team', 'Research');
+  expect(store.openTasks().map(({ team }) => team)).toEqual(['Design', 'Research']);
+  await expect(lgtm('start', 'Three', '--team', 'nope')).rejects.toThrow('There is no team "nope". The teams are build, design, research');
+});
+
 test('a task goes through Plan and Do, and each worker gets what it needs', async () => {
   expect(await begin()).toContain('Task 1 started in Shop');
   await round();

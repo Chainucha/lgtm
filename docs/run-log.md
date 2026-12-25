@@ -16,7 +16,7 @@ Limits: no push. The user approves gamerank parts on the page, nobody else. Game
 - [x] 9. The board from the Quiet A mock-up (the user, 2026-12-25: "drop that wait and build the board now")
 - [x] 10. The graph
 - [x] 11. The team editor
-- [ ] 12. The adviser
+- [x] 12. The adviser
 - [ ] 7. Keep using lgtm for real work on gamerank, and fix what gets in the way (the user, 02:50: "just keep working, you can also test the lgtm flow")
 - [ ] 8. README, skill, plan and wiki are up to date
 
@@ -36,6 +36,7 @@ Limits: no push. The user approves gamerank parts on the page, nobody else. Game
 | later | Five workers: three designs (board, graph, teams), two on the server (task links, saving teams) | all reported PASS, merged |
 | later | Board with cards, drag, notes, undo and keyboard | 60 demo tasks in Chrome, a middle frame takes about 7 ms |
 | 12:10 | Graph and Teams pages | 377 tests, each page used like a person would in Chrome, no console errors |
+| 12:20 | The adviser: advice after two failed tries, lessons from ended tasks, wiki pages with each step | 391 tests, each new part used in Chrome. One real adviser answered in 45 seconds and found the old decision the task went against |
 
 ## Found in lgtm
 
@@ -43,3 +44,7 @@ Limits: no push. The user approves gamerank parts on the page, nobody else. Game
 - Fixed: text you typed but did not save was lost when you went to another decision.
 - Fixed: a double click on the first approve button could also approve the high-risk part.
 - My mistake: the first demo server used the real Orca and opened two review agents there. Both are closed, and the demo no longer starts agents.
+- Fixed: "Approved. Code review starts next" was wrong when another task had to finish first.
+- Fixed: what you wrote with "Try again" reached the next worker cut off after 300 characters.
+- Fixed: one broken project file made all projects unreadable.
+- Fixed: `lgtm start --team nope` answered "lgtm has a bug" instead of naming the teams.

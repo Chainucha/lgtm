@@ -9,6 +9,7 @@ import { apply, isOpen, NotAllowed, type Part, type Risk, stepOf, type Task, typ
 import { findEnvFiles } from '../folders/env-files.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type Project, readTeam } from '../store/files.ts';
+import { readTeamFiles } from '../store/teams.ts';
 import type { Store } from '../store/store.ts';
 
 export type Call = { args: string[]; cwd: string; terminal: string | null };
@@ -107,6 +108,14 @@ export function createCommands({ home, store, limits, stopWork, versionOf, remov
     return change(taskFrom(positionals[0]), { kind, after }, 'Saved.');
   }
 
+  /** People say the name on the page, or the name of the file. */
+  function teamId(wanted: string): string {
+    const teams = readTeamFiles(home);
+    const found = teams.find(({ id }) => id === wanted) ?? teams.find(({ team }) => team?.name.toLowerCase() === wanted.trim().toLowerCase());
+    if (!found) throw new NotAllowed(`There is no team "${wanted}". The teams are ${teams.map(({ id }) => id).join(', ')}`);
+    return found.id;
+  }
+
   const commands: Record<string, (args: string[], call: Call) => Promise<string> | string> = {
     async start(args, { cwd, terminal }) {
       const { values, positionals } = parseArgs({
@@ -121,7 +130,7 @@ export function createCommands({ home, store, limits, stopWork, versionOf, remov
       if (known) return `Nothing changed. Task ${known.id} has this title already: ${where(known)}.`;
 
       const after = readAfter(values.after);
-      const team = readTeam(home, values.team ?? project.team);
+      const team = readTeam(home, values.team ? teamId(values.team) : project.team);
       const id = store.nextId();
       const task = store.create({
         project: projectId,

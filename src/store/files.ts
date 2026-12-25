@@ -104,15 +104,29 @@ export function readTeam(home: string, team: string): Team {
   return parseTeam(file, readFileSync(file, 'utf8'));
 }
 
-export function readProjects(home: string): Record<string, Project> {
-  const folder = join(home, 'projects');
-  mkdirSync(folder, { recursive: true });
-  return Object.fromEntries(
-    readdirSync(folder)
-      .filter((file) => file.endsWith('.yaml'))
-      .map((file) => [basename(file, '.yaml'), readYaml(join(folder, file), projectFile)]),
-  );
+const projectFolder = (home: string) => join(home, 'projects');
+function projectIds(home: string): string[] {
+  mkdirSync(projectFolder(home), { recursive: true });
+  return readdirSync(projectFolder(home)).filter((file) => file.endsWith('.yaml')).map((file) => basename(file, '.yaml'));
 }
+const readProject = (home: string, id: string) => readYaml(join(projectFolder(home), `${id}.yaml`), projectFile);
+
+export const readProjects = (home: string): Record<string, Project> => Object.fromEntries(projectIds(home).map((id) => [id, readProject(home, id)]));
+
+/** Leaves out the files with a mistake, so that one of them doesn't stop the other projects. */
+export function readableProjects(home: string): Record<string, Project> {
+  return Object.fromEntries(projectIds(home).flatMap((id) => {
+    try {
+      return [[id, readProject(home, id)]];
+    } catch (error) {
+      if (error instanceof FileMistake) return [];
+      throw error;
+    }
+  }));
+}
+
+/** Null when there is no such project. A mistake in its file is told. */
+export const findProject = (home: string, id: string): Project | null => (projectIds(home).includes(id) ? readProject(home, id) : null);
 
 /** Adds a project the first time a task starts in its folder. */
 export function addProject(home: string, folder: string, suggested: Pick<Project, 'checks' | 'site' | 'env_files'>): { id: string; project: Project } {
