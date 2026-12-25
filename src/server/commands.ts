@@ -34,7 +34,7 @@ const USAGE = `lgtm start "title" [--decision "text"]... [--decision "under 1 | 
 lgtm link <task> --after <task>...
 lgtm unlink <task> --after <task>...
 lgtm decide <task> "what the user decided" [--under <number of an earlier decision>]
-lgtm ask <task> "question for the user"
+lgtm ask <task> "question for the user" [--option "answer to choose"]...
 lgtm done <task> --run <number> --why "text" [--proof "text"]... [--shows "1 | test | title"]... [--shows "2 | page | /path"]... [--shows "3 | design | name | /path or file"]... [--failed]
 lgtm history <task> [--all] [--line <number>]
 lgtm retry <task> [--why "text"]
@@ -194,10 +194,11 @@ export function createCommands({ home, store, limits, stopWork, versionOf, leftO
     },
 
     ask(args, { terminal }) {
-      const [id, ...words] = args;
+      const { values, positionals: [id, ...words] } = parseArgs({ args, allowPositionals: true, options: { option: texts } });
       const question = words.join(' ').trim();
       if (!question) throw new NotAllowed('Write the question: lgtm ask 3 "question"');
-      return change(taskFrom(id, terminal), { kind: 'asked', question }, 'Saved. Ask the user here too.');
+      const options = [...new Set(values.option?.map((one) => one.trim()).filter(Boolean))];
+      return change(taskFrom(id, terminal), { kind: 'asked', question, ...(options.length && { options }) }, 'Saved. Ask the user here too. They can also answer on the page, and lgtm then wakes this terminal.');
     },
 
     async done(args, { terminal }) {

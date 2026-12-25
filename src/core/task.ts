@@ -69,6 +69,8 @@ export type Task = {
   testedCommit?: string;
   /** A question that waits for your answer. */
   question?: string;
+  /** Answers to choose from, when the question came with any. */
+  options?: string[];
   /** The tasks that must be ready before this one starts its next step. */
   after: number[];
   /** Belongs to the stop the task is at, so it goes away when the task moves on. */
@@ -93,7 +95,7 @@ export type TaskEvent =
   | { kind: 'limit-hit'; run: number; until: number }
   | { kind: 'parts-set'; parts: Part[] }
   | { kind: 'shows-set'; shows: Shows[] }
-  | { kind: 'asked'; question: string }
+  | { kind: 'asked'; question: string; options?: string[] }
   /** `under` is the number of the decision this one follows from. */
   | { kind: 'decided'; text: string; under?: number }
   | { kind: 'linked' | 'unlinked'; after: number[] }
@@ -217,7 +219,7 @@ function decide(task: Task, { text, under }: Extract<TaskEvent, { kind: 'decided
   const old = decisions[known];
   const moves = !!old && after !== undefined && old.after !== after;
   if (old && !moves && task.question === undefined) return task;
-  const { question: _, ...rest } = task;
+  const { question: _, options: __, ...rest } = task;
   if (!old) return { ...rest, decisions: [...decisions, { id: `d${number}`, text, ...(after && { after }), at }] };
   return moves ? { ...rest, decisions: decisions.with(known, { ...old, after }) } : rest;
 }
@@ -262,9 +264,12 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       return withParts(task, event.parts, at);
     case 'shows-set':
       return isOpen(task) ? { ...task, shows: event.shows } : refuse();
-    case 'asked':
+    case 'asked': {
       if (!isOpen(task)) return refuse();
-      return task.question === event.question ? task : { ...task, question: event.question };
+      if (task.question === event.question && String(task.options) === String(event.options)) return task;
+      const { options: _, ...rest } = task;
+      return { ...rest, question: event.question, ...(event.options?.length && { options: event.options }) };
+    }
     case 'decided':
       return isOpen(task) ? decide(task, event, at) : refuse();
     case 'linked':

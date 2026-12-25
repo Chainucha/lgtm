@@ -19,6 +19,8 @@ import { BOARD_VIEWS, type createBoardStore } from '../store/board.ts';
 
 const callBody = z.object({ args: z.array(z.string()), cwd: z.string(), terminal: z.string().nullable() });
 const commentBody = z.object({ decision: z.string().nullable(), text: z.string().trim().min(1).max(10_000) });
+const answerBody = z.object({ question: z.string(), text: z.string().trim().min(1).max(10_000) });
+const lookBody = z.object({ decision: z.string(), look: z.string().regex(/^[0-9a-f]{64}$/) });
 const approveBody = z.object({ parts: z.array(z.string()), version: z.string() });
 const showBody = z.object({ id: z.string() });
 const noteBody = z.object({ text: z.string().max(5_000) });
@@ -123,6 +125,15 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
   });
   app.post('/api/tasks/:id{[0-9]+}/show', async (c) => {
     await service().sessions.showTask(service().task(idOf(c)));
+    return c.body(null, 204);
+  });
+  app.post('/api/tasks/:id{[0-9]+}/answer', async (c) => {
+    const { question, text } = await readBody(c, answerBody);
+    return c.json(await service().reviews.answer(idOf(c), question, text));
+  });
+  app.post('/api/tasks/:id{[0-9]+}/looks', async (c) => {
+    const { decision, look } = await readBody(c, lookBody);
+    service().reviews.look(idOf(c), decision, look);
     return c.body(null, 204);
   });
   app.post('/api/tasks/:id{[0-9]+}/comments', async (c) => {

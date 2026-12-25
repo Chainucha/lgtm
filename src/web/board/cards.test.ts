@@ -38,7 +38,7 @@ test('in the list, red and amber come with their reason first', () => {
   const words = (status: string, about: string, alert: 'red' | 'amber' | 'grey' = 'red') => Object.values(wordsOf({ status, about, alert }));
   expect(words('Gone silent', 'Code review, done by code-reviewer')).toEqual(['Gone silent.', 'Code review, done by code-reviewer']);
   expect(words('Stopped', 'Stopped at Do. Tests fail')).toEqual(['Stopped at Do.', 'Tests fail']);
-  expect(words('Waits for you in Orca', 'Question for you in Orca: Which one?', 'amber')).toEqual(['Question for you in Orca:', 'Which one?']);
+  expect(words('Waits for you in Orca', 'Question for you: Which one?', 'amber')).toEqual(['Question for you:', 'Which one?']);
   expect(words('Working', 'Do, done by your terminal', 'grey')).toEqual(['', 'Do, done by your terminal']);
 });
 

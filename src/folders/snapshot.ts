@@ -38,6 +38,10 @@ export const versionOf = (folder: string): Promise<string> => asItIsNow(folder, 
 
 export const commitOf = (folder: string): Promise<string> => git(folder, ['rev-parse', 'HEAD']);
 
+/** The content of a commit and of the ones before it, newest first, under the names that versionOf gives. */
+export const versionsUpTo = async (folder: string, commit: string, most = 200): Promise<string[]> =>
+  (await git(folder, ['log', '--format=%T', `--max-count=${most}`, commit])).split(/\r?\n/);
+
 /** Everything that is different from a commit. */
 export function changesSince(folder: string, commit: string): Promise<{ version: string; files: FileChange[] }> {
   return asItIsNow(folder, async (snapshot) => ({

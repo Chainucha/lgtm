@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { CheckResult, Evidence, Shows, ShowsResult } from '../core/proof.ts';
+import type { TestList } from '../core/test-list.ts';
 import { versionOf } from '../folders/snapshot.ts';
 import type { Check, Site } from '../store/files.ts';
 import { findTests, readJunit, type TestResult } from './junit.ts';
@@ -23,6 +24,8 @@ type Work = {
   /** Removes secrets from everything that is kept. */
   clean: (text: string) => string;
   signal: AbortSignal;
+  /** Gets the names of the tests when everything passed, so that a later task can tell which ones are gone. */
+  keepTests?: (version: string, list: TestList) => void;
 };
 
 const fileName = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -104,5 +107,10 @@ export async function runChecks(work: Work): Promise<Evidence> {
   const pages = await lookAt(work.shows.filter(({ kind }) => kind === 'page'), work);
   const designs = await lookAt(work.shows.filter(({ kind }) => kind === 'design'), work);
   const shows = work.shows.map((item) => (item.kind === 'test' ? lookUp(item, tests) : (item.kind === 'page' ? pages : designs).shift()!));
-  return { run: work.run, at: Date.now(), version, steady: version === (await versionOf(work.folder)), checks, shows };
+  const steady = version === (await versionOf(work.folder));
+  if (steady && tests.length && checks.every(({ ok }) => ok)) {
+    const named = (skipped: boolean) => tests.filter(({ result }) => (result === 'skipped') === skipped).map(({ name }) => name);
+    work.keepTests?.(version, { ran: named(false), skipped: named(true) });
+  }
+  return { run: work.run, at: Date.now(), version, steady, checks, shows };
 }

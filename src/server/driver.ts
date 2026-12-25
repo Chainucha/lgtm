@@ -73,7 +73,8 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
       if (base !== task.base) store.setBase(task.id, base);
     }
     const before = store.lastEvidenceIn(task.project)?.checks.map(({ command }) => command);
-    const seen = await check(task, run, signal);
+    const commit = await commitOf(task.place.folder);
+    const seen = { ...(await check(task, run, signal)), commit, ...(task.base && { base: store.task(task.id).base! }) };
     const evidence = before
       ? { ...seen, checks: seen.checks.map((one) => (before.includes(one.command) ? one : { ...one, isNew: true })) }
       : seen;

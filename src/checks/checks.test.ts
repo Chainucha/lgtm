@@ -5,7 +5,8 @@ import { basename, join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { beforeEach, expect, test } from 'vitest';
 import type { Shows } from '../core/proof.ts';
-import { versionOf } from '../folders/snapshot.ts';
+import type { TestList } from '../core/test-list.ts';
+import { versionOf, versionsUpTo } from '../folders/snapshot.ts';
 import { runChecks } from './checks.ts';
 import { runCommand } from './run-command.ts';
 import { suggestChecks } from './suggest.ts';
@@ -27,8 +28,10 @@ beforeEach(() => {
   git('commit', '-qm', 'start');
 });
 
+const kept: [string, TestList][] = [];
 const run = (shows: Shows[], checks = suggestChecks(folder).checks) =>
   runChecks({
+    keepTests: (...list) => void kept.push(list),
     run: 1, folder, checks, shows, proofFolder: `${folder}-proof`,
     clean: (text) => text.replaceAll('s3cret-value', '[hidden]'), signal: new AbortController().signal,
   });
@@ -46,6 +49,19 @@ test('runs the tests of a real project and looks up the named ones', async () =>
   const log = readFileSync(join(`${folder}-proof`, evidence.checks[0]!.log), 'utf8');
   expect(log).toContain('off by one');
   expect(log + JSON.stringify(evidence)).not.toContain('s3cret-value');
+});
+
+test('keeps the names of the tests under the content they ran on, and only when everything passed', async () => {
+  kept.length = 0;
+  await run([]);
+  expect(kept).toEqual([]);
+  write('test/a.test.js', "import { test } from 'node:test';\ntest('says hello', () => {});\ntest('later', { skip: true }, () => {});");
+  await run([]);
+  git('add', '.');
+  git('commit', '-qm', 'second');
+  expect(kept).toEqual([[expect.any(String), { ran: ['says hello'], skipped: ['later'] }]]);
+  expect((await versionsUpTo(folder, 'HEAD'))[0]).toBe(kept[0]![0]);
+  expect(await versionsUpTo(folder, 'HEAD')).toHaveLength(2);
 });
 
 test('takes a picture of each design in the task folder, and of nothing outside it', async () => {

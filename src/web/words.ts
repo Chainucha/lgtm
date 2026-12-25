@@ -44,6 +44,18 @@ export function ago(since: number, now: number): string {
   return count(Math.floor(hours / 24), 'day');
 }
 
+/** How long something took. Below a minute nobody needs the seconds. */
+export function lasted(ms: number): string {
+  const minutes = Math.round(ms / MINUTE);
+  if (minutes < 1) return 'under a minute';
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours < 24) return rest ? `${hours} h ${rest} min` : `${hours} h`;
+  const days = Math.floor(hours / 24);
+  return hours % 24 ? `${count(days, 'day')} ${hours % 24} h` : count(days, 'day');
+}
+
 export const heardFrom = (at: number, now: number) => (now - at < MINUTE ? 'heard from just now' : `heard from ${ago(at, now)} ago`);
 
 /** Who does a step, as a person would say it. */

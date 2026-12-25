@@ -4,8 +4,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { readPatch, sameLines } from '../core/changes.ts';
 import { type Loop, withMerge } from '../core/loop.ts';
+import type { Evidence } from '../core/proof.ts';
 import { READY_MADE } from '../core/ready-made.ts';
 import type { Part } from '../core/task.ts';
+import type { TestList } from '../core/test-list.ts';
 import { openStore, type Store } from '../store/store.ts';
 import { readPictures } from './pictures.ts';
 import { createReviews, type Reviews } from './review.ts';
@@ -24,6 +26,11 @@ let commit: string | null;
 let leftOut: string[];
 let merge: 'merged' | 'waiting';
 let files: Record<string, ReturnType<typeof patch>>;
+/** The changes since a commit, where they differ from the ones of the whole task. */
+let sinceCommit: Record<string, ReturnType<typeof patch>>;
+let lists: Record<string, TestList>;
+let woken: string[];
+let terminalOpen: boolean;
 
 beforeEach(() => {
   store = openStore(join(mkdtempSync(join(tmpdir(), 'lgtm-review-')), 'lgtm.db'), { limits, secretsOf: () => ['s3cret'] });
@@ -32,6 +39,10 @@ beforeEach(() => {
   leftOut = [];
   merge = 'waiting';
   files = {};
+  sinceCommit = {};
+  lists = {};
+  woken = [];
+  terminalOpen = true;
   proofFolder = mkdtempSync(join(tmpdir(), 'lgtm-proof-'));
   reviews = createReviews({
     proofFolder, store, limits, silentAfterMs: 60_000,
@@ -41,7 +52,13 @@ beforeEach(() => {
     mergeStateOf: async () => ({ state: merge, into: 'main' }),
     newestCommit: async () => commit,
     leftOut: async () => leftOut,
-    changesSince: async (folder) => ({ version, files: files[folder] ?? [] }),
+    changesSince: async (folder, from) => ({ version, files: sinceCommit[from] ?? files[folder] ?? [] }),
+    versionsUpTo: async () => ['newest', 'older', 'oldest'],
+    testsIn: (_project, name) => lists[name] ?? null,
+    wake: async (terminal, subject) => {
+      if (!terminalOpen) throw new Error('closed');
+      woken.push(`${terminal} ${subject}`);
+    },
   });
 });
 afterEach(() => store.close());
@@ -255,4 +272,116 @@ test('a sharp picture stands as large on the page as what it shows', () => {
   mkdirSync(join(proofFolder, '90', '1'), { recursive: true });
   writeFileSync(join(proofFolder, '90', '1', 'page-1-phone-2x.png'), start);
   expect(readPictures(proofFolder, 90, 1, ['page-1-phone-2x.png'])).toMatchObject([{ size: 'phone', width: 390, height: 844 }]);
+});
+
+const lookedAt = async (id: number) => (await reviews.read(id)).decisions.map(({ looked }) => looked);
+const lookAtAll = async (id: number) => {
+  for (const { decision, look } of (await reviews.read(id)).decisions) reviews.look(id, decision.id, look);
+};
+/** Sends the task back, and lets it come to you again with new evidence at another commit. */
+function comeAgain(id: number, evidence: Partial<Evidence> = {}) {
+  store.record(id, { kind: 'started' });
+  store.record(id, { kind: 'passed', run: 4, why: 'ok', proof: [] });
+  store.record(id, { kind: 'started' });
+  store.saveEvidence(id, { ...store.evidence(id)!, run: 5, at: Date.now(), version, ...evidence });
+  store.record(id, { kind: 'passed', run: 5, why: 'ok', proof: [] });
+}
+
+test('what you looked at stays looked at after a change, as long as the same proof passes', async () => {
+  const id = toYourTurn();
+  expect(await lookedAt(id)).toEqual([false]);
+  await lookAtAll(id);
+  expect(await lookedAt(id)).toEqual([true]);
+  reviews.comment(id, null, 'more room');
+  reviews.askForChanges(id);
+  version = 'v2';
+  comeAgain(id);
+  expect(await lookedAt(id)).toEqual([true]);
+});
+
+test('a decision needs a new look when its proof changed, or when you asked to change it', async () => {
+  const id = toYourTurn();
+  await lookAtAll(id);
+  store.saveEvidence(id, { ...store.evidence(id)!, shows: [{ decision: 'd1', kind: 'test', what: 'another test', result: 'passed', note: '', pictures: [] }] });
+  expect(await lookedAt(id)).toEqual([false]);
+  await lookAtAll(id);
+  reviews.comment(id, 'd1', 'shorter link');
+  expect(await lookedAt(id)).toEqual([true]);
+  reviews.askForChanges(id);
+  expect(await lookedAt(id)).toEqual([false]);
+});
+
+test('a decision that nothing shows needs a new look after every change of the code', async () => {
+  const id = toYourTurn([], false);
+  await lookAtAll(id);
+  expect(await lookedAt(id)).toEqual([true]);
+  version = 'v2';
+  expect(await lookedAt(id)).toEqual([false]);
+});
+
+test('another picture needs a new look, the same picture does not', async () => {
+  const id = toYourTurn();
+  const page = (picture: string) => {
+    mkdirSync(join(proofFolder, String(id), '3'), { recursive: true });
+    writeFileSync(join(proofFolder, String(id), '3', 'page.png'), picture);
+    store.saveEvidence(id, { ...store.evidence(id)!, shows: [{ decision: 'd1', kind: 'page', what: '/', result: 'passed', note: '', pictures: ['page.png'] }] });
+  };
+  page('blue');
+  await lookAtAll(id);
+  page('blue');
+  expect(await lookedAt(id)).toEqual([true]);
+  page('green');
+  expect(await lookedAt(id)).toEqual([false]);
+});
+
+test('the second look shows only what changed since you asked for changes', async () => {
+  const id = toYourTurn();
+  store.saveEvidence(id, { ...store.evidence(id)!, commit: 'seen', base: 'c1' });
+  expect((await reviews.read(id)).since).toBeNull();
+  reviews.comment(id, null, 'more room');
+  reviews.askForChanges(id);
+  files = { 'C:/shop': [...patch('a.ts', 1), ...patch('b.ts', 1)] };
+  sinceCommit = { seen: patch('b.ts', 1) };
+  comeAgain(id, { commit: 'new', base: 'c1' });
+  const { since } = await reviews.read(id);
+  expect(since).toMatchObject({ approved: false, files: [{ path: 'b.ts' }] });
+});
+
+test('work that only came from the main branch is not shown as a change since your last look', async () => {
+  const id = toYourTurn();
+  store.saveEvidence(id, { ...store.evidence(id)!, commit: 'seen', base: 'c1' });
+  reviews.comment(id, null, 'more room');
+  reviews.askForChanges(id);
+  store.setBase(id, 'c2');
+  files = { 'C:/shop': patch('b.ts', 1) };
+  sinceCommit = { seen: [...patch('b.ts', 1), ...patch('from-main.ts', 1)] };
+  comeAgain(id, { commit: 'new', base: 'c2' });
+  expect((await reviews.read(id)).since!.files.map(({ path }) => path)).toEqual(['b.ts']);
+});
+
+test('tests that are gone or skipped are compared with the newest list from before the task', async () => {
+  const id = toYourTurn();
+  expect((await reviews.read(id)).tests).toBeNull();
+  lists = { v1: { ran: ['adds'], skipped: ['sorts'] }, older: { ran: ['adds', 'sorts', 'removes'], skipped: [] }, oldest: { ran: ['ancient'], skipped: [] } };
+  expect((await reviews.read(id)).tests).toEqual({ gone: ['removes'], skipped: ['sorts'], added: 0 });
+});
+
+test('your answer on the page is saved as a decision and wakes the terminal that asked', async () => {
+  const id = toYourTurn();
+  store.record(id, { kind: 'asked', question: 'Which date?', options: ['Today', 'Tomorrow'] });
+  expect(await reviews.read(id)).toMatchObject({ question: 'Which date?', options: ['Today', 'Tomorrow'] });
+  expect(await reviews.answer(id, 'Which date?', 'Today')).toEqual({ told: true });
+  expect(woken).toEqual([`t1 lgtm task ${id}: your question is answered`]);
+  expect(store.task(id).decisions.at(-1)).toMatchObject({ text: 'Today' });
+  expect(await reviews.read(id)).toMatchObject({ question: null, options: [] });
+});
+
+test('an answer to an older question is refused, and a closed terminal does not lose the answer', async () => {
+  const id = toYourTurn();
+  store.record(id, { kind: 'asked', question: 'Which place?' });
+  await expect(reviews.answer(id, 'Which date?', 'Today')).rejects.toThrow('answered already');
+  expect(store.task(id).question).toBe('Which place?');
+  terminalOpen = false;
+  expect(await reviews.answer(id, 'Which place?', 'Bangkok')).toEqual({ told: false });
+  expect(store.task(id).decisions.at(-1)).toMatchObject({ text: 'Bangkok' });
 });

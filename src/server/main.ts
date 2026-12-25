@@ -6,16 +6,18 @@ import { makeCopy, mergeStateOf, removeCopy } from '../folders/copy.ts';
 import { branchOf } from '../core/place.ts';
 import { choosePlace } from '../folders/place.ts';
 import { backToMain, baseOf, moveMain, putTogether, tipOf } from '../folders/merge.ts';
-import { changesSince, commitOf, versionOf } from '../folders/snapshot.ts';
+import { changesSince, commitOf, versionOf, versionsUpTo } from '../folders/snapshot.ts';
 import { claudeChats } from '../host/claude.ts';
 import { orcaHost } from '../host/orca.ts';
 import { claudeFolder } from '../host/roles.ts';
 import { addReadyMadeTeams, readSettings, readTeam } from '../store/files.ts';
 import { blankOut } from '../store/secrets.ts';
 import { openStore } from '../store/store.ts';
+import { createTestLists } from '../store/test-lists.ts';
 import { APP_HEADER, cliHost, pageHost } from './access.ts';
 import type { Limits } from '../core/schedule.ts';
 import type { Task } from '../core/task.ts';
+import type { TestList } from '../core/test-list.ts';
 import { createAdviser } from './adviser.ts';
 import { createApp, type Service } from './app.ts';
 import { createCommands } from './commands.ts';
@@ -57,6 +59,8 @@ function start(): Service {
     ...(model && { model }),
   });
   const cleanFor = (task: Task) => (text: string) => blankOut(text, projects.secretsOf(task.project));
+  const lists = createTestLists(HOME);
+  const keepTestsOf = (task: Task) => (version: string, list: TestList) => lists.save(task.project, version, list);
   const proofOf = (task: Task, run: number) => join(PROOF, String(task.id), String(run));
   const newestCommit = (task: Task) => tipOf(projects.get(task.project).folder, branchOf(task.id));
   /** The files that a merge of the task's branch would leave out. */
@@ -87,13 +91,14 @@ function start(): Service {
         proofFolder: proofOf(task, run),
         clean: cleanFor(task),
         signal,
+        keepTests: keepTestsOf(task),
       });
     },
     async testTogether(task, approved, run, signal) {
       const { folder, checks, env_files } = projects.get(task.project);
       const together = await putTogether(folder, approved, `Merge lgtm task ${task.id}: ${task.title}`, env_files);
       if (together.state !== 'ready') return together;
-      const evidence = await runChecks({ run, folder: together.folder, checks, shows: [], proofFolder: proofOf(task, run), clean: cleanFor(task), signal });
+      const evidence = await runChecks({ run, folder: together.folder, checks, shows: [], proofFolder: proofOf(task, run), clean: cleanFor(task), signal, keepTests: keepTestsOf(task) });
       return { state: 'tested', into: together.into, commit: together.commit, evidence };
     },
     async merge(task, tested) {
@@ -152,6 +157,9 @@ function start(): Service {
       },
       versionOf,
       changesSince,
+      versionsUpTo,
+      testsIn: lists.read,
+      wake: host.wake,
       mergeStateOf,
       newestCommit,
       leftOut,
