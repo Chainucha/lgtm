@@ -3,6 +3,7 @@ import { type Branch, treeOf } from '../../core/decisions.ts';
 import type { Helper } from '../../host/host.ts';
 import { type Loaded, Offline, type SessionLine, type TaskLine } from '../api.ts';
 import { type Card, chatStatus, type Mark, waitsForHelpers } from '../board/cards.ts';
+import type { Tree } from '../shell/blocks.ts';
 import { ago, count, timeOf } from '../words.ts';
 import { chatsOf, type Groups, titleOf } from '../work.ts';
 import { type HelperState, helperState, isBusy } from './helpers.ts';
@@ -172,6 +173,32 @@ export function firstRows(rows: Row[], limit: number): { rows: Row[]; more: numb
   return { rows: cut(rows), more: helpersIn(rows).length - first.size };
 }
 
+/** What one block of the drawing shows. `more`: helpers that are left out. `counted`: those of a private chat. */
+export type Part =
+  | { kind: 'chat' }
+  | { kind: 'helper'; helper: HelperLine }
+  | { kind: 'more'; more: number; atWork: boolean }
+  | { kind: 'counted'; counts: SessionLine['helperCount'] }
+  | { kind: 'over'; over: HelperLine[] };
+
+/** A chat with an arrow to each helper it started, and from those to their own. */
+export function drawingOf({ key, rows, over, hidden }: Block, limit: number): Tree<Part> {
+  const { rows: first, more } = firstRows(rows, limit);
+  const part = (item: Part): Tree<Part> => ({ key: `${item.kind} ${key}`, item, children: [] });
+  const helpers = (rows: Row[]): Tree<Part>[] => rows.map(({ helper, rows }) => ({ key: helper.id, item: { kind: 'helper', helper }, children: helpers(rows) }));
+  const left = helpersIn(rows).slice(limit);
+  return {
+    key,
+    item: { kind: 'chat' },
+    children: [
+      ...helpers(first),
+      ...(more ? [part({ kind: 'more', more, atWork: left.every(({ state }) => state === 'working') })] : []),
+      ...(hidden ? [part({ kind: 'counted', counts: hidden })] : []),
+      ...(over.length ? [part({ kind: 'over', over })] : []),
+    ],
+  };
+}
+
 /** Beside a helper. `hidden` is only for people who hear the page. */
 export function timeWords({ state, startedAt, heardAt }: HelperLine, now: number, folded: boolean): { hidden: string; text: string } {
   const lasted = (from: number, to: number) => (to - from < 60_000 ? null : ago(from, to));
@@ -192,7 +219,7 @@ export function modelName(model: string): string {
   return [...parts.filter((part) => !/^\d+$/.test(part)).map((part) => part[0]!.toUpperCase() + part.slice(1)), numbers].filter(Boolean).join(' ');
 }
 
-/** What an open helper row tells below its text. */
+/** What an open helper block tells below its text. */
 export function moreAbout({ model, startedAt, heardAt, state }: HelperLine, now: number): string {
   const heard = heardAt === null ? '' : state === 'finished' ? `Finished at ${timeOf(heardAt, now)}` : `Last sign of life ${now - heardAt < 60_000 ? 'just now' : `${ago(heardAt, now)} ago`}`;
   return [model && modelName(model), `Started at ${timeOf(startedAt, now)}`, heard].filter(Boolean).map((part) => `${part}.`).join(' ');

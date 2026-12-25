@@ -3,7 +3,8 @@ import type { Helper } from '../../host/host.ts';
 import { Offline, type SessionLine, type TaskLine } from '../api.ts';
 import { cardsOf } from '../board/cards.ts';
 import { groupWork } from '../work.ts';
-import { agentsOf, atWorkIn, firstRows, freshChats, goneFrom, hiddenWords, hold, modelName, moreAbout, nobodyWords, overWords, type Row, timeWords } from './agents.ts';
+import type { Tree } from '../shell/blocks.ts';
+import { agentsOf, atWorkIn, drawingOf, firstRows, freshChats, goneFrom, hiddenWords, hold, modelName, moreAbout, nobodyWords, overWords, type Part, type Row, timeWords } from './agents.ts';
 
 const MIN = 60_000;
 const NOW = 100 * 24 * 60 * MIN;
@@ -132,6 +133,21 @@ test('the first rows of a long tree keep their parents', () => {
   expect(firstRows(rows, 8)).toEqual({ rows, more: 0 });
 });
 
+const arrows = ({ key, children }: Tree<Part>): string[] => children.flatMap((child) => [`${key} -> ${child.key}`, ...arrows(child)]);
+
+test('a chat has an arrow to each helper it started, and each helper to its own helpers', () => {
+  const block = only({ helpers: [helper('coder'), helper('explorer', { parent: 'coder' }), helper('reader', { parent: 'explorer' }), helper('researcher', { startedAt: ago(1) })] });
+  expect(arrows(drawingOf(block, 8))).toEqual(['a -> coder', 'coder -> explorer', 'explorer -> reader', 'a -> researcher']);
+});
+
+test('what is finished, left out or private is one block each, straight from the chat', () => {
+  const block = only({ helpers: [helper('1'), helper('2', { parent: '1' }), helper('3', { startedAt: ago(1) }), helper('4', done), helper('5', done)] });
+  const drawing = drawingOf(block, 2);
+  expect(arrows(drawing)).toEqual(['a -> 1', '1 -> 2', 'a -> more a', 'a -> over a']);
+  expect(drawing.children.slice(1).map(({ item }) => item)).toMatchObject([{ more: 1, atWork: true }, { over: [{ id: '4' }, { id: '5' }] }]);
+  expect(arrows(drawingOf(only({ private: true, helperCount: { working: 1, done: 2 } }), 8))).toEqual(['a -> counted a']);
+});
+
 test('the time of a helper says what is going on', () => {
   const words = (more: Partial<Helper>, folded = false) => Object.values(timeWords({ ...helper('h'), ...more }, NOW, folded)).join('');
   expect(words({ startedAt: ago(4) })).toBe('at work for 4 min');
@@ -140,7 +156,7 @@ test('the time of a helper says what is going on', () => {
   expect([words({ ...done, heardAt: ago(6) }), words({ ...done, heardAt: ago(6) }, true), words({ ...done, heardAt: ago(9) }, true)]).toEqual(['Finished', 'took 3 min', 'took less than a minute']);
 });
 
-test('an open row tells the model and the times', () => {
+test('an open block tells the model and the times', () => {
   expect(moreAbout({ ...helper('h', { model: 'claude-opus-5-6', heardAt: ago(2) }) }, NOW)).toMatch(/^Opus 5\.6\. Started at .*\. Last sign of life 2 min ago\.$/);
   expect(moreAbout({ ...helper('h'), heardAt: null }, NOW)).toMatch(/^Started at [^.]*\.$/);
   expect(['claude-haiku-4-5-20251001', 'us.anthropic.claude-sonnet-5-v1:0', 'haiku', 'claude-opus-5-6[1m]', 'gemini-4'].map(modelName)).toEqual(['Haiku 4.5', 'Sonnet 5', 'Haiku', 'Opus 5.6', 'gemini-4']);

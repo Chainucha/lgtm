@@ -5,14 +5,15 @@ import { type Card, cardsOf } from '../board/cards.ts';
 import { ActButton } from '../components/ActButton.tsx';
 import { FindChat } from '../FindChat.tsx';
 import { Time } from '../SessionRow.tsx';
+import { BLOCK, Folds } from '../shell/Blocks.tsx';
 import { EmptyState, GhostCards } from '../shell/EmptyState.tsx';
 import { Notice } from '../shell/Notice.tsx';
 import { StatusMark } from '../shell/StatusMark.tsx';
 import { useShow } from '../ShowTerminal.tsx';
 import { count } from '../words.ts';
 import { groupWork, missingChats, PRIVATE } from '../work.ts';
-import { agentsOf, type AgentsView, type Block, hiddenWords, nobodyWords } from './agents.ts';
-import { Folds, HelperTree } from './HelperTree.tsx';
+import { agentsOf, type AgentsView, type Block, nobodyWords } from './agents.ts';
+import { ChatDrawing } from './ChatDrawing.tsx';
 import { EARLIER_ID, useSteady } from './useSteady.ts';
 
 const TASK_LINK = 'rounded-md underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring';
@@ -59,12 +60,18 @@ function Agents({ tasks, chats, missing, nobody }: Props) {
 
 type BlockProps = { block: Block; now: number; gone: ReadonlySet<string>; loud: boolean };
 
-function ChatBlock({ block, now, gone, loud }: BlockProps) {
-  const { key, title, task, session, alert, mark, status, at, place, hidden, unreadable, news, rows, over } = block;
+const ChatBlock = ({ block, now, gone, loud }: BlockProps) => (
+  <section aria-label={block.title} data-block={block.key} className="mb-10">
+    <ChatDrawing block={block} now={now} gone={gone} head={<ChatHead block={block} now={now} loud={loud} />} />
+  </section>
+);
+
+function ChatHead({ block, now, loud }: Omit<BlockProps, 'gone'>) {
+  const { title, task, session, alert, mark, status, at, place, unreadable, news, rows, over } = block;
   const { busy, show, note } = useShow('/api/sessions/show', { id: session.id });
   const secret = !place;
   return (
-    <section aria-label={title} data-block={key} className="mb-4 rounded-lg bg-raised p-4">
+    <div className={`${BLOCK} ${alert === 'amber' ? 'border-amber' : alert === 'red' ? 'border-red' : 'border-input'} px-4 py-3`}>
       {/* The button comes after the title for the keyboard, and stands beside the status. On a phone it is a row of its own. */}
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
         <div className="flex min-h-8 flex-wrap items-center gap-x-3">
@@ -88,17 +95,15 @@ function ChatBlock({ block, now, gone, loud }: BlockProps) {
             aria-busy={busy}
             aria-label={`Show terminal of ${title}`}
             onClick={show}
-            className={`max-sm:col-span-full max-sm:mt-3 max-sm:h-9 sm:col-start-3 sm:row-start-1 ${loud ? 'border border-transparent' : ''}`}
+            className={`max-sm:col-span-full max-sm:mt-3 max-sm:h-10 sm:col-start-3 sm:row-start-1 ${loud ? 'border border-transparent' : ''}`}
           >
             <SquareTerminal aria-hidden />Show terminal
           </ActButton>
         )}
         <div className="col-span-full mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 empty:hidden"><FindChat session={session} /></div>
       </div>
-      {(rows.length > 0 || over.length > 0) && <div className="mt-3"><HelperTree block={block} now={now} gone={gone} /></div>}
-      {hidden && <p className="mt-3 border-l border-input pl-5 leading-[21px] text-dim">{hiddenWords(hidden)}</p>}
-      {unreadable && <p className="mt-3 text-[13px] leading-[18px] text-soft">lgtm can't read {rows.length || over.length ? 'all helpers' : 'the helpers'} of this chat.</p>}
-    </section>
+      {unreadable && <p className="mt-2 text-[13px] leading-[18px] text-soft">lgtm can't read {rows.length || over.length ? 'all helpers' : 'the helpers'} of this chat.</p>}
+    </div>
   );
 }
 

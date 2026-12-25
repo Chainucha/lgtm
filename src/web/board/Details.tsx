@@ -7,7 +7,7 @@ import { StepTrack } from '../shell/StepTrack.tsx';
 import { Time, Told } from '../SessionRow.tsx';
 import { heardFrom } from '../words.ts';
 import { agentsOfCard } from '../agents/agents.ts';
-import { CardHelpers } from '../agents/HelperTree.tsx';
+import { CardHelpers } from '../agents/ChatDrawing.tsx';
 import { useSteady } from '../agents/useSteady.ts';
 import { Actions } from './Actions.tsx';
 import { type Card, isPrivate } from './cards.ts';
