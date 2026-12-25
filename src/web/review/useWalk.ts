@@ -14,6 +14,9 @@ export type Walk = {
   seen: ReadonlySet<string>;
   passed: (stop: Stop) => boolean;
   go: (to: Stop) => void;
+  /** What the button does where it only goes on. It does nothing at a yes. */
+  goOn: () => void;
+  goBack: () => void;
   /** Remembers that you looked at what this stop shows. */
   look: () => void;
   /** Runs the work, unless the stop, its proof or its button changed a moment ago. So no press counts for something you did not see. */
@@ -43,6 +46,7 @@ export function useWalk(review: Review, hasChanges: boolean): Walk {
     if (shown.current === stop?.key) return;
     shown.current = stop?.key;
     window.scrollTo(0, 0);
+    heading.current?.closest('[data-scroll]')?.scrollTo(0, 0);
     heading.current?.focus({ preventScroll: true });
   }, [sees]);
 
@@ -54,15 +58,23 @@ export function useWalk(review: Review, hasChanges: boolean): Walk {
       send('POST', `/api/tasks/${review.id}/looks`, { decision: decision.id, look: what }).catch(() => {});
     }
   };
+  const go = (to: Stop) => {
+    movedAt.current = performance.now();
+    setKey(to.key);
+  };
+  const press = (work: () => void) => {
+    if (performance.now() - movedAt.current >= STILL_MS) work();
+  };
   return {
-    stops, stop, act, seen, passed, look, heading,
+    stops, stop, act, seen, passed, look, heading, go, press,
     next: stop ? nextStop(stops, stop, passed) : null,
-    go: (to) => {
-      movedAt.current = performance.now();
-      setKey(to.key);
-    },
-    press: (work) => {
-      if (performance.now() - movedAt.current >= STILL_MS) work();
+    goOn: () => act?.does === 'next' && press(() => {
+      look();
+      go(act.to);
+    }),
+    goBack: () => {
+      const before = stops[stops.findIndex((one) => one === stop) - 1];
+      if (before) go(before);
     },
   };
 }

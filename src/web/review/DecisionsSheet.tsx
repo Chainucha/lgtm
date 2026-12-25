@@ -10,13 +10,19 @@ import { decisionsIn, type Stop } from './stops.ts';
 import type { Walk } from './useWalk.ts';
 import { VerdictText } from './Verdict.tsx';
 
+type Props = { review: Review; walk: Walk; changes: number };
+
+export const DecisionsSheet = ({ onClose, ...props }: Props & { onClose: () => void }) => (
+  <Sheet title={`All decisions, ${provenLine(props.review.decisions).toLowerCase()}`} onClose={onClose}><DecisionsMap {...props} onGo={onClose} /></Sheet>
+);
+
 /** All that this review is about, as blocks. A tap goes to its stop. */
-export function DecisionsSheet({ review, walk, changes, onClose }: { review: Review; walk: Walk; changes: number; onClose: () => void }) {
+export function DecisionsMap({ review, walk, changes, onGo }: Props & { onGo?: () => void }) {
   const { tops, isTree } = readDecisions(review.decisions);
   const calm = !review.yourTurn && !review.canRetry;
   const goTo = (stop: Stop | undefined) => {
     if (stop) walk.go(stop);
-    onClose();
+    onGo?.();
   };
   const block = (stop: Stop | undefined, children: ReactNode) => (
     <button
@@ -30,7 +36,7 @@ export function DecisionsSheet({ review, walk, changes, onClose }: { review: Rev
   );
   const others = walk.stops.filter(({ shows }) => shows === 'part' || shows === 'all');
   return (
-    <Sheet title={`All decisions, ${provenLine(review.decisions).toLowerCase()}`} onClose={onClose}>
+    <>
       <DecisionTree
         title={review.title}
         tops={tops}
@@ -59,6 +65,6 @@ export function DecisionsSheet({ review, walk, changes, onClose }: { review: Rev
           ))}
         </section>
       )}
-    </Sheet>
+    </>
   );
 }

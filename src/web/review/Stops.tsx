@@ -3,10 +3,9 @@ import { type ReactNode, type Ref, useLayoutEffect, useRef, useState } from 'rea
 import type { Verdict } from '../../core/proof.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { type Review, send } from '../api.ts';
-import { BLOCK } from '../shell/Blocks.tsx';
 import { iconOf } from '../shell/LoopShape.tsx';
-import { Arrow } from '../shell/StepRow.tsx';
 import { count, isProven, lacksProof, splitDecision, timeOf } from '../words.ts';
+import { Chain } from './Chain.tsx';
 import { type Asking, type Change, ChangeList, Comments } from './Comments.tsx';
 import { HeadsUp } from './HeadsUp.tsx';
 import { type Known, troubleIn } from './know.ts';
@@ -210,17 +209,12 @@ function Yes({ review, changes, sending, known, onAsk, stop }: StopProps & { sto
 /** What starts with the last yes, step by step. */
 function After({ review: { loop, steps, mergedByLgtm } }: { review: Review }) {
   const at = steps.findIndex(({ state }) => state === 'now');
-  const left = loop.slice(at + 1).map(({ id, name, who, does }) => ({ id, name, Icon: does === 'merge' ? GitMerge : iconOf(who) }));
-  if (mergedByLgtm && !loop.some(({ does }) => does === 'merge')) left.push({ id: 'merge', name: 'Merge', Icon: GitMerge });
-  const block = (Icon: typeof Eye, name: ReactNode, look: string) => <span className={`${BLOCK} ${look} flex h-9 items-center gap-2 px-2.5 text-label`}><Icon aria-hidden className="size-4 shrink-0" />{name}</span>;
+  const look = 'border-dashed border-input text-soft';
+  const left = loop.slice(at + 1).map(({ id, name, who, does }) => ({ id, name, Icon: does === 'merge' ? GitMerge : iconOf(who), look }));
+  if (mergedByLgtm && !loop.some(({ does }) => does === 'merge')) left.push({ id: 'merge', name: 'Merge', Icon: GitMerge, look });
   return (
     <div className="space-y-3">
-      {left.length > 0 && (
-        <ol aria-label="After your yes" className="flex flex-wrap items-center gap-y-3">
-          <li>{block(iconOf('you'), 'Your yes', 'border-2 border-amber')}</li>
-          {left.map(({ id, name, Icon }) => <li key={id} className="flex items-center gap-1 pl-1"><Arrow width={18} />{block(Icon, name, 'border-dashed border-input text-soft')}</li>)}
-        </ol>
-      )}
+      {left.length > 0 && <Chain label="After your yes" links={[{ id: 'you', name: 'Your yes', Icon: iconOf('you'), look: 'border-2 border-amber' }, ...left]} />}
       <p className="text-small text-soft">{mergedByLgtm ? 'lgtm merges on this computer when all of it passes. It never pushes.' : 'You merge it yourself.'}</p>
     </div>
   );

@@ -55,13 +55,15 @@ A high-risk part shows the proof of its own decisions. The planner names them, a
 
 When the merge would stop on something, that button comes before your yes: ask Claude to solve a clash, or look again after you saved your own work. **Approve anyway** stays possible, because the merge checks it once more.
 
+On a computer the proof fills the middle. Your other work stands at the left, and the decisions and buttons at the right. Press J to go on, K to go back, and ← and → for the other version of a picture. No key says yes. **View** turns the letters off.
+
 ### Questions
 
-When Claude needs a decision from you, the task page shows the question, with answers to choose from when Claude gave some. Answer there, or in the terminal. lgtm saves an answer from the page as a decision and wakes the terminal. When it can't reach the terminal, the page says so.
+When Claude needs a decision from you, the task page shows the question, with answers to choose from when Claude gave some. Choose one and press **Send answer**, or answer in the terminal. lgtm saves an answer from the page as a decision and wakes the terminal. When it can't reach the terminal, the page says so.
 
 ### The second look
 
-After you asked for changes, the page shows which files are new since you last answered. A decision counts as looked at only while its proof is exactly what you saw, on any of your devices.
+After you asked for changes, the decisions you asked about come first, then everything else that is new. What is exactly as you saw it stands together in one stop. **Code** starts with the files that changed since you last answered. What you look at counts on all your devices, until its proof changes or you answer.
 
 lgtm keeps the names of the tests that ran. When a test from before the task is gone, or is skipped now, the page names it before you say yes. This needs a test command that writes to `{results}`, and one earlier run on the code the task began with.
 
@@ -88,9 +90,9 @@ lessons_after: 5   # leave this out to read only when you ask
 
 ### Compare designs
 
-Ask Claude for a few versions of a page and run it as a task. The review shows them small in a row and one of them large. Press the large one to compare them side by side or on top of each other, at desktop and phone width. **Use B** writes your choice as a comment, and you can add what should still change. For a page that changed, you see how it looked before and after.
+Ask Claude for a few versions of a page and run it as a task. The review shows them small in a row and one of them large. **Compare side by side**, or a press on the large one, shows them side by side or on top of each other, at desktop and phone width. **Use B** writes your choice as a comment, and you can add what should still change. For a page that changed, you see how it looked before and after.
 
-Keys there: ← and → for the other version, 1 to 9 to pick one, W for the width, Esc to close.
+Keys there: ← and → for the other version, 1 to 9 to pick one, W for the width, Esc to close. The numbers and W go off with the other letters.
 
 The first task of a project uses your normal folder. While it is open, each further task gets its own copy beside the project, with its own address and ports. `lgtm ports` lists them. Claude may ask once whether you trust a new copy, and the task waits for your answer.
 

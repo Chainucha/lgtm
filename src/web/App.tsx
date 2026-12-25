@@ -13,6 +13,7 @@ import { Toasts } from './shell/Toasts.tsx';
 import { useMedia } from './shell/useMedia.ts';
 import { TooltipProvider } from '@/components/ui/tooltip.tsx';
 import { LessonsPage } from './LessonsPage.tsx';
+import { Queue } from './review/Queue.tsx';
 import { ReviewPage } from './review/ReviewPage.tsx';
 import { tabTitle, WorkList } from './WorkList.tsx';
 import { chatOf, groupWork, type Item, missingChats, titleOf } from './work.ts';
@@ -63,6 +64,7 @@ export function App() {
 
   const linked = useMemo(() => graphOf(tasks.value ?? []).links.length > 0, [tasks.value]);
   const desk = useMedia('(min-width: 1024px)');
+  const roomy = useMedia('(min-width: 1280px)');
   const [kept, keepForm] = useKept<Form>('work.form', 'board');
   const form = kept === 'graph' && tasks.value && !linked ? 'board' : kept;
   const wanted = address ?? form;
@@ -91,7 +93,7 @@ export function App() {
     <OfflineContext value={offline}>
       <TooltipProvider delayDuration={400}>
       <Toasts>
-      <div className={`flex flex-col pt-[env(safe-area-inset-top)] ${CANVAS.includes(open) ? 'h-dvh overflow-hidden' : 'min-h-dvh'}`}>
+      <div className={`flex flex-col pt-[env(safe-area-inset-top)] ${CANVAS.includes(open) || (desk && page === 'task') ? 'h-dvh overflow-hidden' : 'min-h-dvh'}`}>
         <AppHeader page={page} work={desk ? FORMS[form].to : '#/'} needs={needs} alert={alert} atWork={atWork} ordered={desk && (linked || open === 'graph')} />
         <p aria-live="polite" className="sr-only">{news}</p>
         {tasks.problem && <Notice tone="red">{tasks.problem.message}{tasks.value && ` You see how it was at ${timeOf(tasks.at)}.`}</Notice>}
@@ -104,7 +106,12 @@ export function App() {
         {open === 'agents' && <AgentsPage tasks={tasks} sessions={sessions} />}
         {open === 'lessons' && <LessonsPage />}
         {open === 'list' && <WorkList tasks={tasks} sessions={sessions} desk={desk} />}
-        {typeof open === 'number' && <ReviewPage key={open} id={open} changedAt={tasks.value?.find((task) => task.id === open)?.changedAt} next={next ?? null} tasks={tasks.value ?? []} chat={chatOf(sessions.value ?? [], open)} />}
+        {typeof open === 'number' && (
+          <div className={desk ? 'flex min-h-0 flex-1' : 'contents'}>
+            {roomy && <Queue tasks={tasks.value ?? []} sessions={sessions.value ?? []} open={open} />}
+            <ReviewPage key={open} id={open} changedAt={tasks.value?.find((task) => task.id === open)?.changedAt} next={next ?? null} tasks={tasks.value ?? []} chat={chatOf(sessions.value ?? [], open)} />
+          </div>
+        )}
         <TabBar page={page} needs={needs} alert={alert} />
       </div>
       </Toasts>

@@ -16,17 +16,17 @@ export type Said = { text: string; yes: boolean };
 /** The buttons at the thumb. It takes the place of the pages at the bottom. */
 export function Bar({ problem = '', children }: { problem?: string; children: ReactNode }) {
   return (
-    <section aria-label="Your decision" data-bar="action" className="sticky bottom-0 z-20 border-t border-line bg-header pb-[env(safe-area-inset-bottom)]">
-      <div className="mx-auto max-w-180 px-4 py-2 sm:px-6">
+    <section aria-label="Your decision" data-bar="action" className="@container sticky bottom-0 z-20 shrink-0 border-t border-line bg-header pb-[env(safe-area-inset-bottom)]">
+      <div className="mx-auto max-w-180 px-4 py-2 @2xl:px-6">
         {problem && <p role="alert" className="pb-2 break-words text-red">{problem}</p>}
-        <div className="flex gap-3 sm:justify-end">{children}</div>
+        <div className="flex gap-3 @2xl:justify-end">{children}</div>
       </div>
     </section>
   );
 }
 
-/** On a phone the buttons share the row, so the right one stays in its place from stop to stop. */
-const PLAIN = 'px-3 max-sm:min-w-0 max-sm:flex-1 max-sm:whitespace-normal';
+/** Where the bar is narrow the buttons share the row, so the right one stays in its place from stop to stop. */
+const PLAIN = 'px-3 @max-2xl:min-w-0 @max-2xl:px-2 @max-2xl:flex-1 @max-2xl:whitespace-normal';
 
 type Props = StopProps & { stop: Stop; reload: () => Promise<void>; onSaid: (said: Said) => void; tell: (text: string) => void };
 
@@ -53,10 +53,6 @@ export function WalkBar({ review, walk, stop, sending, changes, known, looks, on
       if (!last && walk.next) walk.go(walk.next);
     });
   });
-  const goOn = (to: Stop) => walk.press(() => {
-    walk.look();
-    walk.go(to);
-  });
   const sendAll = () => walk.press(() => {
     walk.look();
     void run(() => sendChanges(review, changes)).then((went) => went && onSaid({ text: 'Sent. Your terminal makes the changes.', yes: false }));
@@ -74,7 +70,7 @@ export function WalkBar({ review, walk, stop, sending, changes, known, looks, on
       case 'look':
         return <Button key="next" size="lg" className={PLAIN} onClick={() => walk.press(() => walk.go(act.to))}>Look at {act.left} more first</Button>;
       case 'next':
-        return <Button key="next" size="lg" variant={isMain ? 'default' : 'outline'} className={PLAIN} onClick={() => goOn(act.to)}>{act.to.shows === 'decision' ? 'Next decision' : 'Next'}</Button>;
+        return <Button key="next" size="lg" variant={isMain ? 'default' : 'outline'} className={PLAIN} onClick={walk.goOn}>{act.to.shows === 'decision' ? 'Next decision' : 'Next'}</Button>;
       case 'approve': {
         const words = trouble ? 'Approve anyway' : !act.last ? 'Approve this part' : review.mergedByLgtm ? 'Approve and merge' : 'Approve';
         const name = stop.shows === 'part' ? `${words}: ${partOf(review, stop.part)}` : undefined;
@@ -115,8 +111,8 @@ function sinceThen({ steps, state, canRetry, mergedByLgtm }: Review, { text, yes
 
 /** What you said, and the next thing that needs you. */
 export const SaidBar = ({ review, said, next }: { review: Review; said: Said; next: TaskLine | null }) => (
-  <section aria-label="What you said" data-bar="action" className="sticky bottom-0 z-20 border-t border-line bg-header pb-[env(safe-area-inset-bottom)]">
-    <div className="mx-auto max-w-180 space-y-3 px-4 py-3 sm:px-6">
+  <section aria-label="What you said" data-bar="action" className="@container sticky bottom-0 z-20 shrink-0 border-t border-line bg-header pb-[env(safe-area-inset-bottom)]">
+    <div className="mx-auto max-w-180 space-y-3 px-4 py-3 @2xl:px-6">
       <p role="status" className="break-words">{sinceThen(review, said)}{!next && ' Nothing else needs you.'}</p>
       <Button asChild size="lg" className="w-full"><a href={next ? `#/task/${next.id}` : '#/'}><span className="truncate">{next ? `Next: ${next.title}` : 'Work'}</span></a></Button>
     </div>

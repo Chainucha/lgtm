@@ -189,7 +189,7 @@ async function sentBy(page) {
 }
 
 async function walk(demo) {
-  for (const size of [PHONE, SHORT, WIDE]) {
+  for (const size of [PHONE, SHORT, MIDDLE]) {
     const page = await openPage(demo, size);
     const sent = await sentBy(page);
     for (const [task, stops] of Object.entries(STOPS)) {
@@ -202,9 +202,9 @@ async function walk(demo) {
           return proof && { top: Math.round(proof.top), shown: Math.round(document.querySelector('[data-bar=action]').getBoundingClientRect().top - proof.top) };
         });
         const isYes = at > 1 && at === stops;
-        check(isYes || (seen && seen.top <= HIGHEST && seen.shown >= IN_SIGHT), `${where}: the proof is at ${JSON.stringify(seen)}`);
+        check(isYes || (seen && seen.top <= (size === MIDDLE ? HIGHEST + 56 : HIGHEST) && seen.shown >= IN_SIGHT), `${where}: the proof is at ${JSON.stringify(seen)}`);
         if (seen) console.log(`${where}: proof at ${seen.top}`);
-        if (size !== WIDE) {
+        if (size !== MIDDLE) {
           const small = await smallTargets(page);
           check(!small.length, `${where} has small targets: ${small.join(' | ')}`);
         }
@@ -450,7 +450,88 @@ async function secondLook(demo) {
   await Promise.all([one, two].map((each) => each.context().close()));
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook };
+// Slice 9: the review on the desk.
+async function reviewDesk(demo) {
+  await Promise.all([DESK, WIDE].map(async (size) => {
+    const page = await openPage(demo, size);
+    const sent = await sentBy(page);
+    const stopAt = () => page.locator('[data-stop]').getAttribute('data-stop');
+    for (const [task, stops] of Object.entries(STOPS)) {
+      await page.go(`#/task/${task}`);
+      const where = `${sizeName(size)} task ${task}`;
+      const parts = await page.evaluate(() => [...document.querySelectorAll('nav[aria-label="Your work"], main, aside')].filter((part) => part.getBoundingClientRect().width > 200).length);
+      check(parts === 3, `${where} has ${parts} parts`);
+      const seen = [];
+      for (let i = 0; i < stops + 3; i++) {
+        const top = await page.evaluate(() => [Math.round(document.querySelector('[data-proof]')?.getBoundingClientRect().top ?? 0), document.documentElement.scrollHeight - innerHeight]);
+        const now = await stopAt();
+        if (now !== seen.at(-1)) {
+          seen.push(now);
+          check(top[0] <= 220 && top[1] <= 0, `${where}, ${now}: the proof is at ${top[0]}, and the page scrolls by ${top[1]}`);
+          if (top[0]) console.log(`${where}, ${now}: proof at ${top[0]}`);
+        }
+        await page.waitForTimeout(AWAKE);
+        await page.keyboard.down('j');
+        await page.keyboard.down('j');
+        await page.keyboard.up('j');
+        await page.waitForTimeout(100);
+      }
+      check(!sent.some(isFor('/approve ')), `${where}: J says yes`);
+      check(seen.length === (task === '5' ? 4 : stops), `${where}: J went through ${seen.join(', ')}`);
+    }
+
+    await page.go('#/task/5');
+    const chosen = () => page.getByRole('radio', { name: 'Now' }).isChecked();
+    await page.keyboard.press('ArrowLeft');
+    check(!(await chosen()), `${sizeName(size)}: an arrow does not show the last try`);
+    await page.waitForTimeout(AWAKE);
+    await page.getByRole('tab', { name: /^Code/ }).click();
+    await page.keyboard.press('j');
+    await page.waitForTimeout(100);
+    const second = await stopAt();
+    await page.keyboard.press('k');
+    await page.waitForTimeout(100);
+    check((await stopAt()) === 'decision d1' && second !== 'decision d1', `${sizeName(size)}: K does not go back to the proof before`);
+    await page.waitForTimeout(AWAKE);
+    await bar(page).getByRole('button', { name: 'Ask for a change' }).click();
+    await page.getByRole('dialog').getByRole('textbox').pressSequentially('jjk');
+    await page.keyboard.press('Escape');
+    check((await stopAt()) === 'decision d1', `${sizeName(size)}: writing moves the review`);
+
+    await page.getByRole('button', { name: 'View' }).click();
+    await page.getByRole('menuitemcheckbox', { name: /^Letter keys/ }).click();
+    await page.go('#/task/13');
+    await page.waitForTimeout(AWAKE);
+    const before = await stopAt();
+    await page.keyboard.press('j');
+    await page.waitForTimeout(100);
+    check((await stopAt()) === before, `${sizeName(size)}: J still works after it was turned off`);
+
+    const rail = page.getByRole('navigation', { name: 'Your work' });
+    await rail.evaluate((part) => part.scrollTo(0, 60));
+    await rail.getByRole('link', { name: /^Home page designs/ }).click();
+    await page.locator('[data-stop]').waitFor();
+    check((await rail.evaluate((part) => part.scrollTop)) === 60 && (await rail.locator('[aria-current=true]').textContent()).includes('Home page designs'), `${sizeName(size)}: the list at the left jumps or does not mark the open task`);
+    await page.getByRole('button', { name: 'Compare side by side' }).click();
+    check(await page.getByRole('radio', { name: 'Side by side' }).isChecked(), 'Compare does not open side by side');
+    await page.keyboard.press('w');
+    check(await page.getByRole('dialog').getByRole('radio', { name: 'Desktop' }).isChecked(), 'W still works after it was turned off');
+    check(!page.errors.length, `${sizeName(size)} errors: ${page.errors.join(' | ')}`);
+    await page.context().close();
+  }));
+
+  const slow = await openPage(demo, WIDE);
+  const sent = await twoRisks(slow, 1200);
+  await slow.waitForTimeout(AWAKE);
+  await bar(slow).getByRole('button', { name: /^Approve this part/ }).dblclick();
+  await slow.keyboard.press('j');
+  await slow.keyboard.press('Enter');
+  await slow.locator('[data-stop="part p2"]').waitFor();
+  check(sent.join(' ') === 'p1', `On the desk a double click approved ${sent.join(' ')}`);
+  await slow.context().close();
+}
+
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk };
 
 const [slice, port = '4543'] = process.argv.slice(2);
 const demo = await openDemo(Number(port));

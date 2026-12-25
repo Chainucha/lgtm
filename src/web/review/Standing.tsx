@@ -4,15 +4,17 @@ import { BLOCK } from '../shell/Blocks.tsx';
 import { ShowTaskTerminal } from '../ShowTerminal.tsx';
 import { ALERT_TEXT, isProven } from '../words.ts';
 import { readable } from '../work.ts';
+import { WholeLoop } from './Chain.tsx';
 import { readDecisions } from './decided.ts';
 import { DecisionTree, DecisionWords } from './DecisionTree.tsx';
 import { type Standing, tasksIn } from './standing.ts';
 import { VerdictText } from './Verdict.tsx';
 
-type Props = { review: Review; standing: Standing; tasks: TaskLine[]; asker: SessionLine | null; hasTerminal: boolean };
+/** `loop` draws all steps with their names. */
+type Props = { review: Review; standing: Standing; tasks: TaskLine[]; asker: SessionLine | null; hasTerminal: boolean; loop: boolean };
 
 /** How a task stands that you can't say yes to now, in one sentence, with what you can do about it. */
-export function Stands({ review, standing: { lead, text, tone }, tasks, asker, hasTerminal }: Props) {
+export function Stands({ review, standing: { lead, text, tone }, tasks, asker, hasTerminal, loop }: Props) {
   const named = tasksIn(review.now);
   const others = review.state === 'ready' || review.state === 'paused' ? tasks.filter(({ id }) => named.includes(id)) : [];
   const inTerminal = review.state === 'running' && tone === 'amber';
@@ -35,6 +37,7 @@ export function Stands({ review, standing: { lead, text, tone }, tasks, asker, h
           {state === 'abandoned' && review.after.includes(id) && <StopWaiting task={review.id} other={id} />}
         </div>
       ))}
+      {loop && <WholeLoop review={review} />}
       {!isHere() && inTerminal && <p>{asker ? 'Answer it' : 'Go on'} in the terminal on your computer.</p>}
       {isHere() && hasTerminal && !review.canRetry && <ShowTaskTerminal task={review.id} />}
     </section>

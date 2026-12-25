@@ -2,15 +2,20 @@ import { ChevronDown, ChevronLeft } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { type Review, type SessionLine, type TaskLine, useReview, useSlow } from '../api.ts';
+import { HeaderTools } from '../shell/HeaderTools.tsx';
+import { useReviewKeys } from '../shell/letterKeys.ts';
 import { Sheet } from '../shell/Sheet.tsx';
 import { StepRow } from '../shell/StepRow.tsx';
+import { useMedia } from '../shell/useMedia.ts';
+import { LetterKeys, ViewMenu } from '../shell/ViewMenu.tsx';
 import { count } from '../words.ts';
 import { type Said, SaidBar, WalkBar } from './Bar.tsx';
 import { type Asking, ChangeSheet, useChanges } from './Comments.tsx';
-import { DecisionsSheet } from './DecisionsSheet.tsx';
+import { DecisionsMap, DecisionsSheet } from './DecisionsSheet.tsx';
+import { Desk } from './Desk.tsx';
 import { HeadsUp, HeadsUpRow } from './HeadsUp.tsx';
 import { thingsToKnow } from './know.ts';
-import { More } from './More.tsx';
+import { DeskMore, More } from './More.tsx';
 import { StepsSheet } from './Path.tsx';
 import { AnswerBar, GoneNote, Question, useAnswer } from './Question.tsx';
 import { Again, AgainRow, TimesLine } from './Since.tsx';
@@ -59,6 +64,7 @@ type Open = 'steps' | 'decisions' | 'known' | 'again' | 'hint' | Asking | null;
 
 /** One task. While it is your turn it is a walk from stop to stop, and else it says how it stands. */
 function Task({ review, problem, next, tasks, chat, reload }: Around & { review: Review; problem: string | null; reload: () => Promise<void> }) {
+  const desk = useMedia('(min-width: 1024px)');
   const changes = useChanges(review);
   const walk = useWalk(review, changes.length > 0);
   const sending = useSending(reload);
@@ -78,44 +84,95 @@ function Task({ review, problem, next, tasks, chat, reload }: Around & { review:
   const now = Math.max(0, review.steps.findIndex(({ state }) => state === 'now'));
   const props = { review, walk, sending, changes, known, looks, onAsk: setOpen, onLook: (decision: string, at: number) => setLooks((last) => ({ ...last, [decision]: at })) };
   const close = () => setOpen(null);
-  return (
+  const isStop = stop?.shows === 'decision' || stop?.shows === 'together';
+  const steps = <StepRow task={asker ? { ...review, alert: 'amber', asks: true } : review} says={asker ? 'Waits for you' : stateOf(review, now, Date.now()).text} onOpen={() => setOpen('steps')} />;
+  const again = review.since && isStop && <AgainRow review={review} since={review.since} onOpen={() => setOpen('again')} />;
+  const decided = !stop && review.decisions.length > 0 && <Decided review={review} />;
+  const more = { review, sending, reload, onAsk: setOpen };
+  useReviewKeys(desk && stop ? (key) => (key === 'j' ? walk.goOn() : key === 'k' ? walk.goBack() : undefined) : null);
+
+  const first = (
     <>
-      <main className={COLUMN}>
-        <div className="sticky top-0 z-10 -mx-4 flex h-12 items-center gap-2 bg-page px-4 sm:static">
-          <Back />
-          <p className="min-w-0 flex-1 truncate text-center text-small text-soft">{review.project}, task {review.id}</p>
-          {stop && stops.length > 1
-            ? <Button variant="ghost" className={`-mr-3 h-11 gap-1 px-3 tabular-nums ${TOP_BUTTON}`} aria-label={`Stop ${stops.indexOf(stop) + 1} of ${stops.length}. Show all decisions`} onClick={() => setOpen('decisions')}>{stops.indexOf(stop) + 1} of {stops.length}<ChevronDown aria-hidden /></Button>
-            : <span aria-hidden className="w-16" />}
-        </div>
-        <h1 className="line-clamp-2 pt-1 text-title break-words" title={review.title}>{review.title}</h1>
-        <div className="pt-1"><StepRow task={asker ? { ...review, alert: 'amber', asks: true } : review} says={asker ? 'Waits for you' : stateOf(review, now, Date.now()).text} onOpen={() => setOpen('steps')} /></div>
-        {known.length > 0 && stop?.shows !== 'all' && <HeadsUpRow known={known} onOpen={() => setOpen('known')} />}
-        {review.since && (stop?.shows === 'decision' || stop?.shows === 'together') && <AgainRow review={review} since={review.since} onOpen={() => setOpen('again')} />}
-        <p role="status" className="sr-only">{told}</p>
-        <div className="space-y-6 pt-3">
-          {problem && <p role="alert" className="text-red">{problem}</p>}
-          {answer.gone && !review.question && <GoneNote gone={answer.gone} />}
-          {review.question && <Question key={review.question} review={review} question={review.question} answer={answer} hasTerminal={hasTerminal} />}
-          {!review.yourTurn && !review.question && <Stands review={review} standing={standingOf(review, !!asker, Date.now())} tasks={tasks} asker={asker} hasTerminal={hasTerminal} />}
-          {review.canRetry && <Stopped review={review} retry={retry} sending={sending} reload={reload} />}
-          {stop ? <StopView key={stop.key} {...props} stop={stop} /> : review.decisions.length > 0 && <Decided review={review} />}
-          {!review.decisions.length && <p className="text-soft">No decisions were written down for this task.{review.files.length > 0 && ' Look at the code below.'}</p>}
-          {!review.yourTurn && walk.next && stop && <Button size="lg" variant="outline" className="w-full" onClick={() => walk.go(stops[(stops.indexOf(stop) + 1) % stops.length]!)}>Next decision</Button>}
-          <More review={review} sending={sending} reload={reload} onAsk={setOpen} />
-          {!review.open && <TimesLine times={review.times} open={false} />}
-        </div>
-      </main>
-      {review.question ? <AnswerBar question={review.question} answer={answer} sending={sending} />
-        : review.canRetry ? <RetryBar retry={retry} sending={sending} onHint={() => setOpen('hint')} />
-        : review.yourTurn && stop ? <WalkBar {...props} stop={stop} reload={reload} onSaid={setSaid} tell={setTold} />
-          : said && <SaidBar review={review} said={said} next={next} />}
+      <p role="status" className="sr-only">{told}</p>
+      {problem && <p role="alert" className="text-red">{problem}</p>}
+      {answer.gone && !review.question && <GoneNote gone={answer.gone} />}
+      {review.question && <Question key={review.question} review={review} question={review.question} answer={answer} hasTerminal={hasTerminal} />}
+      {!review.yourTurn && !review.question && <Stands review={review} standing={standingOf(review, !!asker, Date.now())} tasks={tasks} asker={asker} hasTerminal={hasTerminal} loop={desk && review.open && !review.canRetry} />}
+      {review.canRetry && <Stopped review={review} retry={retry} sending={sending} reload={reload} />}
+      {stop && <StopView key={stop.key} {...props} stop={stop} />}
+      {!desk && decided}
+      {!review.decisions.length && <p className="text-soft">No decisions were written down for this task.{review.files.length > 0 && ' Look at the code.'}</p>}
+      {!review.yourTurn && walk.next && stop && <Button size="lg" variant="outline" className="w-full" onClick={() => walk.go(stops[(stops.indexOf(stop) + 1) % stops.length]!)}>Next decision</Button>}
+    </>
+  );
+  const bar = review.question ? <AnswerBar question={review.question} answer={answer} sending={sending} />
+    : review.canRetry ? <RetryBar retry={retry} sending={sending} onHint={() => setOpen('hint')} />
+      : review.yourTurn && stop ? <WalkBar {...props} stop={stop} reload={reload} onSaid={setSaid} tell={setTold} />
+        : said && <SaidBar review={review} said={said} next={next} />;
+  const sheets = (
+    <>
       {open === 'steps' && <StepsSheet review={review} onClose={close} />}
       {open === 'decisions' && <DecisionsSheet review={review} walk={walk} changes={changes.length} onClose={close} />}
       {open === 'hint' && <HintSheet retry={retry} onClose={close} />}
       {open === 'again' && review.since && <Sheet title={review.since.approved ? 'New code since your yes' : 'What you asked for'} onClose={close}><Again review={review} since={review.since} /></Sheet>}
       {open === 'known' && <Sheet title={`${count(known.length, 'thing')} to know before your yes`} onClose={close}><HeadsUp review={review} known={known} sending={sending} onAsk={setOpen} /></Sheet>}
       {typeof open === 'object' && open && <ChangeSheet review={review} asking={open} reload={reload} onClose={close} />}
+    </>
+  );
+  const at = stop && stops.length > 1 ? `${stops.indexOf(stop) + 1} of ${stops.length}` : '';
+
+  if (desk) {
+    return (
+      <>
+        <HeaderTools><ViewMenu><LetterKeys keys="J K W" /></ViewMenu></HeaderTools>
+        <Desk
+          review={review}
+          name={!review.question && (stop || review.canRetry) ? 'Proof' : 'Now'}
+          stop={stop?.key ?? ''}
+          first={first}
+          more={<DeskMore {...more} />}
+          bar={bar}
+          aside={(
+            <>
+              <div className="space-y-1">
+                <span className="block xl:hidden"><Back /></span>
+                <h1 className="line-clamp-3 text-title break-words" title={review.title}>{review.title}</h1>
+                <p className="flex justify-between gap-3 text-small text-soft"><span className="truncate">{review.project}, task {review.id}</span>{at && <span className="shrink-0 tabular-nums"><span className="sr-only">Stop </span>{at}</span>}</p>
+                {steps}
+                {again}
+              </div>
+              {known.length > 0 && stop?.shows !== 'all' && <HeadsUp review={review} known={known} sending={sending} onAsk={setOpen} />}
+              {stop ? <DecisionsMap review={review} walk={walk} changes={changes.length} /> : decided}
+              {!review.open && <TimesLine times={review.times} open={false} />}
+            </>
+          )}
+        />
+        {sheets}
+      </>
+    );
+  }
+  return (
+    <>
+      <main className={COLUMN}>
+        <div className="sticky top-0 z-10 -mx-4 flex h-12 items-center gap-2 bg-page px-4 sm:static">
+          <Back />
+          <p className="min-w-0 flex-1 truncate text-center text-small text-soft">{review.project}, task {review.id}</p>
+          {at
+            ? <Button variant="ghost" className={`-mr-3 h-11 gap-1 px-3 tabular-nums ${TOP_BUTTON}`} aria-label={`Stop ${at}. Show all decisions`} onClick={() => setOpen('decisions')}>{at}<ChevronDown aria-hidden /></Button>
+            : <span aria-hidden className="w-16" />}
+        </div>
+        <h1 className="line-clamp-2 pt-1 text-title break-words" title={review.title}>{review.title}</h1>
+        <div className="pt-1">{steps}</div>
+        {known.length > 0 && stop?.shows !== 'all' && <HeadsUpRow known={known} onOpen={() => setOpen('known')} />}
+        {again}
+        <div className="space-y-6 pt-3">
+          {first}
+          <More {...more} />
+          {!review.open && <TimesLine times={review.times} open={false} />}
+        </div>
+      </main>
+      {bar}
+      {sheets}
     </>
   );
 }

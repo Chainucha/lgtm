@@ -4,13 +4,13 @@ import { Choice } from '@/components/Choice.tsx';
 import { isHere, type Review } from '../api.ts';
 import { count, timeOf } from '../words.ts';
 import { Changes } from './Changes.tsx';
+import { linesIn } from './files.ts';
 
-export const linesIn = (files: Review['files']) => files.reduce((sum, { added, removed }) => sum + added + removed, 0);
 /** From here on a review is harder than it has to be. */
 const MANY_LINES = 400;
 
 /** The code of the task. On a second look it starts with what is new. */
-export function Code({ review }: { review: Review }) {
+export function Code({ review, open = false }: { review: Review; open?: boolean }) {
   const { files, site, overlaps, since } = review;
   const [shows, setShows] = useState<'new' | 'all'>('new');
   const isNew = !!since?.files.length && shows === 'new';
@@ -24,7 +24,7 @@ export function Code({ review }: { review: Review }) {
         <Choice label="Which changes" className="max-sm:w-full sm:w-fit" value={shows} onChange={setShows} options={[{ value: 'new', text: `New, ${count(since.files.length, 'file')}` }, { value: 'all', text: `All, ${count(files.length, 'file')}` }]} />
       )}
       {since && (isNew || !since.files.length) && <p className="text-small text-soft">{isNew ? 'New' : 'No file changed'} since {since.approved ? 'your yes' : 'you asked'}, {timeOf(since.at)}.</p>}
-      <Changes key={isNew ? 'new' : 'all'} files={isNew ? since.files : files} />
+      <Changes key={isNew ? 'new' : 'all'} files={isNew ? since.files : files} open={open} />
     </div>
   );
 }

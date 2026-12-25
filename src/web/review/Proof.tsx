@@ -1,13 +1,14 @@
-import { CircleCheck, CircleDashed, OctagonAlert } from 'lucide-react';
+import { CircleCheck, CircleDashed, Columns2, OctagonAlert } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { ActButton } from '@/components/ActButton.tsx';
 import { Choice } from '@/components/Choice.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { isHere, type Picture, type Review, send, type Shown } from '../api.ts';
+import { useArrows } from '../shell/letterKeys.ts';
 import { useMedia } from '../shell/useMedia.ts';
 import { splitDecision } from '../words.ts';
-import { Compare } from './Compare.tsx';
-import { type Comparison, comparisons, isPick, type Look, pickedIn, pictureOf } from './look.ts';
+import { Compare, type Start } from './Compare.tsx';
+import { type Comparison, comparisons, isPick, type Look, pickedIn, pictureOf, step } from './look.ts';
 import type { Sending } from './useSending.ts';
 
 export type Judged = Review['decisions'][number];
@@ -47,7 +48,7 @@ type Props = {
 
 /** What lgtm saw for one decision: pictures first, because they say the most. */
 export function Proof({ review, judged, at, onLook, onPick, sending, aside, within = false }: Props) {
-  const [open, setOpen] = useState<{ comparison: Comparison; at: number } | null>(null);
+  const [open, setOpen] = useState<(Start & { comparison: Comparison }) | null>(null);
   const calm = !review.yourTurn && !review.canRetry;
   if (!judged.shows.length) return <NoProof review={review} judged={judged} calm={calm} sending={sending} />;
 
@@ -59,10 +60,10 @@ export function Proof({ review, judged, at, onLook, onPick, sending, aside, with
     <div className="space-y-6">
       {judged.outOfDate && <p className={calm ? 'text-soft' : 'text-amber'}>The code changed after lgtm looked at this.</p>}
       {comparisons(judged.shows).map((comparison) => {
-        const show = (index: number) => setOpen({ comparison, at: index });
+        const show = (index: number, way: Start['way'] = 'flip') => setOpen({ comparison, at: index, way });
         return comparison.kind === 'versions'
-          ? <Versions key={comparison.id} comparison={comparison} at={at} onLook={onLook} picked={pickedOf(comparison)} onOpen={show} aside={aside} />
-          : <Page key={comparison.id} comparison={comparison} picked={pickedOf(comparison)} onOpen={show} />;
+          ? <Versions key={comparison.id} comparison={comparison} at={at} onLook={onLook} picked={pickedOf(comparison)} onOpen={show} aside={aside} keys={!within} />
+          : <Page key={comparison.id} comparison={comparison} picked={pickedOf(comparison)} onOpen={show} keys={!within} />;
       })}
       {pages.filter(({ note, pictures }) => note && pictures.length > 0).map(({ what, name, note, result }) => (
         <p key={what} className={`break-words ${calm ? 'text-soft' : result === 'failed' ? 'text-red' : 'text-amber'}`}>{name ?? what}: {note}</p>
@@ -76,7 +77,7 @@ export function Proof({ review, judged, at, onLook, onPick, sending, aside, with
         <Compare
           comparison={open.comparison}
           title={splitDecision(judged.decision.text).title}
-          start={{ at: open.at, way: 'flip' }}
+          start={open}
           outOfDate={judged.outOfDate}
           mayPick={review.yourTurn}
           picked={pickedOf(open.comparison)}
@@ -98,9 +99,9 @@ const pictureAt = (look: Look, size: Picture['size']) => pictureOf(look, size) ?
 function Shot({ looks, at, size, onOpen, first }: { looks: Look[]; at: number; size: Picture['size']; onOpen: () => void; first: boolean }) {
   const look = looks[at]!;
   const mark = first ? { 'data-proof': '' } : {};
-  if (!pictureAt(look, size)) return <p {...mark} className="flex h-[40dvh] items-center justify-center rounded-lg border border-line p-6 text-center text-amber">No picture. {look.note}</p>;
+  if (!pictureAt(look, size)) return <p {...mark} className="flex h-[calc(var(--room,40dvh)-var(--above,0rem))] min-h-60 items-center justify-center rounded-lg border border-line p-6 text-center text-amber">No picture. {look.note}</p>;
   return (
-    <button {...mark} type="button" aria-label={`See all of ${[look.key, look.name].filter(Boolean).join(', ')}`} onClick={onOpen} className="grid h-[40dvh] min-h-60 w-full [@media(height<45rem)]:h-60 cursor-zoom-in content-start overflow-hidden rounded-lg border border-line bg-well focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+    <button {...mark} type="button" aria-label={`See all of ${[look.key, look.name].filter(Boolean).join(', ')}`} onClick={onOpen} className="grid max-h-[max(15rem,var(--room,40dvh)-var(--above,0rem))] w-full max-sm:[@media(height<45rem)]:max-h-60 cursor-zoom-in content-start overflow-hidden rounded-lg border border-line bg-well focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
       {looks.map((one, i) => {
         const picture = pictureAt(one, size);
         return picture && <img key={one.key} src={picture.src} width={picture.width} height={picture.height} alt="" className={`[grid-area:1/1] h-auto w-full ${picture.size === 'phone' ? 'mx-auto max-w-[390px]' : ''} ${i === at ? '' : 'invisible'}`} />;
@@ -119,10 +120,11 @@ function useSize(looks: Look[]) {
   return { size: wide ? size : 'phone', switcher: wide && both && <Choice label="Width" value={size} onChange={setSize} options={SIZES} /> } as const;
 }
 
-function Page({ comparison: { kind, looks, same, title }, picked, onOpen }: { comparison: Comparison; picked: string | null; onOpen: (at: number) => void }) {
+function Page({ comparison: { kind, looks, same, title }, picked, onOpen, keys }: Pick<VersionsProps, 'comparison' | 'picked' | 'onOpen' | 'keys'>) {
   const [at, setAt] = useState(looks.length - 1);
   const { size, switcher } = useSize(looks);
   const turns = kind === 'before' && !same;
+  useArrows(keys && turns ? (by) => setAt(step(at, by, looks.length)) : null);
   return (
     <div className="space-y-3">
       <Shot looks={looks} at={at} size={size} onOpen={() => onOpen(at)} first />
@@ -140,19 +142,21 @@ function Page({ comparison: { kind, looks, same, title }, picked, onOpen }: { co
   );
 }
 
-type VersionsProps = { comparison: Comparison; at: number; onLook: (at: number) => void; picked: string | null; onOpen: (at: number) => void; aside: ReactNode };
+type VersionsProps = { comparison: Comparison; at: number; onLook: (at: number) => void; picked: string | null; onOpen: (at: number, way?: Start['way']) => void; aside: ReactNode; /** The arrow keys go through them. */ keys: boolean };
 
 /** The small pictures are the switch, so you see all versions at once and one of them large. */
-function Versions({ comparison: { looks }, at, onLook, picked, onOpen, aside }: VersionsProps) {
+function Versions({ comparison: { looks }, at, onLook, picked, onOpen, aside, keys }: VersionsProps) {
   const { size, switcher } = useSize(looks);
+  const wide = useMedia('(min-width: 1024px)');
+  useArrows(keys ? (by) => onLook(step(at, by, looks.length)) : null);
   const shown = looks[at]!;
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 lg:[--above:7rem]">
       <div data-proof role="group" aria-label="Versions" className="-mx-1 -mt-1 mb-2 grid auto-cols-[minmax(4rem,1fr)] grid-flow-col gap-2 overflow-x-auto p-1">
         {looks.map((look, i) => {
           const picture = pictureAt(look, size);
           return (
-            <button key={look.key} type="button" aria-pressed={i === at} aria-label={[look.key, look.name].filter(Boolean).join(', ')} onClick={() => onLook(i)} className={`relative h-[74px] cursor-pointer overflow-hidden rounded-md bg-well sm:h-28 ${i === at ? 'outline-2 outline-text' : 'opacity-70 hover:opacity-100'} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring`}>
+            <button key={look.key} type="button" aria-pressed={i === at} aria-label={[look.key, look.name].filter(Boolean).join(', ')} onClick={() => onLook(i)} className={`relative h-[74px] cursor-pointer overflow-hidden rounded-md bg-well sm:h-30 ${i === at ? 'outline-2 outline-text' : 'opacity-70 hover:opacity-100'} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring`}>
               {picture && <img src={picture.src} alt="" className="size-full object-cover object-left-top" />}
               <span className="absolute bottom-1 left-1 flex size-6 items-center justify-center rounded-sm bg-header text-small text-text">{look.key}</span>
             </button>
@@ -163,6 +167,7 @@ function Versions({ comparison: { looks }, at, onLook, picked, onOpen, aside }: 
       <div className="flex min-h-11 items-center gap-3">
         <p aria-live="polite" className="min-w-0 flex-1 break-words">{[shown.key, shown.name].filter(Boolean).join(', ')}{picked === shown.key && <span className="text-soft">. Your pick</span>}</p>
         {switcher}
+        {wide && <Button variant="outline" onClick={() => onOpen(at, 'side')}><Columns2 aria-hidden />Compare side by side</Button>}
         {aside}
       </div>
     </div>

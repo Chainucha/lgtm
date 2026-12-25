@@ -55,8 +55,8 @@ export function Stopped({ review, retry: { hint, setHint, advice, again, to }, s
 
 export const RetryBar = ({ retry: { hint, advice, again }, sending: { busy, problem }, onHint }: { retry: Retry; sending: Sending; onHint: () => void }) => (
   <Bar problem={problem}>
-    <Button size="lg" variant="outline" className="px-3 max-sm:flex-none" onClick={onHint}>{hint.trim() ? 'Change the hint' : 'Add a hint'}</Button>
-    <ActButton size="lg" busy={busy} className="px-3 max-sm:flex-1" onClick={() => again(!!advice)}>{advice ? 'Try again with advice' : 'Try again'}</ActButton>
+    <Button size="lg" variant="outline" className="px-3" onClick={onHint}>{hint.trim() ? 'Change the hint' : 'Add a hint'}</Button>
+    <ActButton size="lg" busy={busy} className="px-3 @max-2xl:min-w-0 @max-2xl:flex-1" onClick={() => again(!!advice)}>{advice ? 'Try again with advice' : 'Try again'}</ActButton>
   </Bar>
 );
 

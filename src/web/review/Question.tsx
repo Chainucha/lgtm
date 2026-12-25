@@ -89,7 +89,7 @@ export function Question({ review: { id, options }, question, answer, hasTermina
 
 export const AnswerBar = ({ question, answer, sending }: { question: string; answer: Answer; sending: Sending }) => (
   <Bar problem={sending.problem}>
-    <ActButton size="lg" className="flex-1 sm:flex-none" busy={sending.busy || !answer.words} onClick={() => answer.send(question)}>Send answer</ActButton>
+    <ActButton size="lg" className="@max-2xl:flex-1" busy={sending.busy || !answer.words} onClick={() => answer.send(question)}>Send answer</ActButton>
   </Bar>
 );
 

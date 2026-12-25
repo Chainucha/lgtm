@@ -3,6 +3,7 @@ import { ActButton } from '@/components/ActButton.tsx';
 import { Choice } from '@/components/Choice.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { type Picture, useKept } from '../api.ts';
+import { useLetterKeys } from '../shell/letterKeys.ts';
 import { useMedia } from '../shell/useMedia.ts';
 import { type Comparison, type Look, pickFor, pickText, pictureOf, step, UNDO } from './look.ts';
 
@@ -45,6 +46,8 @@ export function Compare({ comparison, title, start, outOfDate, mayPick, picked, 
   const [pair, setPair] = useState({ left: 0, right: Math.min(1, looks.length - 1) });
   const all = way === 'side' && size === 'phone' && looks.length > 2 && veryWide;
 
+  const [letters] = useLetterKeys();
+
   const dialog = useRef<HTMLDialogElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const place = useRef(0);
@@ -71,6 +74,7 @@ export function Compare({ comparison, title, start, outOfDate, mayPick, picked, 
   const go = (to: number) => (way === 'flip' ? setAt(to) : setPair(pickFor('right', to, pair)));
   const keys = (event: KeyboardEvent) => {
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key.length === 1 && !letters) return;
     const now = way === 'flip' ? at : pair.right;
     if (event.key === 'ArrowRight') go(step(now, 1, looks.length));
     else if (event.key === 'ArrowLeft') go(step(now, -1, looks.length));
@@ -80,7 +84,7 @@ export function Compare({ comparison, title, start, outOfDate, mayPick, picked, 
     event.preventDefault();
   };
 
-  const letters = (value: number, label: string, onChange: (to: number) => void) => (
+  const versions = (value: number, label: string, onChange: (to: number) => void) => (
     <Choice label={label} value={value} onChange={onChange} options={looks.map((look, i) => ({ value: i, text: look.key, name: nameOf(look) }))} />
   );
   const pick = (look: Look, main: boolean): ReactNode => {
@@ -114,7 +118,7 @@ export function Compare({ comparison, title, start, outOfDate, mayPick, picked, 
       {outOfDate && <p className="px-4 py-2 text-amber">The code changed after these pictures were taken.</p>}
       {way === 'flip' && (
         <div className="flex flex-wrap items-center justify-center gap-4 px-4 py-2">
-          {looks.length > 1 && letters(at, 'Version', setAt)}
+          {looks.length > 1 && versions(at, 'Version', setAt)}
           <p className="text-soft">{shown.name || (looks.length > 1 ? '' : shown.key)}</p>
           {wide && pick(shown, true)}
         </div>
@@ -151,7 +155,7 @@ export function Compare({ comparison, title, start, outOfDate, mayPick, picked, 
               return (
                 <section key={all ? look.key : side} aria-label={nameOf(look)}>
                   <div className="sticky top-0 z-10 flex min-h-14 flex-wrap items-center gap-3 bg-page py-2">
-                    {all || looks.length < 3 ? <span className="font-medium">{look.key}</span> : letters(index, `Version on the ${side}`, (to) => setPair(pickFor(side, to, pair)))}
+                    {all || looks.length < 3 ? <span className="font-medium">{look.key}</span> : versions(index, `Version on the ${side}`, (to) => setPair(pickFor(side, to, pair)))}
                     <span className="min-w-0 flex-1 truncate text-soft">{look.name}</span>
                     {pick(look, false)}
                   </div>
@@ -177,7 +181,7 @@ export function Compare({ comparison, title, start, outOfDate, mayPick, picked, 
       {!wide && (mayPick || picked === shown.key) && <div className="border-t border-line bg-header px-4 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] text-center empty:hidden [&>button]:h-12 [&>button]:w-full">{pick(shown, true)}</div>}
       {wide && (
         <p className="px-4 py-2 text-small text-soft">
-          {looks.length > 1 && `← → other version, 1 to ${looks.length} pick one, `}W width, Esc close
+          {[looks.length > 1 && '← → other version', letters && looks.length > 1 && `1 to ${looks.length} pick one`, letters && 'W width', 'Esc close'].filter(Boolean).join(', ')}
         </p>
       )}
     </dialog>

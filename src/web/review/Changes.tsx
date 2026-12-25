@@ -1,21 +1,27 @@
 import type { Review } from '../api.ts';
+import { byWorth, openAtFirst } from './files.ts';
 
 const toneOf = (line: string) => {
   if (line.startsWith('+') && !line.startsWith('+++')) return 'bg-added';
   if (line.startsWith('-') && !line.startsWith('---')) return 'bg-removed';
   return line.startsWith('@@') ? 'text-soft' : '';
 };
+const MOST_OPEN = 400;
 
-export function Changes({ files }: { files: Review['files'] }) {
+/** `open` shows as many files as you can read at once. On a phone you open what you want to see. */
+export function Changes({ files, open = false }: { files: Review['files']; open?: boolean }) {
+  const sorted = byWorth(files);
+  const opened = open ? openAtFirst(sorted, MOST_OPEN) : null;
   return (
     <div className="space-y-2">
-      {files.map((file) => (
-        <details key={file.path} className="rounded-md border border-faint">
-          <summary className="px-3 py-2.5 break-all">
-            {file.path} <span className="text-soft">{file.added} added, {file.removed} removed</span>
+      {sorted.map(({ path, added, removed, patch }) => (
+        <details key={path} open={opened?.has(path)} className="rounded-md border border-faint">
+          <summary className="flex items-baseline gap-3 px-3 py-2.5">
+            <span className="min-w-0 flex-1 text-label break-all">{path}</span>
+            <span className="shrink-0 text-small text-soft tabular-nums"><span className="sr-only">{added} added, {removed} removed</span><span aria-hidden>+{added} -{removed}</span></span>
           </summary>
-          <pre className="overflow-x-auto border-t border-faint bg-header py-2 font-mono text-small">
-            {file.patch.split('\n').map((line, i) => <div key={i} className={`px-3 ${toneOf(line)}`}>{line || ' '}</div>)}
+          <pre className="border-t border-faint bg-well py-2 font-mono text-small wrap-anywhere whitespace-pre-wrap">
+            {patch.split('\n').map((line, i) => <div key={i} className={`pr-3 pl-7 -indent-4 ${toneOf(line)}`}>{line || ' '}</div>)}
           </pre>
         </details>
       ))}
