@@ -99,7 +99,7 @@ const PAD = 20;
 const HEAD = 60;
 const LANE_GAP = 40;
 /** The board area of a normal screen is about this much wider than high. */
-const SHAPE = 1.5;
+const SHAPE = 2.1;
 
 type Spot = { x: number; y: number };
 export type Layout = { lanes: Map<string, Spot & { width: number; height: number }>; cards: Map<string, Spot>; right: number; bottom: number };
@@ -108,8 +108,7 @@ const columnsFor = (cards: number) => (cards <= 1 ? 1 : cards <= 4 ? 2 : cards <
 
 /** Lanes side by side in rows, in the shape that fills a screen best, so cards are as big as they can be. */
 export function layOut(lanes: Lane[]): Layout {
-  const widest = laneSize(4 * 4).width;
-  const tries = [1, 2, 3, 4].map((n) => inRows(lanes, n * (widest + LANE_GAP) - LANE_GAP));
+  const tries = Array.from({ length: 16 }, (_, i) => inRows(lanes, (i + 2) * (CARD.width + LANE_GAP)));
   const size = ({ right, bottom }: Layout) => Math.max(right, bottom * SHAPE);
   return tries.reduce((best, one) => (size(one) < size(best) ? one : best));
 }

@@ -82,6 +82,11 @@
   }
 }
 
+/* The canvas has its own dark mode with another background. */
+.react-flow {
+  background: transparent;
+}
+
 /* Cards fly to their new place, but follow the mouse without delay. */
 .board-moving .react-flow__node {
   transition: transform 350ms cubic-bezier(0.2, 0.8, 0.2, 1);

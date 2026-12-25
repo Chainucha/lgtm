@@ -54,7 +54,7 @@ test('no two cards and no two lanes overlap', () => {
   }
   expect(cards.size).toBe(60);
   const { right, bottom } = layOut(lanes);
-  expect(right / bottom).toBeGreaterThan(1);
+  expect(right / bottom).toBeGreaterThan(1.2);
 });
 
 test('cards keep their place while you point at the board', () => {
@@ -63,4 +63,10 @@ test('cards keep their place while you point at the board', () => {
   expect(after[0]!.cards.map(({ key }) => key)).toEqual(['task 2', 'task 1']);
   const kept = keepLanes(before, after)[0]!.cards;
   expect(kept.map(({ key, alert }) => `${key} ${alert}`)).toEqual(['task 1 grey', 'task 2 amber']);
+});
+
+test('a few small lanes use the width of the screen', () => {
+  const small = board([task(1)], ['blog', 'game', 'game', 'game', 'menu', 'menu', 'menu'].map((project, i) => chat(`c${i}`, { project })));
+  const { right, bottom } = layOut(small);
+  expect(right / bottom).toBeGreaterThan(1.5);
 });
