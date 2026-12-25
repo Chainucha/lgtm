@@ -63,6 +63,7 @@ const overview = z.object({
           interrupted: z.boolean().nullish(),
           hasLivePty: z.boolean().nullish(),
           stateStartedAt: z.number(),
+          subagents: z.array(z.object({ id: z.string() })).nullish(),
           activity: z.object({ unread: z.boolean().nullish(), title: z.string().nullish() }).nullish(),
         }),
       ),
@@ -119,6 +120,7 @@ export function orcaHost(run: RunOrca = runOrca): Host {
           said: row.lastAssistantMessage ?? '',
           state: sessionState(row),
           since: row.stateStartedAt,
+          helperIds: row.subagents?.map(({ id }) => id) ?? [],
         })),
       );
     },

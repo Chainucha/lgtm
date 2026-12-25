@@ -1,0 +1,275 @@
+import { readdirSync, realpathSync } from 'node:fs';
+import { open, readdir, readFile, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { basename, isAbsolute, join } from 'node:path';
+import { z } from 'zod';
+import type { Chat, Helper } from './host.ts';
+import { type Process, processes as realProcesses, type Processes } from './processes.ts';
+
+// These files belong to Claude Code and can change with any version. Each shape names only what lgtm uses.
+// Beside them are "<pid>.<hash>.key" files. Those are secrets, so only names that fit SESSION_FILE are ever opened.
+const SESSION_FILE = /^\d+\.json$/;
+const HELPER_FILE = /^agent-([\w-]+)\.jsonl$/;
+
+const sessionFile = z.object({
+  pid: z.number().int().positive(),
+  sessionId: z.string().regex(/^[\w-]+$/),
+  cwd: z.string().refine(isAbsolute),
+  startedAt: z.number(),
+  entrypoint: z.string().nullish(),
+  name: z.string().nullish(),
+  nameSource: z.string().nullish(),
+  status: z.enum(['busy', 'idle', 'waiting']),
+  statusUpdatedAt: z.number(),
+});
+type SessionFile = z.infer<typeof sessionFile>;
+
+const helperFile = z.object({
+  agentType: z.string(),
+  description: z.string(),
+  model: z.string().nullish(),
+  parentAgentId: z.string().nullish(),
+  finished: z.boolean().nullish(),
+});
+
+const entry = z.object({
+  type: z.string(),
+  aiTitle: z.string().optional(),
+  isMeta: z.boolean().optional(),
+  isSidechain: z.boolean().optional(),
+  isCompactSummary: z.boolean().optional(),
+  origin: z.object({ kind: z.string() }).optional(),
+  message: z.object({ content: z.union([z.string(), z.array(z.object({ type: z.string(), text: z.string().optional() }))]) }).optional(),
+});
+
+const WHERE: Record<string, Chat['where']> = { cli: 'terminal', 'claude-vscode': 'editor' };
+const STATES = { busy: 'working', waiting: 'waiting', idle: 'idle' } as const;
+
+const DAY_MS = 24 * 3_600_000;
+const SILENT_MS = 10 * 60_000;
+// Claude marks a helper as finished up to 2 seconds before or after its last line.
+const FINISH_MS = 5_000;
+// A chat writes its file seconds after its process started, so a process that started later is another program.
+const START_MS = 5_000;
+// Without a look for this long, a process could have ended and another one could have got its number.
+const TRUSTED_MS = 60_000;
+// Of 99 real chats, 98 had their last question to Claude within this much of the end. Some files are over 50 MB.
+const TAIL = 4 * 1024 * 1024;
+
+/** The folders where Claude can keep its files. Each one is there once, also when one is a link to another. */
+export function configFolders(env: NodeJS.ProcessEnv = process.env, home = homedir()): string[] {
+  const apps = env.APPDATA ?? (process.platform === 'darwin' ? join(home, 'Library/Application Support') : env.XDG_CONFIG_HOME ?? join(home, '.config'));
+  const profiles = join(apps, 'orca/claude-profiles');
+  let names: string[] = [];
+  try {
+    names = readdirSync(profiles);
+  } catch {
+    // Orca has no profiles here.
+  }
+  return realFolders([join(home, '.claude'), ...(env.CLAUDE_CONFIG_DIR ? [env.CLAUDE_CONFIG_DIR] : []), ...names.map((name) => join(profiles, name, 'home'))]);
+}
+
+const realFolders = (folders: string[]) => [
+  ...new Set(
+    folders.flatMap((folder) => {
+      try {
+        return realpathSync(folder);
+      } catch {
+        return [];
+      }
+    }),
+  ),
+];
+
+/** A folder that isn't there has no files. A folder that can't be read is an error. */
+const namesIn = (folder: string) =>
+  readdir(folder).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+
+async function readJson<T>(file: string, schema: z.ZodType<T>): Promise<T | null> {
+  try {
+    return schema.parse(JSON.parse(await readFile(file, 'utf8')));
+  } catch {
+    return null;
+  }
+}
+
+function runsInOrca(process: Process, all: Map<number, Process>): boolean {
+  let child = process;
+  for (let steps = 0; steps < 50; steps++) {
+    const parent = all.get(child.parent);
+    // A "parent" that is younger than its child only got the number of the real one.
+    if (!parent || parent.startedAt > child.startedAt) return false;
+    if (/^orca/i.test(parent.name)) return true;
+    child = parent;
+  }
+  return false;
+}
+
+type Words = { title?: string; asked?: string; said?: string };
+
+/** What the last lines of a transcript tell. The caller cuts them out of the file, so the first one can be half a line. */
+function wordsOf(lines: string[]): Words {
+  const words: Words = {};
+  for (const line of lines) {
+    let row: z.infer<typeof entry>;
+    try {
+      row = entry.parse(JSON.parse(line));
+    } catch {
+      continue;
+    }
+    if (row.type === 'ai-title' && row.aiTitle) words.title = row.aiTitle;
+    if (row.isMeta || row.isSidechain || row.isCompactSummary || !row.message) continue;
+    const { content } = row.message;
+    const text = (typeof content === 'string' ? content : content.flatMap((part) => (part.type === 'text' ? (part.text ?? []) : [])).join('\n')).trim();
+    if (!text) continue;
+    if (row.type === 'assistant') words.said = text;
+    if (row.type === 'user') words.asked = askedIn(text, row.origin?.kind) ?? words.asked;
+  }
+  return words;
+}
+
+/** Claude also writes its own notes, such as the end of a helper, as if you said them. Those give null. */
+function askedIn(text: string, from: string | undefined): string | null {
+  const command = /<command-name>(.*?)<\/command-name>/s.exec(text)?.[1];
+  if (from === 'human') return command ? `${command} ${/<command-args>(.*?)<\/command-args>/s.exec(text)?.[1] ?? ''}`.trim() : text;
+  return from || /^<[a-z]|^\[Request interrupted/.test(text) ? null : text;
+}
+
+async function helpersIn(folder: string, now: number): Promise<Pick<Chat, 'helpers' | 'helpersUnreadable'>> {
+  let names: string[];
+  try {
+    names = await namesIn(folder);
+  } catch {
+    return { helpers: [], helpersUnreadable: true };
+  }
+  const found = await Promise.all(
+    names.map(async (name): Promise<Helper | 'unreadable' | null> => {
+      const id = HELPER_FILE.exec(name)?.[1];
+      if (!id) return null;
+      const about = join(folder, `agent-${id}.meta.json`);
+      const [file, mark, helper] = await Promise.all([stat(join(folder, name)).catch(() => null), stat(about).catch(() => null), readJson(about, helperFile)]);
+      if (file && now - file.mtimeMs > DAY_MS) return null;
+      if (!file || !mark || !helper) return 'unreadable';
+      const quiet = now - file.mtimeMs > SILENT_MS;
+      return {
+        id,
+        parent: helper.parentAgentId ?? null,
+        type: helper.agentType,
+        about: helper.description,
+        model: helper.model ?? null,
+        startedAt: Math.round(file.birthtimeMs),
+        heardAt: Math.round(file.mtimeMs),
+        // You can give a finished helper more work. Then it writes again while the old mark is still there.
+        state: helper.finished && file.mtimeMs <= mark.mtimeMs + FINISH_MS ? 'finished' : quiet ? 'silent' : 'working',
+      };
+    }),
+  );
+  const helpers = found.filter((helper) => helper !== null && helper !== 'unreadable').sort((a, b) => a.startedAt - b.startedAt);
+  const known = new Set(helpers.map(({ id }) => id));
+  // A helper writes nothing while it waits for one it started itself.
+  const waited = new Set(helpers.filter(({ state }) => state === 'working').map(({ parent }) => parent));
+  return {
+    helpers: helpers.map((helper) => ({
+      ...helper,
+      parent: helper.parent !== null && known.has(helper.parent) ? helper.parent : null,
+      state: helper.state === 'silent' && waited.has(helper.id) ? 'working' : helper.state,
+    })),
+    helpersUnreadable: found.includes('unreadable'),
+  };
+}
+
+type Options = { folders?: () => string[]; processes?: Processes; now?: () => number };
+
+/** Gives every Claude chat that runs on this computer. It only reads. It throws when it can't tell which chats run. */
+export function claudeChats({ folders = configFolders, processes = realProcesses, now = Date.now }: Options = {}): () => Promise<Chat[]> {
+  const running = new Map<number, { startedAt: number; inOrca: boolean; at: number }>();
+  const transcripts = new Map<string, string>();
+  const read = new Map<string, { end: number; words: Words }>();
+
+  /** Leaves out a process that only got the number of an ended chat. Asking for all processes is slow, so it happens only for a new number. */
+  async function onlyClaude(files: SessionFile[]): Promise<{ file: SessionFile; inOrca: boolean }[]> {
+    const pids = new Set(files.map(({ pid }) => pid));
+    for (const [pid, { at }] of running) if (!pids.has(pid) || now() - at > TRUSTED_MS) running.delete(pid);
+    if (files.some(({ pid }) => !running.has(pid))) {
+      const all = await processes.list();
+      for (const pid of pids) {
+        const process = all.get(pid);
+        if (process) running.set(pid, { startedAt: process.startedAt, inOrca: runsInOrca(process, all), at: now() });
+      }
+    }
+    return files.flatMap((file) => {
+      const process = running.get(file.pid);
+      if (!process) return [];
+      process.at = now();
+      return process.startedAt <= file.startedAt + START_MS ? { file, inOrca: process.inOrca } : [];
+    });
+  }
+
+  async function transcriptOf(id: string, projects: string[]): Promise<string | null> {
+    const known = transcripts.get(id);
+    if (known && (await stat(known).catch(() => null))) return known;
+    const places = (await Promise.all(projects.map(async (folder) => (await namesIn(folder)).map((name) => join(folder, name, `${id}.jsonl`))))).flat();
+    const there = await Promise.all(places.map((file) => stat(file).then(() => file, () => null)));
+    const file = there.find((one) => one !== null) ?? null;
+    if (file) transcripts.set(id, file);
+    return file;
+  }
+
+  /** The first time it reads the end of the file, and after that only what is new. */
+  async function lastWords(file: string): Promise<Words> {
+    let known = read.get(file);
+    try {
+      await using handle = await open(file);
+      const { size } = await handle.stat();
+      if (known && known.end > size) known = undefined;
+      const from = Math.max(known?.end ?? 0, size - TAIL);
+      const { buffer, bytesRead } = await handle.read(Buffer.alloc(size - from), 0, size - from, from);
+      // Claude may be writing the last line right now, so it waits for the next look.
+      const whole = buffer.subarray(0, bytesRead).lastIndexOf('\n') + 1;
+      const words = { ...known?.words, ...wordsOf(buffer.toString('utf8', 0, whole).split('\n')) };
+      read.set(file, { end: from + whole, words });
+      return words;
+    } catch {
+      return known?.words ?? {};
+    }
+  }
+
+  /** Skips a file that doesn't fit. When not even one file of a living process fits, Claude has changed them. */
+  async function readSessions(configs: string[]): Promise<SessionFile[]> {
+    const names = await Promise.all(configs.map(async (config) => (await namesIn(join(config, 'sessions'))).filter((name) => SESSION_FILE.test(name)).map((name) => join(config, 'sessions', name))));
+    const alive = names.flat().filter((file) => processes.isAlive(parseInt(basename(file), 10)));
+    const files = (await Promise.all(alive.map((file) => readJson(file, sessionFile)))).filter((file) => file !== null);
+    if (alive.length && !files.length) throw new Error("Claude's session files are not as lgtm knows them");
+    return files;
+  }
+
+  return async () => {
+    const configs = folders();
+    const projects = realFolders(configs.map((config) => join(config, 'projects')));
+    const files = await onlyClaude(await readSessions(configs));
+    const chats = await Promise.all(
+      files.map(async ({ file, inOrca }): Promise<Chat> => {
+        const transcript = await transcriptOf(file.sessionId, projects);
+        const words: Words = transcript && !inOrca ? await lastWords(transcript) : {};
+        const helpers = transcript ? await helpersIn(join(transcript.slice(0, -'.jsonl'.length), 'subagents'), now()) : { helpers: [], helpersUnreadable: false };
+        return {
+          id: file.sessionId,
+          folder: file.cwd,
+          where: inOrca ? 'orca' : (WHERE[file.entrypoint ?? ''] ?? 'elsewhere'),
+          // Claude makes up a name such as "shop-3f" until it knows what the chat is about.
+          title: (file.nameSource !== 'derived' && file.name) || words.title || '',
+          asked: words.asked ?? '',
+          said: words.said ?? '',
+          state: STATES[file.status],
+          since: file.statusUpdatedAt,
+          ...helpers,
+        };
+      }),
+    );
+    // One chat can be open in two windows. It is still one chat, so the window with the latest change stands for it.
+    return [...new Map(chats.sort((a, b) => a.since - b.since).map((chat) => [chat.id, chat])).values()];
+  };
+}

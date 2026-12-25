@@ -37,6 +37,9 @@ export const samePath = (a: string, b: string) => {
   return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y;
 };
 
+/** Whether a path is this folder or lies in it. */
+export const isInside = (folder: string, path: string) => !/^\.\.|:/.test(relative(resolve(folder), resolve(path)));
+
 async function isCopy(project: string, folder: string): Promise<boolean> {
   const list = await git(project, 'worktree', 'list', '--porcelain');
   return list.split(/\r?\n/).some((line) => line.startsWith('worktree ') && samePath(line.slice(9), folder));
@@ -46,6 +49,12 @@ async function isCopy(project: string, folder: string): Promise<boolean> {
 export async function projectFolderOf(folder: string): Promise<string | null> {
   const shared = await gitSays(folder, 'rev-parse', '--path-format=absolute', '--git-common-dir');
   return shared === null ? null : dirname(shared);
+}
+
+/** The copy or main folder around a folder, the main folder of its project, and the branch. Null outside Git. */
+export async function gitPlaceOf(folder: string): Promise<{ top: string; project: string; branch: string } | null> {
+  const [top, project, branch] = await Promise.all([gitSays(folder, 'rev-parse', '--show-toplevel'), projectFolderOf(folder), gitSays(folder, 'branch', '--show-current')]);
+  return top && project ? { top, project, branch: branch ?? '' } : null;
 }
 
 /** Can be run again after a crash. It continues with whatever is missing. */

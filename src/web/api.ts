@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Picture } from '../server/pictures.ts';
 import type { Review, Shown, TaskLine } from '../server/review.ts';
-import type { SessionLine } from '../server/sessions.ts';
+import type { SessionLine, SessionList } from '../server/sessions.ts';
 
 export type { Picture, Review, SessionLine, Shown, TaskLine };
 
@@ -77,7 +77,12 @@ export function useRepeated<T>(path: string, everyMs: number): Loaded<T> & { loa
 }
 
 export const useTasks = () => useRepeated<TaskLine[]>('/api/tasks', TASKS_EVERY_MS);
-export const useSessions = () => useRepeated<SessionLine[]>('/api/sessions', SESSIONS_EVERY_MS);
+/** `at` is when Orca last answered, or 0 when it never did. Chats outside Orca are in the list either way. */
+export function useSessions(): Loaded<SessionLine[]> & { outsideRead: boolean } {
+  const { value, problem, at } = useRepeated<SessionList>('/api/sessions', SESSIONS_EVERY_MS);
+  const orca = value?.orcaProblem;
+  return { value: value?.sessions ?? null, problem: problem ?? (orca ? new Error(orca.why) : null), at: orca ? (orca.seenAt ?? 0) : at, outsideRead: value?.outsideRead ?? true };
+}
 
 /** One task with its proof. It loads again when the task changes, when you come back, and when lgtm is back. */
 export function useReview(id: number, changedAt: number | undefined) {

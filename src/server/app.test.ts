@@ -14,7 +14,7 @@ const unlinked: number[][] = [];
 const reviews = { approve: async (_id: number, parts: string[]) => void approved.push(parts), stopWaiting: (...ids: number[]) => void unlinked.push(ids), list: () => [] } as unknown as Reviews;
 
 const shown: string[] = [];
-const sessions = { list: async () => [], show: async (id: string) => void shown.push(id), showTask: async () => {} };
+const sessions = { list: async () => ({ sessions: [], outsideRead: true, orcaProblem: null }), show: async (id: string) => void shown.push(id), showTask: async () => {} };
 
 const places: unknown[] = [];
 const board = { read: () => ({ places: [], notes: [] }), move: (place: unknown) => void places.push(place), tidy: () => undefined, saveNote: () => undefined, dropNote: () => undefined };
