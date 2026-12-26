@@ -73,7 +73,7 @@ export function Desk({ review, name, stop, first, more, aside, bar, parts }: Pro
         {/* A picture gets the height that is left in here. */}
         <div key={tab} id="tab-panel" data-scroll role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={-1} className="@container-size min-h-0 flex-1 overflow-y-auto outline-none">
           {tab === 'parts' ? <div className="flex min-h-full flex-col">{parts.view}</div> : (
-            <div className="mx-auto max-w-5xl space-y-6 px-6 pt-5 pb-8 [--room:calc(100cqh-12.5rem)]">
+            <div className="mx-auto max-w-5xl space-y-6 px-6 pt-5 pb-8 [--room:calc(100cqh-19rem)]">
               {tab === 'first' && first}
               {tab === 'code' && <Code review={review} open />}
               {tab === 'checks' && <>{!yourTurn && tests && <LostTests tests={tests} />}<Checks review={review} /></>}

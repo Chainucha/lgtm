@@ -3,7 +3,8 @@ import { readResult } from '../core/answer.ts';
 import { brief, type Known } from '../core/brief.ts';
 import { isCheckedNext, LGTM, MAIN, workStep, YOU } from '../core/loop.ts';
 import { readNotDone } from '../core/not-done.ts';
-import { type Evidence, readShows, whatFailed } from '../core/proof.ts';
+import { type Evidence, whatFailed } from '../core/proof.ts';
+import { readShows } from '../core/shows.ts';
 import { isWaiting, type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { branchOf } from '../core/place.ts';
 import { isOpen, mayAskForNames, stepOf, type Task, type TaskEvent } from '../core/task.ts';
@@ -192,7 +193,15 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
       reminded.add(key);
       return host.giveWork(agent, `${cut ? 'Your last message was too long and was cut off.' : 'Your last message has no LGTM line.'} ${AGAIN}`);
     }
+    const checked = isCheckedNext(task.loop, task.step);
+    const { shows, problems } = checked && result ? readShows(result.shows, task.decisions) : { shows: [], problems: [] };
+    const showsKey = `${key}/shows`;
+    if (until === null && result?.passed && problems.length && !reminded.has(showsKey)) {
+      reminded.add(showsKey);
+      return host.giveWork(agent, `${problems.join('\n')}\n${AGAIN}`);
+    }
     reminded.delete(key);
+    reminded.delete(showsKey);
 
     if (until !== null) store.record(task.id, { kind: 'limit-hit', run, until });
     else if (!result) store.record(task.id, { kind: 'broke', run, why: `${stepOf(task).who} gave no result`, proof: [text] });
@@ -200,11 +209,7 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
       if (result.passed && result.parts.length && !task.parts.length) {
         store.record(task.id, { kind: 'parts-set', parts: result.parts });
       }
-      const checked = isCheckedNext(task.loop, task.step);
-      if (checked) {
-        const shows = result.shows.flatMap((line) => readShows(line, task.decisions) ?? []);
-        store.record(task.id, { kind: 'shows-set', shows });
-      }
+      if (checked) store.record(task.id, { kind: 'shows-set', shows });
       const before = task.state.kind === 'running' ? task.state.version : undefined;
       const touched = !checked && before !== undefined && before !== (await versionOf(task.place.folder));
       const why = touched ? `${result.why} (Files in the folder changed while ${stepOf(task).who} worked)` : result.why;

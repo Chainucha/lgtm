@@ -61,9 +61,9 @@ export const ChangeList = ({ review, changes, sending }: { review: Review; chang
   </ul>
 );
 
-/** What you said about one decision or about the whole task. */
-export function Comments({ review, about, sending }: { review: Review; about: About; sending: Sending }) {
-  const own = review.comments.filter(({ decision }) => decision === about);
+/** What you said about one decision or about the whole task. `without` stands somewhere else already. */
+export function Comments({ review, about, sending, without }: { review: Review; about: About; sending: Sending; without?: number | undefined }) {
+  const own = review.comments.filter(({ id, decision }) => decision === about && id !== without);
   if (!own.length) return null;
   return (
     <ul className="space-y-2">

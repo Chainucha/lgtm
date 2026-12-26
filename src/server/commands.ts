@@ -4,7 +4,8 @@ import { brief, decisionsText, historyText, type Known, knownText } from '../cor
 import { isCheckedNext, isMergedByLgtm, MAIN, quick, withMerge } from '../core/loop.ts';
 import { readNotDone, wrongPart } from '../core/not-done.ts';
 import { isClear, PART, partFrom } from '../core/parts.ts';
-import { judge, readShows } from '../core/proof.ts';
+import { judge } from '../core/proof.ts';
+import { readShows, SHOWS_FORMS } from '../core/shows.ts';
 import { branchOf, type Place } from '../core/place.ts';
 import { isWaiting, type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { apply, type Decision, isOpen, NotAllowed, parentProblem, type Part, stepOf, stoppedTerminal, type Task, type TaskEvent } from '../core/task.ts';
@@ -37,7 +38,8 @@ lgtm link <task> --after <task>...
 lgtm unlink <task> --after <task>...
 lgtm decide <task> "what the user decided" [--under <number of an earlier decision>]
 lgtm ask <task> "question for the user" [--option "answer to choose"]...
-lgtm done <task> --run <number> --why "text" --not-done "what you left out and why"|"3 | why"|nothing... [--proof "text"]... [--shows "1 | test | title"]... [--shows "2 | page | /path"]... [--shows "3 | design | name | /path or file"]... [--leave] [--failed]
+lgtm done <task> --run <number> --why "text" --not-done "what you left out and why"|"3 | why"|nothing... [--proof "text"]... [--shows "one of the lines below"]... [--leave] [--failed]
+${SHOWS_FORMS.map((form) => `     --shows "${form}"`).join('\n')}
 lgtm part <task> <number of a part> [--done]
 lgtm history <task> [--all] [--line <number>]
 lgtm retry <task> [--why "text"]
@@ -228,11 +230,9 @@ export function createCommands({ home, store, limits, stopWork, versionOf, leftO
       if (isNow && stepOf(task).who !== MAIN) {
         throw new NotAllowed(`${stepOf(task).name} is the work of ${stepOf(task).who}, not of this terminal`);
       }
-      const shows = (values.shows ?? []).map((line) => {
-        const found = readShows(line, task.decisions);
-        if (!found) throw new NotAllowed(`Write --shows as "1 | test | title of the test", "1 | page | /path" or "1 | design | name | /path or file", with a number from 1 to ${task.decisions.length}, not "${line}"`);
-        return found;
-      });
+      const { shows, problems } = readShows(values.shows ?? [], task.decisions);
+      // Work that failed may come without its pictures.
+      if (problems.length && !values.failed) throw new NotAllowed(`Nothing was saved. ${problems.join('\n')}`);
       const lines = values['not-done'] ?? [];
       const wrong = wrongPart(lines, task.parts);
       if (wrong !== null) throw new NotAllowed(`Nothing was saved. Task ${task.id} has no part ${wrong}, so --not-done can't be about it`);

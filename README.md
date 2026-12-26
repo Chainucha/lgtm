@@ -104,9 +104,28 @@ wiki: C:\path\to\wiki
 lessons_after: 5   # leave this out to read only when you ask
 ```
 
+### What changed in a picture
+
+Above each picture stands **You asked**, in your own words, with your last comment when you sent the work back. Below it **Worker says** has one sentence on what is different and where to look. That is a claim, not proof. `lgtm done` refuses a picture without that sentence.
+
+lgtm opens the page itself, once from the code the task started with and once from its newest commit, and compares the two. It marks what is different on **Now**. When the content only moved, it says so and marks the rest. When the worker claims a change and both pictures are the same, you read that in amber. After you sent work back, **Last try** shows what you saw then. When there is no picture from before, the page says why, and that never fails the task.
+
+Both pictures are taken in a folder of their own beside the project, with the clock set to the same time. lgtm deletes every `.env` file there that Git does not track, also after it installed the packages, unless you set `env_files: copy`. A command in `run` that fetches keys by itself is yours to watch. Comparing works from top to bottom, so a column that moved beside another one gets many small marks. A bar that stays in place while you scroll can get a mark too.
+
+The worker hands over one line for each thing to look at:
+
+```
+--shows "1 | test | the exact title of the test"
+--shows "2 | page | /shop | The button is green now. Look below the prices."
+--shows "3 | step | 1: open the menu | /shop or a picture file | The menu has one more line."
+--shows "4 | design | A: calm header | /path or a file | Small logo, no picture."
+```
+
+A page has a before and a now. Steps are one flow, drawn with arrows. Only designs are versions to choose from, so a task needs at least two of them.
+
 ### Compare designs
 
-Ask Claude for a few versions of a page and run it as a task. The review shows them small in a row and one of them large. **Compare side by side**, or a press on the large one, shows them side by side or on top of each other, at desktop and phone width. **Use B** writes your choice as a comment, and you can add what should still change. For a page that changed, you see how it looked before and after.
+Ask Claude for a few versions of a page and run it as a task. The review shows them small in a row and one of them large. **Compare side by side**, or a press on the large one, shows them side by side or on top of each other, at desktop and phone width. **Use B** writes your choice as a comment, and you can add what should still change. A page that changed opens large the same way, with its marks.
 
 Keys there: ← and → for the other version, 1 to 9 to pick one, W for the width, Esc to close. The numbers and W go off with the other letters.
 
@@ -166,9 +185,13 @@ site:
   address: http://localhost:3000
 ```
 
-`env_files: leave` is the default, so a copy gets no `.env` files. In a project that has them, lgtm also doesn't start the site, because they may belong to the real site. Add `site`, or set `env_files: copy`, only when they point to a test database.
+lgtm needs `site` to take pictures of pages. It starts the site on a free port in the folder for pictures and closes it again, so `run` must have `{port}`. `address` is where you open the site yourself. The site also gets the time to show in `SITE_TIME`, if it wants to use it.
 
-A decision counts as proven only when a test that lgtm ran shows it by name. For that, the test command must write a JUnit list to `{results}`. When Claude names a test that is not in that list, the task goes back to it once with the closest names. That is no failed try. The second time you see the decision without proof. lgtm takes pictures of pages with your installed Chrome or Edge, and starts the site for that when it is not running.
+A site that needs a database or a login needs a small program that starts it with made-up data. `scripts/sites` has two examples: `lgtm.ts` for lgtm itself, and `ranking-site.ts` for a Next.js site with a Postgres database in memory. That one refuses to start beside an `.env` file that Git does not track.
+
+`env_files: leave` is the default, so a copy gets no `.env` files. In a project that has them, lgtm also adds no `site` by itself, because the site may then use the real database. Set `env_files: copy` only when they point to a test database.
+
+A decision counts as proven only when a test that lgtm ran shows it by name. For that, the test command must write a JUnit list to `{results}`. When Claude names a test that is not in that list, the task goes back to it once with the closest names. That is no failed try. The second time you see the decision without proof. lgtm takes pictures with your installed Chrome or Edge.
 
 Your teams, projects and settings are YAML files in `.lgtm` in your user folder.
 

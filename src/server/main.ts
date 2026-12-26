@@ -15,6 +15,7 @@ import { blankOut } from '../store/secrets.ts';
 import { openStore } from '../store/store.ts';
 import { createTestLists } from '../store/test-lists.ts';
 import { APP_HEADER, cliHost, pageHost } from './access.ts';
+import { lastSeen } from '../core/proof.ts';
 import type { Limits } from '../core/schedule.ts';
 import type { Task } from '../core/task.ts';
 import type { TestList } from '../core/test-list.ts';
@@ -79,15 +80,17 @@ function start(): Service {
     },
     versionOf,
     commitOf,
-    check: (task, run, signal) => {
-      const { checks, site } = projects.get(task.project);
-      const { place } = task;
-      const address = place.kind === 'copy' ? `http://${place.address}:${place.firstPort}` : site?.address;
+    async check(task, run, signal) {
+      const { folder: project, checks, site, env_files } = projects.get(task.project);
+      const { folder } = task.place;
+      const { base } = store.task(task.id);
+      const last = lastSeen(store.allEvidence(task.id), store.history(task.id));
       return runChecks({
         run,
-        folder: place.folder,
+        folder,
         checks,
-        ...(site && address && { site: { run: site.run, address } }),
+        ...(site && { site: { project, run: site.run, commit: await commitOf(folder), envFiles: env_files, ...(base && { base }) } }),
+        ...(last && { lastTry: { folder: proofOf(task, last.run), shows: last.shows } }),
         shows: task.shows,
         proofFolder: proofOf(task, run),
         clean: cleanFor(task),

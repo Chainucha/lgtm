@@ -1,14 +1,12 @@
-import { CircleCheck, CircleDashed, Columns2, OctagonAlert } from 'lucide-react';
+import { CircleCheck, CircleDashed, OctagonAlert } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { ActButton } from '@/components/ActButton.tsx';
-import { Choice } from '@/components/Choice.tsx';
 import { Button } from '@/components/ui/button.tsx';
-import { isHere, type Picture, type Review, send, type Shown } from '../api.ts';
-import { useArrows } from '../shell/letterKeys.ts';
-import { useMedia } from '../shell/useMedia.ts';
+import { isHere, type Review, send, type Shown } from '../api.ts';
 import { splitDecision } from '../words.ts';
 import { Compare, type Start } from './Compare.tsx';
-import { type Comparison, comparisons, isPick, type Look, pickedIn, pictureOf, step } from './look.ts';
+import { type Comparison, comparisons, isPick, pickedIn } from './look.ts';
+import { Page, Steps, Versions } from './Pictures.tsx';
 import type { Sending } from './useSending.ts';
 
 export type Judged = Review['decisions'][number];
@@ -54,16 +52,24 @@ export function Proof({ review, judged, at, onLook, onPick, sending, aside, with
 
   const tests = judged.shows.filter(({ kind }) => kind === 'test');
   const pages = judged.shows.filter(({ kind }) => kind !== 'test');
+  const all = comparisons(judged.shows);
   const pick = pickOf(review, judged);
   const pickedOf = (comparison: Comparison) => (pick ? pickedIn(comparison, pick.text) : null);
   return (
     <div className="space-y-6">
       {judged.outOfDate && <p className={calm ? 'text-soft' : 'text-amber'}>The code changed after lgtm looked at this.</p>}
-      {comparisons(judged.shows).map((comparison) => {
-        const show = (index: number, way: Start['way'] = 'flip') => setOpen({ comparison, at: index, way });
-        return comparison.kind === 'versions'
-          ? <Versions key={comparison.id} comparison={comparison} at={at} onLook={onLook} picked={pickedOf(comparison)} onOpen={show} aside={aside} keys={!within} />
-          : <Page key={comparison.id} comparison={comparison} picked={pickedOf(comparison)} onOpen={show} keys={!within} />;
+      {all.map((comparison) => {
+        const common = { calm, keys: !within, titled: all.length > 1, picked: pickedOf(comparison), onOpen: (start: Start) => setOpen({ comparison, ...start }) };
+        // Newer work can have other pictures, so it begins anew.
+        const key = `${review.run} ${comparison.id}`;
+        switch (comparison.kind) {
+          case 'page':
+            return <Page key={key} {...common} comparison={comparison} />;
+          case 'steps':
+            return <Steps key={key} {...common} comparison={comparison} />;
+          case 'versions':
+            return <Versions key={key} {...common} comparison={comparison} at={at} onLook={onLook} aside={aside} />;
+        }
       })}
       {pages.filter(({ note, pictures }) => note && pictures.length > 0).map(({ what, name, note, result }) => (
         <p key={what} className={`break-words ${calm ? 'text-soft' : result === 'failed' ? 'text-red' : 'text-amber'}`}>{name ?? what}: {note}</p>
@@ -89,87 +95,6 @@ export function Proof({ review, judged, at, onLook, onPick, sending, aside, with
           onClose={() => setOpen(null)}
         />
       )}
-    </div>
-  );
-}
-
-const pictureAt = (look: Look, size: Picture['size']) => pictureOf(look, size) ?? look.pictures[0];
-
-/** Pictures that take each other's place. All of them are on the page, so a change does not blink. */
-function Shot({ looks, at, size, onOpen, first }: { looks: Look[]; at: number; size: Picture['size']; onOpen: () => void; first: boolean }) {
-  const look = looks[at]!;
-  const mark = first ? { 'data-proof': '' } : {};
-  if (!pictureAt(look, size)) return <p {...mark} className="flex h-[calc(var(--room,40dvh)-var(--above,0rem))] min-h-60 items-center justify-center rounded-lg border border-line p-6 text-center text-amber">No picture. {look.note}</p>;
-  return (
-    <button {...mark} type="button" aria-label={`See all of ${[look.key, look.name].filter(Boolean).join(', ')}`} onClick={onOpen} className="grid max-h-[max(15rem,var(--room,40dvh)-var(--above,0rem))] w-full max-sm:[@media(height<45rem)]:max-h-60 cursor-zoom-in content-start overflow-hidden rounded-lg border border-line bg-well focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-      {looks.map((one, i) => {
-        const picture = pictureAt(one, size);
-        return picture && <img key={one.key} src={picture.src} width={picture.width} height={picture.height} alt="" className={`[grid-area:1/1] h-auto w-full ${picture.size === 'phone' ? 'mx-auto max-w-[390px]' : ''} ${i === at ? '' : 'invisible'}`} />;
-      })}
-    </button>
-  );
-}
-
-const SIZES: { value: Picture['size']; text: string }[] = [{ value: 'desktop', text: 'Computer' }, { value: 'phone', text: 'Phone' }];
-
-/** A phone shows what a phone would see. Elsewhere you choose. */
-function useSize(looks: Look[]) {
-  const wide = useMedia('(min-width: 640px)');
-  const [size, setSize] = useState<Picture['size']>('desktop');
-  const both = looks.some((look) => pictureOf(look, 'phone') && pictureOf(look, 'desktop'));
-  return { size: wide ? size : 'phone', switcher: wide && both && <Choice label="Width" value={size} onChange={setSize} options={SIZES} /> } as const;
-}
-
-function Page({ comparison: { kind, looks, same, title }, picked, onOpen, keys }: Pick<VersionsProps, 'comparison' | 'picked' | 'onOpen' | 'keys'>) {
-  const [at, setAt] = useState(looks.length - 1);
-  const { size, switcher } = useSize(looks);
-  const turns = kind === 'before' && !same;
-  useArrows(keys && turns ? (by) => setAt(step(at, by, looks.length)) : null);
-  return (
-    <div className="space-y-3">
-      <Shot looks={looks} at={at} size={size} onOpen={() => onOpen(at)} first />
-      {/* Under the picture, so the picture starts high and the switch is near the thumb. */}
-      {(turns || switcher) && (
-        <div className="flex flex-wrap gap-3">
-          {turns && <Choice label="Before and after" className="max-sm:w-full" value={at} onChange={setAt} options={looks.map(({ key }, i) => ({ value: i, text: key }))} />}
-          {switcher}
-        </div>
-      )}
-      <p className="text-small break-words text-soft">
-        {title.startsWith('/') ? `Page ${title}` : title}. {same && 'It looks exactly the same as before. '}{picked ? 'You keep the old one.' : 'Press to see all of it.'}
-      </p>
-    </div>
-  );
-}
-
-type VersionsProps = { comparison: Comparison; at: number; onLook: (at: number) => void; picked: string | null; onOpen: (at: number, way?: Start['way']) => void; aside: ReactNode; /** The arrow keys go through them. */ keys: boolean };
-
-/** The small pictures are the switch, so you see all versions at once and one of them large. */
-function Versions({ comparison: { looks }, at, onLook, picked, onOpen, aside, keys }: VersionsProps) {
-  const { size, switcher } = useSize(looks);
-  const wide = useMedia('(min-width: 1024px)');
-  useArrows(keys ? (by) => onLook(step(at, by, looks.length)) : null);
-  const shown = looks[at]!;
-  return (
-    <div className="space-y-3 lg:[--above:7rem]">
-      <div data-proof role="group" aria-label="Versions" className="-mx-1 -mt-1 mb-2 grid auto-cols-[minmax(4rem,1fr)] grid-flow-col gap-2 overflow-x-auto p-1">
-        {looks.map((look, i) => {
-          const picture = pictureAt(look, size);
-          return (
-            <button key={look.key} type="button" aria-pressed={i === at} aria-label={[look.key, look.name].filter(Boolean).join(', ')} onClick={() => onLook(i)} className={`relative h-[74px] cursor-pointer overflow-hidden rounded-md bg-well sm:h-30 ${i === at ? 'outline-2 outline-text' : 'opacity-70 hover:opacity-100'} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring`}>
-              {picture && <img src={picture.src} alt="" className="size-full object-cover object-left-top" />}
-              <span className="absolute bottom-1 left-1 flex size-6 items-center justify-center rounded-sm bg-header text-small text-text">{look.key}</span>
-            </button>
-          );
-        })}
-      </div>
-      <Shot looks={looks} at={at} size={size} onOpen={() => onOpen(at)} first={false} />
-      <div className="flex min-h-11 items-center gap-3">
-        <p aria-live="polite" className="min-w-0 flex-1 break-words">{[shown.key, shown.name].filter(Boolean).join(', ')}{picked === shown.key && <span className="text-soft">. Your pick</span>}</p>
-        {switcher}
-        {wide && <Button variant="outline" onClick={() => onOpen(at, 'side')}><Columns2 aria-hidden />Compare side by side</Button>}
-        {aside}
-      </div>
     </div>
   );
 }

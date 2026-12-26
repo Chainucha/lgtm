@@ -1,4 +1,4 @@
-import { closeSync, openSync, readFileSync, readSync } from 'node:fs';
+import { closeSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** One picture lgtm took. The size keeps the page from jumping while it loads. */
@@ -28,11 +28,3 @@ export function readPictures(proofFolder: string, task: number, run: number, fil
     return size ? [{ size: file.includes('phone') ? ('phone' as const) : ('desktop' as const), src: `/proof/${task}/${run}/${file}`, ...size }] : [];
   });
 }
-
-export const sameFiles = (one: string, other: string) => {
-  try {
-    return readFileSync(one).equals(readFileSync(other));
-  } catch {
-    return false;
-  }
-};
