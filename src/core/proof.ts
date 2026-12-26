@@ -38,6 +38,12 @@ export type ShowsResult = Shows & { result: 'passed' | 'failed' | 'missing'; not
  */
 export type Evidence = { run: number; at: number; version: string; steady: boolean; checks: CheckResult[]; shows: ShowsResult[]; commit?: string; base?: string };
 
+/** What you saw when you last answered. A try that you never saw is nothing to compare with. */
+export function lastSeen(all: Evidence[], history: { kind: string | null; at: number }[]): Evidence | null {
+  const answer = history.findLast(({ kind }) => kind === 'approved' || kind === 'changes-requested');
+  return (answer && all.findLast(({ at }) => at <= answer.at)) ?? null;
+}
+
 export type Verdict = 'proven' | 'check failed' | 'yours to judge' | 'claim only';
 export type Judged = { decision: Decision; verdict: Verdict; outOfDate: boolean; shows: ShowsResult[] };
 

@@ -7,7 +7,7 @@ import { branchOf } from '../core/place.ts';
 import { circleProblem } from '../core/links.ts';
 import { isMergedByLgtm, type Step, YOU } from '../core/loop.ts';
 import { type HistoryRow, type PathLine, pathOf } from '../core/path.ts';
-import { type CheckResult, type Evidence, judge, type Judged, type ShowsResult } from '../core/proof.ts';
+import { type Against, type CheckResult, type Difference, type Evidence, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { isWaiting, type Limits, neverReady, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { isOpen, NotAllowed, type Part, retryStep, stepOf, stoppedTerminal, type Task } from '../core/task.ts';
 import { compareTests, type TestChange, type TestList } from '../core/test-list.ts';
@@ -16,8 +16,7 @@ import type { MergeTrouble } from '../folders/merge.ts';
 import { type Host, TERMINAL_CLOSED } from '../host/host.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type AdviceView, viewAdvice } from './adviser.ts';
-import { findBefore, type Seen } from './before.ts';
-import { type Picture, readPictures, sameFiles } from './pictures.ts';
+import { type Picture, readPictures } from './pictures.ts';
 import type { Project } from '../store/files.ts';
 import type { Comment, Store } from '../store/store.ts';
 
@@ -46,12 +45,11 @@ export type TaskLine = {
   picture: Picture | null;
 };
 
-/** A thing lgtm looked at, with how it looked before when lgtm has a picture of that. */
-export type Shown = Omit<ShowsResult, 'pictures'> & {
-  pictures: Picture[];
-  /** `same` means no pixel changed. */
-  before: { label: string; pictures: Picture[]; same: boolean } | null;
-};
+/** How the same page looked earlier, at each width, and what is different now. `note` says why there is no picture. */
+export type Older = Pick<Against, 'label' | 'note'> & { looks: { picture: Picture; difference: Difference | null }[] };
+
+/** A thing lgtm looked at, with how it looked earlier. Evidence from before lgtm compared pictures has nothing in `against`. */
+export type Shown = Omit<ShowsResult, 'pictures' | 'against'> & { pictures: Picture[]; against: Older[] };
 
 export type Review = Omit<TaskLine, 'decisions'> & {
   /** The page may approve or ask for changes only while this is true. */
@@ -234,19 +232,14 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     return { address, running: !(await portIsFree(Number(number))), start: site.run.replaceAll('{port}', number) };
   }
 
-  function withPictures(shows: ShowsResult, now: Seen, earlier: Seen[]): Shown {
-    const { task, evidence: { run } } = now;
-    const before = findBefore(shows, now, earlier, (other) => store.task(other).state.kind === 'done');
+  function withPictures({ against = [], ...shows }: ShowsResult, task: number, run: number): Shown {
+    const read = (file: string | null) => (file === null ? [] : readPictures(proofFolder, task, run, [file]));
     return {
       ...shows,
       pictures: readPictures(proofFolder, task, run, shows.pictures),
-      before: before && {
-        label: before.label,
-        pictures: readPictures(proofFolder, before.task, before.run, before.pictures),
-        same: shows.pictures.every((file, i) =>
-          sameFiles(join(proofFolder, String(task), String(run), file), join(proofFolder, String(before.task), String(before.run), before.pictures[i] ?? 'none')),
-        ),
-      },
+      against: against.map(({ label, note, pictures, differences }) => ({
+        label, note, looks: pictures.flatMap((file, i) => read(file).map((picture) => ({ picture, difference: differences[i] ?? null }))),
+      })),
     };
   }
 
@@ -299,7 +292,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const path = join(proofFolder, String(task.id), String(run), file);
       return existsSync(path) ? createHash('sha256').update(readFileSync(path)).digest('hex') : 'gone';
     };
-    const seen = shows.map(({ kind, what, name, result, note, pictures }) => [kind, what, name, result, note, pictures.map(pictureOf)]);
+    const seen = shows.map(({ kind, what, name, says, result, note, pictures }) => [kind, what, name, says?.text, result, note, pictures.map(pictureOf)]);
     const said = comments.filter((comment) => comment.sent && comment.decision === decision.id).length;
     // Without proof of this code you can only judge the code itself, so other code is something else to look at.
     const code = outOfDate || verdict === 'claim only' ? version : '';
@@ -316,7 +309,6 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const evidence = store.evidence(id);
       const comments = store.comments(id);
       const looks = store.looks.of(id);
-      const earlier = evidence?.shows.some(({ pictures }) => pictures.length) ? store.evidenceIn(task.project) : [];
       const history = store.history(id);
       const yours = task.loop.steps.findIndex((step) => step.who === YOU);
       const work = task.loop.steps.slice(0, yours).findLast((step) => step.who !== 'lgtm');
@@ -363,7 +355,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
             look,
             looked: isThis && seen.last > answeredAt,
             same: isThis && seen.first <= answeredAt,
-            shows: judged.shows.map((shows) => withPictures(shows, { task: id, evidence: evidence! }, earlier)),
+            shows: judged.shows.map((shows) => withPictures(shows, id, evidence!.run)),
           };
         }),
         checks: evidence?.checks ?? [],

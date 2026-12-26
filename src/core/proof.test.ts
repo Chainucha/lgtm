@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { type Evidence, judge, type ShowsResult, whatFailed } from './proof.ts';
+import { type Evidence, judge, lastSeen, type ShowsResult, whatFailed } from './proof.ts';
 
 const decisions = [{ id: 'd1', text: 'small letters' }];
 const shows = (kind: ShowsResult['kind'], result: ShowsResult['result']): ShowsResult => ({ decision: 'd1', kind, what: 'x', result, note: '', pictures: [] });
@@ -32,4 +32,10 @@ test.each([
 test('a page that breaks sends the work back, a missing test does not', () => {
   expect(whatFailed(evidence(shows('page', 'failed')))).toBe('Failed: page x');
   expect(whatFailed(evidence(shows('test', 'missing')))).toBeNull();
+});
+
+test('the last try is the one you answered, and not one that you never saw', () => {
+  const tries = [10, 20, 30].map((at) => ({ ...evidence(), run: at, at }));
+  expect(lastSeen(tries, [{ kind: 'passed', at: 22 }])).toBeNull();
+  expect(lastSeen(tries, [{ kind: 'changes-requested', at: 25 }, { kind: 'passed', at: 40 }])?.run).toBe(20);
 });

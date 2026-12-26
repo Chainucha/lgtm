@@ -1,24 +1,32 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { closestNames } from '../core/match.ts';
-import type { CheckResult, Evidence, Shows, ShowsResult } from '../core/proof.ts';
+import type { Against, CheckResult, Difference, Evidence, Shows, ShowsResult } from '../core/proof.ts';
 import type { TestList } from '../core/test-list.ts';
-import { versionOf } from '../folders/snapshot.ts';
-import type { Check, Site } from '../store/files.ts';
+import { versionOf, versionsUpTo } from '../folders/snapshot.ts';
+import type { Check } from '../store/files.ts';
+import { beforeAndNow } from './before-and-now.ts';
+import { differenceOf } from './differences.ts';
 import { findTests, readJunit, type TestResult } from './junit.ts';
-import { takePictures, withSite } from './pictures.ts';
+import { takePictures } from './pictures.ts';
 import { runCommand } from './run-command.ts';
 
 const LAST_LINES = 40;
 const LONGEST_END = 4_000;
 
+/** What it takes to open the site at two commits. `base` is where the task's own changes start, and is missing when nobody knows. */
+export type SiteWork = { project: string; run: string; base?: string; commit: string; envFiles: 'leave' | 'copy' };
+
 type Work = {
   run: number;
   folder: string;
   checks: Check[];
-  site?: Site;
+  site?: SiteWork;
+  /** What lgtm showed when the user last answered, and the folder with its pictures. */
+  lastTry?: { folder: string; shows: ShowsResult[] };
   shows: Shows[];
   /** Where the logs and pictures go. */
   proofFolder: string;
@@ -73,21 +81,78 @@ function fileAddress(folder: string, file: string): string | null {
   return inside.startsWith('..') || /^[a-z]:/i.test(inside) ? null : pathToFileURL(real).href;
 }
 
-/** Takes the pictures of all pages, or of all designs. The site runs only when one of them needs it. */
-async function lookAt(items: Shows[], { site, folder, proofFolder, clean, signal }: Work): Promise<ShowsResult[]> {
-  if (!items.length) return [];
-  const addressOf = ({ what }: Shows) => (what.startsWith('/') ? site && new URL(what, site.address).href : what.startsWith('http') ? what : fileAddress(folder, what));
-  const addresses = [...new Set(items.flatMap((item) => addressOf(item) ?? []))];
-  const take = () => takePictures(addresses, items[0]!.kind, proofFolder, signal);
-  const needsSite = site && items.some(({ what }) => what.startsWith('/'));
+const isOnSite = ({ kind, what }: Shows) => kind !== 'test' && what.startsWith('/');
+const widthOf = (file: string) => (file.includes('phone') ? 'phone' : 'desktop');
+const dotsOf = (file: string) => (file.endsWith('-2x.png') ? 2 : 1);
+
+/** Null when nobody can say what is different, for example because one page is too tall for a sharp picture. */
+function compare(folder: string, older: string, now: string): Difference | null {
+  if (dotsOf(older) !== dotsOf(now)) return null;
   try {
-    const pictures = addresses.length ? await (needsSite ? withSite({ ...site, folder, signal }, take) : take()) : [];
+    return differenceOf(readFileSync(join(folder, older)), readFileSync(join(folder, now)), { before: dotsOf(older), now: dotsOf(now) });
+  } catch {
+    return null;
+  }
+}
+
+async function against(label: Against['label'], older: string[], now: string[], note: string, folder: string): Promise<Against> {
+  const pictures = now.map((file) => older.find((other) => widthOf(other) === widthOf(file)) ?? null);
+  const differences: Against['differences'] = [];
+  for (const [i, file] of pictures.entries()) {
+    // Comparing takes up to a second, and the server answers nothing meanwhile.
+    await setImmediate();
+    differences.push(file === null ? null : compare(folder, file, now[i]!));
+  }
+  return { label, pictures, differences, note };
+}
+
+/** The pictures of that try stay with it, so this one gets its own. */
+function keepLastTry(shows: Shows, { lastTry, proofFolder }: Work): string[] {
+  const last = lastTry?.shows.find(({ kind, what }) => kind === shows.kind && what === shows.what);
+  return (last?.pictures ?? []).flatMap((file) => {
+    const from = join(lastTry!.folder, file);
+    if (!existsSync(from)) return [];
+    copyFileSync(from, join(proofFolder, `last-${file}`));
+    return [`last-${file}`];
+  });
+}
+
+/** Opens pages of the site in a clean copy of the project, as they were and as they are now. */
+async function lookAtSite(items: Shows[], version: string, work: Work): Promise<ShowsResult[]> {
+  const { site, folder, proofFolder, clean, signal } = work;
+  if (!items.length) return [];
+  if (!site) return items.map((item) => ({ ...item, result: 'missing', note: 'The project file has no site, so lgtm could not open the page', pictures: [] }));
+  const { project, run, base, commit, envFiles } = site;
+  const [committed] = await versionsUpTo(folder, commit, 1);
+  const isBefore = base !== undefined && items.some(({ kind }) => kind === 'page');
+  const seen = await beforeAndNow({ project, run, base: isBefore ? base : null, now: commit, paths: items.map(({ what }) => what), proofFolder, envFiles, signal });
+  const all: ShowsResult[] = [];
+  for (const item of items) {
+    const { before, now } = seen.find(({ path }) => path === item.what)!;
+    const notes = [clean(now.note), now.ok && committed !== version && 'Some files are in no commit, so this picture leaves them out'].filter(Boolean);
+    const shown: ShowsResult = { ...item, result: now.ok ? 'passed' : 'failed', note: notes.join('. '), pictures: now.files, ...(now.cutOff && { cutOff: true }) };
+    if (item.kind === 'page' && now.files.length) {
+      const last = keepLastTry(item, work);
+      shown.against = [
+        ...(before ? [await against('Before', before.pictures, now.files, clean(before.note), proofFolder)] : []),
+        ...(last.length ? [await against('Last try', last, now.files, '', proofFolder)] : []),
+      ];
+    }
+    all.push(shown);
+  }
+  return all;
+}
+
+/** Takes the pictures of files in the task's folder, and of pages that run on this computer already. */
+async function lookAtFiles(items: Shows[], { folder, proofFolder, clean, signal }: Work): Promise<ShowsResult[]> {
+  if (!items.length) return [];
+  const addressOf = ({ what }: Shows) => (what.startsWith('http') ? what : fileAddress(folder, what));
+  const addresses = [...new Set(items.flatMap((item) => addressOf(item) ?? []))];
+  try {
+    const pictures = addresses.length ? await takePictures(addresses, items[0]!.kind, proofFolder, signal) : [];
     return items.map((item) => {
       const address = addressOf(item);
-      if (!address) {
-        const note = item.what.startsWith('/') ? 'The project file has no site, so lgtm could not open the page' : 'This file is not in the task’s folder';
-        return { ...item, result: 'missing', note, pictures: [] };
-      }
+      if (!address) return { ...item, result: 'missing', note: 'This file is not in the task’s folder', pictures: [] };
       const { ok, note, files } = pictures[addresses.indexOf(address)]!;
       return { ...item, result: ok ? 'passed' : 'failed', note: clean(note), pictures: files };
     });
@@ -108,9 +173,11 @@ export async function runChecks(work: Work): Promise<Evidence> {
     checks.push(one.result);
     tests.push(...one.tests);
   }
-  const pages = await lookAt(work.shows.filter(({ kind }) => kind === 'page'), work);
-  const designs = await lookAt(work.shows.filter(({ kind }) => kind === 'design'), work);
-  const shows = work.shows.map((item) => (item.kind === 'test' ? lookUp(item, tests, work.clean) : (item.kind === 'page' ? pages : designs).shift()!));
+  const files = work.shows.filter((item) => item.kind !== 'test' && !isOnSite(item));
+  const onSite = await lookAtSite(work.shows.filter(isOnSite), version, work);
+  const steps = await lookAtFiles(files.filter(({ kind }) => kind === 'step'), work);
+  const designs = await lookAtFiles(files.filter(({ kind }) => kind === 'design'), work);
+  const shows = work.shows.map((item) => (item.kind === 'test' ? lookUp(item, tests, work.clean) : (isOnSite(item) ? onSite : item.kind === 'step' ? steps : designs).shift()!));
   const steady = version === (await versionOf(work.folder));
   if (steady && tests.length && checks.every(({ ok }) => ok)) {
     const named = (skipped: boolean) => tests.filter(({ result }) => (result === 'skipped') === skipped).map(({ name }) => work.clean(name));

@@ -6,7 +6,8 @@ const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1|[\w.-]+\.localhost)(:\d+)?(\/|$
 const FILE = /\.(html?|png|jpe?g|webp)$/i;
 const isPlace = (where: string) => PATH.test(where) || LOCAL.test(where) || (FILE.test(where) && !where.includes(':'));
 /** Such a name tells the time of a picture, so it is not a version to choose. A letter or number may stand before it. */
-const TIME = /^([A-Z]|\d+)?\s*[:.)-]?\s*(before|after|old|now)\b/i;
+const TIME_NAME = /^([A-Z]|\d+)?\s*[:.)-]?\s*(before|after|old|now)\b/i;
+export const isTime = (name: string) => TIME_NAME.test(name);
 const UNCHANGED = /^nothing (has )?changed\b/i;
 
 export const SHOWS_FORMS = [
@@ -61,7 +62,7 @@ export function readShows(lines: string[], decisions: Decision[]): { shows: Show
   const problems = read.flatMap(({ problem }) => problem ?? []);
   const designs = shows.filter(({ kind }) => kind === 'design');
   for (const { name, decision } of designs) {
-    if (TIME.test(name!)) problems.push(`"${name}" is not a version to choose. Name the page with "page", and lgtm takes the picture from before by itself. For a picture file use "step".`);
+    if (isTime(name!)) problems.push(`"${name}" is not a version to choose. Name the page with "page", and lgtm takes the picture from before by itself. For a picture file use "step".`);
     else if (designs.filter((other) => other.decision === decision).length === 1) problems.push(`"${name}" is the only design for its decision, so there is nothing to choose. Use "page" for a page of the site, or "step" for a file or one moment of a flow.`);
   }
   return { shows, problems };
