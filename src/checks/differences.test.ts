@@ -61,12 +61,28 @@ test('the same picture has no difference', () => {
   expect(differenceOf(page, page, ONE)).toEqual({ kind: 'same' });
 });
 
-test('slightly different colours and a few loose dots are the same', () => {
+test('the smallest step in colour and a few loose dots are the same, but not identical', () => {
   const noise: Block[] = [
-    { x: 0, y: 0, width: WIDTH, height: 90, colour: [253, 254, 255] },
+    { x: 0, y: 0, width: WIDTH, height: 90, colour: [254, 254, 255] },
     { x: 220, y: 100, width: 2, height: 1, colour: BLACK },
   ];
-  expect(differenceOf(page, picture(HEIGHT, [...noise, ...lines(TWENTY), button(240)]), ONE)).toEqual({ kind: 'same' });
+  expect(differenceOf(page, picture(HEIGHT, [...noise, ...lines(TWENTY), button(240)]), ONE)).toEqual({ kind: 'same', faint: true });
+});
+
+test('slightly different dots all over the page are no change while they are loose', () => {
+  const loose = Array.from({ length: 1_500 }, (_, i): Block => ({ x: (i * 7) % WIDTH, y: (i * 13) % HEIGHT, width: 1, height: 1, colour: [251, 252, 253] }));
+  expect(differenceOf(picture(HEIGHT, []), picture(HEIGHT, loose), ONE)).toEqual({ kind: 'same', faint: true });
+});
+
+test.each<[Colour, Colour]>([[[249, 250, 251], [245, 246, 247]], [[250, 250, 250], [248, 250, 252]], [[42, 45, 52], [40, 43, 50]]])('a page whose colour goes from %j to %j is different almost everywhere', (from, to) => {
+  expect(differenceOf(picture(HEIGHT, lines(TWENTY), { background: from }), picture(HEIGHT, lines(TWENTY), { background: to }), ONE)).toEqual({ kind: 'most' });
+});
+
+test('a card in a slightly different colour is found', () => {
+  const card = (colour: Colour): Block => ({ x: 40, y: 96, width: 120, height: 80, colour });
+  const boxes = boxesIn(picture(HEIGHT, [card([28, 28, 30])]), picture(HEIGHT, [card([32, 32, 34])]), 'areas');
+  expect(boxes).toHaveLength(1);
+  expectAround(boxes[0], card(BLACK));
 });
 
 test('one changed button gives one box around it', () => {

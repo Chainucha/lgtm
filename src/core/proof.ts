@@ -15,9 +15,10 @@ export type Box = { x: number; y: number; width: number; height: number };
 
 /**
  * What is different between two pictures of the same page. The boxes stand on the newer one.
+ * `faint` means that the pictures are not identical, but nothing in them is more than what a browser draws differently by itself.
  * `moved` means that content went up or down, and the boxes are what changed besides that. `most` has no boxes, because they would cover the page.
  */
-export type Difference = { kind: 'same' } | { kind: 'areas' | 'moved'; boxes: Box[] } | { kind: 'most' };
+export type Difference = { kind: 'same'; faint?: true } | { kind: 'areas' | 'moved'; boxes: Box[] } | { kind: 'most' };
 
 /**
  * An older look of the same page. `pictures` and `differences` stand in the order of the pictures they are compared with.

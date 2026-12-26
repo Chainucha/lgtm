@@ -4,9 +4,12 @@ import type { Box, Difference } from '../core/proof.ts';
 /**
  * Chrome does not draw an unchanged page exactly the same each time. A few dots get a slightly different colour.
  * So a small step in colour does not count, and neither do a few dots on their own. Both limits are low, because one changed digit in a small picture is only about ten dots.
+ * Those dots are loose. When a small step fills more than half of a square, somebody chose another colour.
  */
 const COLOUR_STEP = 4;
 const FEWEST_DOTS = 6;
+const FAINT_STEP = 2;
+const FILLED = 0.5;
 
 /** Changes are collected in squares of this many page pixels, and squares with at most one empty square between them are one area. */
 const SQUARE = 8;
@@ -30,12 +33,13 @@ function decode(file: Buffer): Raster {
   return { width, height, colours: new Uint32Array(data.buffer, data.byteOffset, width * height) };
 }
 
-const looksDifferent = (one: number, other: number) =>
+const isStep = (one: number, other: number, step: number) =>
   one !== other &&
-  (Math.abs((one & 255) - (other & 255)) > COLOUR_STEP ||
-    Math.abs(((one >>> 8) & 255) - ((other >>> 8) & 255)) > COLOUR_STEP ||
-    Math.abs(((one >>> 16) & 255) - ((other >>> 16) & 255)) > COLOUR_STEP ||
-    Math.abs((one >>> 24) - (other >>> 24)) > COLOUR_STEP);
+  (Math.abs((one & 255) - (other & 255)) >= step ||
+    Math.abs(((one >>> 8) & 255) - ((other >>> 8) & 255)) >= step ||
+    Math.abs(((one >>> 16) & 255) - ((other >>> 16) & 255)) >= step ||
+    Math.abs((one >>> 24) - (other >>> 24)) >= step);
+const looksDifferent = (one: number, other: number) => isStep(one, other, COLOUR_STEP + 1);
 
 /** One number for each row. The colours are rounded, so most rows keep their number when a few dots differ slightly. */
 function rowKeys({ width, height, colours }: Raster): number[] {
@@ -156,13 +160,21 @@ function lineUp(before: Raster, now: Raster, dots: number): Lines {
 function countDots(before: Raster, now: Raster, from: Int32Array, square: number) {
   const across = Math.ceil(now.width / square);
   const counts = new Uint32Array(across * Math.ceil(now.height / square));
+  const faint = new Uint32Array(counts.length);
   for (let y = 0; y < now.height; y++) {
     const old = from[y]!;
     const row = Math.floor(y / square) * across;
     for (let x = 0; x < now.width; x++) {
-      if (old === NOWHERE || looksDifferent(before.colours[old * now.width + x]!, now.colours[y * now.width + x]!)) counts[row + Math.floor(x / square)]!++;
+      const colour = now.colours[y * now.width + x]!;
+      const older = old === NOWHERE ? null : before.colours[old * now.width + x]!;
+      if (older === colour) continue;
+      if (older === null || looksDifferent(older, colour)) counts[row + Math.floor(x / square)]!++;
+      else if (isStep(older, colour, FAINT_STEP)) faint[row + Math.floor(x / square)]!++;
     }
   }
+  faint.forEach((dots, i) => {
+    if (dots + counts[i]! > square * square * FILLED) counts[i]! += dots;
+  });
   return { across, counts };
 }
 
@@ -247,7 +259,7 @@ export function differenceOf(before: Buffer, now: Buffer, dots: { before: 1 | 2;
   if (older.width !== newer.width) return { kind: 'most' };
 
   const still = boxesOf(older, newer, inPlace(older, newer), dots.now);
-  if (!still.length) return { kind: 'same' };
+  if (!still.length) return older.colours.every((colour, i) => colour === newer.colours[i]) ? { kind: 'same' } : { kind: 'same', faint: true };
   const linedUp = boxesOf(older, newer, lineUp(older, newer, dots.now), dots.now);
   const cover = (boxes: Box[]) => boxes.reduce((sum, { width, height }) => sum + width * height, 0) / ((newer.width * newer.height) / dots.now ** 2);
   const moved = cover(linedUp) < cover(still) * MOVED_LEAVES;

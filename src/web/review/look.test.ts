@@ -44,6 +44,7 @@ const unchanged = { changed: false, text: 'Nothing changed' };
 test.each<[string, Parameters<typeof sawText>, { text: string; doubt: boolean }]>([
   ['a claimed change that no picture shows is doubted', [{ kind: 'same' }, changed], { text: 'The worker names a change, but lgtm sees none in the picture.', doubt: true }],
   ['it is not doubted when the picture is cut off', [{ kind: 'same' }, changed, true], { text: 'lgtm sees no change in the picture. A part of this page scrolls on its own, so the change can be further down.', doubt: false }],
+  ['a very small difference is not called no change', [{ kind: 'same', faint: true }, changed], { text: 'lgtm sees only a very small difference in colour, which can also come from the browser.', doubt: false }],
   ['no change and none claimed fits', [{ kind: 'same' }, unchanged], { text: 'lgtm sees no change in the picture.', doubt: false }],
   ['a change that the worker denies is doubted', [areas, unchanged], { text: 'The worker says nothing changed, but lgtm sees a change. 2 areas changed.', doubt: true }],
   ['a claimed change is counted', [areas, changed], { text: '2 areas changed.', doubt: false }],

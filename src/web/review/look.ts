@@ -47,6 +47,10 @@ export const differenceFrom = ({ against }: Shown, label: string, size: Picture[
 /** What lgtm saw itself, beside what the worker says. `doubt` means that the two don't fit. */
 export function sawText(difference: Difference | null, says: Says | null, cutOff = false): { text: string; doubt: boolean } | null {
   if (!difference) return null;
+  if (difference.kind === 'same' && difference.faint) {
+    const more = cutOff ? ' A part of this page scrolls on its own, so the change can be further down.' : '';
+    return { text: `lgtm sees only a very small difference in colour, which can also come from the browser.${more}`, doubt: false };
+  }
   if (difference.kind === 'same') {
     if (!says?.changed) return { text: 'lgtm sees no change in the picture.', doubt: false };
     return cutOff
