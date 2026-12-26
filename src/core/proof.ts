@@ -1,14 +1,36 @@
 import type { Decision } from './task.ts';
 
+/** What the worker says is different now, and where to look. It is a claim and never proof. */
+export type Says = { changed: boolean; text: string };
+
 /**
  * What the worker says will show a decision. It is only a pointer. lgtm runs it and looks at the result itself.
- * A `design` is one of several versions to choose from, and `name` tells them apart.
+ * A `page` is compared with how it was. A `step` is one moment of a flow. A `design` is one of several versions to choose from. `name` tells steps and designs apart.
+ * Every picture needs `says`. Older evidence has none.
  */
-export type Shows = { decision: string; kind: 'test' | 'page' | 'design'; what: string; name?: string };
+export type Shows = { decision: string; kind: 'test' | 'page' | 'step' | 'design'; what: string; name?: string; says?: Says };
+
+/** An area of a picture, in the pixels of the page and not in the dots of the file. */
+export type Box = { x: number; y: number; width: number; height: number };
+
+/**
+ * What is different between two pictures of the same page. The boxes stand on the newer one.
+ * `moved` means that content went up or down, and the boxes are what changed besides that. `most` has no boxes, because they would cover the page.
+ */
+export type Difference = { kind: 'same' } | { kind: 'areas' | 'moved'; boxes: Box[] } | { kind: 'most' };
+
+/**
+ * An older look of the same page. `pictures` and `differences` stand in the order of the pictures they are compared with.
+ * A difference is null when one of the two pictures is missing. `note` says why there is no picture.
+ */
+export type Against = { label: 'Before' | 'Last try'; pictures: (string | null)[]; differences: (Difference | null)[]; note: string };
 
 export type CheckResult = { name: string; command: string; ok: boolean; seconds: number; log: string; end: string; isNew?: boolean; tests?: { passed: number; failed: number } };
-/** `misnamed` means the checks listed their tests and none has this name, so the worker can correct it. */
-export type ShowsResult = Shows & { result: 'passed' | 'failed' | 'missing'; note: string; pictures: string[]; misnamed?: true };
+/**
+ * `misnamed` means the checks listed their tests and none has this name, so the worker can correct it.
+ * `cutOff` means that a part of the page scrolls on its own, so a picture does not show all of it.
+ */
+export type ShowsResult = Shows & { result: 'passed' | 'failed' | 'missing'; note: string; pictures: string[]; misnamed?: true; against?: Against[]; cutOff?: true };
 
 /**
  * What lgtm saw. `version` names the exact content of the folder, so a later change makes the proof out of date.
