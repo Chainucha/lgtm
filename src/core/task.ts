@@ -192,7 +192,13 @@ export function createTask(id: number, input: NewTask, at: number): Task {
 
 /** The ids of new parts are the same as before, but they name other work. */
 const withoutPartWork = ({ partWork: _, ...task }: Task): Task => task;
-const withNotDone = ({ notDone: _, ...task }: Task, notDone: NotDone[] | null): Task => ({ ...task, ...(notDone && { notDone }) });
+/** Without a list the worker did not say. With one, a part it began counts as finished, unless the list names it. */
+function handOver({ notDone: _, ...task }: Task, notDone: NotDone[] | null, at: number): Task {
+  if (!notDone) return task;
+  const left = notDone.map(({ part }) => part);
+  const work = Object.entries(task.partWork ?? {}).filter(([id]) => !left.includes(id)).map(([id, one]) => [id, { doneAt: at, ...one }]);
+  return { ...task, notDone, ...(task.partWork && { partWork: Object.fromEntries(work) }) };
+}
 const withoutAdvice = ({ advice: _, ...task }: Task): Task => task;
 
 function askAdviser(task: Task, at: number): Task {
@@ -326,7 +332,7 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       if (event.run > task.runs) return refuse();
       if (state.kind !== 'running' || state.run !== event.run) return task;
       if (event.kind === 'passed') {
-        if (event.notDone !== undefined) return finishStep(withNotDone(task, event.notDone));
+        if (event.notDone !== undefined) return finishStep(handOver(task, event.notDone, at));
         if (stepOf(task).does !== 'test-together') return finishStep(task);
         const { testedCommit: _, ...rest } = task;
         return finishStep({ ...rest, ...(event.testedCommit && { testedCommit: event.testedCommit }) });

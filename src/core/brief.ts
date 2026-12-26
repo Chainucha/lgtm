@@ -80,7 +80,7 @@ function forMain(task: Task, run: number): string {
     : `Work on the branch ${branchOf(task.id)}. If it does not exist yet, create it from the branch the folder is on.`;
   const checked = isCheckedNext(task.loop, task.step);
   const byPart = task.parts.length
-    ? `\nShow the user which part you work on: lgtm part ${task.id} 1 when you begin part 1, and lgtm part ${task.id} 1 --done when it is finished. ${markRule(task.id)}`
+    ? `\nShow the user which part you work on: lgtm part ${task.id} 1 when you begin part 1, and lgtm part ${task.id} 1 --done when it is finished, also when a helper did it. ${markRule(task.id)}`
     : '';
   return `This step is yours. ${move} Commit the work on that branch, and only files that belong to this task. Don't merge it into the main branch, and don't push.${byPart}
 Finished: lgtm done ${task.id} --run ${run} --why "why it is right, in one sentence" --proof "what you saw" --not-done "what you left out, and why"${checked ? ' --shows "1 | test | title of the test" --shows "2 | page | /path"' : ''}

@@ -203,3 +203,13 @@ test('a decision can hang under an earlier one, and never under itself or a late
   expect(play(task, decided('unknown genre'))).toBe(task);
   expect(play(task, decided('unknown genre', 1)).decisions[2]).toEqual({ id: 'd3', text: 'unknown genre', after: 'd1', at: 7 });
 });
+
+test('when your terminal hands over, a part it began counts as finished, and a part it left out can be begun again', () => {
+  const works = (number: number, done = false): TaskEvent => ({ kind: 'part-worked', part: number, done });
+  const atDo = play(make(1, { parts: [part('p1'), part('p2'), part('p3')] }), start, pass(1), start, works(1), works(2), works(3), works(3, true));
+  const handedOver = apply(atDo, { ...pass(2), notDone: [{ part: 'p2', text: 'no time' }] } as TaskEvent, 9);
+  expect(handedOver.partWork).toEqual({ p1: { startedAt: 0, doneAt: 9 }, p3: { startedAt: 0, doneAt: 0 } });
+  const again = play(handedOver, start, fail(3), start);
+  expect(apply(again, works(2), 12).partWork!.p2).toEqual({ startedAt: 12 });
+  expect(play(atDo, { ...pass(2), notDone: null } as TaskEvent).partWork).toEqual(atDo.partWork);
+});
