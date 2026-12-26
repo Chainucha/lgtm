@@ -70,3 +70,11 @@ Limits: no push. The user approves gamerank parts on the page, nobody else. Game
 - Task 8 brings database version 7 and task 9 version 8. Back up `~/.lgtm` before either starts for the first time, because an older lgtm can't open it afterwards.
 - Messages were never tried on a real iPhone.
 - `main` stays at `a46d7ac` until the person has checked the tasks.
+
+## Task 11, 26 December 2026
+
+- The user could not tell from a picture what changed. None of the 8 picture sets of tasks 2, 6 and 7 was shown as before and now, because no project file had a `site` and workers handed in pictures as designs.
+- The review now shows what the user asked, one sentence from the worker, what lgtm saw itself and the marked picture. The pictures of before and now come from one clean copy without keys.
+- Tried on clones of lgtm and ranking-site, 32 to 37 seconds each. Two pictures of the same commit were identical. 744 tests and all slices of `scripts/check-ui.mjs` pass.
+- Known limits: a bar that stays in place while the page scrolls can get a mark, and a column that moved beside another one gets many. A picture of a very tall page takes about a second to compare.
+- To switch it on, add `site` to the project files of lgtm and ranking-site, see `scripts/sites`.
