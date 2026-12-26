@@ -9,7 +9,8 @@ import { isMergedByLgtm, type Step, workStep, YOU } from '../core/loop.ts';
 import { type HistoryRow, type PathLine, pathOf } from '../core/path.ts';
 import { type CheckResult, type Evidence, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { isWaiting, type Limits, neverReady, waitsFor, waitsForTasks } from '../core/schedule.ts';
-import { isOpen, NotAllowed, type Part, retryStep, stepOf, stoppedTerminal, type Task } from '../core/task.ts';
+import { type Summary, summaryOf } from '../core/summary.ts';
+import { isOpen, NotAllowed, type Part, type PartWork, retryStep, stepOf, stoppedTerminal, type Task } from '../core/task.ts';
 import { compareTests, type TestChange, type TestList } from '../core/test-list.ts';
 import { type Times, timesOf } from '../core/times.ts';
 import type { MergeTrouble } from '../folders/merge.ts';
@@ -78,7 +79,8 @@ export type Review = Omit<TaskLine, 'decisions'> & {
    */
   decisions: (Omit<Judged, 'shows'> & { shows: Shown[]; look: string; looked: boolean; same: boolean })[];
   checks: CheckResult[];
-  parts: (Part & { approved: boolean })[];
+  /** What was left out of a part is in `inShort`. */
+  parts: (Part & PartWork & { approved: boolean })[];
   comments: Comment[];
   files: FileChange[];
   /** While you check again: what you asked for the last time, and what is different since then. */
@@ -91,6 +93,8 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   folder: string;
   /** What the worker says about the work. It is never proof. */
   summary: { who: string; why: string; proof: string[] } | null;
+  /** What was done, checked and not done, and what waits for you. */
+  inShort: Summary;
   advice: AdviceView | null;
   /** Your yes also merges the work, unless the project says you do that by hand. */
   mergedByLgtm: boolean;
@@ -326,6 +330,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const path = pathOf(task, history, line.now);
       const answers = answersOf(task, path);
       const answeredAt = answers.at(-1)?.at ?? 0;
+      const summary = said ? { who: work!.who === 'main' ? 'Your terminal' : work!.who, why: said.why, proof: said.proof } : null;
       const mergedByLgtm = isMergedByLgtm(task.loop);
       const willMerge = mergedByLgtm && isYours;
       // Each of these asks Git several things, which is slow on Windows. So none waits for another.
@@ -366,7 +371,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
           };
         }),
         checks: evidence?.checks ?? [],
-        parts: task.parts.map((part) => ({ ...part, approved: approved.includes(part.id) })),
+        parts: task.parts.map((part) => ({ ...part, ...task.partWork?.[part.id], approved: approved.includes(part.id) })),
         comments,
         files: files.map(shorten),
         since,
@@ -375,7 +380,8 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         overlaps,
         site,
         folder: task.place.folder,
-        summary: said ? { who: work!.who === 'main' ? 'Your terminal' : work!.who, why: said.why, proof: said.proof } : null,
+        summary,
+        inShort: summaryOf({ task, said: summary, evidence, version, alert: line.alert, now: line.now }),
         advice: viewAdvice(task),
         mergedByLgtm,
         leftOut: left,
