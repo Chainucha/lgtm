@@ -75,6 +75,6 @@ Limits: no push. The user approves gamerank parts on the page, nobody else. Game
 
 - The user could not tell from a picture what changed. None of the 8 picture sets of tasks 2, 6 and 7 was shown as before and now, because no project file had a `site` and workers handed in pictures as designs.
 - The review now shows what the user asked, one sentence from the worker, what lgtm saw itself and the marked picture. The pictures of before and now come from one clean copy without keys.
-- Tried on clones of lgtm and ranking-site, 32 to 37 seconds each. Two pictures of the same commit were identical. 744 tests and all slices of `scripts/check-ui.mjs` pass.
-- Known limits: a bar that stays in place while the page scrolls can get a mark, and a column that moved beside another one gets many. A picture of a very tall page takes about a second to compare.
+- Tried on clones of lgtm and ranking-site, 32 to 37 seconds each. Two pictures of the same commit were identical. 758 tests and all slices of `scripts/check-ui.mjs` pass.
+- Known limits: a bar that stays in place while the page scrolls can get a mark, and a column that moved beside another one gets many. A pair of very tall pictures takes up to 3 seconds to compare, in a thread of its own.
 - To switch it on, add `site` to the project files of lgtm and ranking-site, see `scripts/sites`.

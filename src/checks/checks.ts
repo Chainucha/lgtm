@@ -1,15 +1,15 @@
+import { once } from 'node:events';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { setImmediate } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import { closestNames } from '../core/match.ts';
 import type { Against, CheckResult, Difference, Evidence, Shows, ShowsResult } from '../core/proof.ts';
 import type { TestList } from '../core/test-list.ts';
 import { versionOf, versionsUpTo } from '../folders/snapshot.ts';
 import type { Check } from '../store/files.ts';
 import { beforeAndNow } from './before-and-now.ts';
-import { differenceOf } from './differences.ts';
 import { findTests, readJunit, type TestResult } from './junit.ts';
 import { takePictures } from './pictures.ts';
 import { runCommand } from './run-command.ts';
@@ -85,23 +85,29 @@ const isOnSite = ({ kind, what }: Shows) => kind !== 'test' && what.startsWith('
 const widthOf = (file: string) => (file.includes('phone') ? 'phone' : 'desktop');
 const dotsOf = (file: string) => (file.endsWith('-2x.png') ? 2 : 1);
 
-/** Null when nobody can say what is different, for example because one page is too tall for a sharp picture. */
-function compare(folder: string, older: string, now: string): Difference | null {
+/**
+ * Null when nobody can say what is different, for example because one page is too tall for a sharp picture.
+ * It has a thread of its own, because a tall page takes seconds and the server would answer nothing meanwhile.
+ */
+async function compareFiles(folder: string, older: string, now: string, signal: AbortSignal): Promise<Difference | null> {
   if (dotsOf(older) !== dotsOf(now)) return null;
+  const worker = new Worker(new URL('./compare-worker.ts', import.meta.url), { workerData: { older: join(folder, older), now: join(folder, now), dots: { before: dotsOf(older), now: dotsOf(now) } } });
   try {
-    return differenceOf(readFileSync(join(folder, older)), readFileSync(join(folder, now)), { before: dotsOf(older), now: dotsOf(now) });
+    const [difference] = (await once(worker, 'message', { signal })) as [Difference];
+    return difference;
   } catch {
+    signal.throwIfAborted();
     return null;
+  } finally {
+    await worker.terminate();
   }
 }
 
-async function against(label: Against['label'], older: string[], now: string[], note: string, folder: string): Promise<Against> {
+async function against(label: Against['label'], older: string[], now: string[], note: string, { proofFolder, signal }: Work): Promise<Against> {
   const pictures = now.map((file) => older.find((other) => widthOf(other) === widthOf(file)) ?? null);
   const differences: Against['differences'] = [];
   for (const [i, file] of pictures.entries()) {
-    // Comparing takes up to a second, and the server answers nothing meanwhile.
-    await setImmediate();
-    differences.push(file === null ? null : compare(folder, file, now[i]!));
+    differences.push(file === null ? null : await compareFiles(proofFolder, file, now[i]!, signal));
   }
   return { label, pictures, differences, note };
 }
@@ -134,8 +140,8 @@ async function lookAtSite(items: Shows[], version: string, work: Work): Promise<
     if (item.kind === 'page' && now.files.length) {
       const last = keepLastTry(item, work);
       shown.against = [
-        ...(before ? [await against('Before', before.pictures, now.files, clean(before.note), proofFolder)] : []),
-        ...(last.length ? [await against('Last try', last, now.files, '', proofFolder)] : []),
+        ...(before ? [await against('Before', before.pictures, now.files, clean(before.note), work)] : []),
+        ...(last.length ? [await against('Last try', last, now.files, '', work)] : []),
       ];
     }
     all.push(shown);
