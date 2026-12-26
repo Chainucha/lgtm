@@ -5,6 +5,8 @@ import type { Shows } from './proof.ts';
 export type Risk = 'low' | 'medium' | 'high';
 /** `decisions` are the ids of the ones it makes true, and `after` those of the earlier parts it waits for. An older part has neither. */
 export type Part = { id: string; name: string; risk: Risk; changesDatabase: boolean; decisions?: string[]; after?: string[] };
+/** What the worker says it did not do. `part` is the id of the part it is about, if any. */
+export type NotDone = { text: string; part?: string };
 /** A part that is worked on again has no `doneAt`. */
 export type PartWork = { startedAt?: number; doneAt?: number };
 /**
@@ -93,6 +95,8 @@ export type Task = {
   options?: string[];
   /** When your terminal began and finished a part, by the id of the part. Helpers are not in it. */
   partWork?: Record<string, PartWork>;
+  /** What the last worker says it left out. An empty list means nothing, and without a list it did not say. */
+  notDone?: NotDone[];
   /** The tasks that must be ready before this one starts its next step. */
   after: number[];
   /** Belongs to the stop the task is at, so it goes away when the task moves on. */
@@ -112,7 +116,8 @@ export type TaskEvent =
   | { kind: 'launched'; run: number; agent: AgentRef; version?: string }
   | { kind: 'given'; run: number }
   | { kind: 'watched'; run: number; watch: Watch }
-  | ({ kind: 'passed'; run: number; testedCommit?: string } & Outcome)
+  /** `notDone` is null when the worker did not say what it left out, and missing for a step that is not asked. */
+  | ({ kind: 'passed'; run: number; testedCommit?: string; notDone?: NotDone[] | null } & Outcome)
   | ({ kind: 'failed'; run: number } & Outcome)
   /** A program around the work failed, such as a closed terminal. Nobody judged the work itself. `stop` means that only you can solve it. */
   | ({ kind: 'broke'; run: number; stop?: true } & Outcome)
@@ -187,6 +192,7 @@ export function createTask(id: number, input: NewTask, at: number): Task {
 
 /** The ids of new parts are the same as before, but they name other work. */
 const withoutPartWork = ({ partWork: _, ...task }: Task): Task => task;
+const withNotDone = ({ notDone: _, ...task }: Task, notDone: NotDone[] | null): Task => ({ ...task, ...(notDone && { notDone }) });
 const withoutAdvice = ({ advice: _, ...task }: Task): Task => task;
 
 function askAdviser(task: Task, at: number): Task {
@@ -320,6 +326,7 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       if (event.run > task.runs) return refuse();
       if (state.kind !== 'running' || state.run !== event.run) return task;
       if (event.kind === 'passed') {
+        if (event.notDone !== undefined) return finishStep(withNotDone(task, event.notDone));
         if (stepOf(task).does !== 'test-together') return finishStep(task);
         const { testedCommit: _, ...rest } = task;
         return finishStep({ ...rest, ...(event.testedCommit && { testedCommit: event.testedCommit }) });

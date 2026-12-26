@@ -28,6 +28,9 @@ export function isCheckedNext({ steps }: Loop, id: string): boolean {
   return next?.who === LGTM && !next.does;
 }
 
+/** The step whose result you look at: the last one before your check that lgtm does not do itself. */
+export const workStep = ({ steps }: Loop): Step | undefined => steps.slice(0, steps.findIndex(({ who }) => who === YOU)).findLast(({ who }) => who !== LGTM);
+
 /** Your yes also means "merge it". Otherwise you merge the branch yourself. */
 export const isMergedByLgtm = ({ steps }: Loop) => steps.some(({ does }) => does === 'merge');
 

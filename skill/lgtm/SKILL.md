@@ -29,6 +29,7 @@ A message arrives in this terminal with a subject such as "lgtm task 3: Do". It 
 2. Do that step only, in the folder it names. If it names a copy of the project and this session is elsewhere, call EnterWorktree with that path.
    When the task has parts, run `lgtm part 3 1` when you begin part 1 and `lgtm part 3 1 --done` when it is finished. The user sees who works on what.
 3. End with the `lgtm done` line it shows. Say what is true. If a check failed or you skipped something, use `--failed` and say so. Your own words are not proof. For each decision, name the test or the page that shows it with `--shows`. lgtm runs the tests and opens the pages itself. If nothing shows a decision, leave it out and say so.
+   Say what you did not do, once for each thing: `--not-done "what, and why"`, `--not-done "3 | why"` when it is about part 3, or `--not-done nothing`. `lgtm done` refuses without it and saves nothing, so add it and run the command again. The parts you don't name count as done.
    When the user has to choose between designs, hand over one per version: `--shows "1 | design | A: calm header | /path"`. Instead of a site path, it can be an HTML or picture file in the folder, or a localhost address.
 4. End your turn. lgtm starts the next step.
 

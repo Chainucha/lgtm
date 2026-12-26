@@ -1,5 +1,5 @@
 import { branchOf } from './place.ts';
-import { isCheckedNext, MAIN, YOU } from './loop.ts';
+import { isCheckedNext, MAIN, workStep, YOU } from './loop.ts';
 import { lessonText, type Lesson } from './lesson.ts';
 import { type HistoryLine, NEW_TRY, stepOf, type Task } from './task.ts';
 
@@ -83,7 +83,8 @@ function forMain(task: Task, run: number): string {
     ? `\nShow the user which part you work on: lgtm part ${task.id} 1 when you begin part 1, and lgtm part ${task.id} 1 --done when it is finished. ${markRule(task.id)}`
     : '';
   return `This step is yours. ${move} Commit the work on that branch, and only files that belong to this task. Don't merge it into the main branch, and don't push.${byPart}
-Finished: lgtm done ${task.id} --run ${run} --why "why it is right, in one sentence" --proof "what you saw"${checked ? ' --shows "1 | test | title of the test" --shows "2 | page | /path"' : ''}
+Finished: lgtm done ${task.id} --run ${run} --why "why it is right, in one sentence" --proof "what you saw" --not-done "what you left out, and why"${checked ? ' --shows "1 | test | title of the test" --shows "2 | page | /path"' : ''}
+Use --not-done once for each thing you left out or did differently, ${task.parts.length ? 'with "1 | why" when it is about part 1, ' : ''}or write --not-done nothing. The user reads it as it is.
 Not possible: the same command with --failed, and the reason in --why
 You need the user: lgtm ask ${task.id} "question", ask it here too, then lgtm decide ${task.id} "the answer"${task.decisions.length ? ' (with --under 1 when it follows from decision 1)' : ''}${checked ? `\n\n${SHOWS_RULE}` : ''}`;
 }
@@ -101,7 +102,12 @@ PART: high, database, for 1 3, after 1 2 | name of a part that changes the datab
 Keep it under 7,000 characters, because the rest is cut off. Start it with exactly one of these lines:
 LGTM: passed - why, in one sentence
 LGTM: failed - why, in one sentence
-${planning}${isCheckedNext(task.loop, task.step) ? `\nThen one line for each decision you can show:\nSHOWS: 1 | test | title of the test\nSHOWS: 2 | page | /path\n${SHOWS_RULE}\n` : ''}`;
+${planning}${isCheckedNext(task.loop, task.step) ? `\nThen one line for each decision you can show:\nSHOWS: 1 | test | title of the test\nSHOWS: 2 | page | /path\n${SHOWS_RULE}\n` : ''}${workStep(task.loop)?.id === task.step ? `${task.parts.length ? `\n${markRule(task.id)}\n` : ''}
+At the end, one line for each thing you left out or did differently${task.parts.length ? ', with the number of a part when it is about one' : ''}. The user reads it as it is:
+NOT DONE: what, and why${task.parts.length ? '\nNOT DONE: 1 | why part 1 is not finished' : ''}
+Or this line when nothing is left:
+NOT DONE: nothing
+` : ''}`;
 }
 
 /** Everything the worker of the running step needs to know. */

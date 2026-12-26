@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { brief, decisionsText, historyText, type Known, knownText } from '../core/brief.ts';
 import { isCheckedNext, isMergedByLgtm, MAIN, quick, withMerge } from '../core/loop.ts';
+import { readNotDone, wrongPart } from '../core/not-done.ts';
 import { isClear, PART, partFrom } from '../core/parts.ts';
 import { judge, readShows } from '../core/proof.ts';
 import { branchOf, type Place } from '../core/place.ts';
@@ -36,7 +37,7 @@ lgtm link <task> --after <task>...
 lgtm unlink <task> --after <task>...
 lgtm decide <task> "what the user decided" [--under <number of an earlier decision>]
 lgtm ask <task> "question for the user" [--option "answer to choose"]...
-lgtm done <task> --run <number> --why "text" [--proof "text"]... [--shows "1 | test | title"]... [--shows "2 | page | /path"]... [--shows "3 | design | name | /path or file"]... [--leave] [--failed]
+lgtm done <task> --run <number> --why "text" --not-done "what you left out and why"|"3 | why"|nothing... [--proof "text"]... [--shows "1 | test | title"]... [--shows "2 | page | /path"]... [--shows "3 | design | name | /path or file"]... [--leave] [--failed]
 lgtm part <task> <number of a part> [--done]
 lgtm history <task> [--all] [--line <number>]
 lgtm retry <task> [--why "text"]
@@ -218,9 +219,9 @@ export function createCommands({ home, store, limits, stopWork, versionOf, leftO
 
     async done(args, { terminal }) {
       const { values, positionals } = parseArgs({
-        args, allowPositionals: true, options: { run: text, why: text, proof: texts, shows: texts, leave: flag, failed: flag },
+        args, allowPositionals: true, options: { run: text, why: text, proof: texts, shows: texts, 'not-done': texts, leave: flag, failed: flag },
       });
-      const task = taskFrom(positionals[0], terminal);
+      const task = taskFrom(positionals[0]);
       const run = Number(values.run);
       if (!Number.isInteger(run) || !values.why?.trim()) throw new NotAllowed('Give --run and --why, as "lgtm history" shows them');
       const isNow = task.state.kind === 'running' && task.state.run === run;
@@ -232,15 +233,26 @@ export function createCommands({ home, store, limits, stopWork, versionOf, leftO
         if (!found) throw new NotAllowed(`Write --shows as "1 | test | title of the test", "1 | page | /path" or "1 | design | name | /path or file", with a number from 1 to ${task.decisions.length}, not "${line}"`);
         return found;
       });
+      const lines = values['not-done'] ?? [];
+      const wrong = wrongPart(lines, task.parts);
+      if (wrong !== null) throw new NotAllowed(`Nothing was saved. Task ${task.id} has no part ${wrong}, so --not-done can't be about it`);
+      const notDone = readNotDone(lines, task.parts);
+      if (isNow && !values.failed && !notDone) {
+        throw new NotAllowed(`Nothing was saved. Say what you did not do, and run the same command again with one of these:
+--not-done nothing
+--not-done "what you left out, and why"${task.parts.length ? '\n--not-done "1 | why", when it is about part 1' : ''}`);
+      }
       const files = isNow && !values.failed && isMergedByLgtm(task.loop) ? await leftOut(task).catch(() => []) : [];
       const named = `${files.slice(0, FILES_NAMED).join(', ')}${files.length > FILES_NAMED ? ` and ${files.length - FILES_NAMED} more` : ''}`;
       if (files.length && !values.leave) {
         throw new NotAllowed(`Nothing was saved. These files are in no commit on ${branchOf(task.id)}, so they would not be merged: ${named}. Commit what belongs to this task and run the command again, or add --leave to leave them out`);
       }
+      if (terminal) store.setTerminal(task.id, terminal);
       if (isNow && isCheckedNext(task.loop, task.step)) {
         store.record(task.id, { kind: 'shows-set', shows });
       }
-      const saved = await change(task, { kind: values.failed ? 'failed' : 'passed', run, why: values.why, proof: values.proof ?? [] }, 'Saved.');
+      const outcome = { run, why: values.why, proof: values.proof ?? [] };
+      const saved = await change(task, values.failed ? { kind: 'failed', ...outcome } : { kind: 'passed', ...outcome, notDone }, 'Saved.');
       return files.length ? `${saved}\nLeft out of the merge: ${named}` : saved;
     },
 

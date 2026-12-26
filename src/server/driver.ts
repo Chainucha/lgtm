@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import { readResult } from '../core/answer.ts';
 import { brief, type Known } from '../core/brief.ts';
-import { isCheckedNext, LGTM, MAIN, YOU } from '../core/loop.ts';
+import { isCheckedNext, LGTM, MAIN, workStep, YOU } from '../core/loop.ts';
+import { readNotDone } from '../core/not-done.ts';
 import { type Evidence, readShows, whatFailed } from '../core/proof.ts';
 import { isWaiting, type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { branchOf } from '../core/place.ts';
@@ -207,7 +208,9 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
       const before = task.state.kind === 'running' ? task.state.version : undefined;
       const touched = !checked && before !== undefined && before !== (await versionOf(task.place.folder));
       const why = touched ? `${result.why} (Files in the folder changed while ${stepOf(task).who} worked)` : result.why;
-      store.record(task.id, { kind: result.passed ? 'passed' : 'failed', run, why, proof: [text] });
+      const outcome = { run, why, proof: [text] };
+      if (!result.passed) store.record(task.id, { kind: 'failed', ...outcome });
+      else store.record(task.id, { kind: 'passed', ...outcome, ...(workStep(task.loop)?.id === task.step && { notDone: readNotDone(result.notDone, task.parts) }) });
     }
     await host.stopAgent(agent).catch(() => {});
   }

@@ -5,7 +5,7 @@ import { type Alert, alertOf } from '../core/alert.ts';
 import { type FileChange, sameLines } from '../core/changes.ts';
 import { branchOf } from '../core/place.ts';
 import { circleProblem } from '../core/links.ts';
-import { isMergedByLgtm, type Step, YOU } from '../core/loop.ts';
+import { isMergedByLgtm, type Step, workStep, YOU } from '../core/loop.ts';
 import { type HistoryRow, type PathLine, pathOf } from '../core/path.ts';
 import { type CheckResult, type Evidence, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { isWaiting, type Limits, neverReady, waitsFor, waitsForTasks } from '../core/schedule.ts';
@@ -318,8 +318,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const looks = store.looks.of(id);
       const earlier = evidence?.shows.some(({ pictures }) => pictures.length) ? store.evidenceIn(task.project) : [];
       const history = store.history(id);
-      const yours = task.loop.steps.findIndex((step) => step.who === YOU);
-      const work = task.loop.steps.slice(0, yours).findLast((step) => step.who !== 'lgtm');
+      const work = workStep(task.loop);
       const said = history.findLast((line) => line.step === work?.id && line.went === 'well');
       const approved = task.state.kind === 'your-turn' && (task.state.commit ?? null) === commit ? task.state.approved : [];
       const line = await lineOf(task, store.recentTasks().find((row) => row.task.id === id)?.changedAt ?? 0);

@@ -104,7 +104,7 @@ test('what an open task waits for stays in the list, however long ago it ended',
   expect(store.recentTasks(0)).toEqual([]);
 });
 
-test('values from .env files never reach the database', () => {
+test('values from .env files never reach the database, also not in what the worker did not do', () => {
   const folder = join(home, 'project');
   mkdirSync(join(folder, 'app'), { recursive: true });
   mkdirSync(join(folder, 'node_modules/x'), { recursive: true });
@@ -122,6 +122,10 @@ test('values from .env files never reach the database', () => {
   });
   store.record(id, { kind: 'started' });
   store.record(id, { kind: 'failed', run: 1, why: 'login with abc-key is true', proof: ['sent second-line-2, put-it-here, not-yours'] });
+
+  store.record(id, { kind: 'started' });
+  store.record(id, { kind: 'passed', run: 2, why: 'ok', proof: [], notDone: [{ part: 'shop', text: 'login with nested-secret' }] });
+  expect(store.task(id).notDone).toEqual([{ part: 'shop', text: 'login with [hidden]' }]);
 
   const saved = JSON.stringify([store.task(id), store.history(id)]);
   for (const secret of ['abc-key', 'longer', 'nested-secret', 'second-line-2']) expect(saved).not.toContain(secret);
