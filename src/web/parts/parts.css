@@ -1,0 +1,367 @@
+/* The look of the Parts view. Only here has each state a colour of its own, and red means high risk. */
+.parts {
+  --p-ground: #0b0b0d;
+  --p-dots: #2b2b2e;
+  --p-card: #151518;
+  --p-edge: #2a2a30;
+  --p-text: #ececf1;
+  --p-soft: #a1a1aa;
+  --p-arrow: #7c7c86;
+
+  --p-done: #22c55e;
+  --p-done-text: #4ade80;
+  --p-working: #3b82f6;
+  --p-working-text: #60a5fa;
+  --p-spark: #bfdbfe;
+  --p-waiting: #94a3b8;
+  --p-waiting-edge: #64748b;
+  --p-waiting-text: #a9b5c6;
+  --p-needs: #f59e0b;
+  --p-needs-text: #fbbf24;
+  --p-risk-edge: #b94444;
+  --p-risk-ground: #2a1719;
+  --p-risk-text: #f87171;
+
+  --p-part: #94a3b8;
+  --p-helper: #0ea5e9;
+  --p-terminal: #f97316;
+  --p-whole: #111119;
+  --p-whole-head: #1b1b2b;
+  --p-whole-edge: #55568f;
+
+  /* What comes from the other pages takes the colours of this view. */
+  --color-text: var(--p-text);
+  --color-soft: var(--p-soft);
+  --color-amber: var(--p-needs-text);
+  --color-red: var(--p-needs-text);
+  --text-label--font-weight: 400;
+  --font-sans: 'Segoe UI', 'Leelawadee UI', system-ui, sans-serif;
+
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  background: var(--p-ground);
+  color: var(--p-text);
+  font: 400 0.8125rem/1.25rem var(--font-sans);
+}
+
+.parts .p-intro {
+  container-type: inline-size;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--p-edge);
+  background: var(--p-card);
+}
+.parts .p-intro > div {
+  display: grid;
+  gap: 0.75rem;
+}
+/* Here is room for all the words of the summary. */
+.parts dd {
+  display: block;
+  clip-path: none;
+}
+.parts .p-title {
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.parts .p-back {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: -0.5rem 0 0 -0.75rem;
+  border-radius: 0.5rem;
+  color: var(--p-soft);
+}
+.parts .p-back:hover {
+  color: var(--p-text);
+}
+.parts :is(a, summary, .p-canvas):focus-visible {
+  outline: 2px solid var(--p-text);
+  outline-offset: -2px;
+}
+
+.parts .p-canvas {
+  flex: 1;
+  padding: 1rem;
+  background: radial-gradient(circle, var(--p-dots) 0.8px, transparent 1.2px) 0 0 / 18px 18px;
+}
+@media (min-width: 64rem) {
+  .parts .p-intro {
+    padding: 1rem 2rem;
+  }
+  .parts .p-canvas {
+    padding: 1.75rem 2rem;
+  }
+}
+@container (min-width: 56rem) {
+  .parts .p-intro > div {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    align-items: center;
+    gap: 2rem;
+  }
+}
+
+/* The colour of a state, for its border, its lines and its words. */
+.parts .is-done { --st: var(--p-done); --edge: var(--p-done); --word: var(--p-done-text); }
+.parts .is-working { --st: var(--p-working); --edge: var(--p-working); --word: var(--p-working-text); }
+.parts :is(.is-waiting, .is-left, .is-unknown) { --st: var(--p-waiting); --edge: var(--p-waiting-edge); --word: var(--p-waiting-text); }
+.parts .is-needs { --st: var(--p-needs); --edge: var(--p-needs); --word: var(--p-needs-text); }
+
+.parts .p-card {
+  position: relative;
+  display: flex;
+  gap: 0.625rem;
+  padding: 0.625rem 0.75rem;
+  border: 1.5px solid var(--edge);
+  border-radius: 0.75rem;
+  background: var(--p-card);
+  color: var(--p-soft);
+  overflow-wrap: anywhere;
+}
+/* The rail at the left shows the state too, where the border is dashed. */
+.parts .p-card::before {
+  content: '';
+  position: absolute;
+  inset: 0.75rem auto 0.75rem -1.5px;
+  width: 4px;
+  border-radius: 4px;
+  background: var(--st);
+}
+.parts :is(.is-waiting, .is-left, .is-unknown) > .p-card {
+  border-style: dashed;
+}
+.parts .is-needs > .p-card {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--p-needs) 35%, transparent);
+}
+.parts .p-card > div {
+  flex: 1;
+  min-width: 0;
+}
+.parts .p-says {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 0.625rem;
+}
+.parts .p-state {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-weight: 600;
+  color: var(--word);
+}
+.parts .p-state svg {
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+}
+.parts .p-name {
+  margin-top: 0.125rem;
+  font-size: 0.9375rem;
+  line-height: 1.3125rem;
+  font-weight: 600;
+  color: var(--p-text);
+}
+.parts .p-risk {
+  display: flex;
+  gap: 0.375rem;
+  width: fit-content;
+  margin-top: 0.5rem;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--p-risk-edge);
+  border-radius: 0.375rem;
+  background: var(--p-risk-ground);
+  font-weight: 600;
+  color: var(--p-risk-text);
+}
+.parts .p-risk svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0.125rem;
+}
+
+/* The picture of what a card is. A narrow card has no room for it. */
+.parts .p-tile {
+  display: none;
+  flex: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.625rem;
+  background: color-mix(in srgb, var(--kind) 16%, transparent);
+  color: var(--kind);
+}
+.parts .p-tile svg {
+  width: 1.1875rem;
+  height: 1.1875rem;
+}
+.parts .p-small .p-tile {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.5rem;
+}
+.parts .for-part { --kind: var(--p-part); }
+.parts :is(.for-helper, .for-agent) { --kind: var(--p-helper); }
+.parts .for-terminal { --kind: var(--p-terminal); }
+.parts :is(.p-group, .p-whole) {
+  container-type: inline-size;
+}
+@container (min-width: 15rem) {
+  .parts .p-tile {
+    display: grid;
+  }
+}
+
+.parts .p-who {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--p-text);
+}
+.parts .p-small {
+  padding: 0.5rem 0.625rem;
+}
+.parts .p-about {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+/* Each helper hangs on a line that comes from its part. */
+.parts .p-crew > li {
+  position: relative;
+  padding: 0.75rem 0 0 1rem;
+}
+.parts .p-crew > li::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 5px;
+  width: 11px;
+  height: 2.25rem;
+  border: solid var(--st);
+  border-width: 0 0 2px 2px;
+  border-radius: 0 0 0 0.5rem;
+}
+.parts .p-crew > li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 5px;
+  border-left: 2px solid var(--line, var(--st));
+}
+.parts .p-crew > .is-working::before {
+  filter: drop-shadow(0 0 4px var(--p-working));
+}
+@container (min-width: 15rem) {
+  .parts .p-crew > li {
+    padding-left: 1.875rem;
+  }
+  .parts .p-crew > li::before {
+    left: 1rem;
+    width: 0.875rem;
+  }
+  .parts .p-crew > li:not(:last-child)::after {
+    left: 1rem;
+  }
+}
+.parts summary {
+  padding: 0.75rem 0.625rem;
+  font-weight: 600;
+}
+.parts .p-rest {
+  display: grid;
+  gap: 0.625rem;
+}
+
+.parts .p-arrow {
+  fill: none;
+  stroke: var(--p-arrow);
+  stroke-width: 2;
+}
+.parts .p-arrow .p-head {
+  fill: var(--p-arrow);
+  stroke: none;
+}
+.parts .p-arrow.is-lit {
+  stroke: var(--p-working);
+  filter: drop-shadow(0 0 5px var(--p-working));
+}
+.parts .is-lit .p-head {
+  fill: var(--p-working);
+}
+.parts .p-spark {
+  fill: var(--p-spark);
+  stroke: none;
+  offset-distance: var(--at);
+  offset-rotate: 0deg;
+}
+
+.parts .p-whole {
+  border: 1.5px solid var(--p-whole-edge);
+  border-radius: 1rem;
+  background: var(--p-whole);
+}
+.parts .p-whole > header {
+  padding: 0.625rem 0.875rem;
+  border-radius: 0.875rem 0.875rem 0 0;
+  background: var(--p-whole-head);
+  color: #b4b4c0;
+}
+.parts .p-heading {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--p-text);
+}
+.parts .p-whole-body {
+  display: grid;
+  gap: 0.625rem;
+  padding: 0.75rem;
+  border-top: 1px solid #38395c;
+}
+
+.parts .p-key {
+  container-type: inline-size;
+}
+.parts .p-states {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.625rem;
+}
+@container (min-width: 32rem) {
+  .parts .p-states {
+    grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+  }
+}
+.parts .p-lines {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 1.5rem;
+  margin-top: 0.75rem;
+  color: var(--p-soft);
+}
+.parts .p-lines > li {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+.parts .p-lines svg {
+  flex: none;
+}
+
+/* A spark that runs says the same as one that stands still. */
+@media (prefers-reduced-motion: no-preference) {
+  .parts .p-spark {
+    animation: p-run var(--took) linear infinite;
+    animation-delay: var(--wait);
+  }
+}
+@keyframes p-run {
+  from { offset-distance: 0%; }
+  to { offset-distance: 100%; }
+}

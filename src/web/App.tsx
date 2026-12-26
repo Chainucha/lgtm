@@ -26,7 +26,8 @@ const TeamsPage = later(() => import('./teams/TeamsPage.tsx').then((file) => fil
 type Open = Exclude<Page, 'task'> | number;
 const CANVAS: Open[] = ['board', 'graph', 'teams'];
 /** Null when the address names no page, as when lgtm has just opened. */
-const pageInAddress = (): Open | null => Number(/^#\/task\/(\d+)$/.exec(location.hash)?.[1] ?? 0) || (location.hash === '#/list' ? 'list' : location.hash === '#/agents' ? 'agents' : location.hash === '#/lessons' ? 'lessons' : /^#\/graph(\/|$)/.test(location.hash) ? 'graph' : /^#\/teams(\/|$)/.test(location.hash) ? 'teams' : location.hash ? 'board' : null);
+const pageInAddress = (): Open | null => Number(/^#\/task\/(\d+)(\/parts)?$/.exec(location.hash)?.[1] ?? 0) || (location.hash === '#/list' ? 'list' : location.hash === '#/agents' ? 'agents' : location.hash === '#/lessons' ? 'lessons' : /^#\/graph(\/|$)/.test(location.hash) ? 'graph' : /^#\/teams(\/|$)/.test(location.hash) ? 'teams' : location.hash ? 'board' : null);
+const partsInAddress = () => /^#\/task\/\d+\/parts$/.test(location.hash);
 const isForm = (open: Open): open is Form => open in FORMS;
 
 /** Says once that something new needs you, for people who hear the page. */
@@ -47,10 +48,16 @@ export function App() {
   const tasks = useTasks();
   const sessions = useSessions();
   const [address, setAddress] = useState(pageInAddress);
+  const [inParts, setInParts] = useState(partsInAddress);
   useEffect(() => {
+    let last = pageInAddress();
     const change = () => {
-      setAddress(pageInAddress());
-      window.scrollTo(0, 0);
+      const next = pageInAddress();
+      setAddress(next);
+      setInParts(partsInAddress());
+      // The parts of a task open on its own page, and closing them must not lose your place.
+      if (next !== last) window.scrollTo(0, 0);
+      last = next;
     };
     window.addEventListener('hashchange', change);
     return () => window.removeEventListener('hashchange', change);
@@ -108,8 +115,8 @@ export function App() {
         {open === 'list' && <WorkList tasks={tasks} sessions={sessions} desk={desk} />}
         {typeof open === 'number' && (
           <div className={desk ? 'flex min-h-0 flex-1' : 'contents'}>
-            {roomy && <Queue tasks={tasks.value ?? []} sessions={sessions.value ?? []} open={open} />}
-            <ReviewPage key={open} id={open} changedAt={tasks.value?.find((task) => task.id === open)?.changedAt} next={next ?? null} tasks={tasks.value ?? []} chat={chatOf(sessions.value ?? [], open)} />
+            {roomy && !inParts && <Queue tasks={tasks.value ?? []} sessions={sessions.value ?? []} open={open} />}
+            <ReviewPage key={open} id={open} changedAt={tasks.value?.find((task) => task.id === open)?.changedAt} next={next ?? null} tasks={tasks.value ?? []} chat={chatOf(sessions.value ?? [], open)} sessions={sessions.value} inParts={inParts} />
           </div>
         )}
         <TabBar page={page} needs={needs} alert={alert} />

@@ -1,7 +1,9 @@
 import { ChevronDown, ChevronLeft } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { type Review, type SessionLine, type TaskLine, useReview, useSlow } from '../api.ts';
+import { PartsRow, partsAddress } from '../parts/PartsRow.tsx';
+import { PartsView } from '../parts/PartsView.tsx';
 import { HeaderTools } from '../shell/HeaderTools.tsx';
 import { useReviewKeys } from '../shell/letterKeys.ts';
 import { Sheet } from '../shell/Sheet.tsx';
@@ -14,6 +16,7 @@ import { type Asking, ChangeSheet, useChanges } from './Comments.tsx';
 import { DecisionsMap, DecisionsSheet } from './DecisionsSheet.tsx';
 import { Desk } from './Desk.tsx';
 import { HeadsUp, HeadsUpRow } from './HeadsUp.tsx';
+import { InShort } from './InShort.tsx';
 import { thingsToKnow } from './know.ts';
 import { DeskMore, More } from './More.tsx';
 import { StepsSheet } from './Path.tsx';
@@ -37,6 +40,9 @@ type Around = {
   next: TaskLine | null;
   tasks: TaskLine[];
   chat: SessionLine | null;
+  sessions: SessionLine[] | null;
+  /** The address asks for its parts. */
+  inParts: boolean;
 };
 type Props = Around & { id: number; changedAt: number | undefined };
 
@@ -60,10 +66,26 @@ export function ReviewPage({ id, changedAt, ...around }: Props) {
   );
 }
 
+/** The parts have an address, so Back closes them. A page that opened with them has nothing to go back to. */
+function useParts(task: number, isOpen: boolean) {
+  const cameWith = useRef(isOpen);
+  const close = () => {
+    if (cameWith.current) location.replace(`#/task/${task}`);
+    else history.back();
+    cameWith.current = false;
+  };
+  // A tab adds no step to the history, so there is nothing to go back to either.
+  const onOpen = (open: boolean) => {
+    cameWith.current = open;
+    location.replace(open ? partsAddress(task) : `#/task/${task}`);
+  };
+  return { isOpen, onOpen, close };
+}
+
 type Open = 'steps' | 'decisions' | 'known' | 'again' | 'hint' | Asking | null;
 
 /** One task. While it is your turn it is a walk from stop to stop, and else it says how it stands. */
-function Task({ review, problem, next, tasks, chat, reload }: Around & { review: Review; problem: string | null; reload: () => Promise<void> }) {
+function Task({ review, problem, next, tasks, chat, sessions, inParts, reload }: Around & { review: Review; problem: string | null; reload: () => Promise<void> }) {
   const desk = useMedia('(min-width: 1024px)');
   const changes = useChanges(review);
   const walk = useWalk(review, changes.length > 0);
@@ -89,7 +111,11 @@ function Task({ review, problem, next, tasks, chat, reload }: Around & { review:
   const again = review.since && isStop && <AgainRow review={review} since={review.since} onOpen={() => setOpen('again')} />;
   const decided = !stop && review.decisions.length > 0 && <Decided review={review} />;
   const more = { review, sending, reload, onAsk: setOpen };
-  useReviewKeys(desk && stop ? (key) => (key === 'j' ? walk.goOn() : key === 'k' ? walk.goBack() : undefined) : null);
+  const parts = useParts(review.id, inParts);
+  const short = <InShort review={review} />;
+  const isUnderWay = !review.yourTurn && !review.question && !review.canRetry;
+  const inBrief = <div className="space-y-2">{short}{review.parts.length > 0 && <PartsRow review={review} sessions={sessions} />}</div>;
+  useReviewKeys(desk && stop && !inParts ? (key) => (key === 'j' ? walk.goOn() : key === 'k' ? walk.goBack() : undefined) : null);
 
   const first = (
     <>
@@ -98,6 +124,7 @@ function Task({ review, problem, next, tasks, chat, reload }: Around & { review:
       {answer.gone && !review.question && <GoneNote gone={answer.gone} />}
       {review.question && <Question key={review.question} review={review} question={review.question} answer={answer} hasTerminal={hasTerminal} />}
       {!review.yourTurn && !review.question && <Stands review={review} standing={standingOf(review, !!asker, Date.now())} tasks={tasks} asker={asker} hasTerminal={hasTerminal} loop={desk && review.open && !review.canRetry} />}
+      {!desk && isUnderWay && inBrief}
       {review.canRetry && <Stopped review={review} retry={retry} sending={sending} reload={reload} />}
       {stop && <StopView key={stop.key} {...props} stop={stop} />}
       {!desk && decided}
@@ -132,6 +159,7 @@ function Task({ review, problem, next, tasks, chat, reload }: Around & { review:
           first={first}
           more={<DeskMore {...more} />}
           bar={bar}
+          parts={{ ...parts, view: <PartsView review={review} sessions={sessions} /> }}
           aside={(
             <>
               <div className="space-y-1">
@@ -141,6 +169,7 @@ function Task({ review, problem, next, tasks, chat, reload }: Around & { review:
                 {steps}
                 {again}
               </div>
+              {short}
               {known.length > 0 && stop?.shows !== 'all' && <HeadsUp review={review} known={known} sending={sending} onAsk={setOpen} />}
               {stop ? <DecisionsMap review={review} walk={walk} changes={changes.length} /> : decided}
               {!review.open && <TimesLine times={review.times} open={false} />}
@@ -167,12 +196,14 @@ function Task({ review, problem, next, tasks, chat, reload }: Around & { review:
         {again}
         <div className="space-y-6 pt-3">
           {first}
+          {!isUnderWay && inBrief}
           <More {...more} />
           {!review.open && <TimesLine times={review.times} open={false} />}
         </div>
       </main>
       {bar}
       {sheets}
+      {inParts && <Sheet title="Parts" wide onClose={parts.close}><div className="-mx-4 -mt-2 -mb-[calc(1rem+env(safe-area-inset-bottom))]"><PartsView review={review} sessions={sessions} inSheet /></div></Sheet>}
     </>
   );
 }
