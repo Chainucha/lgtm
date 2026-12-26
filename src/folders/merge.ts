@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { addEnvFiles, git, gitSays, installPackages, isCopy, mainBranch } from './copy.ts';
 
@@ -12,13 +12,13 @@ export type Together =
 export type Merged = { state: 'merged' | 'moved'; into: string } | { state: 'in the way'; into: string; folder: string; files: string[] };
 
 export const togetherFolder = (project: string) => `${project}.worktrees/test-together`;
+export const picturesFolder = (project: string) => `${project}.worktrees/pictures`;
 
 const linesOf = (text: string) => text.split(/\r?\n/).filter(Boolean);
 const has = async (project: string, commit: string, older: string) => (await gitSays(project, 'merge-base', '--is-ancestor', older, commit)) !== null;
 
 /** One copy for the whole project, which only lgtm uses. It throws away what is left there from the last time. */
-async function emptyCopy(project: string, at: string): Promise<string> {
-  const folder = togetherFolder(project);
+async function emptyCopy(project: string, folder: string, at: string): Promise<string> {
   if (!existsSync(folder) || !(await isCopy(project, folder))) {
     // Forced, because Git still knows the folder when somebody deleted it by hand. It never takes over a folder with files in it.
     await git(project, 'worktree', 'add', '--force', '--detach', folder, at);
@@ -32,6 +32,21 @@ async function emptyCopy(project: string, at: string): Promise<string> {
   return folder;
 }
 
+/**
+ * The copy for pictures, at one commit and without its packages. With `leave`, no .env file is in it that Git does not track.
+ * Git ignores such a file, so it would stay from an earlier time, and a hook of the project can put it there too.
+ */
+export async function picturesCopy(project: string, at: string, envFiles: 'leave' | 'copy'): Promise<string> {
+  const folder = await emptyCopy(project, picturesFolder(project), at);
+  if (envFiles === 'copy') addEnvFiles(project, folder);
+  else {
+    // Git also lists links to a file elsewhere, which findEnvFiles leaves out.
+    const left = await git(folder, 'ls-files', '--others', '-z', '--', ':(glob,icase)**/.env*', ':(exclude,glob)**/node_modules/**');
+    for (const file of left.split('\0').filter(Boolean)) rmSync(join(folder, file));
+  }
+  return folder;
+}
+
 /** Merges a commit into the newest main branch, in a copy of its own. The main branch and your folder stay as they are. */
 export async function putTogether(project: string, commit: string, message: string, envFiles: 'leave' | 'copy'): Promise<Together> {
   const into = await mainBranch(project);
@@ -39,7 +54,7 @@ export async function putTogether(project: string, commit: string, message: stri
   // Merging would change no file, for example because you merged or squashed it yourself.
   if ((await gitSays(project, 'merge-tree', '--write-tree', main, commit)) === (await git(project, 'rev-parse', `${main}^{tree}`))) return { state: 'nothing', into };
 
-  const folder = await emptyCopy(project, main);
+  const folder = await emptyCopy(project, togetherFolder(project), main);
   try {
     await git(folder, 'merge', '--no-ff', '-m', message, commit);
   } catch (error) {
