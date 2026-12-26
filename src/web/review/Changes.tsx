@@ -1,5 +1,4 @@
 import type { Review } from '../api.ts';
-import { count } from '../words.ts';
 
 const toneOf = (line: string) => {
   if (line.startsWith('+') && !line.startsWith('+++')) return 'bg-added';
@@ -7,11 +6,10 @@ const toneOf = (line: string) => {
   return line.startsWith('@@') ? 'text-soft' : '';
 };
 
-export function Changes({ review }: { review: Review }) {
+export function Changes({ files }: { files: Review['files'] }) {
   return (
     <div className="space-y-2">
-      <p className="text-soft">{count(review.files.length, 'file')} changed since the task started</p>
-      {review.files.map((file) => (
+      {files.map((file) => (
         <details key={file.path} className="rounded-md border border-faint">
           <summary className="cursor-pointer px-3 py-2 break-all">
             {file.path} <span className="text-soft">{file.added} added, {file.removed} removed</span>

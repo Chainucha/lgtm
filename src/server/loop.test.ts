@@ -1,12 +1,14 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { NOTHING_KNOWN } from '../core/brief.ts';
 import { alertOf } from '../core/alert.ts';
 import type { CheckResult, Evidence, ShowsResult } from '../core/proof.ts';
-import type { Task } from '../core/task.ts';
+import { RETRY_AFTER_MS, type Task } from '../core/task.ts';
 import type { Place } from '../core/place.ts';
+import type { Merged } from '../folders/merge.ts';
 import { fakeHost } from '../host/fake.ts';
 import { addReadyMadeTeams, readTeam } from '../store/files.ts';
 import { openStore, type Store } from '../store/store.ts';
@@ -16,6 +18,8 @@ import { createDriver, type TestedTogether } from './driver.ts';
 
 const limits = { agentsAtOnce: 2, openTasksPerProject: 3 };
 const PLAN = 'Use a query parameter.\n\nPART: low | Filter button\nPART: medium, database | Saved filters\n\n**LGTM: passed - covers both decisions**';
+
+const MERGED: Merged = { state: 'merged', into: 'main' };
 
 let home: string;
 let store: Store;
@@ -27,7 +31,7 @@ let version: string;
 let mergeBy: 'lgtm' | 'hand';
 let leftOut: string[];
 let testTogether: (task: Task, commit: string, run: number) => Promise<TestedTogether>;
-let merge: (task: Task, tested: string) => Promise<string>;
+let merge: (task: Task, tested: string) => Promise<Merged>;
 let removeCopy: () => void;
 let round: () => Promise<void>;
 let lgtm: (...args: string[]) => Promise<string>;
@@ -61,7 +65,7 @@ beforeEach(() => {
   mergeBy = 'hand';
   leftOut = [];
   testTogether = async (task, commit, run) => ({ state: 'tested', into: 'main', commit: `${commit} on main ${task.id}`, evidence: seen(run) });
-  merge = async () => 'main';
+  merge = async () => MERGED;
   removeCopy = () => {};
   check = async (task, run) => seen(run, task.shows.map((shows) => ({ ...shows, result: 'passed', note: '', pictures: [] })));
   connect();
@@ -77,6 +81,8 @@ const seen = (run: number, shows: ShowsResult[] = [], ok = true): Evidence => {
 };
 
 const begin = () => lgtm('start', 'Filter the list', '--decision', 'Keep the filter in the link');
+/** Moves the clock, so a test doesn't wait for a pause. */
+const later = (ms: number) => vi.useFakeTimers({ now: Date.now() + ms, toFake: ['Date'] });
 
 test('a task takes the team by its file or its name, and a wrong name gets the list', async () => {
   await lgtm('start', 'One', '--team', 'design');
@@ -264,6 +270,7 @@ test('trying again from another terminal moves the task there', async () => {
   await lgtm('start', 'Fix a typo', '--quick');
   orca.breaks('That terminal is closed');
   await round();
+  later(RETRY_AFTER_MS);
   await round();
   expect(store.task(1).state.kind).toBe('needs-you');
   orca.breaks(null);
@@ -356,6 +363,7 @@ test('a change request reaches the terminal, also when it was closed at first', 
   store.record(1, { kind: 'changes-requested', why: 'make it blue' });
   orca.breaks('The terminal of this task is closed');
   await round();
+  later(RETRY_AFTER_MS);
   await round();
   expect(store.task(1).state).toMatchObject({ kind: 'needs-you', why: 'The terminal of this task is closed' });
   orca.breaks(null);
@@ -397,6 +405,42 @@ test('a failed check sends the work back with the output, and the second one sto
   expect(store.task(1).state).toMatchObject({ kind: 'needs-you', why: 'Failed: Tests' });
 });
 
+const misnamed = async (task: Task, run: number) => seen(run, task.shows.map((shows) => ({ ...shows, result: 'missing', misnamed: true, note: 'No test with this name ran. The closest names are "keeps the filter"', pictures: [] })));
+
+test('a wrong test name goes back to the worker once, with the closest names, and is no failed try', async () => {
+  check = misnamed;
+  await untilCheck('1 | test | keep filter');
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'do', fails: {} });
+  await round();
+  expect(await lgtm('history', '1')).toMatch(/Sent back because: Check went back to Do, because a named test did not run\s+keep filter: No test with this name ran. The closest names are "keeps the filter"/);
+
+  await lgtm('done', '1', '--run', '4', '--why', 'ok', '--shows', '1 | test | keep filter');
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'you', state: { kind: 'your-turn' } });
+  expect(await lgtm('history', '1')).toContain('1. Keep the filter in the link: claim only');
+
+  store.record(1, { kind: 'changes-requested', why: 'more' });
+  await round();
+  await lgtm('done', '1', '--run', '6', '--why', 'ok', '--shows', '1 | test | other');
+  await round();
+  expect(store.task(1).step).toBe('do');
+});
+
+test('a wrong test name in a check after your yes costs no second yes', async () => {
+  const { version, team } = readTeamFiles(home).find(({ id }) => id === 'build')!;
+  const [, work, checked, yours] = team!.steps;
+  saveTeam(home, 'build', version, { ...team!, steps: [work!, yours!, checked!] });
+  check = misnamed;
+  await lgtm('start', 'Filter the list', '--decision', 'Keep the filter');
+  await round();
+  store.record(1, { kind: 'shows-set', shows: [{ decision: 'd1', kind: 'test', what: 'x' }] });
+  await lgtm('done', '1', '--run', '1', '--why', 'ok');
+  store.record(1, { kind: 'approved', parts: [] });
+  await round();
+  expect(store.task(1).state.kind).toBe('done');
+});
+
 test.each(['9 | test | x', '1 | guess | x', '1 | page | https://example.com', '1 | page | //example.com', 'x'])('refuses to be pointed at %s', async (line) => {
   await expect(untilCheck(line)).rejects.toThrow('Write --shows as');
 });
@@ -431,6 +475,36 @@ test('checks of two tasks run one after the other', async () => {
   for (const id of ['1', '2']) await lgtm('done', id, '--run', '1', '--why', 'ok');
   await round();
   expect(most).toBe(1);
+  expect(store.openTasks().map(({ state }) => state.kind)).toEqual(['your-turn', 'your-turn']);
+});
+
+test('a task that waits behind the checks of another says so', async () => {
+  let finish = () => {};
+  check = (_task, run) => new Promise((resolve) => (finish = () => resolve(seen(run))));
+  for (const title of ['One', 'Two']) await lgtm('start', title, '--quick');
+  await round();
+  for (const id of ['1', '2']) await lgtm('done', id, '--run', '1', '--why', 'ok');
+  expect(await lgtm('history', '2')).toContain('Now: Check starts next');
+  const working = round();
+  await vi.waitFor(() => expect(store.task(1).state.kind).toBe('running'));
+  expect(await lgtm('history', '2')).toContain('Now: Check waits for the checks of task 1\n');
+  expect(await lgtm('history', '1')).toContain('Now: Check is being done by lgtm');
+  finish();
+  await vi.waitFor(() => expect(store.task(2).state.kind).toBe('running'));
+  finish();
+  await working;
+  expect(store.openTasks().map(({ state }) => state.kind)).toEqual(['your-turn', 'your-turn']);
+});
+
+test('checks that were cut off do not hold up the next task for ever', async () => {
+  for (const title of ['One', 'Two']) await lgtm('start', title, '--quick');
+  await round();
+  for (const id of ['2', '1']) await lgtm('done', id, '--run', '1', '--why', 'ok');
+  store.record(2, { kind: 'started' });
+  store.close();
+  connect();
+  await round();
+  await round();
   expect(store.openTasks().map(({ state }) => state.kind)).toEqual(['your-turn', 'your-turn']);
 });
 
@@ -485,8 +559,9 @@ test('an agent that stops twice hands the task to you', async () => {
     await round();
     orca.becomes('gone');
     await round();
+    later(RETRY_AFTER_MS);
   }
-  expect(store.task(1).state).toEqual({ kind: 'needs-you', why: 'tech-lead stopped before it was finished' });
+  expect(store.task(1).state).toEqual({ kind: 'needs-you', why: 'tech-lead stopped before it was finished', unjudged: true });
   expect(await lgtm('retry', '1')).toContain('Trying again');
 });
 
@@ -504,7 +579,7 @@ test('a usage limit waits for its end and is not a failed try', async () => {
   expect(orca.agents()).toHaveLength(2);
 });
 
-test('an agent without a result is asked once more, then it counts as failed', async () => {
+test('an agent without a result is asked once more, and then its step is done again', async () => {
   await begin();
   await round();
   orca.says('I had a look.');
@@ -512,7 +587,8 @@ test('an agent without a result is asked once more, then it counts as failed', a
   expect(orca.newest().told[1]).toContain('no LGTM line');
   orca.says('Still looking.');
   await round();
-  expect(store.history(1).at(-1)).toMatchObject({ went: 'badly', why: 'tech-lead gave no result', proof: ['Still looking.'] });
+  expect(store.history(1).at(-1)).toMatchObject({ kind: 'broke', why: 'tech-lead gave no result', proof: ['Still looking.'] });
+  expect(store.task(1)).toMatchObject({ step: 'plan', state: { kind: 'paused' }, fails: {} });
 });
 
 test('an answer that was cut off is asked for once more, shorter', async () => {
@@ -554,7 +630,7 @@ test('an agent that asks whether you trust the folder waits for you and is not a
   expect(alertOf(store.task(1), 1e9, Date.now(), store.openTasks())).toBe('grey');
 });
 
-test('an agent that does not start within a minute counts as failed', async () => {
+test('an agent that does not start within a minute is closed, and its step is done again', async () => {
   vi.useFakeTimers({ now: 0, toFake: ['Date'] });
   orca.starts('starting');
   await begin();
@@ -562,16 +638,74 @@ test('an agent that does not start within a minute counts as failed', async () =
   expect(store.task(1).state.kind).toBe('running');
   vi.setSystemTime(60_000);
   await round();
-  expect(store.history(1).at(-1)).toMatchObject({ went: 'badly', why: 'tech-lead did not start within a minute' });
+  expect(store.history(1).at(-1)).toMatchObject({ kind: 'broke', why: 'tech-lead did not start within a minute' });
   expect(orca.newest().closed).toBe(true);
 });
 
-test('when Orca is not there the task stops after two tries and says why', async () => {
+test('when Orca is not there the task says what it waits for, tries again after a pause, and then stops', async () => {
   await begin();
   orca.breaks('The orca command was not found');
   await round();
   await round();
-  expect(store.task(1).state).toEqual({ kind: 'needs-you', why: 'The orca command was not found' });
+  expect(await lgtm('history', '1')).toContain('Now: Plan waits for a second try in half a minute. The orca command was not found\n');
+  later(RETRY_AFTER_MS);
+  await round();
+  expect(store.task(1).state).toEqual({ kind: 'needs-you', why: 'The orca command was not found', unjudged: true });
+});
+
+test('a program that fails is no failed try of the work', async () => {
+  await untilCheck();
+  check = async () => Promise.reject(new Error('The disk is full'));
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'check', state: { kind: 'paused' } });
+  later(RETRY_AFTER_MS);
+  check = async (_task, run) => seen(run, [], false);
+  await round();
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'do', fails: { check: 1 } });
+});
+
+test('when the terminal of the code reviewer closes after your yes, only the review is done again', async () => {
+  mergeBy = 'lgtm';
+  await lgtm('start', 'Filter the list');
+  await round();
+  orca.says('LGTM: passed - ok');
+  await round();
+  await workAndApprove(1);
+  const until = async (state: string) => {
+    for (let i = 0; i < 2; i++) {
+      await round();
+      orca.becomes('gone');
+      await round();
+      later(RETRY_AFTER_MS);
+    }
+    expect(store.task(1)).toMatchObject({ step: 'review', state: { kind: state }, approvedCommit: 'c7' });
+  };
+  await until('needs-you');
+  expect(await lgtm('retry', '1')).toContain('Trying again. Task 1: Code review starts next');
+  await until('needs-you');
+  await lgtm('retry', '1');
+  await round();
+  orca.says('LGTM: passed - ok');
+  await round();
+  await round();
+  expect(store.task(1).state.kind).toBe('done');
+  expect(went(1).filter((what) => /^(Do|You)/.test(what))).toEqual(['Do passed', 'You approved the result']);
+});
+
+test('another try with a wish goes back to Do, so a program that fails on the work itself is no dead end', async () => {
+  await lgtm('start', 'Filter the list');
+  await round();
+  orca.says('LGTM: passed - ok');
+  await round();
+  await workAndApprove(1);
+  for (let i = 0; i < 2; i++) {
+    await round();
+    orca.becomes('gone');
+    await round();
+    later(RETRY_AFTER_MS);
+  }
+  expect(await lgtm('retry', '1', '--why', 'Take the old version')).toContain('Task 1: Do starts next');
 });
 
 test('a task with its own copy starts when the copy is ready, and other tasks go on meanwhile', async () => {
@@ -642,7 +776,7 @@ test('after your yes lgtm tests the work with the newest main branch and merges 
   const merged: string[] = [];
   merge = async (_, tested) => {
     merged.push(tested);
-    return 'main';
+    return MERGED;
   };
   await approveQuick();
   expect(merged).toEqual([]);
@@ -654,7 +788,8 @@ test('after your yes lgtm tests the work with the newest main branch and merges 
 });
 
 test('a project with "merge: hand" ends with your yes, and lgtm tests and merges nothing more', async () => {
-  testTogether = merge = async () => expect.fail('lgtm must not do this');
+  testTogether = async () => expect.fail('lgtm must not do this');
+  merge = async () => expect.fail('lgtm must not do this');
   await lgtm('start', 'Filter the list', '--quick');
   await workAndApprove(1);
   await round();
@@ -688,8 +823,7 @@ test('when main got other commits after the test, lgtm tests again before it mer
   };
   merge = async (_, commit) => {
     if (tested.length === 1) main = 2;
-    if (commit !== `on ${main}`) throw new Error('main got other commits after the test');
-    return 'main';
+    return { state: commit === `on ${main}` ? 'merged' : 'moved', into: 'main' };
   };
   await approveQuick();
   await round();
@@ -697,6 +831,182 @@ test('when main got other commits after the test, lgtm tests again before it mer
   await round();
   expect(tested).toEqual([1, 2]);
   expect(store.task(1).state.kind).toBe('done');
+});
+
+test('unsaved work in the way stops the merge at once, and another try merges what was tested, without new checks', async () => {
+  const tested: string[] = [];
+  const merged: string[] = [];
+  testTogether = async (_task, commit, run) => {
+    tested.push(commit);
+    return { state: 'tested', into: 'main', commit: `${commit} on main`, evidence: seen(run) };
+  };
+  merge = async () => ({ state: 'in the way', into: 'main', folder: 'C:/shop', files: ['src/list.ts', 'notes.md'] });
+  await approveQuick();
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'lgtm:merge', state: { kind: 'needs-you', why: expect.stringContaining('C:/shop has unsaved work in src/list.ts, notes.md') } });
+
+  merge = async (_, commit) => {
+    merged.push(commit);
+    return MERGED;
+  };
+  await lgtm('retry', '1');
+  await round();
+  expect(store.task(1).state.kind).toBe('done');
+  expect([tested, merged]).toEqual([['c7'], ['c7 on main']]);
+});
+
+const alert = () => alertOf(store.task(1), 1e9, Date.now(), store.openTasks());
+const reminders = () => orca.wakes.filter(({ subject }) => subject.endsWith('is not finished')).length;
+/** Your terminal has a quick task at Do since a moment ago. */
+async function atDo() {
+  orca.lists({ state: 'working' });
+  await lgtm('start', 'Filter the list', '--quick');
+  await round();
+  await round();
+}
+async function after(minutes: number) {
+  later(minutes * 60_000);
+  await round();
+}
+
+test('a terminal that stops before Do is finished gets one reminder, then the card turns amber, and a later "lgtm done" still counts', async () => {
+  await atDo();
+  orca.lists({ since: Date.now() });
+  await after(4);
+  expect(reminders()).toBe(0);
+  await after(1);
+  expect(orca.wakes.at(-1)).toMatchObject({ terminal: 'main-1', subject: 'lgtm task 1: Do is not finished' });
+  await after(4);
+  expect(alert()).toBe('grey');
+  await after(1);
+  expect(alert()).toBe('amber');
+  expect(await lgtm('history', '1', '--all')).toContain('Your terminal stopped before Do was finished');
+  await after(60);
+  expect(reminders()).toBe(1);
+  expect(store.task(1)).toMatchObject({ step: 'do', state: { kind: 'running', run: 1 }, fails: {} });
+
+  expect(await lgtm('done', '1', '--run', '1', '--why', 'it works')).toContain('Saved. Task 1: Check');
+  expect(alert()).toBe('grey');
+});
+
+test('the mark goes away when the terminal works again, and a second stop brings no second reminder, also after a restart', async () => {
+  await atDo();
+  orca.lists({ since: Date.now() });
+  await after(5);
+  await after(5);
+  expect(alert()).toBe('amber');
+  orca.lists({ state: 'working', since: Date.now() });
+  await after(1);
+  expect(alert()).toBe('grey');
+  store.close();
+  connect();
+  orca.lists({ state: 'finished', since: Date.now() });
+  await after(4);
+  expect(alert()).toBe('grey');
+  await after(1);
+  expect(alert()).toBe('amber');
+  expect(reminders()).toBe(1);
+});
+
+test('a closed terminal turns the card amber, also when it closed while lgtm was off', async () => {
+  await atDo();
+  store.close();
+  connect();
+  // Orca no longer tells which terminal it was, only which chat.
+  orca.lists({ terminal: null, state: 'stopped' });
+  await after(1);
+  await after(5);
+  expect(alert()).toBe('amber');
+  expect(reminders()).toBe(0);
+  expect(await lgtm('history', '1', '--all')).toContain('Your terminal was closed before Do was finished');
+});
+
+test('the card says so when the terminal reached the usage limit', async () => {
+  await atDo();
+  orca.lists({ since: Date.now(), said: "You've hit your 5-hour limit · resets 6:50am (Asia/Bangkok)" });
+  await after(5);
+  await after(5);
+  expect(await lgtm('history', '1', '--all')).toContain('Your terminal reached its usage limit before Do was finished');
+});
+
+test.each([
+  ['works', { state: 'working' }],
+  ['waits for you', { state: 'waiting' }],
+  ['waits for its helpers', { helperIds: ['h1'] }],
+  ['is in no list', { id: 'other', terminal: 'other' }],
+] as const)('a terminal that %s is left alone', async (_name, chat) => {
+  await atDo();
+  orca.lists({ ...chat, ...('helperIds' in chat && { helperIds: ['h1'] }) } as Parameters<typeof orca.lists>[0]);
+  for (let i = 0; i < 4; i++) await after(5);
+  expect([reminders(), alert()]).toEqual([0, 'grey']);
+});
+
+test('while Orca does not answer nothing changes', async () => {
+  await atDo();
+  orca.breaks('Orca gave no answer');
+  for (let i = 0; i < 4; i++) await after(5);
+  expect([reminders(), alert()]).toEqual([0, 'grey']);
+});
+
+test('a terminal that waits for your answer is never reminded, and the time counts again from your answer', async () => {
+  await atDo();
+  orca.lists({ since: Date.now() });
+  await lgtm('ask', '1', 'Which colour?');
+  for (let i = 0; i < 4; i++) await after(5);
+  expect(reminders()).toBe(0);
+  expect(store.history(1).at(-1)!.what).toBe('Question for you: Which colour?');
+
+  await lgtm('decide', '1', 'Blue');
+  await after(1);
+  await after(4);
+  expect([reminders(), alert()]).toEqual([0, 'grey']);
+  await after(1);
+  expect(reminders()).toBe(1);
+});
+
+// This is how a task was saved before 26 December 2026. Don't change it when tasks get new fields.
+const SAVED = {
+  project: 'shop', team: 'Build', title: 'Old', decisions: [], parts: [], terminal: 'main-1', place: { kind: 'normal', folder: 'C:/shop' }, id: 1, runs: 1, fails: {}, shows: [], after: [], placeReady: true, base: 'c1',
+  loop: { adviser: false, steps: [{ id: 'do', name: 'Do', who: 'main', hands_over: 'The change', tries: 2 }, { id: 'check', name: 'Check', who: 'lgtm', hands_over: 'Proof', tries: 2, if_fails: 'do' }, { id: 'you', name: 'You check', who: 'you', hands_over: 'Your yes', tries: 2, if_fails: 'do' }] },
+};
+async function load(more: object) {
+  await lgtm('start', 'Old', '--quick');
+  const db = new DatabaseSync(join(home, 'lgtm.db'));
+  db.prepare('UPDATE tasks SET body = ? WHERE id = 1').run(JSON.stringify({ ...SAVED, ...more }));
+  db.close();
+}
+
+test('a task that was at work when lgtm got this version goes on, is watched, and can end', async () => {
+  await load({ step: 'do', state: { kind: 'running', run: 1, given: true } });
+  orca.lists({ since: 0 });
+  await round();
+  await after(5);
+  await after(5);
+  expect([reminders(), alert()]).toEqual([1, 'amber']);
+  await lgtm('done', '1', '--run', '1', '--why', 'it works');
+  await round();
+  store.record(1, { kind: 'approved', parts: [] });
+  expect(store.task(1).state.kind).toBe('done');
+});
+
+test('a task that was paused or stopped before this version goes on as it did then', async () => {
+  await load({ step: 'check', state: { kind: 'paused', until: Date.now() + 60_000 } });
+  expect(await lgtm('history', '1')).toContain('Check waits for the usage limit, until');
+  await after(1);
+  expect(store.task(1).state.kind).toBe('your-turn');
+  await load({ step: 'check', state: { kind: 'needs-you', why: 'Failed: Tests' }, fails: { check: 2 } });
+  expect(await lgtm('retry', '1')).toContain('Task 1: Do starts next');
+});
+
+test('Orca is asked once for all tasks', async () => {
+  await atDo();
+  await lgtm('start', 'Sort the list', '--quick');
+  await round();
+  let asked = 0;
+  orca.host.sessions = async () => (asked++, []);
+  await after(1);
+  await round();
+  expect(asked).toBe(1);
 });
 
 test('two approved tasks are tested and merged one after the other', async () => {
@@ -708,7 +1018,7 @@ test('two approved tasks are tested and merged one after the other', async () =>
   };
   merge = async ({ id }) => {
     order.push(`merge ${id}`);
-    return 'main';
+    return MERGED;
   };
   await approveQuick(1, 'One');
   mergeBy = 'lgtm';
@@ -730,9 +1040,12 @@ test('a program that fails while lgtm tests approved work costs you no second ye
   };
   await approveQuick();
   await round();
-  expect(store.task(1)).toMatchObject({ step: 'lgtm:together', state: { kind: 'ready' }, approvedCommit: 'c7' });
+  expect(store.task(1)).toMatchObject({ step: 'lgtm:together', state: { kind: 'paused' }, approvedCommit: 'c7' });
+  later(RETRY_AFTER_MS);
   await round();
   expect(store.task(1).state).toMatchObject({ kind: 'needs-you', why: 'npm ci failed' });
+  await lgtm('retry', '1');
+  expect(store.task(1)).toMatchObject({ step: 'lgtm:together', state: { kind: 'ready' }, approvedCommit: 'c7' });
 });
 
 test('a new server goes on with a merge that was cut off', async () => {
@@ -745,19 +1058,37 @@ test('a new server goes on with a merge that was cut off', async () => {
   const merged: string[] = [];
   merge = async (_, commit) => {
     merged.push(commit);
-    return 'main';
+    return MERGED;
   };
   await round();
   expect(merged).toEqual(['tested']);
   expect(store.task(1).state.kind).toBe('done');
 });
 
-test('Claude hears about files that no commit has, because a merge would leave them out', async () => {
+test('"lgtm done" is refused while files of the task are in no commit, until they are committed or left out on purpose', async () => {
   mergeBy = 'lgtm';
-  await lgtm('start', 'Filter the list', '--quick');
+  await lgtm('start', 'Filter the list', '--quick', '--decision', 'Keep the filter');
   await round();
   leftOut = ['src/new.ts'];
-  expect(await lgtm('done', '1', '--run', '1', '--why', 'ok')).toContain('Not in a commit on lgtm/task-1, so they would not be merged: src/new.ts.');
+  const done = ['done', '1', '--run', '1', '--why', 'ok', '--shows', '1 | test | x'];
+  const before = store.task(1);
+  await expect(lgtm(...done)).rejects.toThrow('Nothing was saved. These files are in no commit on lgtm/task-1, so they would not be merged: src/new.ts. Commit what belongs to this task and run the command again, or add --leave to leave them out');
+  expect(store.task(1)).toEqual(before);
+
+  const said = await lgtm(...done, '--leave');
+  expect(said).toContain('Saved. Task 1: Check');
+  expect(said).toContain('Left out of the merge: src/new.ts');
+  expect(await lgtm(...done)).toContain('Nothing changed.');
+});
+
+test('"lgtm done" does not look at commits when the step failed, or when you merge by hand', async () => {
+  leftOut = ['src/new.ts'];
+  await lgtm('start', 'By hand', '--quick');
+  mergeBy = 'lgtm';
+  await lgtm('start', 'Not possible', '--quick');
+  await round();
+  expect(await lgtm('done', '1', '--run', '1', '--why', 'ok')).toContain('Saved.');
+  expect(await lgtm('done', '2', '--run', '1', '--why', 'no way', '--failed')).toContain('Saved.');
 });
 
 test('an unknown command shows all commands', async () => {

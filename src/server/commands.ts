@@ -5,7 +5,7 @@ import { isCheckedNext, isMergedByLgtm, MAIN, quick, withMerge } from '../core/l
 import { judge, readShows } from '../core/proof.ts';
 import { branchOf, type Place } from '../core/place.ts';
 import { isWaiting, type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
-import { apply, type Decision, isOpen, NotAllowed, parentProblem, type Part, type Risk, stepOf, type Task, type TaskEvent } from '../core/task.ts';
+import { apply, type Decision, isOpen, NotAllowed, parentProblem, type Part, type Risk, stepOf, stoppedTerminal, type Task, type TaskEvent } from '../core/task.ts';
 import { findEnvFiles } from '../folders/env-files.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type Project, readTeam } from '../store/files.ts';
@@ -34,8 +34,8 @@ const USAGE = `lgtm start "title" [--decision "text"]... [--decision "under 1 | 
 lgtm link <task> --after <task>...
 lgtm unlink <task> --after <task>...
 lgtm decide <task> "what the user decided" [--under <number of an earlier decision>]
-lgtm ask <task> "question for the user"
-lgtm done <task> --run <number> --why "text" [--proof "text"]... [--shows "1 | test | title"]... [--shows "2 | page | /path"]... [--shows "3 | design | name | /path or file"]... [--failed]
+lgtm ask <task> "question for the user" [--option "answer to choose"]...
+lgtm done <task> --run <number> --why "text" [--proof "text"]... [--shows "1 | test | title"]... [--shows "2 | page | /path"]... [--shows "3 | design | name | /path or file"]... [--leave] [--failed]
 lgtm history <task> [--all] [--line <number>]
 lgtm retry <task> [--why "text"]
 lgtm abandon <task> --why "text"
@@ -103,7 +103,7 @@ export function createCommands({ home, store, limits, stopWork, versionOf, leftO
     const step = stepOf(task);
     switch (state.kind) {
       case 'running':
-        return `${step.name} is being done by ${step.who === MAIN ? 'the main terminal' : step.who}${state.waiting ? ', which waits for you in its terminal' : ''}`;
+        return stoppedTerminal(task) ?? `${step.name} is being done by ${step.who === MAIN ? 'the main terminal' : step.who}${state.waiting ? ', which waits for you in its terminal' : ''}`;
       case 'ready':
       case 'paused': {
         const wait = waitsFor(task, store.tasksInPlay(), limits, Date.now());
@@ -194,20 +194,22 @@ export function createCommands({ home, store, limits, stopWork, versionOf, leftO
     },
 
     ask(args, { terminal }) {
-      const [id, ...words] = args;
+      const { values, positionals: [id, ...words] } = parseArgs({ args, allowPositionals: true, options: { option: texts } });
       const question = words.join(' ').trim();
       if (!question) throw new NotAllowed('Write the question: lgtm ask 3 "question"');
-      return change(taskFrom(id, terminal), { kind: 'asked', question }, 'Saved. Ask the user here too.');
+      const options = [...new Set(values.option?.map((one) => one.trim()).filter(Boolean))];
+      return change(taskFrom(id, terminal), { kind: 'asked', question, ...(options.length && { options }) }, 'Saved. Ask the user here too. They can also answer on the page, and lgtm then wakes this terminal.');
     },
 
     async done(args, { terminal }) {
       const { values, positionals } = parseArgs({
-        args, allowPositionals: true, options: { run: text, why: text, proof: texts, shows: texts, failed: flag },
+        args, allowPositionals: true, options: { run: text, why: text, proof: texts, shows: texts, leave: flag, failed: flag },
       });
       const task = taskFrom(positionals[0], terminal);
       const run = Number(values.run);
       if (!Number.isInteger(run) || !values.why?.trim()) throw new NotAllowed('Give --run and --why, as "lgtm history" shows them');
-      if (task.state.kind === 'running' && task.state.run === run && stepOf(task).who !== MAIN) {
+      const isNow = task.state.kind === 'running' && task.state.run === run;
+      if (isNow && stepOf(task).who !== MAIN) {
         throw new NotAllowed(`${stepOf(task).name} is the work of ${stepOf(task).who}, not of this terminal`);
       }
       const shows = (values.shows ?? []).map((line) => {
@@ -215,15 +217,16 @@ export function createCommands({ home, store, limits, stopWork, versionOf, leftO
         if (!found) throw new NotAllowed(`Write --shows as "1 | test | title of the test", "1 | page | /path" or "1 | design | name | /path or file", with a number from 1 to ${task.decisions.length}, not "${line}"`);
         return found;
       });
-      if (task.state.kind === 'running' && task.state.run === run && isCheckedNext(task.loop, task.step)) {
+      const files = isNow && !values.failed && isMergedByLgtm(task.loop) ? await leftOut(task).catch(() => []) : [];
+      const named = `${files.slice(0, FILES_NAMED).join(', ')}${files.length > FILES_NAMED ? ` and ${files.length - FILES_NAMED} more` : ''}`;
+      if (files.length && !values.leave) {
+        throw new NotAllowed(`Nothing was saved. These files are in no commit on ${branchOf(task.id)}, so they would not be merged: ${named}. Commit what belongs to this task and run the command again, or add --leave to leave them out`);
+      }
+      if (isNow && isCheckedNext(task.loop, task.step)) {
         store.record(task.id, { kind: 'shows-set', shows });
       }
       const saved = await change(task, { kind: values.failed ? 'failed' : 'passed', run, why: values.why, proof: values.proof ?? [] }, 'Saved.');
-      if (values.failed || !isMergedByLgtm(task.loop) || !isCheckedNext(task.loop, task.step)) return saved;
-      const files = await leftOut(task).catch(() => []);
-      if (!files.length) return saved;
-      const more = files.length > FILES_NAMED ? ` and ${files.length - FILES_NAMED} more` : '';
-      return `${saved}\nNot in a commit on ${branchOf(task.id)}, so they would not be merged: ${files.slice(0, FILES_NAMED).join(', ')}${more}. Commit now what belongs to this task.`;
+      return files.length ? `${saved}\nLeft out of the merge: ${named}` : saved;
     },
 
     async history(args) {
@@ -252,7 +255,7 @@ export function createCommands({ home, store, limits, stopWork, versionOf, leftO
       const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { why: text } });
       const task = taskFrom(positionals[0], terminal);
       if (task.state.kind !== 'needs-you') return `Nothing changed. Task ${task.id}: ${where(task)}.`;
-      return change(task, { kind: 'retried', why: values.why ?? '' }, 'Trying again.');
+      return change(task, { kind: 'retried', why: values.why ?? '', ...(values.why && { change: true }) }, 'Trying again.');
     },
 
     abandon(args) {

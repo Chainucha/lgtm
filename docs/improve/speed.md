@@ -30,3 +30,18 @@ The server itself is not the limit. The slowest answer took 0.33 s, for that lar
 4. Answer "nothing changed" when nothing changed.
 
 Not worth it: less work on the server while nobody looks. It is already close to nothing.
+
+## After the work
+
+Measured in the same way at `4e805da`, and once more side by side with `a46d7ac`.
+
+| What | Before | After |
+|---|---|---|
+| Open the list, first visit | 2.1 s, 929 KB | 1.0 s, 228 KB |
+| Open the list, next visit | 2.1 s, 929 KB | 0.5 s, 3 KB |
+| Open a review, first visit | 2.6 s, 972 KB | 1.5 s, 262 KB |
+| Open a review, next visit | 2.5 s, 944 KB | 1.1 s, 5 KB |
+| A page that stays open, for one minute | 30 requests, 222 KB | 30 requests, 42 KB |
+| The largest real review | 680 KB | 191 KB |
+
+Points 1, 2 and 4 of the list above are built. Point 3 is not needed any more, because the largest review is small once it is compressed. The new pages of task 9 are not in these numbers.

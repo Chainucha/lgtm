@@ -1,7 +1,8 @@
 import { type ReactNode, useRef, useState } from 'react';
 import { ActButton } from '@/components/ActButton.tsx';
 import { Button } from '@/components/ui/button.tsx';
-import { messageOf, type Review, send, type TaskLine } from '../api.ts';
+import { Textarea } from '@/components/ui/textarea.tsx';
+import { messageOf, type Review, send, type TaskLine, useKept } from '../api.ts';
 import { draftsOf, dropDraft } from './Comments.tsx';
 import { count, lacksProof } from '../words.ts';
 
@@ -40,6 +41,7 @@ export function Decide({ review, seen, drafts, next, terminalClosed, reload }: P
   const [problem, setProblem] = useState('');
   const [said, setSaid] = useState<{ text: string; yes: boolean } | null>(null);
   const [open, setOpen] = useState(false);
+  const [reason, setReason] = useKept(`reason.${review.id}`, '');
   const names = useRef(new Map<string, HTMLElement>());
   const act = async (path: string, body?: unknown): Promise<boolean> => {
     setBusy(true);
@@ -57,9 +59,12 @@ export function Decide({ review, seen, drafts, next, terminalClosed, reload }: P
   };
 
   if (review.canRetry) {
-    const { advice, loop } = review;
-    const here = loop[review.steps.findIndex(({ state }) => state === 'now')];
-    const again = loop.find(({ id }) => id === here?.if_fails);
+    const { advice, loop, retryStep, changeStep } = review;
+    const at = loop.findIndex(({ id }) => id === (reason.trim() ? changeStep : retryStep));
+    const again = review.steps[at]?.state === 'past' ? loop[at] : undefined;
+    const tryAgain = async (advised: string) => {
+      if (await act('retry', { why: [advised, reason.trim()].filter(Boolean).join('\n') })) setReason('');
+    };
     return (
       <Bar problem={problem}>
         <div className="flex flex-wrap items-center gap-4">
@@ -67,9 +72,13 @@ export function Decide({ review, seen, drafts, next, terminalClosed, reload }: P
             <p>{again ? `Try again goes back to ${again.name}.` : 'Try again starts this step over.'}</p>
             {terminalClosed && <p>The terminal of this task is closed. Open Claude in the project and tell it to run <code className="font-mono text-text">lgtm retry {review.id}</code></p>}
           </div>
+          <label className="w-full space-y-1 sm:max-w-md">
+            <span className="block text-soft">What should be different this time? You can leave this empty.</span>
+            <Textarea value={reason} onChange={(event) => setReason(event.target.value)} className="min-h-11 text-[16px]" />
+          </label>
           <div className="flex flex-wrap gap-2">
-            {advice?.kind === 'given' && <ActButton busy={busy} onClick={() => act('retry', { why: `Follow the adviser. ${advice.text}` })}>Try again with this advice</ActButton>}
-            <ActButton busy={busy} variant={advice?.kind === 'given' ? 'outline' : 'default'} onClick={() => act('retry', { why: '' })}>{advice?.kind === 'given' ? 'Try again without it' : 'Try again'}</ActButton>
+            {advice?.kind === 'given' && <ActButton busy={busy} onClick={() => tryAgain(`Follow the adviser. ${advice.text}`)}>Try again with this advice</ActButton>}
+            <ActButton busy={busy} variant={advice?.kind === 'given' ? 'outline' : 'default'} onClick={() => tryAgain('')}>{advice?.kind === 'given' ? 'Try again without it' : 'Try again'}</ActButton>
           </div>
         </div>
       </Bar>
@@ -136,7 +145,7 @@ export function Decide({ review, seen, drafts, next, terminalClosed, reload }: P
   const merges = (row: Row) => mergedByLgtm && rows.every((one) => one.approved || one === row);
   const approve = async (row: Row) => {
     const last = rows.every((one) => one.approved || one === row);
-    if (!(await act('approve', { parts: row.parts, version: review.version }))) return;
+    if (!(await act('approve', { parts: row.parts, version: review.version, commit: review.commit }))) return;
     if (last) setSaid({ text: after ? `Approved. ${after} is next.${mergedByLgtm ? ' lgtm merges it when everything passes.' : ''}` : 'Approved. Ready for you to merge.', yes: true });
     // Never to the next button: a second press must not say yes to something else.
     else names.current.get(row.id)?.focus();

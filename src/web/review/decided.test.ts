@@ -5,7 +5,7 @@ import { type Decided, drawingOf, idOf, isUnder, readDecisions } from './decided
 
 const P = 'proven', C = 'claim only';
 const make = (...list: [Verdict, number?][]) =>
-  list.map(([verdict, after], i) => ({ decision: { id: `d${i + 1}`, text: `t${i + 1}`, ...(after && { after: `d${after}` }) }, verdict, outOfDate: false, shows: [] }));
+  list.map(([verdict, after], i) => ({ decision: { id: `d${i + 1}`, text: `t${i + 1}`, ...(after && { after: `d${after}` }) }, verdict, outOfDate: false, shows: [], look: '', looked: false }));
 const ids = (list: ReturnType<typeof readDecisions>['all']) => list.map(idOf).join(' ');
 
 test('without parents the ones that need your eyes come first, and nothing looks like a tree', () => {

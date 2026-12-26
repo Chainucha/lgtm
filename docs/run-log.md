@@ -61,3 +61,11 @@ Limits: no push. The user approves gamerank parts on the page, nobody else. Game
 - Fixed in task 6: the user missed a step for testing and merging. lgtm tests each task alone and stops at "ready for you to merge". Nobody tests approved tasks together.
 - Fixed in task 6: `lgtm history` said "ready for you to merge" also after a merge.
 - The user said "Done" while task 5 had no yes on the page. Always read the approval from lgtm, never from the chat.
+
+## Improvement run, 26 December 2026
+
+- Task 7 is the research in `docs/improve`.
+- Task 8 has the features, the speed work and the seven flow fixes. A fresh reviewer read all of it, and its findings are fixed except one small one, see `docs/improve/decisions.tsv`. Types pass, and so do 619 tests.
+- Task 9 is the new UI, on top of task 8, after `docs/improve/ui-spec.md` on its branch.
+- Messages were never tried on a real iPhone.
+- `main` stays at `a46d7ac` until the person has checked the tasks.

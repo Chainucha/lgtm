@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button.tsx';
 import { Loading } from './components/Loading.tsx';
 import { type Card, cardsOf, wordsOf } from './board/cards.ts';
 import { ListRow, SessionRow, WAITS, WHOLE_ROW } from './SessionRow.tsx';
+import { PhoneMessages } from './shell/PhoneMessages.tsx';
 import { ShowTaskTerminal } from './ShowTerminal.tsx';
 import { ALERT_TEXT, count } from './words.ts';
 import { groupWork, type Groups, type Item, keepOrder, START, titleOf } from './work.ts';
@@ -100,6 +101,7 @@ export function WorkList({ tasks, sessions }: { tasks: Loaded<TaskLine[]>; sessi
             <div className="pt-2"><Rows items={older} {...both} /></div>
           </details>
         )}
+        <PhoneMessages />
       </div>
     </Main>
   );

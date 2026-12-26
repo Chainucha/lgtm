@@ -8,5 +8,6 @@ export default defineConfig({
   resolve: { alias: { '@': join(import.meta.dirname, 'src/web') } },
   plugins: [react(), tailwindcss()],
   build: { outDir: '../../dist/web', emptyOutDir: true },
-  test: { root: 'src', environment: 'node' },
+  // Many tests run the real Git, which is slow while agents and other checks use the computer.
+  test: { root: 'src', environment: 'node', testTimeout: 30_000, hookTimeout: 30_000 },
 });

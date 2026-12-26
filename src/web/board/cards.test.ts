@@ -6,7 +6,7 @@ import { cardsOf, keepLanes, type Lane, lanesOf, layOut, rowFor, shortOf, sizeOf
 const NOW = 100 * 24 * 3_600_000;
 const steps = (at: number): TaskLine['steps'] => ['main', 'you', 'code-reviewer'].map((who, i) => ({ name: who, who, state: i < at ? 'past' : i === at ? 'now' : 'next' }));
 const task = (id: number, more: Partial<TaskLine> = {}): TaskLine => ({
-  id, title: `t${id}`, project: 'shop', team: 'Build', now: 'Do, done by your terminal', alert: 'grey', open: true, changedAt: NOW - id, state: 'running', steps: steps(0), heardAt: null, proven: null, decisions: 2, after: [], ...more,
+  id, title: `t${id}`, project: 'shop', team: 'Build', now: 'Do, done by your terminal', alert: 'grey', open: true, changedAt: NOW - id, state: 'running', steps: steps(0), heardAt: null, asks: false, proven: null, decisions: 2, after: [], ...more,
 });
 const chat = (id: string, more: Partial<SessionLine> = {}): SessionLine => ({
   id, project: 'shop', workspace: '', branch: '', title: id, asked: '', said: '', state: 'idle', since: NOW - 1000, open: true, task: null, step: null, where: 'orca', folder: '', private: false, helpersPrivate: false, helpers: [], helperCount: { working: 0, done: 0 }, helpersUnreadable: false, ...more,
@@ -38,7 +38,7 @@ test('in the list, red and amber come with their reason first', () => {
   const words = (status: string, about: string, alert: 'red' | 'amber' | 'grey' = 'red') => Object.values(wordsOf({ status, about, alert }));
   expect(words('Gone silent', 'Code review, done by code-reviewer')).toEqual(['Gone silent.', 'Code review, done by code-reviewer']);
   expect(words('Stopped', 'Stopped at Do. Tests fail')).toEqual(['Stopped at Do.', 'Tests fail']);
-  expect(words('Waits for you in Orca', 'Question for you in Orca: Which one?', 'amber')).toEqual(['Question for you in Orca:', 'Which one?']);
+  expect(words('Waits for you in Orca', 'Question for you: Which one?', 'amber')).toEqual(['Question for you:', 'Which one?']);
   expect(words('Working', 'Do, done by your terminal', 'grey')).toEqual(['', 'Do, done by your terminal']);
 });
 

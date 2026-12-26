@@ -8,6 +8,8 @@ import type { HistoryRow, LineKind } from '../core/path.ts';
 import type { Evidence } from '../core/proof.ts';
 import { BOARD_SCHEMA, createBoardStore } from './board.ts';
 import { createLessonStore, LESSON_SCHEMA } from './lessons.ts';
+import { createLookStore, LOOK_SCHEMA } from './looks.ts';
+import { createPhoneStore, PHONE_SCHEMA } from './phones.ts';
 import { blankOut } from './secrets.ts';
 
 const SCHEMA = [
@@ -51,6 +53,8 @@ const SCHEMA = [
   'ALTER TABLE history ADD COLUMN kind TEXT;',
   // Nothing changes in the tables. An older lgtm would take the steps Test together and Merge for more checks, so it must not open this.
   'SELECT 1;',
+  `${LOOK_SCHEMA}
+   ${PHONE_SCHEMA}`,
 ];
 
 // An open task, or one that an open task comes after.
@@ -70,6 +74,8 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
   switch (event.kind) {
     case 'passed':
     case 'failed':
+    case 'broke':
+    case 'misnamed':
       return { ...event, why: clean(event.why), proof: event.proof.map(clean) };
     case 'changes-requested':
     case 'retried':
@@ -80,7 +86,7 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
     case 'shows-set':
       return { ...event, shows: event.shows.map((shows) => ({ ...shows, what: clean(shows.what), ...(shows.name && { name: clean(shows.name) }) })) };
     case 'asked':
-      return { ...event, question: clean(event.question) };
+      return { ...event, question: clean(event.question), ...(event.options && { options: event.options.map(clean) }) };
     case 'decided':
       return { ...event, text: clean(event.text) };
     case 'place-failed':
@@ -92,6 +98,7 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
     case 'started':
     case 'launched':
     case 'given':
+    case 'watched':
     case 'limit-hit':
     case 'approved':
     case 'linked':
@@ -147,6 +154,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
   );
 
   const saveEvidence = db.prepare('INSERT OR REPLACE INTO evidence (task_id, run, body) VALUES (?, ?, ?)');
+  const taskEvidence = db.prepare('SELECT body FROM evidence WHERE task_id = ? ORDER BY run');
   const lastEvidence = db.prepare('SELECT body FROM evidence WHERE task_id = ? ORDER BY run DESC LIMIT 1');
 
   const projectEvidence = db.prepare(
@@ -199,6 +207,8 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
 
   return {
     board: createBoardStore(db),
+    looks: createLookStore(db),
+    phones: createPhoneStore(db),
     lessons: createLessonStore(db, { inOneGo, parse, clean: (project, text) => blankOut(text, secretsOf(project)) }),
     task,
     openTasks,
@@ -239,6 +249,9 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
       const row = lastEvidence.get(id);
       return row ? (JSON.parse(row.body as string) as Evidence) : null;
     },
+
+    /** What was seen in each run of the checks, oldest first. */
+    allEvidence: (id: number): Evidence[] => taskEvidence.all(id).map((row) => JSON.parse(row.body as string) as Evidence),
 
     /** The last checks of any task in the project, to notice a command that was not there before. */
     lastEvidenceIn(project: string): Evidence | null {

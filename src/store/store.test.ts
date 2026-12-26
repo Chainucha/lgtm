@@ -168,7 +168,7 @@ test('a full database of version 4 opens, keeps every line and goes on', () => {
   const before = store.history(id);
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
-  db.exec("ALTER TABLE history DROP COLUMN kind; UPDATE tasks SET body = json_remove(body, '$.decisions[0].at'); PRAGMA user_version = 4");
+  db.exec("DROP TABLE looks; DROP TABLE phones; ALTER TABLE history DROP COLUMN kind; UPDATE tasks SET body = json_remove(body, '$.decisions[0].at'); PRAGMA user_version = 4");
   db.close();
 
   store = open();

@@ -1,6 +1,8 @@
 import { serveStatic } from '@hono/node-server/serve-static';
 import { type Context, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { compress } from 'hono/compress';
+import { etag } from 'hono/etag';
 import { secureHeaders } from 'hono/secure-headers';
 import { z } from 'zod';
 import { NotAllowed, type Task } from '../core/task.ts';
@@ -10,6 +12,7 @@ import { BrokenTeam, FileChanged } from '../store/teams.ts';
 import { onlyFromPage, requireToken, type Tailscale } from './access.ts';
 import type { Adviser } from './adviser.ts';
 import type { Call } from './commands.ts';
+import type { Messages } from './messages.ts';
 import type { Reviews } from './review.ts';
 import type { Sessions } from './sessions.ts';
 import type { TeamProblems, Teams } from './teams.ts';
@@ -17,7 +20,11 @@ import { BOARD_VIEWS, type createBoardStore } from '../store/board.ts';
 
 const callBody = z.object({ args: z.array(z.string()), cwd: z.string(), terminal: z.string().nullable() });
 const commentBody = z.object({ decision: z.string().nullable(), text: z.string().trim().min(1).max(10_000) });
-const approveBody = z.object({ parts: z.array(z.string()), version: z.string() });
+const answerBody = z.object({ question: z.string(), text: z.string().trim().min(1).max(10_000) });
+const lookBody = z.object({ decision: z.string(), look: z.string().regex(/^[0-9a-f]{64}$/) });
+const phoneBody = z.object({ endpoint: z.string().max(2_000), keys: z.object({ p256dh: z.string().regex(/^[\w-]{87}=?$/), auth: z.string().regex(/^[\w-]{22}(==)?$/) }) });
+const endpointBody = z.object({ endpoint: z.string().max(2_000) });
+const approveBody = z.object({ parts: z.array(z.string()), version: z.string(), commit: z.string().nullable() });
 const showBody = z.object({ id: z.string() });
 const noteBody = z.object({ text: z.string().max(5_000) });
 const spot = z.number().min(-1e6).max(1e6).nullable();
@@ -27,7 +34,7 @@ const teamBody = versionBody.extend({ team: z.unknown() });
 const lessonBody = z.object({ state: z.enum(['in use', 'rejected']) });
 const retryBody = z.object({ why: z.string().trim().max(10_000) });
 
-export type Service = { command: (call: Call) => Promise<string>; reviews: Reviews; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore>; teams: Teams; adviser: Adviser };
+export type Service = { command: (call: Call) => Promise<string>; reviews: Reviews; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore>; teams: Teams; adviser: Adviser; messages: Messages };
 type Options = { token: string; port: number; tailscale: () => Promise<Tailscale | null>; webDir: string; proofDir: string; service: () => Service };
 
 const idOf = (c: Context) => Number(c.req.param('id'));
@@ -46,7 +53,13 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
     }),
   );
   app.use(requireToken({ token, port, tailscale }));
+  app.use(compress());
   app.use('/api/*', bodyLimit({ maxSize: 1024 * 1024 }));
+  // The page asks every few seconds. "Nothing changed" is a much shorter answer than the same list again.
+  app.use('/api/*', etag(), async (c, next) => {
+    await next();
+    if (c.req.method === 'GET') c.header('cache-control', 'private, no-cache');
+  });
   app.onError((error, c) => {
     if (error instanceof BrokenTeam) return c.json({ problems: error.problems } satisfies TeamProblems, 400);
     if (error instanceof FileChanged) return c.text(error.message, 409);
@@ -108,6 +121,23 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
     return c.body(null, 204);
   });
 
+  app.use('/api/phones/*', onlyFromPage());
+  app.get('/api/phones', (c) => c.json({ publicKey: service().messages.publicKey }));
+  app.post('/api/phones', async (c) => {
+    const { endpoint, keys } = await readBody(c, phoneBody);
+    // The access check has compared this address with the ones lgtm has.
+    service().messages.add({ endpoint, ...keys }, c.req.header('origin')!);
+    return c.body(null, 204);
+  });
+  app.post('/api/phones/remove', async (c) => {
+    service().messages.remove((await readBody(c, endpointBody)).endpoint);
+    return c.body(null, 204);
+  });
+  app.post('/api/phones/test', async (c) => {
+    await service().messages.test((await readBody(c, endpointBody)).endpoint);
+    return c.body(null, 204);
+  });
+
   app.use('/api/tasks/:id/*', onlyFromPage());
   app.post('/api/tasks/:id{[0-9]+}/advice', (c) => {
     service().adviser.ask(idOf(c));
@@ -115,6 +145,15 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
   });
   app.post('/api/tasks/:id{[0-9]+}/show', async (c) => {
     await service().sessions.showTask(service().task(idOf(c)));
+    return c.body(null, 204);
+  });
+  app.post('/api/tasks/:id{[0-9]+}/answer', async (c) => {
+    const { question, text } = await readBody(c, answerBody);
+    return c.json(await service().reviews.answer(idOf(c), question, text));
+  });
+  app.post('/api/tasks/:id{[0-9]+}/looks', async (c) => {
+    const { decision, look } = await readBody(c, lookBody);
+    service().reviews.look(idOf(c), decision, look);
     return c.body(null, 204);
   });
   app.post('/api/tasks/:id{[0-9]+}/comments', async (c) => {
@@ -127,8 +166,8 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
     return c.body(null, 204);
   });
   app.post('/api/tasks/:id{[0-9]+}/approve', async (c) => {
-    const { parts, version } = await readBody(c, approveBody);
-    await service().reviews.approve(idOf(c), parts, version);
+    const { parts, ...seen } = await readBody(c, approveBody);
+    await service().reviews.approve(idOf(c), parts, seen);
     return c.body(null, 204);
   });
   app.post('/api/tasks/:id{[0-9]+}/changes', (c) => {
@@ -152,7 +191,8 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
       if (path.endsWith('.log')) c.header('content-type', 'text/plain; charset=utf-8');
     },
   }));
-  // Without this, a browser keeps showing the page from before an update.
+  // The build puts a code of the content in the names under assets, so those never change. The page itself must be asked for each time, or an update would not show.
+  app.use('/assets/*', serveStatic({ root: webDir, onFound: (_path, c) => c.header('cache-control', 'private, max-age=31536000, immutable') }));
   app.use(serveStatic({ root: webDir, onFound: (_path, c) => c.header('cache-control', 'no-cache') }));
   return app;
 }

@@ -1,12 +1,14 @@
+import { isDeepStrictEqual } from 'node:util';
 import { readResult } from '../core/answer.ts';
 import { brief, type Known } from '../core/brief.ts';
 import { isCheckedNext, LGTM, MAIN, YOU } from '../core/loop.ts';
 import { type Evidence, readShows, whatFailed } from '../core/proof.ts';
-import { type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
+import { isWaiting, type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { branchOf } from '../core/place.ts';
-import { isOpen, stepOf, type Task, type TaskEvent } from '../core/task.ts';
-import type { Together } from '../folders/merge.ts';
-import type { Agent, Answer, Host } from '../host/host.ts';
+import { isOpen, mayAskForNames, stepOf, type Task, type TaskEvent } from '../core/task.ts';
+import { type Look, watchNext } from '../core/watch.ts';
+import type { Merged, Together } from '../folders/merge.ts';
+import type { Agent, Answer, Host, Session } from '../host/host.ts';
 import { limitEnds } from '../host/usage-limit.ts';
 import type { Store } from '../store/store.ts';
 
@@ -20,8 +22,8 @@ type Options = {
   makePlace: (task: Task) => Promise<void>;
   check: (task: Task, run: number, signal: AbortSignal) => Promise<Evidence>;
   testTogether: (task: Task, commit: string, run: number, signal: AbortSignal) => Promise<TestedTogether>;
-  /** Moves the main branch to the tested commit, and tells its name. */
-  merge: (task: Task, tested: string) => Promise<string>;
+  /** Moves the main branch to the tested commit. */
+  merge: (task: Task, tested: string) => Promise<Merged>;
   versionOf: (folder: string) => Promise<string>;
   commitOf: (folder: string) => Promise<string>;
   /** Where the task's own changes start by now. */
@@ -32,6 +34,7 @@ type Options = {
 };
 
 const START_LIMIT_MS = 60_000;
+const WATCH_EVERY_MS = 30_000;
 
 const AGAIN = 'Send the whole result again. Start with "LGTM: passed - why" or "LGTM: failed - why", and stay under 7,000 characters.';
 
@@ -44,9 +47,16 @@ const checkLines = ({ checks, shows }: Evidence) => [
   ...shows.filter(({ result }) => result !== 'passed').map(({ what, note }) => `${what}: ${note}`),
 ];
 
-function resultOf(evidence: Evidence): { passed: boolean; why: string } {
+function resultOf(evidence: Evidence): { kind: 'passed' | 'failed'; why: string } {
   const failed = whatFailed(evidence);
-  return { passed: !failed, why: failed ?? (evidence.checks.length ? 'All checks passed' : 'The project file lists no checks') };
+  return { kind: failed ? 'failed' : 'passed', why: failed ?? (evidence.checks.length ? 'All checks passed' : 'The project file lists no checks') };
+}
+
+function lookOf({ terminal, state, since, said, helperIds }: Session): Look {
+  if (!terminal) return { state: 'closed' };
+  // Orca lists a helper only while it works.
+  if (state === 'working' || state === 'waiting' || helperIds.length) return { state: 'busy' };
+  return { state: 'quiet', since, limit: limitEnds(said, Date.now()) !== null };
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -57,6 +67,7 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
   const reminded = new Set<string>();
   const checking = new Map<number, AbortController>();
   let lastChecks: Promise<unknown> = Promise.resolve();
+  let watchedAt = 0;
 
   /** One set of checks at a time, because two test runs together slow the PC down and disturb each other. */
   function takeTurn(work: () => Promise<void>): Promise<void> {
@@ -65,42 +76,57 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
     return turn;
   }
 
-  type Result = Omit<Extract<TaskEvent, { kind: 'passed' }>, 'kind' | 'run'> & { passed: boolean };
+  type Ended = Extract<TaskEvent, { kind: 'passed' | 'failed' | 'broke' | 'misnamed' }>;
 
-  async function runChecks(task: Task, run: number, signal: AbortSignal): Promise<Result> {
+  async function runChecks(task: Task, run: number, signal: AbortSignal): Promise<Ended> {
     if (task.base) {
       const base = await baseOf(task.place.folder, task.base);
       if (base !== task.base) store.setBase(task.id, base);
     }
     const before = store.lastEvidenceIn(task.project)?.checks.map(({ command }) => command);
-    const seen = await check(task, run, signal);
+    const commit = await commitOf(task.place.folder);
+    const seen = { ...(await check(task, run, signal)), commit, ...(task.base && { base: store.task(task.id).base! }) };
     const evidence = before
       ? { ...seen, checks: seen.checks.map((one) => (before.includes(one.command) ? one : { ...one, isNew: true })) }
       : seen;
     store.saveEvidence(task.id, evidence);
-    return { ...resultOf(evidence), proof: checkLines(evidence) };
+    const result = resultOf(evidence);
+    const misnamed = evidence.shows.filter((shows) => shows.misnamed);
+    if (result.kind === 'passed' && misnamed.length && mayAskForNames(task)) {
+      return { kind: 'misnamed', run, why: misnamed.map(({ what, note }) => `${what}: ${note}`).join('\n'), proof: [] };
+    }
+    return { ...result, run, proof: checkLines(evidence) };
   }
 
   /** Its evidence goes into the history only. The page shows the one you approved. */
-  async function runTogether(task: Task, run: number, signal: AbortSignal): Promise<Result> {
+  async function runTogether(task: Task, run: number, signal: AbortSignal): Promise<Ended> {
     const branch = branchOf(task.id);
-    if (!task.approvedCommit) return { passed: true, why: `There is no branch ${branch}, so there is nothing to merge`, proof: [] };
+    if (!task.approvedCommit) return { kind: 'passed', run, why: `There is no branch ${branch}, so there is nothing to merge`, proof: [] };
     const seen = await testTogether(task, task.approvedCommit, run, signal);
     const { into } = seen;
-    if (seen.state === 'nothing') return { passed: true, why: `${into} has this work already`, proof: [] };
+    if (seen.state === 'nothing') return { kind: 'passed', run, why: `${into} has this work already`, proof: [] };
     if (seen.state === 'clash') {
-      return { passed: false, why: `This work and ${into} change the same lines in ${seen.files.join(', ')}. Merge ${into} into ${branch}, solve it there and commit`, proof: [] };
+      return { kind: 'failed', run, why: `This work and ${into} change the same lines in ${seen.files.join(', ')}. Merge ${into} into ${branch}, solve it there and commit`, proof: [] };
     }
-    const { passed, why } = resultOf(seen.evidence);
+    const { kind, why } = resultOf(seen.evidence);
     const proof = checkLines(seen.evidence);
-    return passed
-      ? { passed, why: `${why}, together with the newest ${into}`, proof, testedCommit: seen.commit }
-      : { passed, why: `${why}. It passed alone, and fails together with the newest ${into}. Merge ${into} into ${branch}, solve it there and commit`, proof };
+    return kind === 'passed'
+      ? { kind, run, why: `${why}, together with the newest ${into}`, proof, testedCommit: seen.commit }
+      : { kind, run, why: `${why}. It passed alone, and fails together with the newest ${into}. Merge ${into} into ${branch}, solve it there and commit`, proof };
   }
 
-  async function runMerge(task: Task): Promise<Result> {
-    if (!task.testedCommit) return { passed: true, why: 'There was nothing to merge', proof: [] };
-    return { passed: true, why: `The work is in ${await merge(task, task.testedCommit)} on this computer. lgtm did not push it`, proof: [] };
+  async function runMerge(task: Task, run: number): Promise<Ended> {
+    const ended = (kind: 'passed' | 'failed', why: string) => ({ kind, run, why, proof: [] });
+    if (!task.testedCommit) return ended('passed', 'There was nothing to merge');
+    const merged = await merge(task, task.testedCommit);
+    switch (merged.state) {
+      case 'merged':
+        return ended('passed', `The work is in ${merged.into} on this computer. lgtm did not push it`);
+      case 'moved':
+        return ended('failed', `${merged.into} got other commits after the test, so lgtm tests again first`);
+      case 'in the way':
+        return { kind: 'broke', stop: true, run, why: `${merged.folder} has unsaved work in ${merged.files.join(', ')}, and the merge would overwrite it. Commit it or undo it, and then try again`, proof: [] };
+    }
   }
 
   /** Does a step that is lgtm's own. */
@@ -118,11 +144,10 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
     checking.set(id, stopper);
     try {
       const { does } = stepOf(task);
-      const work = does === 'merge' ? runMerge(task) : does === 'test-together' ? runTogether(task, run, stopper.signal) : runChecks(task, run, stopper.signal);
-      const { passed, ...result } = await work;
-      store.record(id, { kind: passed ? 'passed' : 'failed', run, ...result });
+      const work = does === 'merge' ? runMerge(task, run) : does === 'test-together' ? runTogether(task, run, stopper.signal) : runChecks(task, run, stopper.signal);
+      store.record(id, await work);
     } catch (error) {
-      if (!stopper.signal.aborted) store.record(id, { kind: 'failed', outside: true, run, why: message(error), proof: [] });
+      if (!stopper.signal.aborted) store.record(id, { kind: 'broke', run, why: message(error), proof: [] });
     } finally {
       checking.delete(id);
     }
@@ -151,7 +176,6 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
     if (ready === 'waiting') return store.heard(task.id, true);
     if (ready === 'starting') {
       if (Date.now() - launchedAt < START_LIMIT_MS) return;
-      await host.stopAgent(agent).catch(() => {});
       throw new Error(`${stepOf(task).who} did not start within a minute`);
     }
     await host.giveWork(agent, brief(task, store.history(task.id), knownFor(task)));
@@ -170,7 +194,7 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
     reminded.delete(key);
 
     if (until !== null) store.record(task.id, { kind: 'limit-hit', run, until });
-    else if (!result) store.record(task.id, { kind: 'failed', run, why: `${stepOf(task).who} gave no result`, proof: [text] });
+    else if (!result) store.record(task.id, { kind: 'broke', run, why: `${stepOf(task).who} gave no result`, proof: [text] });
     else {
       if (result.passed && result.parts.length && !task.parts.length) {
         store.record(task.id, { kind: 'parts-set', parts: result.parts });
@@ -191,7 +215,7 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
   async function follow(task: Task, run: number, agent: Agent): Promise<void> {
     const state = await host.look(agent);
     if (state === 'gone') {
-      store.record(task.id, { kind: 'failed', outside: true, run, why: `${stepOf(task).who} stopped before it was finished`, proof: [] });
+      store.record(task.id, { kind: 'broke', run, why: `${stepOf(task).who} stopped before it was finished`, proof: [] });
       await host.stopAgent(agent).catch(() => {});
       return;
     }
@@ -202,7 +226,7 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
 
   async function moveOn(task: Task): Promise<void> {
     const { state } = task;
-    if (stepOf(task).who === LGTM && task.placeReady && (state.kind === 'ready' || state.kind === 'running')) {
+    if (stepOf(task).who === LGTM && task.placeReady && (isWaiting(task) || state.kind === 'running')) {
       return takeTurn(() => doOwnStep(task.id));
     }
     if (state.kind === 'ready' && !task.placeReady) {
@@ -231,7 +255,36 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
       else if (state.agent) await giveToAgent(task, state.run, state.agent, state.heardAt ?? 0);
       else await launch(task, state.run);
     } catch (error) {
-      store.record(task.id, { kind: 'failed', outside: true, run: state.run, why: message(error), proof: [] });
+      if (state.agent) await host.stopAgent(state.agent).catch(() => {});
+      store.record(task.id, { kind: 'broke', run: state.run, why: message(error), proof: [] });
+    }
+  }
+
+  /** Notices when your terminal stopped before its step was done. Orca answers once for all tasks. */
+  async function watchTerminals(): Promise<void> {
+    const isTheirTurn = (task: Task) => task.state.kind === 'running' && task.state.given && stepOf(task).who === MAIN;
+    if (Date.now() - watchedAt < WATCH_EVERY_MS || !store.openTasks().some(isTheirTurn)) return;
+    watchedAt = Date.now();
+    const sessions = await host.sessions().catch(() => null);
+    if (!sessions) return;
+    for (const { id } of store.openTasks()) {
+      // The step may have ended while Orca answered.
+      const task = store.task(id);
+      const { state, terminal } = task;
+      if (state.kind !== 'running' || !isTheirTurn(task)) continue;
+      const known = state.watch?.chat.terminal === terminal ? state.watch.chat : null;
+      // Orca doesn't name the terminal of a chat any more once it is closed.
+      const session = sessions.find((one) => one.terminal === terminal) ?? sessions.find((one) => one.id === known?.pane);
+      if (!session) continue;
+      const watch = watchNext(task, { terminal, pane: session.id }, lookOf(session), Date.now());
+      if (isDeepStrictEqual(watch, state.watch)) continue;
+      // Saved before it is sent, so there is never a second one.
+      store.record(id, { kind: 'watched', run: state.run, watch });
+      if (session.terminal && watch.remindedAt !== state.watch?.remindedAt) {
+        await host
+          .wake(session.terminal, `lgtm task ${id}: ${stepOf(task).name} is not finished`, `Go on with it, and end it with the lgtm done line. Run: lgtm history ${id}`)
+          .catch((error) => console.error(`Task ${id}: ${message(error)}`));
+      }
     }
   }
 
@@ -244,6 +297,7 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
 
     /** One round over all open tasks. A task that is still busy from an earlier round is left alone. */
     async round(): Promise<void> {
+      const watched = watchTerminals().catch((error) => console.error(`Your terminals: ${message(error)}`));
       const free = store.openTasks().filter((task) => !busy.has(task.id));
       await Promise.all(
         free.map(async (task) => {
@@ -257,6 +311,7 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
           }
         }),
       );
+      await watched;
     },
   };
 }

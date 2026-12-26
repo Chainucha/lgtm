@@ -13,7 +13,9 @@ let tailscaleOn = true;
 let app: ReturnType<typeof createApp>;
 const approved: string[][] = [];
 const unlinked: number[][] = [];
-const reviews = { approve: async (_id: number, parts: string[]) => void approved.push(parts), stopWaiting: (...ids: number[]) => void unlinked.push(ids), list: () => [] } as unknown as Reviews;
+let tasks: unknown[] = [];
+const phonesAdded: string[] = [];
+const reviews = { approve: async (_id: number, parts: string[]) => void approved.push(parts), stopWaiting: (...ids: number[]) => void unlinked.push(ids), list: () => tasks } as unknown as Reviews;
 
 const shown: string[] = [];
 const sessions = { list: async () => ({ sessions: [], outsideRead: true, orcaProblem: null }), show: async (id: string) => void shown.push(id), showTask: async () => {} };
@@ -24,11 +26,13 @@ const board = { read: () => ({ places: [], notes: [] }), move: (place: unknown) 
 beforeAll(() => {
   const webDir = mkdtempSync(join(tmpdir(), 'lgtm-web-'));
   writeFileSync(join(webDir, 'index.html'), '<title>lgtm</title>');
+  mkdirSync(join(webDir, 'assets'));
+  writeFileSync(join(webDir, 'assets', 'index-abc123.js'), 'const same = 1;\n'.repeat(500));
   const proofDir = mkdtempSync(join(tmpdir(), 'lgtm-proof-'));
   mkdirSync(join(proofDir, '3', '2'), { recursive: true });
   writeFileSync(join(proofDir, '3', '2', '1-tests.log'), '<b>log</b>');
   writeFileSync(join(proofDir, 'secret.log'), 'no');
-  app = createApp({ token, port: 4517, tailscale: async () => (tailscaleOn ? { host: far, login: 'me@example.com' } : null), webDir, proofDir, service: () => ({ command: async () => 'ran', reviews, sessions, task: () => null as never, board, teams: null as never, adviser: null as never }) });
+  app = createApp({ token, port: 4517, tailscale: async () => (tailscaleOn ? { host: far, login: 'me@example.com' } : null), webDir, proofDir, service: () => ({ command: async () => 'ran', reviews, sessions, task: () => null as never, board, teams: null as never, adviser: null as never, messages: { add: (phone: { endpoint: string }, page: string) => void phonesAdded.push(`${phone.endpoint} ${page}`) } as never }) });
 });
 
 const get = (path: string, headers: Record<string, string>) =>
@@ -84,7 +88,7 @@ test('the address is cleaned even when the browser already has the cookie', asyn
 
 const approve = (headers: Record<string, string>) =>
   app.request(`http://${headers.host}/api/tasks/3/approve`, {
-    method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ parts: ['p1'], version: 'v1' }),
+    method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ parts: ['p1'], version: 'v1', commit: 'c1' }),
   });
 
 test('only the page can approve, a command with the right token can not', async () => {
@@ -116,6 +120,18 @@ test('logs open as plain text, and nothing else in the folder opens', async () =
   }
 });
 
+test('only the page turns messages on, and lgtm keeps the address that the page really has', async () => {
+  const add = (headers: Record<string, string>, keys: unknown = { p256dh: 'A'.repeat(87), auth: 'B'.repeat(22) }) =>
+    app.request(`http://${headers.host}/api/phones`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ endpoint: 'https://web.push.apple.com/a', keys, page: 'https://evil.example' }) });
+  const own = { host: page, cookie: `lgtm=${token}`, origin: `http://${page}` };
+  expect((await add({ host: cli, authorization: `Bearer ${token}` })).status).toBe(403);
+  expect((await add({ ...own, origin: 'https://evil.example' })).status).toBe(403);
+  expect((await add(own, { p256dh: 'short', auth: 'x' })).status).toBe(400);
+  expect(phonesAdded).toEqual([]);
+  expect((await add(own)).status).toBe(204);
+  expect(phonesAdded).toEqual([`https://web.push.apple.com/a http://${page}`]);
+});
+
 test('only the page can bring a terminal to the front', async () => {
   const show = (headers: Record<string, string>) =>
     app.request(`http://${headers.host}/api/sessions/show`, { method: 'POST', body: JSON.stringify({ id: 'p1' }), headers });
@@ -140,6 +156,37 @@ test('only the page moves cards, and only to a real place', async () => {
 test('the browser asks for a new page after an update', async () => {
   const res = await get('/', { host: page, cookie: `lgtm=${token}` });
   expect(res.headers.get('cache-control')).toBe('no-cache');
+});
+
+test('the app files are sent small and kept, because their names change with their content', async () => {
+  const file = await get('/assets/index-abc123.js', { host: page, cookie: `lgtm=${token}`, 'accept-encoding': 'gzip' });
+  expect(file.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
+  expect(file.headers.get('content-encoding')).toBe('gzip');
+  expect((await file.arrayBuffer()).byteLength).toBeLessThan(500);
+});
+
+test('a file that an update removed is not kept as missing', async () => {
+  const file = await get('/assets/index-old.js', { host: page, cookie: `lgtm=${token}` });
+  expect(file.status).toBe(404);
+  expect(file.headers.get('cache-control')).toBeNull();
+});
+
+test('the same list is not sent twice, a new one is', async () => {
+  const look = (known?: string) => get('/api/tasks', { host: page, cookie: `lgtm=${token}`, 'accept-encoding': 'gzip', ...(known && { 'if-none-match': known }) });
+  tasks = [{ id: 1, title: 'long enough to be made smaller '.repeat(100) }];
+  const first = await look();
+  expect(first.headers.get('content-encoding')).toBe('gzip');
+  expect(first.headers.get('cache-control')).toBe('private, no-cache');
+  const again = await look(first.headers.get('etag')!);
+  expect(again.status).toBe(304);
+  expect(await again.text()).toBe('');
+  tasks = [];
+  expect((await look(first.headers.get('etag')!)).status).toBe(200);
+});
+
+test('a kept answer never reaches someone without access', async () => {
+  const first = await get('/api/tasks', { host: page, cookie: `lgtm=${token}` });
+  expect((await get('/api/tasks', { host: page, 'if-none-match': first.headers.get('etag')! })).status).toBe(403);
 });
 
 const mine = { host: far, 'tailscale-user-login': 'me@example.com' };
@@ -172,7 +219,7 @@ test('while the Tailscale setting is off, nobody gets in that way', async () => 
 
 test('over Tailscale you can decide on the page, but not send commands', async () => {
   const send = (path: string, headers: Record<string, string>, body: unknown) => app.request(`http://${far}${path}`, { method: 'POST', headers: { ...mine, ...headers }, body: JSON.stringify(body) });
-  const approve = (headers: Record<string, string>) => send('/api/tasks/3/approve', headers, { parts: ['far'], version: 'v' });
+  const approve = (headers: Record<string, string>) => send('/api/tasks/3/approve', headers, { parts: ['far'], version: 'v', commit: null });
   expect((await approve({})).status).toBe(403);
   expect((await approve({ origin: 'https://evil.example' })).status).toBe(403);
   expect(approved).not.toContainEqual(['far']);

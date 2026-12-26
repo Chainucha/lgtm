@@ -4,6 +4,7 @@ import { count } from '../words.ts';
 import { Changes } from './Changes.tsx';
 import { Checks } from './Checks.tsx';
 import { Comments } from './Comments.tsx';
+import { LostTests, Since, TimesLine } from './Since.tsx';
 
 const Fold = ({ title, open = false, children }: { title: string; open?: boolean; children: ReactNode }) => (
   <details open={open}>
@@ -17,11 +18,13 @@ export function More({ review, reload }: { review: Review; reload: () => Promise
   const failed = review.checks.filter((check) => !check.ok).length;
   const own = review.comments.filter((comment) => comment.decision === null).length;
   return (
-    <div className="space-y-2 empty:hidden">
+    <div className="space-y-2">
+      {review.since && <Since since={review.since} />}
+      {review.tests && <LostTests tests={review.tests} />}
       {review.checks.length > 0 && (
         <Fold title={failed ? `${count(failed, 'check')} failed` : `${count(review.checks.length, 'check')} passed`} open={failed > 0 || review.checks.some((check) => check.isNew)}><Checks review={review} /></Fold>
       )}
-      {review.files.length > 0 && <Fold title={`Code, ${count(review.files.length, 'file')}`}><Changes review={review} /></Fold>}
+      {review.files.length > 0 && <Fold title={`Code, ${count(review.files.length, 'file')}`}><Changes files={review.files} /></Fold>}
       {(own > 0 || review.yourTurn) && (
         <Fold title={own ? `Comments about the whole task, ${own}` : 'Comment on the whole task'} open={own > 0}>
           <Comments review={review} decision={null} reload={reload} />
@@ -33,6 +36,7 @@ export function More({ review, reload }: { review: Review; reload: () => Promise
           {review.summary.proof.map((text, i) => <pre key={i} className="mt-2 font-sans break-words whitespace-pre-wrap text-soft">{text}</pre>)}
         </Fold>
       )}
+      <TimesLine times={review.times} open={review.open} />
     </div>
   );
 }

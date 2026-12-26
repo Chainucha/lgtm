@@ -1,5 +1,6 @@
 import type { Alert } from '../core/alert.ts';
 import type { Judged, Verdict } from '../core/proof.ts';
+import type { MergeTrouble } from '../folders/merge.ts';
 
 export const ALERT_TEXT: Record<Alert, string> = { red: 'text-red', amber: 'text-amber', grey: 'text-soft' };
 
@@ -26,6 +27,15 @@ export function provenLine(decisions: Verdictish[]): string {
   return `${proven} of ${decisions.length} proven by lgtm`;
 }
 
+const NAMED = 5;
+const named = (files: string[]) => (files.length > NAMED ? `${files.slice(0, NAMED).join(', ')} and ${files.length - NAMED} more` : files.join(', '));
+
+export const troubleLine = ({ into, clash, unsaved, folder }: MergeTrouble): string =>
+  [
+    clash.length && `This work and ${into} change the same lines in ${named(clash)}. Ask Claude to merge ${into} into this work before you say yes.`,
+    unsaved.length && `A merge would overwrite unsaved work in ${folder}: ${named(unsaved)}. Commit or undo it first.`,
+  ].filter(Boolean).join(' ');
+
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** The first line says what was decided. The other lines are the details. */
@@ -42,6 +52,18 @@ export function ago(since: number, now: number): string {
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours} h`;
   return count(Math.floor(hours / 24), 'day');
+}
+
+/** How long something took. Below a minute nobody needs the seconds. */
+export function lasted(ms: number): string {
+  const minutes = Math.round(ms / MINUTE);
+  if (minutes < 1) return 'under a minute';
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours < 24) return rest ? `${hours} h ${rest} min` : `${hours} h`;
+  const days = Math.floor(hours / 24);
+  return hours % 24 ? `${count(days, 'day')} ${hours % 24} h` : count(days, 'day');
 }
 
 export const heardFrom = (at: number, now: number) => (now - at < MINUTE ? 'heard from just now' : `heard from ${ago(at, now)} ago`);

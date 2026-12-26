@@ -5,22 +5,25 @@ import { HOME, PORT } from '../config.ts';
 import { makeCopy, mergeStateOf, removeCopy } from '../folders/copy.ts';
 import { branchOf } from '../core/place.ts';
 import { choosePlace } from '../folders/place.ts';
-import { backToMain, baseOf, moveMain, putTogether, tipOf } from '../folders/merge.ts';
-import { changesSince, commitOf, versionOf } from '../folders/snapshot.ts';
+import { backToMain, baseOf, mergeTrouble, moveMain, putTogether, tipOf } from '../folders/merge.ts';
+import { changesSince, commitOf, versionOf, versionsUpTo } from '../folders/snapshot.ts';
 import { claudeChats } from '../host/claude.ts';
 import { orcaHost } from '../host/orca.ts';
 import { claudeFolder } from '../host/roles.ts';
 import { addReadyMadeTeams, readSettings, readTeam } from '../store/files.ts';
 import { blankOut } from '../store/secrets.ts';
 import { openStore } from '../store/store.ts';
+import { createTestLists } from '../store/test-lists.ts';
 import { APP_HEADER, cliHost, pageHost } from './access.ts';
 import type { Limits } from '../core/schedule.ts';
 import type { Task } from '../core/task.ts';
+import type { TestList } from '../core/test-list.ts';
 import { createAdviser } from './adviser.ts';
 import { createApp, type Service } from './app.ts';
 import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
 import { createKnowledge } from './knowledge.ts';
+import { createMessages, loadSenderKeys } from './messages.ts';
 import { createReviews } from './review.ts';
 import { createProjects } from './projects.ts';
 import { createSessions } from './sessions.ts';
@@ -57,6 +60,8 @@ function start(): Service {
     ...(model && { model }),
   });
   const cleanFor = (task: Task) => (text: string) => blankOut(text, projects.secretsOf(task.project));
+  const lists = createTestLists(HOME);
+  const keepTestsOf = (task: Task) => (version: string, list: TestList) => lists.save(task.project, version, list);
   const proofOf = (task: Task, run: number) => join(PROOF, String(task.id), String(run));
   const newestCommit = (task: Task) => tipOf(projects.get(task.project).folder, branchOf(task.id));
   /** The files that a merge of the task's branch would leave out. */
@@ -87,19 +92,20 @@ function start(): Service {
         proofFolder: proofOf(task, run),
         clean: cleanFor(task),
         signal,
+        keepTests: keepTestsOf(task),
       });
     },
     async testTogether(task, approved, run, signal) {
       const { folder, checks, env_files } = projects.get(task.project);
       const together = await putTogether(folder, approved, `Merge lgtm task ${task.id}: ${task.title}`, env_files);
       if (together.state !== 'ready') return together;
-      const evidence = await runChecks({ run, folder: together.folder, checks, shows: [], proofFolder: proofOf(task, run), clean: cleanFor(task), signal });
+      const evidence = await runChecks({ run, folder: together.folder, checks, shows: [], proofFolder: proofOf(task, run), clean: cleanFor(task), signal, keepTests: keepTestsOf(task) });
       return { state: 'tested', into: together.into, commit: together.commit, evidence };
     },
     async merge(task, tested) {
-      const into = await moveMain(projects.get(task.project).folder, tested);
-      if (task.place.kind === 'normal') await backToMain(task.place.folder, branchOf(task.id));
-      return into;
+      const merged = await moveMain(projects.get(task.project).folder, tested);
+      if (merged.state === 'merged' && task.place.kind === 'normal') await backToMain(task.place.folder, branchOf(task.id));
+      return merged;
     },
     baseOf,
     knownFor: knowledge.for,
@@ -121,8 +127,36 @@ function start(): Service {
     findProject: projects.find,
     choosePlace: (task) => choosePlace(task, store.openTasks()),
   });
+  const reviews = createReviews({
+    proofFolder: PROOF,
+    store,
+    limits,
+    silentAfterMs: settings.silent_minutes * 60_000,
+    projectOf: projects.get,
+    teamOf(project) {
+      try {
+        return readTeam(HOME, projects.get(project).team).name;
+      } catch {
+        return 'No team';
+      }
+    },
+    versionOf,
+    changesSince,
+    versionsUpTo,
+    testsIn: lists.read,
+    wake: host.wake,
+    mergeStateOf,
+    newestCommit,
+    leftOut,
+    async mergeTrouble(task) {
+      const commit = await newestCommit(task);
+      return commit ? mergeTrouble(projects.get(task.project).folder, commit) : null;
+    },
+  });
+  const messages = createMessages({ phones: store.phones, keys: loadSenderKeys(HOME), list: reviews.list });
   setInterval(driver.round, ROUND_MS);
   setInterval(adviser.round, ROUND_MS);
+  setInterval(() => void messages.round().catch((error: Error) => console.error(`Messages: ${error.message}`)), ROUND_MS);
 
   // One at a time, so two tasks started together can't choose the same folder or ports.
   let last: Promise<unknown> = Promise.resolve();
@@ -137,25 +171,8 @@ function start(): Service {
     board: store.board,
     adviser,
     teams: createTeams({ home: HOME, projects: projects.all, claude: claudeFolder() }),
-    reviews: createReviews({
-      proofFolder: PROOF,
-      store,
-      limits,
-      silentAfterMs: settings.silent_minutes * 60_000,
-      projectOf: projects.get,
-      teamOf(project) {
-        try {
-          return readTeam(HOME, projects.get(project).team).name;
-        } catch {
-          return 'No team';
-        }
-      },
-      versionOf,
-      changesSince,
-      mergeStateOf,
-      newestCommit,
-      leftOut,
-    }),
+    messages,
+    reviews,
   };
 }
 

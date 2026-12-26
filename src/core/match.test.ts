@@ -1,9 +1,16 @@
 import { expect, test } from 'vitest';
-import { matches, wordsIn } from './match.ts';
+import { closestNames, matches, wordsIn } from './match.ts';
 
 test('it splits Thai, and leaves out common words', () => {
   expect(wordsIn('ค้นหาเกมบนมือถือ')).toContain('เกม');
   expect([...wordsIn('The tests with a screenshot-tool')]).toEqual(['test', 'screenshot', 'tool']);
+});
+
+test('the names that come closest to a wrong one, the best first, and none when nothing is alike', () => {
+  const names = ['list > keeps the order', 'list > keeps the filter in the link', 'saves a link', 'draws a chart', 'keeps the filter'];
+  expect(closestNames('keep the filter in link', names)).toEqual(['list > keeps the filter in the link', 'keeps the filter', 'saves a link']);
+  expect(closestNames('login', names)).toEqual([]);
+  expect(closestNames('the', names)).toEqual([]);
 });
 
 test('the closest text comes first, and one shared word is not enough', () => {

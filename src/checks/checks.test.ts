@@ -5,7 +5,8 @@ import { basename, join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { beforeEach, expect, test } from 'vitest';
 import type { Shows } from '../core/proof.ts';
-import { versionOf } from '../folders/snapshot.ts';
+import type { TestList } from '../core/test-list.ts';
+import { versionOf, versionsUpTo } from '../folders/snapshot.ts';
 import { runChecks } from './checks.ts';
 import { runCommand } from './run-command.ts';
 import { suggestChecks } from './suggest.ts';
@@ -27,8 +28,10 @@ beforeEach(() => {
   git('commit', '-qm', 'start');
 });
 
+const kept: [string, TestList][] = [];
 const run = (shows: Shows[], checks = suggestChecks(folder).checks) =>
   runChecks({
+    keepTests: (...list) => void kept.push(list),
     run: 1, folder, checks, shows, proofFolder: `${folder}-proof`,
     clean: (text) => text.replaceAll('s3cret-value', '[hidden]'), signal: new AbortController().signal,
   });
@@ -42,10 +45,41 @@ test('runs the tests of a real project and looks up the named ones', async () =>
   ]);
   expect(evidence.checks).toMatchObject([{ name: 'Tests', ok: false, tests: { passed: 1, failed: 1 } }]);
   expect(evidence.shows.map(({ result }) => result)).toEqual(['passed', 'failed', 'missing', 'missing']);
+  expect(evidence.shows.map(({ misnamed }) => !!misnamed)).toEqual([false, false, true, false]);
   expect(evidence.steady).toBe(true);
   const log = readFileSync(join(`${folder}-proof`, evidence.checks[0]!.log), 'utf8');
   expect(log).toContain('off by one');
   expect(log + JSON.stringify(evidence)).not.toContain('s3cret-value');
+});
+
+test('keeps the names of the tests under the content they ran on, and only when everything passed', async () => {
+  kept.length = 0;
+  await run([]);
+  expect(kept).toEqual([]);
+  write('test/a.test.js', "import { test } from 'node:test';\ntest('says hello', () => {});\ntest('later', { skip: true }, () => {});");
+  await run([]);
+  git('add', '.');
+  git('commit', '-qm', 'second');
+  expect(kept).toEqual([[expect.any(String), { ran: ['says hello'], skipped: ['later'] }]]);
+  expect((await versionsUpTo(folder, 'HEAD'))[0]).toBe(kept[0]![0]);
+  expect(await versionsUpTo(folder, 'HEAD')).toHaveLength(2);
+});
+
+test('a secret in the name of a test is hidden in what lgtm keeps and says', async () => {
+  kept.length = 0;
+  write('test/a.test.js', "import { test } from 'node:test';\ntest('logs in with s3cret-value', () => {});");
+  const { shows } = await run([{ decision: 'd1', kind: 'test', what: 'logs in with value' }]);
+  expect(shows[0]!.note).toContain('logs in with [hidden]');
+  expect(kept[0]![1].ran).toEqual(['logs in with [hidden]']);
+});
+
+test('a wrong test name gets the closest names, and only when the checks list their tests', async () => {
+  const wrong: Shows = { decision: 'd1', kind: 'test', what: 'hello is said' };
+  const [listed] = (await run([wrong])).shows;
+  expect(listed).toMatchObject({ result: 'missing', misnamed: true, note: 'No test with this name ran. The closest name is "says hello"' });
+  const [unlisted] = (await run([wrong], [{ name: 'Tests', run: 'node --version', minutes: 1 }])).shows;
+  expect(unlisted).toMatchObject({ result: 'missing', note: 'No test with this name ran' });
+  expect(unlisted).not.toHaveProperty('misnamed');
 });
 
 test('takes a picture of each design in the task folder, and of nothing outside it', async () => {
