@@ -3,7 +3,8 @@ import { parseArgs } from 'node:util';
 import { brief, decisionsText, historyText, type Known, knownText } from '../core/brief.ts';
 import { isCheckedNext, isMergedByLgtm, MAIN, quick, withMerge } from '../core/loop.ts';
 import { isClear, PART, partFrom } from '../core/parts.ts';
-import { judge, readShows } from '../core/proof.ts';
+import { judge } from '../core/proof.ts';
+import { readShows, SHOWS_FORMS } from '../core/shows.ts';
 import { branchOf, type Place } from '../core/place.ts';
 import { isWaiting, type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { apply, type Decision, isOpen, NotAllowed, parentProblem, type Part, stepOf, stoppedTerminal, type Task, type TaskEvent } from '../core/task.ts';
@@ -36,7 +37,8 @@ lgtm link <task> --after <task>...
 lgtm unlink <task> --after <task>...
 lgtm decide <task> "what the user decided" [--under <number of an earlier decision>]
 lgtm ask <task> "question for the user" [--option "answer to choose"]...
-lgtm done <task> --run <number> --why "text" [--proof "text"]... [--shows "1 | test | title"]... [--shows "2 | page | /path"]... [--shows "3 | design | name | /path or file"]... [--leave] [--failed]
+lgtm done <task> --run <number> --why "text" [--proof "text"]... [--shows "one of the lines below"]... [--leave] [--failed]
+${SHOWS_FORMS.map((form) => `     --shows "${form}"`).join('\n')}
 lgtm history <task> [--all] [--line <number>]
 lgtm retry <task> [--why "text"]
 lgtm abandon <task> --why "text"
@@ -218,11 +220,9 @@ export function createCommands({ home, store, limits, stopWork, versionOf, leftO
       if (isNow && stepOf(task).who !== MAIN) {
         throw new NotAllowed(`${stepOf(task).name} is the work of ${stepOf(task).who}, not of this terminal`);
       }
-      const shows = (values.shows ?? []).map((line) => {
-        const found = readShows(line, task.decisions);
-        if (!found) throw new NotAllowed(`Write --shows as "1 | test | title of the test", "1 | page | /path" or "1 | design | name | /path or file", with a number from 1 to ${task.decisions.length}, not "${line}"`);
-        return found;
-      });
+      const { shows, problems } = readShows(values.shows ?? [], task.decisions);
+      // Work that failed may come without its pictures.
+      if (problems.length && !values.failed) throw new NotAllowed(`Nothing was saved. ${problems.join('\n')}`);
       const files = isNow && !values.failed && isMergedByLgtm(task.loop) ? await leftOut(task).catch(() => []) : [];
       const named = `${files.slice(0, FILES_NAMED).join(', ')}${files.length > FILES_NAMED ? ` and ${files.length - FILES_NAMED} more` : ''}`;
       if (files.length && !values.leave) {

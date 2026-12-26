@@ -441,8 +441,32 @@ test('a wrong test name in a check after your yes costs no second yes', async ()
   expect(store.task(1).state.kind).toBe('done');
 });
 
-test.each(['9 | test | x', '1 | guess | x', '1 | page | https://example.com', '1 | page | //example.com', 'x'])('refuses to be pointed at %s', async (line) => {
-  await expect(untilCheck(line)).rejects.toThrow('Write --shows as');
+test.each([['9 | test | x', "can't be read"], ['1 | page | /', 'does not say what changed'], ['1 | design | Before | a.png | It was small', 'not a version to choose']])('refuses "%s" and saves nothing', async (line, problem) => {
+  await expect(untilCheck('1 | test | fits', line)).rejects.toThrow(`Nothing was saved. "`);
+  await expect(lgtm('done', '1', '--run', '2', '--why', 'ok', '--shows', line)).rejects.toThrow(problem);
+  expect(store.task(1)).toMatchObject({ step: 'do', state: { kind: 'running' }, shows: [] });
+});
+
+test('work that failed is saved without a sentence for its picture', async () => {
+  await untilCheck('1 | page | /').catch(() => {});
+  await lgtm('done', '1', '--run', '2', '--why', 'the site does not start', '--failed', '--shows', '1 | page | /');
+  expect(store.history(1).findLast(({ went }) => went)).toMatchObject({ went: 'badly', why: 'the site does not start' });
+});
+
+test('an agent is asked once for the sentence of its picture, and then its work goes on without it', async () => {
+  await lgtm('start', 'Compare libraries', '--team', 'research', '--decision', 'Name the smallest');
+  await round();
+  orca.says('LGTM: passed - three questions');
+  await round();
+  await round();
+  const answer = 'LGTM: passed - done\nSHOWS: 1 | page | /';
+  orca.says(answer);
+  await round();
+  expect(orca.newest().told[1]).toContain('does not say what changed');
+  expect(store.task(1).step).toBe('do');
+  orca.says(answer);
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'check', shows: [{ kind: 'page', what: '/' }] });
 });
 
 test('abandoning a task stops its checks', async () => {

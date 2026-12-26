@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { type Evidence, judge, readShows, type ShowsResult, whatFailed } from './proof.ts';
+import { type Evidence, judge, type ShowsResult, whatFailed } from './proof.ts';
 
 const decisions = [{ id: 'd1', text: 'small letters' }];
 const shows = (kind: ShowsResult['kind'], result: ShowsResult['result']): ShowsResult => ({ decision: 'd1', kind, what: 'x', result, note: '', pictures: [] });
@@ -32,17 +32,4 @@ test.each([
 test('a page that breaks sends the work back, a missing test does not', () => {
   expect(whatFailed(evidence(shows('page', 'failed')))).toBe('Failed: page x');
   expect(whatFailed(evidence(shows('test', 'missing')))).toBeNull();
-});
-
-test('reads what a worker points at', () => {
-  expect(readShows(' 1 | Test | list > keeps | order ', decisions)).toEqual({ decision: 'd1', kind: 'test', what: 'list > keeps | order' });
-  expect(readShows('2 | test | x', decisions)).toBeNull();
-});
-
-test.each(['/rankings?look=a', 'design/a.html', 'http://localhost:3000/en', 'http://task-2.localhost:4600/', 'shots/a.png'])('a design can be at %s', (where) => {
-  expect(readShows(`1 | design | A: calm | ${where}`, decisions)).toEqual({ decision: 'd1', kind: 'design', name: 'A: calm', what: where });
-});
-
-test.each(['https://example.com/a', 'http://example.com/', 'http://localhost.evil.com/', 'C:/secret.html', 'file:///c:/a.html', '//evil.com', 'notes.txt'])('a design cannot be at %s', (where) => {
-  expect(readShows(`1 | design | A | ${where}`, decisions)).toBeNull();
 });

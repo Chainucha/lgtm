@@ -65,24 +65,3 @@ export function whatFailed({ checks, shows }: Evidence): string | null {
   ];
   return failed.length ? `Failed: ${failed.join(', ')}` : null;
 }
-
-const SHOWS = /^\s*(\d+)\s*\|\s*(test|page|design)\s*\|\s*(.+?)\s*$/i;
-const PATH = /^\/(?!\/)/;
-const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1|[\w.-]+\.localhost)(:\d+)?(\/|$)/i;
-const FILE = /\.(html?|png|jpe?g|webp)$/i;
-
-/** Reads "2 | test | name of the test" or "2 | design | name | where". The number is the decision's place in the list. */
-export function readShows(input: string, decisions: Decision[]): Shows | null {
-  const found = SHOWS.exec(input);
-  const decision = found && decisions[Number(found[1]) - 1];
-  if (!found || !decision) return null;
-  const kind = found[2]!.toLowerCase() as Shows['kind'];
-  const what = found[3]!;
-  if (kind === 'page' && !PATH.test(what)) return null;
-  if (kind === 'design') {
-    const [, name, where] = /^(.+?)\s*\|\s*(.+)$/.exec(what) ?? [];
-    if (!name || !where || !(PATH.test(where) || LOCAL.test(where) || (FILE.test(where) && !where.includes(':')))) return null;
-    return { decision: decision.id, kind, what: where, name };
-  }
-  return { decision: decision.id, kind, what };
-}

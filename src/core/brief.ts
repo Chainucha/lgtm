@@ -1,6 +1,7 @@
 import { branchOf } from './place.ts';
 import { isCheckedNext, MAIN, YOU } from './loop.ts';
 import { lessonText, type Lesson } from './lesson.ts';
+import { SAYS_RULE, SHOWS_FORMS } from './shows.ts';
 import { type HistoryLine, NEW_TRY, stepOf, type Task } from './task.ts';
 
 const LAST_LINES = 12;
@@ -66,8 +67,12 @@ This task has its own copy of the project on branch ${where.branch}, so another 
 Its site runs on http://${where.address}:${where.firstPort}. Start it with PORT=${where.firstPort} (Vite needs --port ${where.firstPort} --strictPort). Ports ${where.firstPort} to ${where.firstPort + 9} belong to this task. The .env files may be missing on purpose. Follow the project's own rules for servers and databases.`;
 }
 
-const SHOWS_RULE = `lgtm runs the project's own checks after this step and looks for what you name. Use the number of the decision, and either the exact title of a test or the path of a page to take a picture of.
-When the user should choose between designs, name each version: "1 | design | A: calm header | /page?look=a". A version can also be an .html file or a picture in the task's folder, or a page on localhost. The user compares them side by side.
+const SHOWS_RULE = `lgtm runs the project's own checks after this step and looks for what you name. Use the number of the decision, and one of these forms:
+${SHOWS_FORMS.join('\n')}
+${SAYS_RULE} The user sees it beside their own words, marked as your claim.
+Use "page" for a page of the site. lgtm takes the picture from before by itself, from the commit the task started from, and marks what changed. It sees only what is in a commit.
+Use "step" for one moment of a flow, or for a picture or .html file in the task's folder. Number them in the order they happen.
+Use "design" only when the user should choose between versions, with at least two for the decision.
 A decision you name nothing for is shown to the user as your claim only. That is fine when it is true. Don't name a test that doesn't really test the decision.`;
 
 function forMain(task: Task, run: number): string {
@@ -76,7 +81,7 @@ function forMain(task: Task, run: number): string {
     : `Work on the branch ${branchOf(task.id)}. If it does not exist yet, create it from the branch the folder is on.`;
   const checked = isCheckedNext(task.loop, task.step);
   return `This step is yours. ${move} Commit the work on that branch, and only files that belong to this task. Don't merge it into the main branch, and don't push.
-Finished: lgtm done ${task.id} --run ${run} --why "why it is right, in one sentence" --proof "what you saw"${checked ? ' --shows "1 | test | title of the test" --shows "2 | page | /path"' : ''}
+Finished: lgtm done ${task.id} --run ${run} --why "why it is right, in one sentence" --proof "what you saw"${checked ? ' --shows "1 | test | title of the test" --shows "2 | page | /path | what is different now, and where to look"' : ''}
 Not possible: the same command with --failed, and the reason in --why
 You need the user: lgtm ask ${task.id} "question", ask it here too, then lgtm decide ${task.id} "the answer"${task.decisions.length ? ' (with --under 1 when it follows from decision 1)' : ''}${checked ? `\n\n${SHOWS_RULE}` : ''}`;
 }
@@ -93,7 +98,7 @@ PART: high, database, for 1 3 | name of a part that changes the database\n`
 Keep it under 7,000 characters, because the rest is cut off. Start it with exactly one of these lines:
 LGTM: passed - why, in one sentence
 LGTM: failed - why, in one sentence
-${planning}${isCheckedNext(task.loop, task.step) ? `\nThen one line for each decision you can show:\nSHOWS: 1 | test | title of the test\nSHOWS: 2 | page | /path\n${SHOWS_RULE}\n` : ''}`;
+${planning}${isCheckedNext(task.loop, task.step) ? `\nThen one line for each decision you can show:\nSHOWS: 1 | test | title of the test\nSHOWS: 2 | page | /path | what is different now, and where to look\n${SHOWS_RULE}\n` : ''}`;
 }
 
 /** Everything the worker of the running step needs to know. */
