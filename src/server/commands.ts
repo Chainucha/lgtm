@@ -31,7 +31,7 @@ type Options = {
   choosePlace: (task: { id: number; project: string; projectFolder: string }) => Promise<Place>;
 };
 
-const USAGE = `lgtm start "title" [--decision "text"]... [--decision "under 1 | text"]... [--part "low|medium|high[, database][, for 1 2] | name"]... [--after <task>]... [--quick] [--team name] [--project folder]
+const USAGE = `lgtm start "title" [--decision "text"]... [--decision "under 1 | text"]... [--part "low|medium|high[, database][, for 1 2][, after 1] | name"]... [--after <task>]... [--quick] [--team name] [--project folder]
 lgtm link <task> --after <task>...
 lgtm unlink <task> --after <task>...
 lgtm decide <task> "what the user decided" [--under <number of an earlier decision>]
@@ -54,10 +54,12 @@ const PART_LINE = new RegExp(String.raw`^\s*${PART}\s*$`, 'i');
 /** `known` is how many decisions the same command has. */
 function readPart(input: string, index: number, known: number): Part {
   const found = PART_LINE.exec(input);
-  if (!found || !isClear(found)) throw new NotAllowed(`Write a part as "low | name", "high, database | name" or "high, for 1 3 | name" with the numbers of its decisions, not "${input}"`);
+  if (!found || !isClear(found)) throw new NotAllowed(`Write a part as "low | name", "high, database | name" or "high, for 1 3, after 2 | name" with the numbers of its decisions and of the earlier parts it waits for, not "${input}"`);
   const part = partFrom(found, index);
   const wrong = part.decisions?.map((id) => Number(id.slice(1))).find((number) => number < 1 || number > known);
   if (wrong !== undefined) throw new NotAllowed(`There is no decision ${wrong}: "${input}"`);
+  const later = part.after?.map((id) => Number(id.slice(1))).find((number) => number < 1 || number > index);
+  if (later !== undefined) throw new NotAllowed(`Part ${index + 1} can only wait for an earlier part, and ${later} is not one: "${input}"`);
   return part;
 }
 

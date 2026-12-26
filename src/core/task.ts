@@ -3,8 +3,8 @@ import type { Place } from './place.ts';
 import type { Shows } from './proof.ts';
 
 export type Risk = 'low' | 'medium' | 'high';
-/** `decisions` are the ids of the ones it makes true. Nothing says so for an older part. */
-export type Part = { id: string; name: string; risk: Risk; changesDatabase: boolean; decisions?: string[] };
+/** `decisions` are the ids of the ones it makes true, and `after` those of the earlier parts it waits for. An older part has neither. */
+export type Part = { id: string; name: string; risk: Risk; changesDatabase: boolean; decisions?: string[]; after?: string[] };
 /**
  * `after` is the id of the earlier decision this one follows from. `at` is when it was saved.
  * Decisions saved before lgtm kept these have neither.
@@ -148,15 +148,16 @@ export function stepOf(task: Task, id = task.step): Step {
   return step;
 }
 
-/** The database makes a part high risk. A decision that does not exist is left out. */
-function checked({ decisions = [], ...part }: Part, known: Decision[]): Part {
+/** The database makes a part high risk. A decision that does not exist is left out. A part waits only for earlier ones, so there is never a circle. */
+function checked({ decisions = [], after = [], ...part }: Part, known: Decision[], earlier: Part[]): Part {
   const own = decisions.filter((id) => known.some((decision) => decision.id === id));
-  return { ...part, ...(part.changesDatabase && { risk: 'high' }), ...(own.length && { decisions: own }) };
+  const first = after.filter((id) => earlier.some((other) => other.id === id));
+  return { ...part, ...(part.changesDatabase && { risk: 'high' }), ...(own.length && { decisions: own }), ...(first.length && { after: first }) };
 }
 
 function withParts(task: Task, parts: Part[], at: number): Task {
   const { databaseSince = at, ...rest } = task;
-  const next = { ...rest, parts: parts.map((part) => checked(part, task.decisions)) };
+  const next = { ...rest, parts: parts.map((part, i) => checked(part, task.decisions, parts.slice(0, i))) };
   return parts.some((part) => part.changesDatabase) ? { ...next, databaseSince } : next;
 }
 

@@ -16,7 +16,7 @@ What the user added: $ARGUMENTS
 1. Collect the decisions the user made in this chat. Use their words. Don't add decisions of your own. Start each one with a line of at most 70 characters that says it all, and put details on the next lines. The page shows that line as the title. If something that matters is still open, ask before you start. When a decision only came up because of an earlier one, write it as `--decision "under 1 | text"`, with the number of that earlier `--decision`.
 2. Run one command:
    `lgtm start "short title" --decision "first decision" --decision "second decision"`
-   - Add `--quick` when the user says quick. Quick has no plan, so add the parts yourself: `--part "low, for 1 | name"`, `--part "high, database, for 2 3 | name"`. The numbers after `for` are the decisions the part makes true, so the user sees their proof with the part. A part that changes the database is always high.
+   - Add `--quick` when the user says quick. Quick has no plan, so add the parts yourself: `--part "low, for 1 | name"`, `--part "high, database, for 2 3 | name"`. The numbers after `for` are the decisions the part makes true, so the user sees their proof with the part. Add `after 1` when the part can only start after part 1: `--part "low, for 2, after 1 | name"`. A part that changes the database is always high.
    - Add `--after 3` when the user says this work must wait for task 3.
    - Add `--team name` when the user names a team, and `--project folder` when the project is not the current folder.
 3. Tell the user the task number and end your turn. Don't wait or check again and again. lgtm wakes this terminal.

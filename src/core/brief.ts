@@ -36,10 +36,12 @@ export const decisionsText = ({ decisions }: Pick<Task, 'decisions'>) =>
     return parent ? text.replace(/$/m, ` (follows from ${parent})`) : text;
   });
 
+const placesOf = (ids: string[], all: { id: string }[]) => ids.map((id) => all.findIndex((one) => one.id === id) + 1).join(' ');
+
 const parts = (task: Task) =>
-  task.parts.map(({ name, risk, changesDatabase, decisions = [] }) => {
-    const numbers = decisions.map((id) => task.decisions.findIndex((decision) => decision.id === id) + 1);
-    return `${name} (${risk} risk${changesDatabase ? ', changes the database' : ''}${numbers.length ? `, for ${numbers.join(' ')}` : ''})`;
+  task.parts.map(({ name, risk, changesDatabase, decisions, after }) => {
+    const about = [`${risk} risk`, changesDatabase && 'changes the database', decisions && `for ${placesOf(decisions, task.decisions)}`, after && `after ${placesOf(after, task.parts)}`];
+    return `${name} (${about.filter(Boolean).join(', ')})`;
   });
 
 /** The latest result of each earlier step, and what went wrong if this step has to be done again. */
@@ -84,10 +86,11 @@ You need the user: lgtm ask ${task.id} "question", ask it here too, then lgtm de
 function forAgent(task: Task): string {
   const planning = !task.parts.length && task.loop.steps[0]!.id === task.step
     ? `\nAt the end, split the work into parts, one line each, high when a mistake would be costly.
-After "for" come the numbers of the decisions that the part makes true. The user sees their proof before the yes to a high-risk part:
+After "for" come the numbers of the decisions that the part makes true. The user sees their proof before the yes to a high-risk part.
+After "after" come the numbers of the earlier parts it needs first. Leave that out when it can start right away:
 PART: low, for 1 | name of the part
-PART: medium, for 2 | name of the part
-PART: high, database, for 1 3 | name of a part that changes the database\n`
+PART: medium, for 2, after 1 | name of the part
+PART: high, database, for 1 3, after 1 2 | name of a part that changes the database\n`
     : '';
   return `Do only this step. Don't change the project's files unless the step says so. The next worker reads your last message, so put the whole result in it.
 Keep it under 7,000 characters, because the rest is cut off. Start it with exactly one of these lines:
@@ -108,7 +111,7 @@ Decided by the user:
 ${numbered(decisionsText(task))}
 
 Parts:
-${list(parts(task))}
+${numbered(parts(task))}
 
 What happened so far:
 ${historyText(history)}

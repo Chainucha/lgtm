@@ -754,6 +754,8 @@ test.each([
   [['start', 'x', '--part', 'huge | y'], 'Write a part as'],
   [['start', 'x', '--decision', 'a', '--part', 'low, for all | y'], 'Write a part as'],
   [['start', 'x', '--decision', 'a', '--part', 'low, for 1 9 | y'], 'There is no decision 9'],
+  [['start', 'x', '--part', 'low, after the first | y'], 'Write a part as'],
+  [['start', 'x', '--part', 'low | y', '--part', 'low, after 2 | z'], 'Part 2 can only wait for an earlier part, and 2 is not one'],
 ])('lgtm %j explains the mistake', async (args, message) => {
   await begin();
   await round();
