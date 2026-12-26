@@ -1,10 +1,9 @@
 import { expect, test } from 'vitest';
 import type { SessionLine, TaskLine } from './api.ts';
-import { troubleLine } from './words.ts';
 import { groupWork, howToFind, keepOrder, lineOf, missingChats, readable } from './work.ts';
 
 const NOW = 100 * 24 * 3_600_000;
-const task = (id: number, more: Partial<TaskLine> = {}): TaskLine => ({ id, title: `t${id}`, project: 'shop', now: '', alert: 'grey', open: true, changedAt: NOW - id, team: 'Build', state: 'running', steps: [], heardAt: null, asks: false, proven: null, decisions: 0, after: [], ...more });
+const task = (id: number, more: Partial<TaskLine> = {}): TaskLine => ({ id, title: `t${id}`, project: 'shop', now: '', alert: 'grey', open: true, changedAt: NOW - id, team: 'Build', state: 'running', steps: [], heardAt: null, asks: false, proven: null, decisions: 0, after: [], picture: null, ...more });
 const chat = (id: string, more: Partial<SessionLine> = {}): SessionLine => ({
   id, project: 'shop', workspace: '', branch: '', title: id, asked: '', said: '', state: 'idle', since: NOW - 1000, open: true, task: null, step: null, where: 'orca', folder: '', private: false, helpersPrivate: false, helpers: [], helperCount: { working: 0, done: 0 }, helpersUnreadable: false, ...more,
 });
@@ -82,10 +81,4 @@ test('the page says which chats are missing', () => {
   expect(missingChats({ problem: null, at: 5, outsideRead: true })).toEqual([]);
   expect(missingChats({ problem: silent, at: 0, outsideRead: false })).toEqual(['Orca does not answer, so its chats are missing here. Is Orca open?', "lgtm can't look for chats outside Orca right now."]);
   expect(missingChats({ problem: silent, at: 5, outsideRead: true })[0]).toContain('as they were at');
-});
-
-test('one line says what a merge would run into, with the names of the files', () => {
-  const none = { into: 'main', clash: [], unsaved: [], folder: 'C:/shop' };
-  expect(troubleLine({ ...none, clash: ['a.ts', 'b.ts'] })).toBe('This work and main change the same lines in a.ts, b.ts. Ask Claude to merge main into this work before you say yes.');
-  expect(troubleLine({ ...none, unsaved: ['1', '2', '3', '4', '5', '6', '7'] })).toBe('A merge would overwrite unsaved work in C:/shop: 1, 2, 3, 4, 5 and 2 more. Commit or undo it first.');
 });

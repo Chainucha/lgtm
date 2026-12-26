@@ -23,7 +23,7 @@ export const EmptyState = ({ title, children }: { title: string; children: React
   <div className="relative mx-auto max-w-md flex-1 px-6 pt-16 text-center">
     <div aria-hidden className="absolute inset-x-0 top-6 space-y-4 px-6 [mask-image:linear-gradient(black,transparent_80%)] opacity-40"><Ghost /><Ghost /><Ghost /></div>
     <div className="relative space-y-2 rounded-xl border border-line bg-header p-6 shadow-float">
-      <p className="text-[20px] leading-[26px] font-bold">{title}</p>
+      <p className="text-title">{title}</p>
       <div className="text-soft">{children}</div>
     </div>
   </div>

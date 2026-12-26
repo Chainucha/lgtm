@@ -1,4 +1,5 @@
 import type { TaskLine } from '../api.ts';
+import type { Tree } from '../shell/blocks.ts';
 
 /** `ready`: the result is there. `open`: not yet. `never`: the earlier task was abandoned. */
 export type Kind = 'ready' | 'open' | 'never';
@@ -39,6 +40,22 @@ export function graphOf(all: TaskLine[]): Graph {
   const linked = new Set(links.flatMap(({ from, to }) => [from, to]));
   const tasks = inPlay.filter(({ id }) => linked.has(id));
   return { tasks, byId: new Map(tasks.map((task) => [task.id, task])), links };
+}
+
+/** `also`: the other tasks it waits for, because a block has only one arrow into it. */
+export type InOrder = { task: TaskLine; also: number[] };
+
+/** Each task once, below the last one it waits for. */
+export function treesOf({ tasks, links, byId }: Graph): Tree<InOrder>[] {
+  const beforeOf = (id: number) => links.filter(({ to }) => to === id).map(({ from }) => from);
+  const depth = (id: number): number => Math.max(-1, ...beforeOf(id).map(depth)) + 1;
+  const parents = new Map(tasks.map(({ id }) => [id, beforeOf(id).sort((a, b) => depth(b) - depth(a) || a - b)[0] ?? null]));
+  const tree = (id: number): Tree<InOrder> => ({
+    key: `${id}`,
+    item: { task: byId.get(id)!, also: beforeOf(id).filter((from) => from !== parents.get(id)) },
+    children: tasks.filter((task) => parents.get(task.id) === id).map((task) => tree(task.id)),
+  });
+  return tasks.filter(({ id }) => parents.get(id) === null).map(({ id }) => tree(id));
 }
 
 /** The open tasks that can't go on before this one is done. */

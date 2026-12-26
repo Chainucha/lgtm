@@ -48,7 +48,7 @@ export function LoopShape({ steps, label, step, gap = () => null, note, lit, cam
   const room = 'pr-28 lg:pr-44';
   return (
     <div className={`relative w-full max-w-[39rem] ${ends ? 'mx-auto' : ''}`}>
-      {ends && <Cap>You decide in Orca</Cap>}
+      {ends && <Cap>You decide in your terminal</Cap>}
       <ol {...(list && { ref: list })} aria-label={label} className={room}>
         {steps.map(({ id }, i) => (
           <li key={id} data-row={id} className={dragged === i ? 'relative z-10' : ''}>
@@ -62,7 +62,7 @@ export function LoopShape({ steps, label, step, gap = () => null, note, lit, cam
         <>
           {ways.map((way) => <WayBack key={way.target} way={way} both={ways.some(({ sources }) => sources.includes(way.target))} lit={way.sources.filter(lit)} look={look} />)}
           {steps.map(({ id }, i) => note(i) && (
-            <p key={id} aria-hidden style={{ top: `${first + i * pitch - 0.55}rem`, left: `calc(100% - var(--side) + ${1.75 + ways.length * 0.75}rem)` }} className={`way-in absolute text-[13px] leading-tight text-dim ${side}`}>
+            <p key={id} aria-hidden style={{ top: `${first + i * pitch - 0.55}rem`, left: `calc(100% - var(--side) + ${1.75 + ways.length * 0.75}rem)` }} className={`way-in absolute text-small text-dim ${side}`}>
               {note(i)}
             </p>
           ))}
@@ -72,7 +72,7 @@ export function LoopShape({ steps, label, step, gap = () => null, note, lit, cam
   );
 }
 
-const Cap = ({ children }: { children: string }) => <p className="flex h-9 w-fit items-center rounded-full border border-input bg-well px-4 text-[13px] text-soft">{children}</p>;
+export const Cap = ({ children }: { children: string }) => <p className="flex h-9 w-fit items-center rounded-full border border-input bg-well px-4 text-small text-soft">{children}</p>;
 
 /** In a plan the arrow stands at the left, because the words of what is handed over need the room. */
 const Gap = ({ look, solid, children }: { look: keyof typeof SIZE; solid: boolean; children: ReactNode }) => {
@@ -151,7 +151,7 @@ export function LoopRow({ steps, label, step, note, lit, came, block, gap }: Row
         </svg>
         {ways.map(({ target, sources }) => <Head key={target} to="up" style={{ left: enters(target) - 5 }} className={`top-0 ${sources.some(lit) ? 'text-soft' : 'text-input'}`} />)}
         {steps.map(({ id }, i) => note(i) && (
-          <p key={id} style={{ right: width - leaves(i) + 8, top: laneOf(i) + 4 }} className="way-in absolute text-[13px] leading-[18px] whitespace-nowrap text-dim">{note(i)}</p>
+          <p key={id} style={{ right: width - leaves(i) + 8, top: laneOf(i) + 4 }} className="way-in absolute text-small whitespace-nowrap text-dim">{note(i)}</p>
         ))}
       </div>
     </div>

@@ -1,31 +1,41 @@
-import type { ReactNode } from 'react';
+import { type KeyboardEvent, type ReactNode, useRef } from 'react';
 
-type Props<T> = { label: string; value: T; options: { value: T; text: ReactNode; name?: string }[]; onChange: (value: T) => void; tall?: boolean; even?: boolean };
+type Props<T> = { label: string; value: T; options: { value: T; text: ReactNode; name?: string }[]; onChange: (value: T) => void; className?: string };
 
-/** Pick one of a few. Something is always picked. With `even`, all parts are equally wide and the marker slides. */
-export function Choice<T extends string | number>({ label, value, options, onChange, tall = false, even = false }: Props<T>) {
-  const at = options.findIndex((option) => option.value === value);
+const STEP: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+
+/** Pick one of a few. Something is always picked, and all parts are equally wide. Tab stops at the picked one, and the arrows go to the others. */
+export function Choice<T extends string | number>({ label, value, options, onChange, className = '' }: Props<T>) {
+  const group = useRef<HTMLDivElement>(null);
+  const onKeyDown = (event: KeyboardEvent) => {
+    const by = STEP[event.key];
+    if (!by) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const next = (options.findIndex((option) => option.value === value) + by + options.length) % options.length;
+    onChange(options[next]!.value);
+    group.current?.querySelectorAll('button')[next]?.focus();
+  };
   return (
-    <div role="group" aria-label={label} className={`relative shrink-0 rounded-md bg-panel p-1 ${even ? 'grid auto-cols-fr grid-flow-col' : 'flex gap-1'}`}>
-      {even && at >= 0 && (
-        <span
-          aria-hidden
-          className="absolute inset-y-1 left-1 rounded-sm bg-secondary transition-transform duration-160 ease-settle motion-reduce:transition-none"
-          style={{ width: `calc((100% - 0.5rem) / ${options.length})`, transform: `translateX(${at * 100}%)` }}
-        />
-      )}
-      {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          aria-pressed={option.value === value}
-          aria-label={option.name}
-          onClick={() => onChange(option.value)}
-          className={`relative min-w-8 cursor-pointer rounded-sm px-3 max-sm:px-2 ${tall ? 'h-10' : 'h-8'} text-soft hover:text-text focus-visible:outline-2 focus-visible:outline-ring aria-pressed:text-text ${even ? '' : 'aria-pressed:bg-secondary'}`}
-        >
-          {option.text}
-        </button>
-      ))}
+    <div ref={group} role="radiogroup" aria-label={label} onKeyDown={onKeyDown} className={`grid shrink-0 auto-cols-fr grid-flow-col rounded-md bg-panel ${className}`}>
+      {options.map((option) => {
+        const picked = option.value === value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            role="radio"
+            aria-checked={picked}
+            aria-label={option.name}
+            tabIndex={picked ? 0 : -1}
+            onClick={() => onChange(option.value)}
+            // The colour stops short of the edge, and the target doesn't.
+            className={`relative h-10 min-w-10 cursor-pointer px-4 text-label before:absolute before:inset-1 before:rounded-sm pointer-coarse:h-11 pointer-coarse:min-w-11 ${picked ? 'text-text before:bg-secondary' : 'text-soft hover:text-text'} focus-visible:outline-none focus-visible:before:outline-2 focus-visible:before:outline-ring`}
+          >
+            <span className="relative">{option.text}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }

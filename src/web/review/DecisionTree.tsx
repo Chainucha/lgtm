@@ -4,13 +4,13 @@ import { BLOCK, Blocks } from '../shell/Blocks.tsx';
 import { splitDecision } from '../words.ts';
 import { type Decided, drawingOf } from './decided.ts';
 
-type Props = { title: string; tops: Decided[]; draw: (branch: Decided) => ReactNode; isShut?: (branch: Decided) => boolean };
+type Props = { title: string; tops: Decided[]; draw: (branch: Decided) => ReactNode };
 
 /** The task as the top block, with arrows to what you decided and on to what follows from that. */
-export const DecisionTree = ({ title, tops, draw, isShut }: Props) => (
+export const DecisionTree = ({ title, tops, draw }: Props) => (
   <Blocks
-    tree={drawingOf(tops, isShut)}
-    draw={(branch) => (branch ? draw(branch) : <p className={`${BLOCK} border-input px-3 py-2 text-center leading-[21px] font-medium`}><span className="line-clamp-2 break-words">{title}</span></p>)}
+    tree={drawingOf(tops)}
+    draw={(branch) => (branch ? draw(branch) : <p className={`${BLOCK} border-input px-3 py-2 text-center font-medium`}><span className="line-clamp-2 break-words">{title}</span></p>)}
   />
 );
 
@@ -22,11 +22,11 @@ export function DecisionWords({ branch, numbered, looked = false, whole = false,
   const from = branch.parent?.number;
   return (
     <>
-      {numbered && <span aria-hidden className="shrink-0 text-[13px] leading-[21px] font-normal text-dim tabular-nums">{branch.number}</span>}
+      {numbered && <span aria-hidden className="shrink-0 text-small text-soft tabular-nums">{branch.number}</span>}
       <span className="min-w-0 flex-1">
         <span className="sr-only">{looked && 'Looked at. '}{numbered && `Decision ${branch.number}. `}{from && `Follows from decision ${from}. `}</span>
-        <span className={`leading-[21px] break-words ${whole ? 'block' : 'line-clamp-3'} ${looked ? 'text-soft' : ''}`}>{title}</span>
-        {whole && details && <span className="mt-0.5 block text-[13px] leading-[18px] whitespace-pre-line text-soft">{details}</span>}
+        <span className={`break-words ${whole ? 'block' : 'line-clamp-3'} ${looked ? 'text-soft' : ''}`}>{title}</span>
+        {whole && details && <span className="mt-0.5 block text-small whitespace-pre-line text-soft">{details}</span>}
         {children}
       </span>
       {looked && <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-soft" />}

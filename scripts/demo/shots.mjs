@@ -1,0 +1,23 @@
+import { mkdirSync } from 'node:fs';
+import { eachSize, openDemo } from './browser.mjs';
+
+/** Pictures of the demo at two sizes: `node scripts/demo/shots.mjs 4543 <folder> [home designs ...]`. */
+const PAGES = {
+  home: '#/', list: '#/list', order: '#/graph', agents: '#/agents', teams: '#/teams', lessons: '#/lessons',
+  done: '#/task/1', designs: '#/task/4', review: '#/task/5', stopped: '#/task/6', question: '#/task/7', running: '#/task/8', small: '#/task/12', large: '#/task/13',
+};
+const SIZES = { phone: { width: 390, height: 844 }, wide: { width: 1440, height: 900 } };
+/** Moves while you look, so a long picture of it means nothing. */
+const CANVAS = ['home', 'order', 'teams'];
+
+const [port, folder, ...wanted] = process.argv.slice(2);
+mkdirSync(folder, { recursive: true });
+const demo = await openDemo(Number(port));
+await eachSize(demo, SIZES, async (page, size) => {
+  for (const name of wanted.length ? wanted : Object.keys(PAGES)) {
+    await page.go(PAGES[name]);
+    await page.screenshot({ path: `${folder}/${name}-${size}.png` });
+    if (size === 'phone' || !CANVAS.includes(name)) await page.screenshot({ path: `${folder}/${name}-${size}-full.png`, fullPage: true });
+  }
+});
+await demo.close();

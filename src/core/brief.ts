@@ -37,7 +37,10 @@ export const decisionsText = ({ decisions }: Pick<Task, 'decisions'>) =>
   });
 
 const parts = (task: Task) =>
-  task.parts.map((part) => `${part.name} (${part.risk} risk${part.changesDatabase ? ', changes the database' : ''})`);
+  task.parts.map(({ name, risk, changesDatabase, decisions = [] }) => {
+    const numbers = decisions.map((id) => task.decisions.findIndex((decision) => decision.id === id) + 1);
+    return `${name} (${risk} risk${changesDatabase ? ', changes the database' : ''}${numbers.length ? `, for ${numbers.join(' ')}` : ''})`;
+  });
 
 /** The latest result of each earlier step, and what went wrong if this step has to be done again. */
 function handedOver(task: Task, history: HistoryLine[]): string {
@@ -80,10 +83,11 @@ You need the user: lgtm ask ${task.id} "question", ask it here too, then lgtm de
 
 function forAgent(task: Task): string {
   const planning = !task.parts.length && task.loop.steps[0]!.id === task.step
-    ? `\nAt the end, split the work into parts, one line each, high when a mistake would be costly:
-PART: low | name of the part
-PART: medium | name of the part
-PART: high, database | name of a part that changes the database\n`
+    ? `\nAt the end, split the work into parts, one line each, high when a mistake would be costly.
+After "for" come the numbers of the decisions that the part makes true. The user sees their proof before the yes to a high-risk part:
+PART: low, for 1 | name of the part
+PART: medium, for 2 | name of the part
+PART: high, database, for 1 3 | name of a part that changes the database\n`
     : '';
   return `Do only this step. Don't change the project's files unless the step says so. The next worker reads your last message, so put the whole result in it.
 Keep it under 7,000 characters, because the rest is cut off. Start it with exactly one of these lines:

@@ -182,3 +182,19 @@ test('a full database of version 4 opens, keeps every line and goes on', () => {
   store = open();
   expect(store.history(id)).toHaveLength(4);
 });
+
+test('what you looked at before lgtm kept two times counts as looked at then', () => {
+  const { id } = store.create(input);
+  store.looks.save(id, 'd1', 'old proof', 100);
+  store.close();
+  const db = new DatabaseSync(join(home, 'lgtm.db'));
+  db.exec('ALTER TABLE looks DROP COLUMN again; PRAGMA user_version = 7');
+  db.close();
+
+  store = open();
+  expect(store.looks.of(id).get('d1')).toEqual({ proof: 'old proof', first: 100, last: 100 });
+  store.looks.save(id, 'd1', 'old proof', 200);
+  expect(store.looks.of(id).get('d1')).toEqual({ proof: 'old proof', first: 100, last: 200 });
+  store.looks.save(id, 'd1', 'new proof', 300);
+  expect(store.looks.of(id).get('d1')).toEqual({ proof: 'new proof', first: 300, last: 300 });
+});

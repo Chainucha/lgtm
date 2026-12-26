@@ -1,8 +1,10 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { ActButton } from '@/components/ActButton.tsx';
 import { Choice } from '@/components/Choice.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { type Picture, useKept } from '../api.ts';
+import { useLetterKeys } from '../shell/letterKeys.ts';
+import { useMedia } from '../shell/useMedia.ts';
 import { type Comparison, type Look, pickFor, pickText, pictureOf, step, UNDO } from './look.ts';
 
 type Way = 'side' | 'flip';
@@ -21,29 +23,20 @@ type Props = {
   onClose: () => void;
 };
 
-function useWider(than: number): boolean {
-  const [wider, setWider] = useState(() => window.innerWidth >= than);
-  useEffect(() => {
-    const change = () => setWider(window.innerWidth >= than);
-    window.addEventListener('resize', change);
-    return () => window.removeEventListener('resize', change);
-  }, [than]);
-  return wider;
-}
-
 const nameOf = ({ key, name }: Look) => (name ? `${key}, ${name}` : key);
 
 function Shot({ look, size, fill = false }: { look: Look; size: Size; fill?: boolean }) {
-  const picture = pictureOf(look, size);
-  if (!picture) return <p className="p-6 text-soft">No {size} picture of {look.key}. {look.note}</p>;
-  return <img src={picture.src} width={picture.width} height={picture.height} alt={`${nameOf(look)}, at ${size} width`} className={`h-auto bg-panel ${fill ? 'w-full' : 'max-w-full'}`} />;
+  // A picture at another width says more than none.
+  const picture = pictureOf(look, size) ?? look.pictures[0];
+  if (!picture) return <p className="p-6 text-soft">No picture of {look.key}. {look.note}</p>;
+  return <img src={picture.src} width={picture.width} height={picture.height} alt={`${nameOf(look)}, at ${picture.size} width`} className={`h-auto bg-panel ${fill ? 'w-full' : 'max-w-full'}`} />;
 }
 
 /** Fills the window. Side by side is for choosing between versions, and flipping in place is for seeing what changed. */
 export function Compare({ comparison, title, start, outOfDate, mayPick, picked, busy, onPick, onClose }: Props) {
   const { kind, looks } = comparison;
-  const wide = useWider(768);
-  const veryWide = useWider(1280);
+  const wide = useMedia('(min-width: 768px)');
+  const veryWide = useMedia('(min-width: 1280px)');
   const [keptWay, setKeptWay] = useKept<Way>(`compare.look.${kind}`, kind === 'versions' ? 'side' : 'flip');
   const [asked, setAsked] = useState(start.way);
   const way: Way = !wide || looks.length < 2 ? 'flip' : (asked ?? keptWay);
@@ -52,6 +45,8 @@ export function Compare({ comparison, title, start, outOfDate, mayPick, picked, 
   const [at, setAt] = useState(start.at);
   const [pair, setPair] = useState({ left: 0, right: Math.min(1, looks.length - 1) });
   const all = way === 'side' && size === 'phone' && looks.length > 2 && veryWide;
+
+  const [letters] = useLetterKeys();
 
   const dialog = useRef<HTMLDialogElement>(null);
   const area = useRef<HTMLDivElement>(null);
@@ -79,6 +74,7 @@ export function Compare({ comparison, title, start, outOfDate, mayPick, picked, 
   const go = (to: number) => (way === 'flip' ? setAt(to) : setPair(pickFor('right', to, pair)));
   const keys = (event: KeyboardEvent) => {
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key.length === 1 && !letters) return;
     const now = way === 'flip' ? at : pair.right;
     if (event.key === 'ArrowRight') go(step(now, 1, looks.length));
     else if (event.key === 'ArrowLeft') go(step(now, -1, looks.length));
@@ -88,8 +84,8 @@ export function Compare({ comparison, title, start, outOfDate, mayPick, picked, 
     event.preventDefault();
   };
 
-  const letters = (value: number, label: string, onChange: (to: number) => void) => (
-    <Choice label={label} value={value} onChange={onChange} tall={!wide} options={looks.map((look, i) => ({ value: i, text: look.key, name: nameOf(look) }))} />
+  const versions = (value: number, label: string, onChange: (to: number) => void) => (
+    <Choice label={label} value={value} onChange={onChange} options={looks.map((look, i) => ({ value: i, text: look.key, name: nameOf(look) }))} />
   );
   const pick = (look: Look, main: boolean): ReactNode => {
     if (picked === look.key) return <span className="text-soft">Your pick</span>;
@@ -97,7 +93,7 @@ export function Compare({ comparison, title, start, outOfDate, mayPick, picked, 
     if (kind === 'versions') {
       return <ActButton size="sm" busy={busy} variant={main ? 'default' : 'outline'} onClick={() => onPick(pickText(look), `Anything to change in ${look.key}?`)}>Use {look.key}</ActButton>;
     }
-    return look.key === 'Before' ? <ActButton size="sm" busy={busy} variant="outline" onClick={() => onPick(UNDO, '')}>Keep the old one</ActButton> : null;
+    return look === looks[0] ? <ActButton size="sm" busy={busy} variant="outline" onClick={() => onPick(UNDO, '')}>Keep the old one</ActButton> : null;
   };
 
   const shown = looks[at]!;
@@ -111,7 +107,7 @@ export function Compare({ comparison, title, start, outOfDate, mayPick, picked, 
         event.preventDefault();
         onClose();
       }}
-      className="m-0 flex h-dvh max-h-none w-screen max-w-none flex-col bg-page text-text"
+      className="m-0 flex h-dvh pt-[env(safe-area-inset-top)] max-h-none w-screen max-w-none flex-col bg-page text-text"
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-header px-4 py-2">
         <p className="min-w-0 flex-1 basis-40 truncate">{title}</p>
@@ -122,9 +118,9 @@ export function Compare({ comparison, title, start, outOfDate, mayPick, picked, 
       {outOfDate && <p className="px-4 py-2 text-amber">The code changed after these pictures were taken.</p>}
       {way === 'flip' && (
         <div className="flex flex-wrap items-center justify-center gap-4 px-4 py-2">
-          {looks.length > 1 && letters(at, 'Version', setAt)}
+          {looks.length > 1 && versions(at, 'Version', setAt)}
           <p className="text-soft">{shown.name || (looks.length > 1 ? '' : shown.key)}</p>
-          <div className="w-full empty:hidden sm:w-auto [&>button]:w-full sm:[&>button]:w-auto">{pick(shown, true)}</div>
+          {wide && pick(shown, true)}
         </div>
       )}
       <p aria-live="polite" className="sr-only">{way === 'flip' ? nameOf(shown) : `${nameOf(looks[pair.left]!)} beside ${nameOf(looks[pair.right]!)}`}</p>
@@ -159,7 +155,7 @@ export function Compare({ comparison, title, start, outOfDate, mayPick, picked, 
               return (
                 <section key={all ? look.key : side} aria-label={nameOf(look)}>
                   <div className="sticky top-0 z-10 flex min-h-14 flex-wrap items-center gap-3 bg-page py-2">
-                    {all || looks.length < 3 ? <span className="font-medium">{look.key}</span> : letters(index, `Version on the ${side}`, (to) => setPair(pickFor(side, to, pair)))}
+                    {all || looks.length < 3 ? <span className="font-medium">{look.key}</span> : versions(index, `Version on the ${side}`, (to) => setPair(pickFor(side, to, pair)))}
                     <span className="min-w-0 flex-1 truncate text-soft">{look.name}</span>
                     {pick(look, false)}
                   </div>
@@ -181,9 +177,11 @@ export function Compare({ comparison, title, start, outOfDate, mayPick, picked, 
           </div>
         )}
       </div>
+      {/* On a phone the choice stands at the thumb. */}
+      {!wide && (mayPick || picked === shown.key) && <div className="border-t border-line bg-header px-4 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] text-center empty:hidden [&>button]:h-12 [&>button]:w-full">{pick(shown, true)}</div>}
       {wide && (
-        <p className="px-4 py-2 text-[13px] text-soft">
-          {looks.length > 1 && `← → other version, 1 to ${looks.length} pick one, `}W width, Esc close
+        <p className="px-4 py-2 text-small text-soft">
+          {[looks.length > 1 && '← → other version', letters && looks.length > 1 && `1 to ${looks.length} pick one`, letters && 'W width', 'Esc close'].filter(Boolean).join(', ')}
         </p>
       )}
     </dialog>

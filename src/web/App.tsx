@@ -4,16 +4,19 @@ import { graphOf } from './graph/links.ts';
 import { atWorkIn, freshChats } from './agents/agents.ts';
 import { AgentsPage } from './agents/AgentsPage.tsx';
 import { Loading } from './components/Loading.tsx';
-import { AppHeader, type Form, FORMS, type Page } from './shell/AppHeader.tsx';
+import { AppHeader } from './shell/AppHeader.tsx';
 import { later } from './shell/later.tsx';
 import { Notice } from './shell/Notice.tsx';
+import { type Form, FORMS, type Page } from './shell/pages.ts';
+import { TabBar } from './shell/TabBar.tsx';
 import { Toasts } from './shell/Toasts.tsx';
 import { useMedia } from './shell/useMedia.ts';
 import { TooltipProvider } from '@/components/ui/tooltip.tsx';
 import { LessonsPage } from './LessonsPage.tsx';
+import { Queue } from './review/Queue.tsx';
 import { ReviewPage } from './review/ReviewPage.tsx';
 import { tabTitle, WorkList } from './WorkList.tsx';
-import { groupWork, type Item, missingChats, titleOf } from './work.ts';
+import { chatOf, groupWork, type Item, missingChats, titleOf } from './work.ts';
 import { timeOf } from './words.ts';
 
 const BoardPage = later(() => import('./board/Board.tsx').then((file) => file.BoardPage));
@@ -60,14 +63,17 @@ export function App() {
   }, []);
 
   const linked = useMemo(() => graphOf(tasks.value ?? []).links.length > 0, [tasks.value]);
-  const first = useMedia('(max-width: 639px)') ? 'list' : 'board';
-  const [kept, keepForm] = useKept<Form>('work.form', first);
-  const form = kept === 'graph' && tasks.value && !linked ? first : kept;
-  const open = address ?? form;
-  const forms: Form[] = linked || open === 'graph' ? ['board', 'list', 'graph'] : ['board', 'list'];
+  const desk = useMedia('(min-width: 1024px)');
+  const roomy = useMedia('(min-width: 1280px)');
+  const [kept, keepForm] = useKept<Form>('work.form', 'board');
+  const form = kept === 'graph' && tasks.value && !linked ? 'board' : kept;
+  const wanted = address ?? form;
+  const open = !desk && isForm(wanted) ? 'list' : wanted;
   useEffect(() => {
-    if (isForm(open)) keepForm(open);
-  }, [open]);
+    if (desk && isForm(open)) keepForm(open);
+    const chosen = /^#\/graph\/(\d+)$/.exec(location.hash)?.[1];
+    if (!desk && chosen) location.replace(`#/task/${chosen}`);
+  }, [open, desk, address]);
 
   const needsYou = groupWork(tasks.value ?? [], sessions.value ?? [], Date.now()).needsYou;
   const needs = needsYou.length;
@@ -80,14 +86,15 @@ export function App() {
     if (tasks.value) navigator.setAppBadge?.(needs).catch(() => {});
   }, [needs, !tasks.value]);
 
+  const page = typeof open === 'number' ? 'task' : open;
   const offline = tasks.problem instanceof Offline;
   const next = tasks.value?.filter((task) => task.id !== open && task.alert !== 'grey').sort((a, b) => Number(b.alert === 'red') - Number(a.alert === 'red') || a.changedAt - b.changedAt)[0];
   return (
     <OfflineContext value={offline}>
       <TooltipProvider delayDuration={400}>
       <Toasts>
-      <div className={`flex flex-col ${CANVAS.includes(open) ? 'h-dvh overflow-hidden' : 'min-h-screen'}`}>
-        <AppHeader page={typeof open === 'number' ? 'task' : open} form={form} forms={forms} needs={needs} alert={alert} atWork={atWork} />
+      <div className={`flex flex-col pt-[env(safe-area-inset-top)] ${CANVAS.includes(open) || (desk && page === 'task') ? 'h-dvh overflow-hidden' : 'min-h-dvh'}`}>
+        <AppHeader page={page} work={desk ? FORMS[form].to : '#/'} needs={needs} alert={alert} atWork={atWork} ordered={desk && (linked || open === 'graph')} />
         <p aria-live="polite" className="sr-only">{news}</p>
         {tasks.problem && <Notice tone="red">{tasks.problem.message}{tasks.value && ` You see how it was at ${timeOf(tasks.at)}.`}</Notice>}
         {(open === 'board' || open === 'list') && !tasks.problem && missingChats(sessions).map((text) => <Notice key={text} tone="amber">{text}</Notice>)}
@@ -98,8 +105,14 @@ export function App() {
         </Suspense>
         {open === 'agents' && <AgentsPage tasks={tasks} sessions={sessions} />}
         {open === 'lessons' && <LessonsPage />}
-        {open === 'list' && <WorkList tasks={tasks} sessions={sessions} />}
-        {typeof open === 'number' && <ReviewPage key={open} id={open} changedAt={tasks.value?.find((task) => task.id === open)?.changedAt} next={next ?? null} />}
+        {open === 'list' && <WorkList tasks={tasks} sessions={sessions} desk={desk} />}
+        {typeof open === 'number' && (
+          <div className={desk ? 'flex min-h-0 flex-1' : 'contents'}>
+            {roomy && <Queue tasks={tasks.value ?? []} sessions={sessions.value ?? []} open={open} />}
+            <ReviewPage key={open} id={open} changedAt={tasks.value?.find((task) => task.id === open)?.changedAt} next={next ?? null} tasks={tasks.value ?? []} chat={chatOf(sessions.value ?? [], open)} />
+          </div>
+        )}
+        <TabBar page={page} needs={needs} alert={alert} />
       </div>
       </Toasts>
       </TooltipProvider>

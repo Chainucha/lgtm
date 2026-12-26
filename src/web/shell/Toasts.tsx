@@ -24,7 +24,7 @@ export function Toasts({ children }: { children: ReactNode }) {
   return (
     <Context value={say}>
       {children}
-      <div role="status" className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex justify-center px-4">
+      <div role="status" className="pointer-events-none fixed inset-x-0 bottom-4 z-50 max-sm:bottom-[calc(var(--bar)+0.75rem)] flex justify-center px-4">
         {toast && (
           <div
             key={toast.id}

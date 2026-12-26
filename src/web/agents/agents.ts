@@ -16,6 +16,7 @@ export type Row = { helper: HelperLine; rows: Row[] };
 /** One chat, or all chats of one task. */
 export type Block = {
   key: string;
+  card: Card;
   title: string;
   task: TaskLine | null;
   /** The chat you go to from here. It is the one that waits for you, when one does. */
@@ -81,6 +82,7 @@ export function blockOf(card: Card): Block | null {
   const step = task?.steps.find(({ state }) => state === 'now')?.name;
   return {
     key: card.key,
+    card,
     title: card.title,
     task,
     session: asks ?? head,
@@ -234,6 +236,13 @@ export function overWords(over: HelperLine[]): string {
 
 export function hiddenWords({ working, done }: SessionLine['helperCount']): string {
   return working ? `${count(working + done, 'helper')}, ${working} at work` : `${count(done, 'helper')} finished`;
+}
+
+/** Those that wait for you come first here too. */
+export function howManyWords(live: Block[]): string {
+  const waiting = live.filter(({ mark }) => mark === 'asks').length;
+  const working = live.length - waiting;
+  return [waiting && `${waiting} ${waiting === 1 ? 'waits' : 'wait'} for you`, working && `${working} at work`].filter(Boolean).join(', ');
 }
 
 /** Nobody is a big word while lgtm can't look everywhere. */

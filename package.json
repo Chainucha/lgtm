@@ -14,6 +14,8 @@
     "test": "vitest run",
     "paths": "node scripts/loop-paths.ts",
     "check-orca": "node scripts/check-orca.ts",
+    "demo": "node scripts/demo/serve.ts 4543",
+    "check-ui": "node scripts/check-ui.mjs",
     "setup": "node scripts/setup.ts"
   },
   "dependencies": {

@@ -1,140 +1,178 @@
-import { useEffect, useState } from 'react';
-import { Loading } from '@/components/Loading.tsx';
+import { ChevronDown, ChevronLeft } from 'lucide-react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
-import { type Review, send, type TaskLine, useKept, useReview } from '../api.ts';
-import { BLOCK } from '../shell/Blocks.tsx';
-import { ShowTaskTerminal } from '../ShowTerminal.tsx';
-import { ALERT_TEXT, troubleLine } from '../words.ts';
-import { Advice } from './Advice.tsx';
-import { isCalm } from './Article.tsx';
-import { draftsOf } from './Comments.tsx';
-import { Decide } from './Decide.tsx';
-import { readDecisions } from './decided.ts';
-import { DecisionTree, DecisionWords } from './DecisionTree.tsx';
-import { More } from './More.tsx';
-import { Path } from './Path.tsx';
-import { Question } from './Question.tsx';
-import { Scan } from './Scan.tsx';
-import { Tour } from './Tour.tsx';
+import { type Review, type SessionLine, type TaskLine, useReview, useSlow } from '../api.ts';
+import { HeaderTools } from '../shell/HeaderTools.tsx';
+import { useReviewKeys } from '../shell/letterKeys.ts';
+import { Sheet } from '../shell/Sheet.tsx';
+import { StepRow } from '../shell/StepRow.tsx';
+import { useMedia } from '../shell/useMedia.ts';
+import { LetterKeys, ViewMenu } from '../shell/ViewMenu.tsx';
+import { count } from '../words.ts';
+import { type Said, SaidBar, WalkBar } from './Bar.tsx';
+import { type Asking, ChangeSheet, useChanges } from './Comments.tsx';
+import { DecisionsMap, DecisionsSheet } from './DecisionsSheet.tsx';
+import { Desk } from './Desk.tsx';
+import { HeadsUp, HeadsUpRow } from './HeadsUp.tsx';
+import { thingsToKnow } from './know.ts';
+import { DeskMore, More } from './More.tsx';
+import { StepsSheet } from './Path.tsx';
+import { AnswerBar, GoneNote, Question, useAnswer } from './Question.tsx';
+import { Again, AgainRow, TimesLine } from './Since.tsx';
+import { Decided, Stands } from './Standing.tsx';
+import { standingOf } from './standing.ts';
+import { HintSheet, RetryBar, Stopped, useRetry } from './Stopped.tsx';
+import { stateOf } from './story.ts';
+import { StopView } from './Stops.tsx';
+import { useSending } from './useSending.ts';
+import { useWalk } from './useWalk.ts';
 
-function Head({ review }: { review: Review }) {
-  const { site } = review;
-  return (
-    <div className="space-y-3">
-      <div className="space-y-1">
-        <h1 className="text-[20px] leading-[26px] font-bold break-words">{review.title}</h1>
-        <p className="text-soft">{review.project}, task {review.id}</p>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <p role="status" className={`min-w-0 break-words ${ALERT_TEXT[review.alert]}`}>{review.now}</p>
-          {review.asksInTerminal && <ShowTaskTerminal task={review.id} />}
-        </div>
-      </div>
-      <Path review={review} />
-      {site && (
-        <p className="text-soft">
-          {site.running
-            ? <a href={site.address} target="_blank" rel="noreferrer" className="rounded-md text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">Open this task’s site, {site.address}</a>
-            : <>This task’s site is not running. Start it in <span className="break-all">{review.folder}</span> with <code className="font-mono text-text">{site.start}</code></>}
-        </p>
-      )}
-      {review.mergeTrouble && <p className="break-words text-amber">{troubleLine(review.mergeTrouble)}</p>}
-      {review.overlaps.map((overlap) => (
-        <p key={overlap.task} className="text-amber">
-          Task {overlap.task}, {overlap.title}, changes the same lines in {overlap.files.join(', ')}. Merge one of them first.
-        </p>
-      ))}
-    </div>
-  );
-}
+const COLUMN = 'mx-auto w-full max-w-180 flex-1 px-4 pb-8 sm:px-6';
+const TOP_BUTTON = 'text-label text-soft hover:text-text';
 
-/** True while a comment is typed but not saved. */
-function useDrafts(review: Review | null): boolean {
-  const look = () => !!review && draftsOf(review).length > 0;
-  const [drafts, setDrafts] = useState(look);
-  useEffect(() => {
-    const change = () => setDrafts(look());
-    change();
-    window.addEventListener('lgtm-kept', change);
-    return () => window.removeEventListener('lgtm-kept', change);
-  }, [review]);
-  return drafts;
-}
+const Back = () => <Button asChild variant="ghost" className={`-ml-3 h-11 gap-1 pr-3 pl-2 ${TOP_BUTTON}`}><a href="#/"><ChevronLeft aria-hidden className="size-5" />Work</a></Button>;
 
-function NotYet({ review }: { review: Review }) {
-  const { tops, isTree } = readDecisions(review.decisions);
-  return (
-    <div className="space-y-3">
-      <p className="text-soft">Not checked yet. You don't need to do anything now.</p>
-      <h2 className="text-[15px] leading-[21px] font-bold">What you decided</h2>
-      <DecisionTree title={review.title} tops={tops} draw={(one) => <p className={`${BLOCK} flex gap-2 border-input px-3 py-2`}><DecisionWords branch={one} numbered={isTree} whole /></p>} />
-    </div>
-  );
-}
+type Around = {
+  /** What needs you after this one. */
+  next: TaskLine | null;
+  tasks: TaskLine[];
+  chat: SessionLine | null;
+};
+type Props = Around & { id: number; changedAt: number | undefined };
 
-export function ReviewPage({ id, changedAt, next }: { id: number; changedAt: number | undefined; next: TaskLine | null }) {
+export function ReviewPage({ id, changedAt, ...around }: Props) {
   const { review, problem, load } = useReview(id, changedAt);
-  const [layout, setLayout] = useKept<string>('layout', 'scan');
-  // lgtm keeps what you looked at. This is only what it has not told back yet.
-  const [justSeen, setJustSeen] = useState<string[]>([]);
-  // The button moves when the layout changes, so it takes the focus along.
-  const [switched, setSwitched] = useState(false);
-  const [asking, setAsking] = useState<{ decision: string; label: string } | null>(null);
-  // Kept here, because the question itself is gone as soon as its answer is saved.
-  const [notTold, setNotTold] = useState(false);
-  const drafts = useDrafts(review);
-  if (!review) {
+  const slow = useSlow(!review && !problem);
+  if (review) return <Task review={review} problem={problem} reload={load} {...around} />;
+  return (
+    <main className={COLUMN}>
+      <div className="flex h-12 items-center"><Back /></div>
+      {problem && <p role="alert" className="py-4 text-lead">{problem}</p>}
+      {slow && (
+        <div role="status" className="space-y-4 pt-2 motion-safe:animate-pulse">
+          <span className="sr-only">Loading</span>
+          <div aria-hidden className="h-8 w-3/4 rounded-md bg-panel" />
+          <div aria-hidden className="h-8 rounded-md bg-panel" />
+          <div aria-hidden className="h-[40dvh] rounded-lg bg-panel" />
+        </div>
+      )}
+    </main>
+  );
+}
+
+type Open = 'steps' | 'decisions' | 'known' | 'again' | 'hint' | Asking | null;
+
+/** One task. While it is your turn it is a walk from stop to stop, and else it says how it stands. */
+function Task({ review, problem, next, tasks, chat, reload }: Around & { review: Review; problem: string | null; reload: () => Promise<void> }) {
+  const desk = useMedia('(min-width: 1024px)');
+  const changes = useChanges(review);
+  const walk = useWalk(review, changes.length > 0);
+  const sending = useSending(reload);
+  const [looks, setLooks] = useState<Record<string, number>>({});
+  const [open, setOpen] = useState<Open>(null);
+  const [said, setSaid] = useState<Said | null>(null);
+  const [told, setTold] = useState('');
+  const answer = useAnswer(review, sending, () => setSaid({ text: 'Sent. Your terminal goes on.', yes: false }));
+  const retry = useRetry(review, sending, setSaid);
+  const { stops } = walk;
+  // There is something to look at while it is your turn, and after the end.
+  const stop = review.yourTurn || (!review.open && review.run !== null) ? walk.stop : undefined;
+  // Its agent can ask something that the task itself doesn't know about.
+  const asker = review.open && review.alert === 'grey' && chat?.state === 'waiting' ? chat : null;
+  const hasTerminal = review.asksInTerminal || (review.open && !!chat?.open);
+  const known = review.yourTurn ? thingsToKnow(review) : [];
+  const now = Math.max(0, review.steps.findIndex(({ state }) => state === 'now'));
+  const props = { review, walk, sending, changes, known, looks, onAsk: setOpen, onLook: (decision: string, at: number) => setLooks((last) => ({ ...last, [decision]: at })) };
+  const close = () => setOpen(null);
+  const isStop = stop?.shows === 'decision' || stop?.shows === 'together';
+  const steps = <StepRow task={asker ? { ...review, alert: 'amber', asks: true } : review} says={asker ? 'Waits for you' : stateOf(review, now, Date.now()).text} onOpen={() => setOpen('steps')} />;
+  const again = review.since && isStop && <AgainRow review={review} since={review.since} onOpen={() => setOpen('again')} />;
+  const decided = !stop && review.decisions.length > 0 && <Decided review={review} />;
+  const more = { review, sending, reload, onAsk: setOpen };
+  useReviewKeys(desk && stop ? (key) => (key === 'j' ? walk.goOn() : key === 'k' ? walk.goBack() : undefined) : null);
+
+  const first = (
+    <>
+      <p role="status" className="sr-only">{told}</p>
+      {problem && <p role="alert" className="text-red">{problem}</p>}
+      {answer.gone && !review.question && <GoneNote gone={answer.gone} />}
+      {review.question && <Question key={review.question} review={review} question={review.question} answer={answer} hasTerminal={hasTerminal} />}
+      {!review.yourTurn && !review.question && <Stands review={review} standing={standingOf(review, !!asker, Date.now())} tasks={tasks} asker={asker} hasTerminal={hasTerminal} loop={desk && review.open && !review.canRetry} />}
+      {review.canRetry && <Stopped review={review} retry={retry} sending={sending} reload={reload} />}
+      {stop && <StopView key={stop.key} {...props} stop={stop} />}
+      {!desk && decided}
+      {!review.decisions.length && <p className="text-soft">No decisions were written down for this task.{review.files.length > 0 && ' Look at the code.'}</p>}
+      {!review.yourTurn && walk.next && stop && <Button size="lg" variant="outline" className="w-full" onClick={() => walk.go(stops[(stops.indexOf(stop) + 1) % stops.length]!)}>Next decision</Button>}
+    </>
+  );
+  const bar = review.question ? <AnswerBar question={review.question} answer={answer} sending={sending} />
+    : review.canRetry ? <RetryBar retry={retry} sending={sending} onHint={() => setOpen('hint')} />
+      : review.yourTurn && stop ? <WalkBar {...props} stop={stop} reload={reload} onSaid={setSaid} tell={setTold} />
+        : said && <SaidBar review={review} said={said} next={next} />;
+  const sheets = (
+    <>
+      {open === 'steps' && <StepsSheet review={review} onClose={close} />}
+      {open === 'decisions' && <DecisionsSheet review={review} walk={walk} changes={changes.length} onClose={close} />}
+      {open === 'hint' && <HintSheet retry={retry} onClose={close} />}
+      {open === 'again' && review.since && <Sheet title={review.since.approved ? 'New code since your yes' : 'What you asked for'} onClose={close}><Again review={review} since={review.since} /></Sheet>}
+      {open === 'known' && <Sheet title={`${count(known.length, 'thing')} to know before your yes`} onClose={close}><HeadsUp review={review} known={known} sending={sending} onAsk={setOpen} /></Sheet>}
+      {typeof open === 'object' && open && <ChangeSheet review={review} asking={open} reload={reload} onClose={close} />}
+    </>
+  );
+  const at = stop && stops.length > 1 ? `${stops.indexOf(stop) + 1} of ${stops.length}` : '';
+
+  if (desk) {
     return (
-      <main className="mx-auto w-full max-w-6xl p-4 sm:p-6">
-        {problem ? <p role="alert">{problem}. <a href="#/" className="text-primary underline underline-offset-4">All work</a></p> : <Loading />}
-      </main>
+      <>
+        <HeaderTools><ViewMenu><LetterKeys keys="J K W" /></ViewMenu></HeaderTools>
+        <Desk
+          review={review}
+          name={!review.question && (stop || review.canRetry) ? 'Proof' : 'Now'}
+          stop={stop?.key ?? ''}
+          first={first}
+          more={<DeskMore {...more} />}
+          bar={bar}
+          aside={(
+            <>
+              <div className="space-y-1">
+                <span className="block xl:hidden"><Back /></span>
+                <h1 className="line-clamp-3 text-title break-words" title={review.title}>{review.title}</h1>
+                <p className="flex justify-between gap-3 text-small text-soft"><span className="truncate">{review.project}, task {review.id}</span>{at && <span className="shrink-0 tabular-nums"><span className="sr-only">Stop </span>{at}</span>}</p>
+                {steps}
+                {again}
+              </div>
+              {known.length > 0 && stop?.shows !== 'all' && <HeadsUp review={review} known={known} sending={sending} onAsk={setOpen} />}
+              {stop ? <DecisionsMap review={review} walk={walk} changes={changes.length} /> : decided}
+              {!review.open && <TimesLine times={review.times} open={false} />}
+            </>
+          )}
+        />
+        {sheets}
+      </>
     );
   }
-
-  const seen = review.decisions.flatMap(({ decision, look, looked }) => (looked || justSeen.includes(look) ? [decision.id] : []));
-  const see = (id: string) => {
-    const one = review.decisions.find(({ decision }) => decision.id === id);
-    if (!one || seen.includes(id)) return;
-    setJustSeen((before) => [...before, one.look]);
-    // When this fails, the look still counts on this page, and you only look once more on another device.
-    send('POST', `/api/tasks/${review.id}/looks`, { decision: id, look: one.look }).catch(() => {});
-  };
-  const all = layout === 'tour';
-  const toggle = review.decisions.length > 1 && (
-    <Button
-      key={layout}
-      autoFocus={switched}
-      variant="ghost"
-      size="sm"
-      className="max-sm:h-10"
-      onClick={() => {
-        setSwitched(true);
-        setLayout(all ? 'scan' : 'tour');
-      }}
-    >
-      {all ? 'One at a time' : 'Open all'}
-    </Button>
-  );
-  const parts = {
-    toggle, review, seen, reload: load, asking,
-    see,
-    ask: (decision: string, label: string) => setAsking(label ? { decision, label } : null),
-  };
   return (
     <>
-      <main className="mx-auto w-full max-w-6xl flex-1 space-y-8 p-4 sm:p-6">
-        {problem && <p role="alert" className="text-red">{problem}</p>}
-        <Head review={review} />
-        {review.question && <Question key={review.question} review={review} question={review.question} told={(told) => setNotTold(!told)} reload={load} />}
-        {notTold && !review.question && <p role="alert" className="text-amber">Your answer is saved, but the terminal that asked could not be reached. It reads your answer when you tell it to go on.</p>}
-        <Advice review={review} reload={load} />
-        {review.decisions.length === 0
-          ? <p className="text-soft">No decisions were written down for this task.{review.files.length > 0 && ' Look at the code below.'}</p>
-          : isCalm(review) && review.run === null
-            ? <NotYet review={review} />
-            : all && review.decisions.length > 1 ? <Tour {...parts} /> : <Scan {...parts} />}
-        <More review={review} reload={load} />
+      <main className={COLUMN}>
+        <div className="sticky top-0 z-10 -mx-4 flex h-12 items-center gap-2 bg-page px-4 sm:static">
+          <Back />
+          <p className="min-w-0 flex-1 truncate text-center text-small text-soft">{review.project}, task {review.id}</p>
+          {at
+            ? <Button variant="ghost" className={`-mr-3 h-11 gap-1 px-3 tabular-nums ${TOP_BUTTON}`} aria-label={`Stop ${at}. Show all decisions`} onClick={() => setOpen('decisions')}>{at}<ChevronDown aria-hidden /></Button>
+            : <span aria-hidden className="w-16" />}
+        </div>
+        <h1 className="line-clamp-2 pt-1 text-title break-words" title={review.title}>{review.title}</h1>
+        <div className="pt-1">{steps}</div>
+        {known.length > 0 && stop?.shows !== 'all' && <HeadsUpRow known={known} onOpen={() => setOpen('known')} />}
+        {again}
+        <div className="space-y-6 pt-3">
+          {first}
+          <More {...more} />
+          {!review.open && <TimesLine times={review.times} open={false} />}
+        </div>
       </main>
-      <Decide review={review} seen={seen} drafts={drafts} next={next} terminalClosed={review.terminalClosed} reload={load} />
+      {bar}
+      {sheets}
     </>
   );
 }

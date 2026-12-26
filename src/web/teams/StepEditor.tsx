@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown } from 'lucide-react';
+import { ChevronRight, ChevronsUpDown } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { Input } from '@/components/ui/input.tsx';
@@ -6,7 +6,6 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select.
 import { Textarea } from '@/components/ui/textarea.tsx';
 import { isAgent, LGTM, MAIN, type Step, type Team, YOU } from '../../core/loop.ts';
 import type { Role } from '../../server/teams.ts';
-import { IconButton } from '../shell/IconButton.tsx';
 import { whoIs } from '../words.ts';
 import { failText, type Field, isWork, type StepProblem } from './edit.ts';
 import { iconOf } from './Loop.tsx';
@@ -35,6 +34,7 @@ export function StepEditor({ team, at, roles, problems, savedWho, focus, onChang
   const whoButton = useRef<HTMLButtonElement>(null);
   const yours = step.who === YOU;
   const problem = (field: Field) => problems.find((one) => one.field === field);
+  const general = problems.filter(({ field }) => !field);
   const failing = problem('if_fails');
   const role = roles.find(({ name }) => name === step.who);
   const earlier = team.steps.slice(0, at);
@@ -72,9 +72,10 @@ export function StepEditor({ team, at, roles, problems, savedWho, focus, onChang
   return (
     <div ref={form} className="space-y-5" onBlur={onLeaveField}>
       <div key={step.id} className="level-in space-y-5">
-        <header>
-          <h3 className="text-[13px] text-dim">Step {at + 1} of {team.steps.length}</h3>
-          {problems.filter(({ field }) => !field).map(({ text }) => <p key={text} className="mt-1 text-[13px] text-red">{text}</p>)}
+        {/* The title of the sheet says the number already. */}
+        <header className={general.length ? '' : 'max-md:hidden'}>
+          <h3 className="text-small text-soft max-md:hidden">Step {at + 1} of {team.steps.length}</h3>
+          {general.map(({ text }) => <p key={text} className="mt-1 text-small text-red">{text}</p>)}
         </header>
         <FieldRow label="Step name" problem={problem('name')}>
           {(props) => <Input {...props} data-field="name" value={step.name} maxLength={60} onChange={(event) => onChange({ name: event.target.value }, `${step.id} name`)} />}
@@ -92,9 +93,9 @@ export function StepEditor({ team, at, roles, problems, savedWho, focus, onChang
                 <Icon aria-hidden className="size-4 shrink-0" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{whoIs(step.who)}</span>
-                  <span className="block truncate text-[13px] leading-[18px] text-soft">{role?.description ?? (step.who === MAIN ? 'The Claude chat where you decided' : step.who === LGTM ? "Runs your project's checks" : 'No description')}</span>
+                  <span className="block truncate text-small text-soft">{role?.description ?? (step.who === MAIN ? 'The Claude chat where you decided' : step.who === LGTM ? "Runs your project's checks" : 'No description')}</span>
                 </span>
-                <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-dim" />
+                <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-soft" />
               </button>
             )}
           </FieldRow>
@@ -105,7 +106,7 @@ export function StepEditor({ team, at, roles, problems, savedWho, focus, onChang
         </FieldRow>
         {yours ? wayBack : (
           <details open={!!failing || undefined} className="group">
-            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md text-soft hover:text-text focus-visible:outline-2 focus-visible:outline-ring"><ChevronRight aria-hidden className="size-4 shrink-0 group-open:rotate-90" />If it fails: {failText(team, step)}</summary>
+            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md text-soft hover:text-text focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11"><ChevronRight aria-hidden className="size-4 shrink-0 group-open:rotate-90" />If it fails: {failText(team, step)}</summary>
             <div className="mt-4 space-y-5 pl-6">
               {at > 0 && wayBack}
               <FieldRow label="Stop and ask you" help={step.tries === 1 && target ? `It then goes back to ${target.name} only when you press "Try again".` : undefined}>
@@ -125,11 +126,12 @@ export function StepEditor({ team, at, roles, problems, savedWho, focus, onChang
           </FieldRow>
         ) : (isAgent(step) || step.who === MAIN) && <Button variant="ghost" size="sm" className="-ml-2" onClick={() => setExtra(true)}>Add extra instructions</Button>}
       </div>
-      <footer className="flex flex-wrap items-center gap-2 border-t border-faint pt-4">
-        <IconButton name={`Move ${step.name} up`} variant="outline" size="icon" aria-disabled={!at || undefined} className="aria-disabled:opacity-50" onClick={() => at && onMove(at - 1)}><ArrowUp aria-hidden /></IconButton>
-        <IconButton name={`Move ${step.name} down`} variant="outline" size="icon" aria-disabled={at === team.steps.length - 1 || undefined} className="aria-disabled:opacity-50" onClick={() => at < team.steps.length - 1 && onMove(at + 1)}><ArrowDown aria-hidden /></IconButton>
-        <Button variant="ghost" size="sm" onClick={onAdd}>Add step after</Button>
-        {!yours && <Button variant="ghost" size="sm" onClick={onRemove}>Remove step</Button>}
+      <footer className="grid grid-cols-2 gap-2 border-t border-faint pt-4">
+        {/* They keep the focus at the ends of the loop, so you can go on pressing. */}
+        <Button variant="outline" aria-disabled={!at || undefined} className="aria-disabled:opacity-50" onClick={() => at && onMove(at - 1)}>Move up</Button>
+        <Button variant="outline" aria-disabled={at === team.steps.length - 1 || undefined} className="aria-disabled:opacity-50" onClick={() => at < team.steps.length - 1 && onMove(at + 1)}>Move down</Button>
+        <Button variant="outline" onClick={onAdd}>Add step after</Button>
+        {!yours && <Button variant="outline" onClick={onRemove}>Remove step</Button>}
       </footer>
     </div>
   );
@@ -143,7 +145,7 @@ function FieldRow({ label, help, problem, children }: { label: string; help?: Re
     <div>
       <label htmlFor={id} className="font-medium">{label}</label>
       <div className="mt-1.5">{children({ id, 'aria-invalid': wrong || undefined, 'aria-describedby': help || problem ? `${id}-help` : undefined })}</div>
-      <div id={`${id}-help`} className="mt-1 text-[13px] leading-[18px]">
+      <div id={`${id}-help`} className="mt-1 text-small">
         {help && <p className="text-soft">{help}</p>}
         {problem && <p className={wrong ? 'text-red' : 'text-amber'}>{problem.text}</p>}
       </div>

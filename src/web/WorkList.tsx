@@ -1,112 +1,126 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
-import type { Loaded, SessionLine, TaskLine } from './api.ts';
+import { ArrowUp } from 'lucide-react';
+import { type ReactNode, useEffect, useReducer, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
-import { Loading } from './components/Loading.tsx';
-import { type Card, cardsOf, wordsOf } from './board/cards.ts';
-import { ListRow, SessionRow, WAITS, WHOLE_ROW } from './SessionRow.tsx';
-import { PhoneMessages } from './shell/PhoneMessages.tsx';
-import { ShowTaskTerminal } from './ShowTerminal.tsx';
-import { ALERT_TEXT, count } from './words.ts';
-import { groupWork, type Groups, type Item, keepOrder, START, titleOf } from './work.ts';
+import { type Loaded, type SessionLine, type TaskLine, useOffline, useSlow } from './api.ts';
+import { type Card, cardsOf, type Group } from './board/cards.ts';
+import { settle, whereWords } from './home.ts';
+import { HowMany, Needs } from './Needs.tsx';
+import { AtWorkCard } from './NowCard.tsx';
+import { WorkRow } from './SessionRow.tsx';
+import { Fold } from './shell/Fold.tsx';
+import { HeaderTools } from './shell/HeaderTools.tsx';
+import { PhoneSwitch } from './shell/PhoneSwitch.tsx';
+import { useMedia } from './shell/useMedia.ts';
+import { ShowAsList, ViewMenu } from './shell/ViewMenu.tsx';
+import { count, timeOf } from './words.ts';
+import { groupWork, keepOrder, START } from './work.ts';
 
-function TaskRow({ card, task, session, now }: { card: Card; task: TaskLine; session: SessionLine | null; now: number }) {
-  const { word, rest } = wordsOf(card);
-  return (
-    <ListRow
-      title={<a href={`#/task/${task.id}`} className={WHOLE_ROW}><span className="line-clamp-2">{task.title}</span></a>}
-      place={`${task.project}, task ${task.id}`}
-      line={<>{word && <span className={ALERT_TEXT[card.alert]}>{word} </span>}{rest}</>}
-      at={task.changedAt}
-      now={now}
-      button={task.open && session?.open && <ShowTaskTerminal task={task.id} className={card.group === 'needsYou' ? '' : WAITS} />}
-    />
-  );
-}
+type ByGroup = Record<Group, Card[]>;
+const AT_WORK_SHOWN = 3;
 
-type RowsProps = { items: Item[]; cards: Map<string, Card>; now: number; limit?: number };
-
-function Rows({ items, cards, now, limit = Infinity }: RowsProps) {
-  const [all, setAll] = useState(false);
-  const names = items.map((item) => (item.kind === 'session' ? `${item.project} ${titleOf(item.session)}` : ''));
-  const shown = all ? items : items.slice(0, limit);
-  return (
-    <>
-      <ul>
-        {shown.map((item, i) =>
-          item.kind === 'task'
-            ? <TaskRow key={item.key} card={cards.get(item.key)!} task={item.task} session={item.session} now={now} />
-            : <SessionRow key={item.key} card={cards.get(item.key)!} session={item.session} now={now} twin={names.indexOf(names[i]!) !== names.lastIndexOf(names[i]!)} />,
-        )}
-      </ul>
-      {shown.length < items.length && <Button variant="ghost" size="sm" className="ml-1" onClick={() => setAll(true)}>Show {items.length - shown.length} more</Button>}
-    </>
-  );
-}
-
-function Group({ title, items, limit, ...rest }: RowsProps & { title: string }) {
-  if (!items.length) return null;
-  return (
-    <section className="space-y-2">
-      <h2 className="px-4 text-[15px] leading-[21px] font-bold">{title}</h2>
-      <Rows items={items} {...rest} {...(limit !== undefined && { limit })} />
-    </section>
-  );
-}
-
-/** While you point at the list or move through it with the keyboard, rows keep their place. A click must hit what you see. */
-function useSteady(next: Groups) {
+/** While you may be about to tap, rows keep their place, because a tap must hit what you see. On a touch screen that is always, until you come back to the page. */
+function useSteady(next: ByGroup, loaded: boolean) {
+  const touch = useMedia('(pointer: coarse)');
   const [held, setHeld] = useState(false);
-  const shown = useRef(next);
-  const order = (name: 'needsYou' | 'finished' | 'working' | 'older') => (held ? keepOrder(shown.current[name], next[name]) : next[name]);
-  const groups = { ...next, needsYou: order('needsYou'), finished: order('finished'), working: order('working'), older: order('older') };
+  const [, draw] = useReducer((n: number) => n + 1, 0);
+  const last = useRef<ByGroup | null>(null);
+  const before = touch || held ? last.current : null;
+  const { shown, fresh } = settle(before && before.needsYou.map(({ key }) => key), next.needsYou);
+  const keep = (group: Group) => (before ? keepOrder(before[group], next[group]) : next[group]);
+  const groups: ByGroup = { needsYou: shown, finished: keep('finished'), working: keep('working'), older: keep('older') };
   useEffect(() => {
-    shown.current = groups;
+    // Late chats are not news.
+    last.current = loaded ? groups : null;
   });
-  const hold = {
-    onPointerEnter: () => setHeld(true),
-    onPointerLeave: () => setHeld(false),
-    onFocus: () => setHeld(true),
-    onBlur: () => setHeld(false),
+  const sortAgain = () => {
+    last.current = null;
+    draw();
   };
-  return { groups, hold };
+  useEffect(() => {
+    const back = () => document.visibilityState === 'visible' && sortAgain();
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, []);
+  const hold = { onPointerEnter: () => setHeld(true), onPointerLeave: () => setHeld(false), onFocus: () => setHeld(true), onBlur: () => setHeld(false) };
+  return { groups, fresh, sortAgain, hold };
 }
 
-export function WorkList({ tasks, sessions }: { tasks: Loaded<TaskLine[]>; sessions: Loaded<SessionLine[]> }) {
+type Props = { tasks: Loaded<TaskLine[]>; sessions: Loaded<SessionLine[]>; desk: boolean };
+
+/** What needs you, and where. */
+export function WorkList({ tasks, sessions, desk }: Props) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(timer);
   }, []);
-  const { groups, hold } = useSteady(groupWork(tasks.value ?? [], sessions.value ?? [], now));
-  const { needsYou, finished, working, older, olderUnseen } = groups;
-  const cards = new Map(cardsOf(groups).map((card) => [card.key, card]));
-  const both = { cards, now };
-  if (!tasks.value) return <Main>{!tasks.problem && <Loading />}</Main>;
+  const offline = useOffline();
+  const next = groupWork(tasks.value ?? [], sessions.value ?? [], now);
+  const cards = cardsOf(next);
+  const of = (group: Group) => cards.filter((card) => card.group === group);
+  const loaded = !!tasks.value && (!!sessions.value || !!sessions.problem);
+  const { groups, fresh, sortAgain, hold } = useSteady({ needsYou: of('needsYou'), finished: of('finished'), working: of('working'), older: of('older') }, loaded);
+  const { needsYou, finished, working, older } = groups;
+  if (!tasks.value) return <Main>{!tasks.problem && <Shapes />}</Main>;
 
-  const empty = !needsYou.length && !finished.length && !working.length && !older.length;
+  const needs = needsYou.length + fresh.length;
+  const row = (card: Card) => <WorkRow key={card.key} card={card} now={now} rest={card.about} />;
+  const quiet = !needs ? working.slice(0, AT_WORK_SHOWN) : [];
+  const waiting = working.filter(({ mark }) => mark === 'waiting').length;
+  const folded = working.slice(quiet.length);
+  const tools = desk && <HeaderTools><ViewMenu><ShowAsList on /></ViewMenu></HeaderTools>;
+  if (!cards.length) {
+    return (
+      <Main>
+        {tools}
+        {loaded && <><header className="flex items-start gap-3"><h1 className="flex-1 text-headline">No work yet</h1><PhoneSwitch /></header><p className="text-soft">{START}</p></>}
+      </Main>
+    );
+  }
   return (
     <Main>
-      <h1 className="sr-only">All work</h1>
-      {empty && (sessions.value || sessions.problem) && <p className="text-soft">No work yet. {START}</p>}
-      {!empty && !needsYou.length && <p className="px-4 text-[20px] leading-[26px] font-bold">Nothing needs you right now.</p>}
+      {tools}
+      <header className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-headline">
+            {offline ? `At ${timeOf(tasks.at)}, ${needs ? count(needs, 'needed', 'needed') : 'nothing needed'} you`
+              : <HowMany needs={[...needsYou, ...fresh]} />}
+          </h1>
+          <p className="truncate text-label text-soft tabular-nums">{needs ? whereWords([...needsYou, ...fresh]) : `Updated ${timeOf(tasks.at)}`}</p>
+        </div>
+        {/* It stands beside the sentence, so it pushes nothing down. */}
+        {fresh.length > 0 && <Button variant="outline" className="h-11 rounded-full" onClick={sortAgain}><ArrowUp aria-hidden />{fresh.length} new</Button>}
+        <PhoneSwitch />
+      </header>
       <div className="space-y-8" {...hold}>
-        <Group title="Needs you" items={needsYou} {...both} />
-        <Group title="Finished, not looked at yet" items={finished} {...both} limit={5} />
-        <Group title="Working" items={working} {...both} limit={6} />
-        {older.length > 0 && (
-          <details>
-            <summary className="px-4 leading-[21px] font-bold">
-              Older, {older.length}{olderUnseen > 0 && `, of which ${olderUnseen} not looked at yet`}
-            </summary>
-            <div className="pt-2"><Rows items={older} {...both} /></div>
-          </details>
-        )}
-        <PhoneMessages />
+        {needsYou.length > 0 && <Needs needs={needsYou} tasks={tasks.value} now={now} />}
+        {quiet.length > 0 && <div className="space-y-3">{quiet.map((card) => <AtWorkCard key={card.key} card={card} now={now} />)}</div>}
+        <div className="divide-y divide-faint border-y border-faint">
+          {!working.length && <p className="flex h-12 items-center text-label text-soft">Nothing is at work</p>}
+          {folded.length > 0 && <Fold title={`${working.length} at work, ${waiting ? `${waiting} waiting` : 'all moving'}`}>{folded.map(row)}</Fold>}
+          {finished.length > 0 && <Fold title={`${finished.length} finished, not looked at yet`}>{finished.map(row)}</Fold>}
+          {older.length > 0 && (
+            <Fold title={`Older, ${older.length}${next.olderUnseen ? `, of which ${next.olderUnseen} not looked at yet` : ''}`}>{older.map(row)}</Fold>
+          )}
+        </div>
       </div>
     </Main>
   );
 }
 
-const Main = ({ children }: { children: ReactNode }) => <main className="mx-auto w-full max-w-4xl flex-1 space-y-8 p-4 sm:p-6">{children}</main>;
+/** The shapes of what will come. A short wait shows nothing. */
+function Shapes() {
+  if (!useSlow(true)) return null;
+  return (
+    <div role="status" className="space-y-6 motion-safe:animate-pulse">
+      <span className="sr-only">Loading</span>
+      <div aria-hidden className="space-y-3"><div className="h-7 w-40 rounded-md bg-panel" /><div className="h-4 w-56 rounded-md bg-panel" /></div>
+      <div aria-hidden className="h-96 rounded-xl bg-panel" />
+      <div aria-hidden className="space-y-6">{[0, 1, 2].map((one) => <div key={one} className="h-12 rounded-md bg-panel" />)}</div>
+    </div>
+  );
+}
+
+const Main = ({ children }: { children: ReactNode }) => <main className="mx-auto w-full max-w-160 flex-1 space-y-4 px-4 pt-4 pb-8 sm:pt-6">{children}</main>;
 
 export const tabTitle = (needs: number) => (needs ? `${count(needs, 'needs', 'need')} you, lgtm` : 'lgtm');

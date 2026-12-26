@@ -10,19 +10,19 @@ import { EmptyState, GhostCards } from '../shell/EmptyState.tsx';
 import { HeaderTools, ToolButton } from '../shell/HeaderTools.tsx';
 import { Notice } from '../shell/Notice.tsx';
 import { useToast } from '../shell/Toasts.tsx';
-import { useMedia } from '../shell/useMedia.ts';
+import { OneOf, ShowAsList, ViewMenu } from '../shell/ViewMenu.tsx';
 import { groupWork, keepOrder, START } from '../work.ts';
 import { useLevel } from './AtLevel.tsx';
 import { type CardNode, CardView } from './Card.tsx';
-import { type Card, cardsOf, keepLanes, type Lane, lanesOf, layOut, type Level, NOTE, rowFor, sizeOf, startZoom, ZOOM } from './cards.ts';
+import { type Card, cardsOf, keepLanes, type Lane, lanesOf, layOut, type Level, NOTE, type Shape, shapeFor, sizeOf, startZoom, ZOOM } from './cards.ts';
 import { Details } from './Details.tsx';
 import { type LaneNode, LaneView } from './Lane.tsx';
-import { NeedsPanel } from './NeedsPanel.tsx';
+import { Queue } from './Queue.tsx';
 import { EDGE, FLY_MS, glide, MAX_ZOOM, MIN_ZOOM, useCanvas } from './useCanvas.ts';
 import { type NoteActions, type NoteNode, NoteView } from './Note.tsx';
 import { type Moves, noteCard, type Spot, useBoard } from './useBoard.ts';
 import { boardKeys, usePageKeys } from './useKeys.ts';
-import { OneOf, SizeItems, ViewMenu } from './ViewMenu.tsx';
+import { SizeItems } from './SizeItems.tsx';
 
 type BoardNode = CardNode | NoteNode | LaneNode;
 
@@ -57,10 +57,6 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
 
   const toast = useToast();
   const offline = useOffline();
-  const roomy = useMedia('(min-width: 1024px)');
-  const phone = useMedia('(max-width: 639px)');
-  // On a phone there is room for one thing, so it starts with what needs you.
-  const [over, setOver] = useState(phone && tasks.some(({ alert }) => alert !== 'grey'));
   const { flow, box, room, element, goTo, focusOn, focus, showAll } = useCanvas<BoardNode>();
   const level = useLevel();
 
@@ -77,13 +73,13 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
   const cards = useMemo(() => cardsOf(groupWork(tasks, sessions, now)), [tasks, sessions, now]);
   const movedKeys = Object.keys(board.places).filter((id) => !isNote(id));
   const next = useMemo(() => lanesOf(cards, view, unfolded, new Set(movedKeys)), [cards, view, unfolded, movedKeys.join()]);
-  const shown = useRef<{ view: BoardView; lanes: Lane[]; needs: Card[]; row: number | null; room: typeof room }>({ view, lanes: next, needs: [], row: null, room });
+  const shown = useRef<{ view: BoardView; lanes: Lane[]; needs: Card[]; shape: Shape | null; room: typeof room }>({ view, lanes: next, needs: [], shape: null, room });
   const lanes = held && shown.current.view === view ? keepLanes(shown.current.lanes, next) : next;
-  const row = rowFor(lanes, room, shown.current.view === view && shown.current.room === room ? shown.current.row : null);
+  const shape = shapeFor(lanes, room, shown.current.view === view && shown.current.room === room ? shown.current.shape : null);
   useEffect(() => {
-    shown.current = { view, lanes, needs, row, room };
+    shown.current = { view, lanes, needs, shape, room };
   });
-  const layout = layOut(lanes, row);
+  const layout = layOut(lanes, shape);
   const onBoard = lanes.flatMap((lane) => lane.cards);
   const nextNeeds = cards.filter(({ group }) => group === 'needsYou');
   const needs = held ? keepOrder(shown.current.needs, nextNeeds) : nextNeeds;
@@ -195,7 +191,6 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
   const keepViewport = () => sessionStorage.setItem(viewportKey(view), JSON.stringify(flow.getViewport()));
 
   const find = (id: string) => {
-    setOver(false);
     const lane = next.find((one) => one.cards.some(({ key }) => key === id));
     if (!lane) return;
     setFound(id);
@@ -220,7 +215,6 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
     return { x: x - width / 2, y: y - height / 2 };
   };
   const addNote = () => {
-    setOver(false);
     setFresh(board.addNote(centreOf(NOTE.width, NOTE.height)));
   };
   const change = (to: BoardView) => {
@@ -246,10 +240,7 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
 
   const pressed = useRef<(event: KeyboardEvent) => void>(null!);
   pressed.current = (event) => {
-    if (event.key === 'Escape') {
-      setPicked(null);
-      setOver(false);
-    }
+    if (event.key === 'Escape') setPicked(null);
     const typing = (event.target as HTMLElement).closest?.('textarea, input');
     if (event.key.toLowerCase() === 'z' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !typing && undoable) {
       event.preventDefault();
@@ -272,9 +263,9 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
   const openedCard = onBoard.find(({ key }) => key === opened);
   const anchor = useRef({ getBoundingClientRect: () => new DOMRect() });
   anchor.current.getBoundingClientRect = () => element(opened ?? '')?.getBoundingClientRect() ?? new DOMRect();
-  const panelShown = asks && (roomy ? panel : over);
+  const panelShown = asks && panel;
   const showPanel = (shown: boolean) => (event: MouseEvent) => {
-    (roomy ? setPanel : setOver)(shown);
+    setPanel(shown);
     // The button you pressed is gone now, so the keyboard goes on at the one that takes it back.
     if (event.detail === 0) setTimeout(() => document.querySelector<HTMLElement>(shown ? '[data-hide-panel]' : '#tools-first button')?.focus());
   };
@@ -292,6 +283,8 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
           <OneOf label="Group by" value={view} options={VIEWS} onChange={change} />
           <DropdownMenuSeparator />
           <SizeItems onLevel={zoomTo} onShowAll={showAll} />
+          <DropdownMenuSeparator />
+          <ShowAsList on={false} />
           {movedKeys.length > 0 && <DropdownMenuItem inset onSelect={putBack}>Put {movedKeys.length === 1 ? '1 card' : `${movedKeys.length} cards`} back</DropdownMenuItem>}
         </ViewMenu>
         <ToolButton name="Note" aria-label="Add note" Icon={StickyNote} disabled={offline} onClick={addNote} />
@@ -299,11 +292,9 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
       <div className="relative flex min-h-0 flex-1" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}>
         {!needs.length && <p className="sr-only">Nothing needs you</p>}
         {panelShown && (
-          <div className={roomy ? '' : 'absolute inset-y-0 left-0 z-20 shadow-float max-sm:inset-x-0'}>
-            <NeedsPanel needs={needs} now={now} loud={!opened} onFind={find} onHide={showPanel(false)} />
-          </div>
+          <Queue needs={needs} tasks={tasks} now={now} loud={!opened} onFind={find} onHide={showPanel(false)} />
         )}
-        <main className="flex min-w-0 flex-1 flex-col" onPointerDown={() => setOver(false)}>
+        <main className="flex min-w-0 flex-1 flex-col">
           <h1 className="sr-only">Board</h1>
           <div
             ref={box}

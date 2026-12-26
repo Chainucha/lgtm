@@ -31,10 +31,10 @@ export function Advice({ review, reload }: { review: Review; reload: () => Promi
 
   return (
     <section aria-label="Advice" className="space-y-3 rounded-lg bg-panel p-4">
-      <h2 className="text-[15px] leading-[21px] font-bold">The adviser</h2>
+      <h2 className="text-label font-bold">The adviser</h2>
       <div role="status" className="space-y-2">
         {advice.kind === 'asked' && (advice.asksInTerminal
-          ? <p className="text-amber">It asks for a permission in Orca first.</p>
+          ? <p className="text-amber">It asks for a permission in the terminal first.</p>
           : advice.late ? <p>No answer after 2 minutes. You can decide without it.</p> : <p className="text-soft">Looks at the failed tries. This takes a few minutes.</p>)}
         {advice.kind === 'none' && <p>No advice. {advice.why}.</p>}
         {advice.kind === 'given' && <Marked text={advice.text} />}

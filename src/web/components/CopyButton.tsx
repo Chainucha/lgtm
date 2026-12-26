@@ -15,7 +15,7 @@ export function CopyButton({ text, ...rest }: Omit<ComponentProps<typeof Button>
   return (
     <>
       <Button variant="outline" size="sm" {...rest} onClick={copy} />
-      <span role="status" className="text-[13px] empty:hidden">{said}</span>
+      <span role="status" className="text-small empty:hidden">{said}</span>
     </>
   );
 }

@@ -29,29 +29,41 @@ A Claude window where you never type `/lgtm` works as before.
 
 ## The pages
 
-**Work** has three forms, and opens in the one you used last. On a phone it starts with List.
+**Work** says first how many things need you and in which projects. The most urgent one is large, with a picture of its page or its steps, and the rest stands below it. What is at work, finished or older is folded away. New work never moves what you may be about to tap: it waits behind a button.
 
-**Board** shows your tasks and all your other Claude chats, in Orca and outside it, as cards, by project, by team or all together. What waits for you is on the left. Click a card to open it in place. Drag cards where you want them, add notes, and press Ctrl+Z to undo. **View** has the groups and the sizes, with their keys. A chat in your home folder, or in no project, may be private, so lgtm never shows its words. lgtm can't bring a chat outside Orca to the front, so it tells you in which folder to look.
+On a phone that is all of Work, and the four pages are in a bar at the bottom. A wide window has three forms, and opens in the one you used last.
 
-**List** has the same work as a plain list.
+**Board** shows your tasks and all your other Claude chats, in Orca and outside it, as cards, by project, by team or all together. What waits for you is on the left, the most urgent one large, as on the phone. The target beside a name shows its card. Click a card to open it in place. Drag cards where you want them, add notes, and press Ctrl+Z to undo. **View** has the groups and the sizes, with their keys. A chat in your home folder, or in no project, may be private, so lgtm never shows its words. lgtm can't bring a chat outside Orca to the front, so it tells you in which folder to look.
 
-**Order** shows which task waits for which, and what to do first. You see it only while a task waits for another.
+**List** is the page from the phone. **Show as list** under **View** switches to it and back.
 
-**Agents** shows who works right now: each chat, the helpers it started, and the helpers those started. Finished helpers are one line, which you can open. While your mouse or the keyboard is in the list, nothing in it moves. It catches up a few seconds after you leave. Of a chat outside your projects you only see how many helpers it has.
+**Order** shows which task waits for which, and at the right what to do first, or the task you chose. **Show as text** under **View** draws the same without a canvas. You see it only while a task waits for another.
 
-The other two pages are under **More**.
+**Agents** shows who works right now: each chat, the helpers it started, and the helpers those started. Those that wait for you come first, with what they ask. You answer in the terminal on your computer. Finished helpers are one line, which you can open. While your mouse or the keyboard is in the list, nothing in it moves. It catches up a few seconds after you leave. Of a chat outside your projects you only see how many helpers it has.
 
-**Teams** shows the steps of a team and who does each one. Change the order, the agents or what happens when a step fails, then save. Running tasks keep their old steps. Changes you didn't save stay in your browser.
+**Teams** shows the steps of a team and who does each one. Change the order, the agents or what happens when a step fails, then save. On a phone, tap a step to change, move or remove it, and tap the name of the team for another one. Running tasks keep their old steps. Changes you didn't save stay in your browser.
 
 **Lessons** shows what earlier tasks taught, with a link to the task that shows it. Reject one and no agent gets it again.
 
+### A review
+
+A review is a short walk with one proof on each screen. What needs your eyes comes first, then all that tests proved in one, then each high-risk part, then your yes for the rest. The button goes on, and that counts as looked at. Your yes opens when you have passed everything before it. The numbers at the top right show all decisions, and the row of steps shows how the work went.
+
+What you want changed is kept until the end. While there is something to send, it takes the place of your yes.
+
+A high-risk part shows the proof of its own decisions. The planner names them, and at the start `--part "high, database, for 1 3 | name"` does the same.
+
+When the merge would stop on something, that button comes before your yes: ask Claude to solve a clash, or look again after you saved your own work. **Approve anyway** stays possible, because the merge checks it once more.
+
+On a computer the proof fills the middle. Your other work stands at the left, and the decisions and buttons at the right. Press J to go on, K to go back, and ← and → for the other version of a picture. No key says yes. **View** turns the letters off.
+
 ### Questions
 
-When Claude needs a decision from you, the task page shows the question, with answers to choose from when Claude gave some. Answer there, or in the terminal. lgtm saves an answer from the page as a decision and wakes the terminal. When it can't reach the terminal, the page says so.
+When Claude needs a decision from you, the task page shows the question, with answers to choose from when Claude gave some. Choose one and press **Send answer**, or answer in the terminal. lgtm saves an answer from the page as a decision and wakes the terminal. When it can't reach the terminal, the page says so.
 
 ### The second look
 
-After you asked for changes, the page shows which files are new since you last answered. A decision counts as looked at only while its proof is exactly what you saw, on any of your devices.
+After you asked for changes, the decisions you asked about come first, then everything else that is new. What is exactly as you saw it stands together in one stop. **Code** starts with the files that changed since you last answered. What you look at counts on all your devices, until its proof changes or you answer.
 
 lgtm keeps the names of the tests that ran. When a test from before the task is gone, or is skipped now, the page names it before you say yes. This needs a test command that writes to `{results}`, and one earlier run on the code the task began with.
 
@@ -59,7 +71,7 @@ A task also says how long it took, how long it waited for you and how often it c
 
 ### Messages on your phone
 
-lgtm can tell your phone when a task begins to need you. It is off until you open **Messages on this device** at the end of the list and turn it on. On an iPhone, first add lgtm to your Home Screen and open it from there.
+lgtm can tell your phone when a task begins to need you. It is off until you tap the bell at the top right of Work on your phone and turn on **Tell me on this device**. A browser that can't have messages shows no bell. On an iPhone, first add lgtm to your Home Screen and open it from there.
 
 You get one message when a task is ready for you, has a question or stopped, and none when work goes well. It names only the number of the task. It travels through Apple, Google, Mozilla or Microsoft, whoever made your browser. The text is encrypted, so they see that a message was sent, and not what it says. A device that you turn off, or that takes its permission back, is forgotten.
 
@@ -78,9 +90,9 @@ lessons_after: 5   # leave this out to read only when you ask
 
 ### Compare designs
 
-Ask Claude for a few versions of a page and run it as a task. The review shows the versions side by side or on top of each other, at desktop and phone width. **Use B** writes your choice as a comment, and you can add what should still change. For a page that changed, you see how it looked before and after.
+Ask Claude for a few versions of a page and run it as a task. The review shows them small in a row and one of them large. **Compare side by side**, or a press on the large one, shows them side by side or on top of each other, at desktop and phone width. **Use B** writes your choice as a comment, and you can add what should still change. For a page that changed, you see how it looked before and after.
 
-Keys: ← and → for the other version, 1 to 9 to pick one, W for the width, Esc to close.
+Keys there: ← and → for the other version, 1 to 9 to pick one, W for the width, Esc to close. The numbers and W go off with the other letters.
 
 The first task of a project uses your normal folder. While it is open, each further task gets its own copy beside the project, with its own address and ports. `lgtm ports` lists them. Claude may ask once whether you trust a new copy, and the task waits for your answer.
 
@@ -179,4 +191,11 @@ npm test
 npm run typecheck
 npm run paths        # every move a loop can make
 npm run check-orca   # tries each Orca feature lgtm needs, with one short agent
+```
+
+`npm run demo` serves the pages with made-up work in every state, on port 4543. It has its own folder, its own Orca and its own chats, so it never touches yours. It runs only in a worktree, because building in the main folder would replace the page your real lgtm serves. While it runs:
+
+```
+npm run check-ui                                  # opens every page in Chrome at several sizes
+node scripts/demo/shots.mjs 4543 <folder> home    # takes pictures of pages
 ```

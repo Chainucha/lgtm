@@ -2,12 +2,14 @@ import type { Node, NodeProps } from '@xyflow/react';
 import { Lock } from 'lucide-react';
 import { memo } from 'react';
 import { StatusMark } from '../shell/StatusMark.tsx';
-import { StepTrack } from '../shell/StepTrack.tsx';
+import { Steps } from '../shell/StepRow.tsx';
+import { steppedOf, WorkPicture } from '../shell/WorkPicture.tsx';
 import { Time } from '../SessionRow.tsx';
+import { ALERT_TEXT } from '../words.ts';
 import { lines } from '../work.ts';
 import { Actions } from './Actions.tsx';
 import { AtLevel, useLevel } from './AtLevel.tsx';
-import { type Card, isPrivate, type Level, shortOf, sizeOf } from './cards.ts';
+import { CARD, type Card, isPrivate, type Level, shortOf, sizeOf, ZOOM } from './cards.ts';
 
 export type CardData = { card: Card; now: number; found: boolean; opened: boolean; stop: boolean; inProject: boolean; onOpen: (key: string) => void };
 export type CardNode = Node<CardData, 'card'>;
@@ -40,21 +42,26 @@ export const newsOf = (card: Card) => (card.alert !== 'grey' || card.mark === 'f
 
 /** Other cards say "Waiting for task 39", so a task's number stands beside its time. */
 const When = ({ card: { item }, now, project = '' }: { card: Card; now: number; project?: string }) => (
-  <span className="shrink-0 text-[13px] leading-[18px] text-dim">
-    {project && `${project}, `}{item.kind === 'task' && `task ${item.task.id}, `}<Time at={item.at} now={now} className="text-dim" />
+  <span className="shrink-0 text-[13px] leading-[18px] text-soft">
+    {project && `${project}, `}{item.kind === 'task' && `task ${item.task.id}, `}<Time at={item.at} now={now} className="text-soft" />
   </span>
 );
 
 function Live({ data, level }: { data: CardData; level: Level }) {
   const { card, now, inProject } = data;
-  const task = card.item.kind === 'task' ? card.item.task : null;
+  const steps = steppedOf(card);
   const session = card.item.kind === 'session' ? card.item.session : null;
+  // A picture marks what waits for you. Work that goes on without you shows its steps.
+  const needs = card.group === 'needsYou';
   if (level === 'far') {
     return (
-      <div className="flex h-full flex-col px-2.5 py-1.5">
-        <StatusMark mark={card.mark} alert={card.alert} text={shortOf(card)} />
-        <Title data={data} size={`text-[13px] leading-[19px] ${newsOf(card)}`} cut="line-clamp-2" />
-        {task && <div className="mt-auto pb-0.5"><StepTrack steps={task.steps} /></div>}
+      <div className="flex h-full">
+        {needs && <WorkPicture card={card} size="strip" />}
+        <div className={`min-w-0 flex-1 ${needs ? 'px-2 py-1' : 'px-2.5 py-1.5'}`}>
+          {/* The picture stands where the icon would. */}
+          {needs ? <p className={`truncate text-[13px] leading-[18px] ${ALERT_TEXT[card.alert]}`}>{shortOf(card)}</p> : <StatusMark mark={card.mark} alert={card.alert} text={shortOf(card)} />}
+          <Title data={data} size={`text-[13px] leading-[17px] ${newsOf(card)}`} cut="line-clamp-3" />
+        </div>
       </div>
     );
   }
@@ -62,18 +69,23 @@ function Live({ data, level }: { data: CardData; level: Level }) {
   // The lane already says the project, so the card does not say it again.
   const project = inProject ? '' : card.item.project;
   const told = close && session?.asked && session.said;
+  const drawn = steps && !needs;
+  const room = CARD.width * ZOOM[level] - (close ? 40 : 32);
   return (
     <div className={`flex h-full flex-col gap-1.5 ${close ? 'p-5' : 'p-4'}`}>
       <div className="flex items-center justify-between gap-3">
         <StatusMark mark={card.mark} alert={card.alert} text={card.status} />
-        <When card={card} now={now} project={told ? project : ''} />
+        <When card={card} now={now} project={told || drawn ? project : ''} />
       </div>
-      <Title data={data} size={`${close ? 'text-[20px] leading-[26px]' : 'text-[17px] leading-[23px]'} ${newsOf(card)}`} cut="line-clamp-2" />
+      <div className="flex items-start gap-3">
+        {needs && <WorkPicture card={card} size="small" />}
+        <div className="min-w-0 flex-1"><Title data={data} size={`${close ? 'text-[20px] leading-[26px]' : 'text-[17px] leading-[23px]'} ${newsOf(card)}`} cut="line-clamp-2" /></div>
+      </div>
       {told
         ? <Said asked={session.asked} said={session.said} />
-        : <p className={`text-[15px] leading-[21px] break-words text-soft ${task && !close ? 'line-clamp-1' : 'line-clamp-2'}`}>{project && <span className="text-dim">{project}. </span>}{card.about}</p>}
+        : (close || !drawn) && <p className={`text-[15px] leading-[21px] break-words text-soft ${needs && !close ? 'line-clamp-1' : 'line-clamp-2'}`}>{project && !drawn && `${project}. `}{card.about}</p>}
       <div className="mt-auto space-y-2">
-        {task && <StepTrack steps={task.steps} named={close} />}
+        {steps && (close || drawn) && <Steps task={steps} room={room} near={!close} />}
         {close && <div className="nodrag relative z-10 flex w-fit items-center gap-2"><Actions card={card} loud={false} brief /></div>}
       </div>
     </div>
@@ -82,8 +94,8 @@ function Live({ data, level }: { data: CardData; level: Level }) {
 
 const Said = ({ asked, said }: { asked: string; said: string }) => (
   <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[15px] leading-[21px] text-soft">
-    <dt className="text-dim">You asked</dt><dd className="line-clamp-1 break-words">{lines(asked).join(' ')}</dd>
-    <dt className="text-dim">It said</dt><dd className="line-clamp-2 break-words">{lines(said).slice(-2).join(' ')}</dd>
+    <dt className="text-soft">You asked</dt><dd className="line-clamp-1 break-words">{lines(asked).join(' ')}</dd>
+    <dt className="text-soft">It said</dt><dd className="line-clamp-2 break-words">{lines(said).slice(-2).join(' ')}</dd>
   </dl>
 );
 
@@ -94,7 +106,7 @@ function Older({ data, level }: { data: CardData; level: Level }) {
     return (
       <div className="flex h-full items-center justify-between gap-2 px-2.5">
         <Title data={data} size="min-w-0 text-[13px] leading-[17px] text-soft" cut="block truncate" />
-        <Time at={card.item.at} now={now} className="text-dim" />
+        <Time at={card.item.at} now={now} className="text-soft" />
       </div>
     );
   }
@@ -104,7 +116,7 @@ function Older({ data, level }: { data: CardData; level: Level }) {
         <Title data={data} size="min-w-0 text-[15px] leading-[21px] font-medium text-soft" cut="block truncate" />
         <When card={card} now={now} />
       </div>
-      <p className={`text-[13px] leading-[18px] break-words text-dim ${level === 'close' ? 'line-clamp-2' : 'line-clamp-1'}`}>{!inProject && `${card.item.project}. `}{status && <span className="text-soft">{status}. </span>}{card.about}</p>
+      <p className={`text-[13px] leading-[18px] break-words text-soft ${level === 'close' ? 'line-clamp-2' : 'line-clamp-1'}`}>{!inProject && `${card.item.project}. `}{status && <span className="text-soft">{status}. </span>}{card.about}</p>
     </div>
   );
 }

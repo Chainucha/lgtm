@@ -5,10 +5,10 @@ import { type Loaded, type SessionLine, type TaskLine, useKept } from '../api.ts
 import { type Card, cardsOf, levelAt, type Level, ZOOM } from '../board/cards.ts';
 import { EDGE, FLY_MS, glide, MAX_ZOOM, MIN_ZOOM, useCanvas } from '../board/useCanvas.ts';
 import { boardKeys, usePageKeys } from '../board/useKeys.ts';
-import { SizeItems, ViewMenu } from '../board/ViewMenu.tsx';
+import { SizeItems } from '../board/SizeItems.tsx';
 import { EmptyState, GhostCards } from '../shell/EmptyState.tsx';
 import { HeaderTools } from '../shell/HeaderTools.tsx';
-import { useMedia } from '../shell/useMedia.ts';
+import { ViewMenu } from '../shell/ViewMenu.tsx';
 import { groupWork } from '../work.ts';
 import { ChosenTask } from './ChosenTask.tsx';
 import { type GraphLayout, layOutGraph, NODE } from './layout.ts';
@@ -25,6 +25,8 @@ type Canvas = { zoomTo: (level: Level) => void; showAll: () => void };
 const KIND: Record<Kind, string> = { ready: 'ready', open: 'not ready yet', never: 'abandoned' };
 const VIEWPORT = 'lgtm.graph.viewport';
 const nodeTypes = { card: TaskView, lane: LaneView, lines: LinesView };
+/** A few tasks fill the page only so far, or they would shout. */
+const LARGEST = 1.25;
 const keyOf = (id: number) => `task ${id}`;
 const inAddress = () => Number(/^#\/graph\/(\d+)$/.exec(location.hash)?.[1] ?? 0) || null;
 
@@ -39,7 +41,6 @@ function Loaded({ tasks, sessions }: { tasks: TaskLine[]; sessions: SessionLine[
   const [form, setForm] = useKept<Form>('graph.form', 'drawing');
   const [chosen, setChosen] = useState(inAddress);
   const [found, setFound] = useState<{ id: number } | null>(null);
-  const phone = useMedia('(max-width: 639px)');
   const heading = useRef<HTMLHeadingElement>(null);
   const canvas = useRef<Canvas>(null);
 
@@ -56,7 +57,7 @@ function Loaded({ tasks, sessions }: { tasks: TaskLine[]; sessions: SessionLine[
     choose(id);
     setFound({ id });
   };
-  const text = phone || form === 'text';
+  const text = form === 'text';
   // The row you pressed may be gone now, so the keyboard goes on at the task itself.
   useEffect(() => {
     if (!found) return;
@@ -78,13 +79,13 @@ function Loaded({ tasks, sessions }: { tasks: TaskLine[]; sessions: SessionLine[
   }
 
   const panel = (
-    <aside aria-label="Order of work" className="shrink-0 bg-panel p-4 sm:max-lg:order-last sm:max-lg:h-64 sm:overflow-y-auto lg:w-80">
-      {task && !text
+    <aside aria-label="Order of work" className="w-80 shrink-0 overflow-y-auto bg-panel p-4">
+      {task
         ? <ChosenTask key={task.id} task={task} graph={graph} cards={cards} onChoose={choose} heading={heading} />
         : (
           <>
             {chosen !== null && !task && <p role="status" className="mb-4 text-soft">No task waits for <a href={`#/task/${chosen}`} className="text-primary underline underline-offset-4">task {chosen}</a>, and it waits for none.</p>}
-            <Overview graph={graph} cards={cards} onFind={find} short={phone} />
+            <Overview graph={graph} cards={cards} now={Date.now()} onFind={find} />
           </>
         )}
     </aside>
@@ -92,21 +93,19 @@ function Loaded({ tasks, sessions }: { tasks: TaskLine[]; sessions: SessionLine[
   return (
     <ReactFlowProvider>
       <h1 className="sr-only">Order</h1>
-      {!phone && (
-        <HeaderTools>
-          <ViewMenu>
-            {!text && <SizeItems onLevel={(level) => canvas.current?.zoomTo(level)} onShowAll={() => canvas.current?.showAll()} />}
-            {!text && <DropdownMenuSeparator />}
-            <DropdownMenuCheckboxItem checked={text} onCheckedChange={(on) => setForm(on ? 'text' : 'drawing')}>Show as text</DropdownMenuCheckboxItem>
-          </ViewMenu>
-        </HeaderTools>
-      )}
-      <div className="flex min-h-0 flex-1 flex-col max-sm:overflow-y-auto lg:flex-row">
-        {panel}
-        <main className="relative min-h-0 min-w-0 flex-1 sm:overflow-y-auto">
-          {text && <TextForm graph={graph} layout={layout} cards={cards} chosen={chosen} onChoose={choose} />}
+      <HeaderTools>
+        <ViewMenu>
+          {!text && <SizeItems onLevel={(level) => canvas.current?.zoomTo(level)} onShowAll={() => canvas.current?.showAll()} />}
+          {!text && <DropdownMenuSeparator />}
+          <DropdownMenuCheckboxItem checked={text} onCheckedChange={(on) => setForm(on ? 'text' : 'drawing')}>Show as text</DropdownMenuCheckboxItem>
+        </ViewMenu>
+      </HeaderTools>
+      <div className="flex min-h-0 flex-1">
+        <main className="relative min-h-0 min-w-0 flex-1 overflow-y-auto">
+          {text && <TextForm graph={graph} cards={cards} chosen={chosen} onChoose={choose} />}
           {!text && <Drawing canvas={canvas} graph={graph} layout={layout} cards={cards} chosen={task?.id ?? null} found={found} onChoose={choose} toPanel={() => heading.current?.focus()} />}
         </main>
+        {panel}
       </div>
     </ReactFlowProvider>
   );
@@ -160,9 +159,10 @@ function Drawing({ canvas, graph, layout, cards, chosen, found, onChoose, toPane
 
   const start = useRef(() => ({ x: 0, y: 0, zoom: 1 }));
   start.current = () => {
-    const fits = Math.min(1, room.width / layout.right);
+    const fits = Math.min(LARGEST, room.width / layout.right);
     const zoom = levelAt(fits) === 'far' ? Math.max(ZOOM.far, Math.min(fits, room.height / layout.bottom)) : fits;
-    return { x: EDGE + Math.max(0, (room.width - layout.right * zoom) / 2), y: EDGE, zoom };
+    const middle = (free: number, taken: number) => EDGE + Math.max(0, (free - taken * zoom) / 2);
+    return { x: middle(room.width, layout.right), y: middle(room.height, layout.bottom), zoom };
   };
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -225,7 +225,7 @@ function Drawing({ canvas, graph, layout, cards, chosen, found, onChoose, toPane
 
 const LEGEND: { kind: Kind; text: string }[] = [{ kind: 'ready', text: 'Ready' }, { kind: 'open', text: 'Not ready yet' }, { kind: 'never', text: 'Abandoned' }];
 const Legend = ({ kinds }: { kinds: Set<Kind> }) => (
-  <ul className="pointer-events-none absolute bottom-4 left-4 flex gap-4 rounded-md bg-header px-3 py-1.5 text-[13px] text-dim">
+  <ul className="pointer-events-none absolute bottom-4 left-4 flex gap-4 rounded-md bg-header px-3 py-1.5 text-small text-dim">
     {LEGEND.filter(({ kind }) => kinds.has(kind)).map(({ kind, text }) => (
       <li key={kind} className="flex items-center gap-2">
         <svg aria-hidden width="32" height="12" fill="none" className="stroke-input" strokeWidth="2">

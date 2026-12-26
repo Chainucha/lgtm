@@ -1,25 +1,81 @@
-import { GripVertical, Plus } from 'lucide-react';
+import { GripVertical, Plus, Undo2 } from 'lucide-react';
 import { type KeyboardEvent, type PointerEvent, useLayoutEffect, useRef, useState } from 'react';
-import { type Team, YOU } from '../../core/loop.ts';
-import { iconOf, LoopShape, PITCH } from '../shell/LoopShape.tsx';
+import { type Step, type Team, YOU } from '../../core/loop.ts';
+import { Head } from '../shell/Blocks.tsx';
+import { Cap, iconOf, LoopShape, PITCH } from '../shell/LoopShape.tsx';
 import { whoIs } from '../words.ts';
 import { type StepProblem, waysBack } from './edit.ts';
 
 export { iconOf };
 const DRAG_FROM_PX = 6;
 
+const worstOf = (problems: StepProblem[], i: number) => {
+  const own = problems.filter(({ step }) => step === i);
+  return own.find(({ tone }) => tone === 'red') ?? own[0];
+};
+const EDGE = { red: 'border-red', amber: 'border-amber' };
+const WORDS = { red: 'text-red', amber: 'text-amber' };
+
+function Named({ step, problem }: { step: Step; problem: StepProblem | undefined }) {
+  const Icon = iconOf(step.who);
+  return (
+    <>
+      <span aria-hidden className={`flex size-10 shrink-0 items-center justify-center rounded-lg ${step.who === YOU ? 'bg-primary text-primary-foreground' : 'bg-secondary'}`}><Icon className="size-5" /></span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium">{step.name || 'No name yet'}</span>
+        <span className={`block truncate text-small ${problem ? WORDS[problem.tone] : 'text-soft'}`}>{problem?.short ?? whoIs(step.who)}</span>
+      </span>
+    </>
+  );
+}
+
+const Down = ({ children }: { children?: string | undefined }) => (
+  <div className="relative flex h-8 items-center">
+    <span aria-hidden className="absolute top-0 bottom-2 left-8 -translate-x-1/2 border-l-2 border-input" />
+    <Head to="down" className="bottom-0 left-8 -translate-x-1/2 text-input" />
+    <span className="ml-14 truncate text-small text-dim">{children}</span>
+  </div>
+);
+
+/** The loop where there is no room beside it. A step opens in a sheet, which also moves it, and its way back stands in its block. */
+export function PhoneLoop({ team: { name, steps }, problems, onOpen }: { team: Team; problems: StepProblem[]; onOpen: (id: string) => void }) {
+  const list = useRef<HTMLOListElement>(null);
+  useRowMotion(list, steps.map(({ id }) => id));
+  return (
+    <div>
+      <Cap>You decide in your terminal</Cap>
+      <ol ref={list} aria-label={`Steps of ${name}`}>
+        {steps.map((step, i) => {
+          const problem = worstOf(problems, i);
+          const target = steps.find(({ id }, at) => id === step.if_fails && at < i);
+          return (
+            <li key={step.id} data-row={step.id}>
+              <Down>{steps[i - 1]?.hands_over}</Down>
+              <button type="button" data-step={step.id} onClick={() => onOpen(step.id)} className={`flex h-14 w-full cursor-pointer items-center gap-3 rounded-lg border bg-raised px-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:bg-lift ${problem ? EDGE[problem.tone] : 'border-input'}`}>
+                <Named step={step} problem={problem} />
+                {target && <span className="flex max-w-28 shrink-0 items-center gap-1.5 text-small text-soft"><Undo2 aria-hidden className="size-4 shrink-0" /><span className="sr-only">If it fails, back to </span><span className="truncate">{target.name}</span></span>}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+      <Down>{steps.at(-1)?.hands_over}</Down>
+      <Cap>Tested with main and merged, or merged by you</Cap>
+    </div>
+  );
+}
+
 type Props = {
   team: Team;
   problems: StepProblem[];
   chosen: string | null;
   onChoose: (id: string) => void;
-  onOpen: () => void;
   onAdd: (at: number) => void;
   onMove: (from: number, to: number) => void;
 };
 
 /** The loop of a team, to choose, move and add steps. */
-export function LoopView({ team, problems, chosen, onChoose, onOpen, onAdd, onMove }: Props) {
+export function LoopView({ team, problems, chosen, onChoose, onAdd, onMove }: Props) {
   const { steps } = team;
   const list = useRef<HTMLOListElement>(null);
   const [drag, setDrag] = useState<{ from: number; by: number; to: number } | null>(null);
@@ -30,7 +86,8 @@ export function LoopView({ team, problems, chosen, onChoose, onOpen, onAdd, onMo
 
   const handlers = (i: number) => ({
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
-      if (event.button === 0) press.current = { from: i, y: event.clientY, moved: false };
+      // A finger scrolls the page. The editor of a step has buttons that move it.
+      if (event.button === 0 && event.pointerType === 'mouse') press.current = { from: i, y: event.clientY, moved: false };
     },
     onPointerMove: (event: PointerEvent<HTMLElement>) => {
       const start = press.current;
@@ -71,9 +128,7 @@ export function LoopView({ team, problems, chosen, onChoose, onOpen, onAdd, onMo
 
   const row = (i: number) => {
     const step = steps[i]!;
-    const own = problems.filter((one) => one.step === i);
-    const problem = own.find(({ tone }) => tone === 'red') ?? own[0];
-    const Icon = iconOf(step.who);
+    const problem = worstOf(problems, i);
     const target = steps.find(({ id }, at) => id === step.if_fails && at < i);
     const current = step.id === chosen;
     return (
@@ -86,18 +141,13 @@ export function LoopView({ team, problems, chosen, onChoose, onOpen, onAdd, onMo
           if (press.current?.moved) return void (press.current = null);
           press.current = null;
           onChoose(step.id);
-          onOpen();
         }}
         onKeyDown={(event) => onKeyDown(event, i)}
         {...handlers(i)}
         style={{ transform: shiftOf(i) }}
-        className={`group flex h-16 w-full touch-pan-y items-center gap-3 rounded-lg border bg-raised px-3 text-left select-none hover:bg-lift focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${problem ? (problem.tone === 'red' ? 'border-red' : 'border-amber') : current ? 'border-ring' : 'border-input'} ${current ? 'bg-lift ring-1 ring-ring' : ''} ${drag ? (drag.from === i ? 'cursor-grabbing bg-lift shadow-float' : 'motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-settle') : 'cursor-pointer'}`}
+        className={`group flex h-16 w-full items-center gap-3 rounded-lg border bg-raised px-3 text-left select-none hover:bg-lift focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${problem ? EDGE[problem.tone] : current ? 'border-ring' : 'border-input'} ${current ? 'bg-lift ring-1 ring-ring' : ''} ${drag ? (drag.from === i ? 'cursor-grabbing bg-lift shadow-float' : 'motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-settle') : 'cursor-pointer'}`}
       >
-        <span aria-hidden className={`flex size-10 shrink-0 items-center justify-center rounded-lg ${step.who === YOU ? 'bg-primary text-primary-foreground' : 'bg-secondary'}`}><Icon className="size-5" /></span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">{step.name || 'No name yet'}</span>
-          <span className={`block truncate text-[13px] leading-[18px] ${problem ? (problem.tone === 'red' ? 'text-red' : 'text-amber') : 'text-soft'}`}>{problem?.short ?? whoIs(step.who)}</span>
-        </span>
+        <Named step={step} problem={problem} />
         <span className="sr-only">Step {i + 1} of {steps.length}. {target ? `If it fails, back to ${target.name}.` : 'If it fails, it is tried again.'}</span>
         <GripVertical aria-hidden className="size-4 shrink-0 text-dim opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" />
       </button>
@@ -118,11 +168,11 @@ export function LoopView({ team, problems, chosen, onChoose, onOpen, onAdd, onMo
   return <LoopShape steps={steps} label={`Steps of ${team.name}`} list={list} step={row} gap={gap} note={note} lit={(i) => steps[i]!.id === chosen} dragged={drag?.from} />;
 }
 
-/** The button shows when you point at the gap, and always on a touch screen. It is no Tab stop: "Add step after" in the editor does the same. */
+/** The button shows when you point at the gap. It is too small for a finger, and it is no Tab stop: "Add step after" in the editor does the same. */
 const Add = ({ text, label, onAdd, hidden }: { text: string; label: string; onAdd: () => void; hidden: boolean }) => (
   <>
-    <button type="button" tabIndex={-1} aria-label={label} title={label} onClick={onAdd} className={`absolute left-8 flex size-6 -translate-x-1/2 cursor-pointer items-center justify-center rounded-full border border-input bg-page text-soft opacity-0 group-hover/gap:opacity-100 hover:border-ring hover:text-text focus-visible:opacity-100 pointer-coarse:opacity-100 ${hidden ? 'invisible' : ''}`}><Plus aria-hidden className="size-3.5" /></button>
-    <span className="ml-14 truncate text-[13px] text-dim">{text}</span>
+    <button type="button" tabIndex={-1} aria-label={label} title={label} onClick={onAdd} className={`absolute left-8 flex size-6 -translate-x-1/2 cursor-pointer items-center justify-center rounded-full border border-input bg-page text-soft opacity-0 group-hover/gap:opacity-100 hover:border-ring hover:text-text focus-visible:opacity-100 pointer-coarse:hidden ${hidden ? 'invisible' : ''}`}><Plus aria-hidden className="size-3.5" /></button>
+    <span className="ml-14 truncate text-small text-dim">{text}</span>
   </>
 );
 

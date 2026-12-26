@@ -1,12 +1,12 @@
 import { expect, test } from 'vitest';
 import type { SessionLine, TaskLine } from '../api.ts';
 import { groupWork } from '../work.ts';
-import { cardsOf, keepLanes, type Lane, lanesOf, layOut, rowFor, shortOf, sizeOf, startZoom, wordsOf } from './cards.ts';
+import { cardsOf, keepLanes, type Lane, lanesOf, layOut, type Shape, shapeFor, shortOf, sizeOf, startZoom } from './cards.ts';
 
 const NOW = 100 * 24 * 3_600_000;
 const steps = (at: number): TaskLine['steps'] => ['main', 'you', 'code-reviewer'].map((who, i) => ({ name: who, who, state: i < at ? 'past' : i === at ? 'now' : 'next' }));
 const task = (id: number, more: Partial<TaskLine> = {}): TaskLine => ({
-  id, title: `t${id}`, project: 'shop', team: 'Build', now: 'Do, done by your terminal', alert: 'grey', open: true, changedAt: NOW - id, state: 'running', steps: steps(0), heardAt: null, asks: false, proven: null, decisions: 2, after: [], ...more,
+  id, title: `t${id}`, project: 'shop', team: 'Build', now: 'Do, done by your terminal', alert: 'grey', open: true, changedAt: NOW - id, state: 'running', steps: steps(0), heardAt: null, asks: false, proven: null, decisions: 2, after: [], picture: null, ...more,
 });
 const chat = (id: string, more: Partial<SessionLine> = {}): SessionLine => ({
   id, project: 'shop', workspace: '', branch: '', title: id, asked: '', said: '', state: 'idle', since: NOW - 1000, open: true, task: null, step: null, where: 'orca', folder: '', private: false, helpersPrivate: false, helpers: [], helperCount: { working: 0, done: 0 }, helpersUnreadable: false, ...more,
@@ -29,17 +29,9 @@ test('every card says its status in words, and only what needs you has colour', 
   const found = Object.fromEntries(cards.map(({ key, status, alert }) => [key, `${alert}: ${status}`]));
   expect(found).toEqual({
     'task 1': 'grey: Working', 'task 2': 'amber: Ready for you', 'task 3': 'grey: Working', 'task 4': 'grey: Waiting',
-    'task 5': 'red: Stopped', 'task 6': 'red: Gone silent', 'task 7': 'amber: Ready to merge', b: 'amber: Waits for you',
+    'task 5': 'red: Stopped at main', 'task 6': 'red: Gone silent', 'task 7': 'amber: Ready to merge', b: 'amber: Waits in the terminal',
   });
-  expect(cards.find(({ key }) => key === 'task 2')!.about).toBe('1 of 2 decisions proven');
-});
-
-test('in the list, red and amber come with their reason first', () => {
-  const words = (status: string, about: string, alert: 'red' | 'amber' | 'grey' = 'red') => Object.values(wordsOf({ status, about, alert }));
-  expect(words('Gone silent', 'Code review, done by code-reviewer')).toEqual(['Gone silent.', 'Code review, done by code-reviewer']);
-  expect(words('Stopped', 'Stopped at Do. Tests fail')).toEqual(['Stopped at Do.', 'Tests fail']);
-  expect(words('Waits for you in Orca', 'Question for you: Which one?', 'amber')).toEqual(['Question for you:', 'Which one?']);
-  expect(words('Working', 'Do, done by your terminal', 'grey')).toEqual(['', 'Do, done by your terminal']);
+  expect(cards.find(({ key }) => key === 'task 2')!.about).toBe('1 of 2 decisions needs your eyes');
 });
 
 const cardOf = (more: Partial<SessionLine>) => cardsOf(groupWork([], [chat('a', more)], NOW))[0]!;
@@ -67,7 +59,7 @@ test('a card carries the number of helpers only while they work, and not where t
   expect(words({ state: 'working', helpers })).toEqual(['Working, 2 helpers', 'Working']);
   expect(words({ state: 'working', helpers, where: 'editor' })).toEqual(['Working outside Orca, 2 helpers', 'Works outside']);
   expect(words({ state: 'working', helpers: helpers.slice(2) })).toEqual(['Working', 'Working']);
-  expect(words({ state: 'waiting', helpers })).toEqual(['Waits for you', 'Waits for you']);
+  expect(words({ state: 'waiting', helpers })).toEqual(['Waits in the terminal', 'Waits for you']);
   expect(cardOf({ state: 'finished', helpers })).toMatchObject({ status: 'Waits for 2 helpers', group: 'working' });
   const chats = [chat('main', { task: 1, helpers: [helper('1')] }), chat('agent', { task: 1, step: 'Do', state: 'working', helpers: [helper('2')] })];
   expect(cardsOf(groupWork([task(1)], chats, NOW))[0]!.status).toBe('Working, 2 helpers');
@@ -86,15 +78,15 @@ test('a card you moved is never folded away', () => {
 });
 
 const SCREEN = { width: 1080, height: 756 };
-const boxesOf = (lanes: Lane[], row: number) => {
-  const { cards, lanes: frames } = layOut(lanes, row);
+const boxesOf = (lanes: Lane[], shape: Shape) => {
+  const { cards, lanes: frames } = layOut(lanes, shape);
   return { cards: lanes.flatMap((lane) => lane.cards).map((card) => ({ ...cards.get(card.key)!, ...sizeOf(card) })), frames: [...frames.values()] };
 };
 
 test.each([5, 60])('no two cards and no two lanes overlap, with %i tasks and older chats', (count) => {
   const chats = Array.from({ length: 30 }, (_, i) => chat(`c${i}`, { project: `p${i % 9}` }));
   const lanes = board(Array.from({ length: count }, (_, i) => task(i + 1, { project: `p${i % 7}` })), chats, 'project', ['p1']);
-  const { cards, frames } = boxesOf(lanes, rowFor(lanes, SCREEN, null));
+  const { cards, frames } = boxesOf(lanes, shapeFor(lanes, SCREEN, null));
   for (const all of [cards, frames]) {
     const hits = all.flatMap((a, i) => all.slice(i + 1).filter((b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height));
     expect(hits).toEqual([]);
@@ -110,7 +102,7 @@ test('showing the older chats moves no card to another column', () => {
 
 test('the board gets narrow again only when clearly fewer cards are left', () => {
   const lanes = (count: number) => board(Array.from({ length: count }, (_, i) => task(i + 1)), []);
-  const row = (count: number, was: number) => rowFor(lanes(count), SCREEN, was);
+  const row = (count: number, was: number) => shapeFor(lanes(count), SCREEN, { row: was, most: 3 }).row;
   expect([row(24, 1080), row(25, 1080), row(17, 2184)]).toEqual([1080, 2184, 2184]);
 });
 
@@ -126,7 +118,7 @@ test('a normal day fits on one screen in readable size, in a high and in a low w
   const chats = ['blog', 'game', 'game', 'game', 'menu', 'menu', 'menu'].map((project, i) => chat(`c${i}`, { project }));
   const quiet = board([task(1)], chats);
   const busier = board(Array.from({ length: 6 }, (_, i) => task(i + 1)), chats);
-  const zoom = (lanes: Lane[], room: { width: number; height: number }) => startZoom(layOut(lanes, rowFor(lanes, room, null)), room);
+  const zoom = (lanes: Lane[], room: { width: number; height: number }) => startZoom(layOut(lanes, shapeFor(lanes, room, null)), room);
   const low = { width: 1176, height: 490 };
   expect(zoom(quiet, SCREEN)).toBe(1);
   expect(zoom(quiet, low)).toBeGreaterThan(0.75);
@@ -137,5 +129,14 @@ test('a normal day fits on one screen in readable size, in a high and in a low w
 test('lanes stay where they are when another shape is only a little better', () => {
   const lanes = board([task(1)], [chat('a', { project: 'blog' }), chat('b', { project: 'game' }), chat('c', { project: 'menu' })]);
   const room = { width: 1400, height: 756 };
-  expect([rowFor(lanes, room, null), rowFor(lanes, room, 1448)]).toEqual([1080, 1448]);
+  expect([shapeFor(lanes, room, null).row, shapeFor(lanes, room, { row: 1448, most: 3 }).row]).toEqual([1080, 1448]);
+});
+
+test('lanes get higher when that fills the window better', () => {
+  const projects = ['game', 'game', 'game', 'game', 'game', 'game', 'menu', 'menu', 'menu', 'shop', 'shop', 'shop', 'shop', 'shop'];
+  const lanes = board(projects.map((project, i) => task(i + 1, { project })), []);
+  const zoom = (shape: Shape) => startZoom(layOut(lanes, shape), SCREEN);
+  const shape = shapeFor(lanes, SCREEN, null);
+  expect(shape.most).toBe(2);
+  expect(zoom(shape)).toBeGreaterThan(1.1 * Math.max(...[1080, 1448, 1816, 2184].map((row) => zoom({ row, most: 3 }))));
 });

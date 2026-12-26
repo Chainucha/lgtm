@@ -1,9 +1,8 @@
-import { Ellipsis, Plus } from 'lucide-react';
+import { ChevronDown, Ellipsis, Plus } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.tsx';
 import { Input } from '@/components/ui/input.tsx';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select.tsx';
 import type { Team } from '../../core/loop.ts';
 import { READY_MADE } from '../../core/ready-made.ts';
 import type { TeamLine } from '../../server/teams.ts';
@@ -11,12 +10,11 @@ import { useOffline } from '../api.ts';
 import { ActButton } from '../components/ActButton.tsx';
 import { Choice } from '../components/Choice.tsx';
 import { EmptyState, GhostCards } from '../shell/EmptyState.tsx';
-import { HeaderTools, ToolButton } from '../shell/HeaderTools.tsx';
+import { Sheet } from '../shell/Sheet.tsx';
 import { useToast } from '../shell/Toasts.tsx';
 import { useMedia } from '../shell/useMedia.ts';
 import { addStep, changeStep, type Field, type Mode, modeOf, moveStep, problemsOf, removeStep, sameTeam, withMode } from './edit.ts';
-import { LoopView } from './Loop.tsx';
-import { Sheet } from './Sheet.tsx';
+import { LoopView, PhoneLoop } from './Loop.tsx';
 import { StepEditor } from './StepEditor.tsx';
 import { isNew, type TeamsState, useTeams } from './useTeams.ts';
 
@@ -56,20 +54,28 @@ export function TeamsPage() {
   const row = asked ? rows.find(({ id }) => id === asked) : rows[0];
   const startNew = () => create(READY_MADE.build!, 'New team');
 
+  const title = wide ? <h2 className="truncate text-title">{row?.name ?? 'Choose a team'}</h2> : (
+    <DropdownMenu modal={false}>
+      <h2 className="min-w-0">
+        <DropdownMenuTrigger className="group/team flex max-w-full cursor-pointer items-center gap-2 rounded-md text-title focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11">
+          <span className="truncate">{row?.name ?? 'Choose a team'}</span><ChevronDown aria-hidden className="size-5 shrink-0 text-soft group-data-[state=open]/team:rotate-180" />
+        </DropdownMenuTrigger>
+      </h2>
+      <DropdownMenuContent align="start" className="max-w-[calc(100vw-2rem)] min-w-64 border-line shadow-float">
+        {rows.map(({ id, name, line }) => (
+          <DropdownMenuItem key={id} onSelect={() => go(id)} aria-current={id === row?.id || undefined} className="aria-[current]:bg-lift">
+            <span className="min-w-0"><span className="block truncate font-medium">{name}</span><StateOf line={line} changed={!!drafts[id]} /></span>
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={startNew}><Plus aria-hidden />New team</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
   return (
     <>
       <h1 className="sr-only">Teams</h1>
-      {!wide && (
-        <HeaderTools>
-          <label className="flex items-center gap-2 text-dim">Team
-            <NativeSelect size="sm" value={row?.id ?? ''} onChange={(event) => go(event.target.value)}>
-              {!row && <NativeSelectOption value="">Choose a team</NativeSelectOption>}
-              {rows.map(({ id, name }) => <NativeSelectOption key={id} value={id}>{name}{drafts[id] ? ', not saved' : ''}</NativeSelectOption>)}
-            </NativeSelect>
-          </label>
-          <ToolButton name="New team" Icon={Plus} onClick={startNew} />
-        </HeaderTools>
-      )}
       <div className="flex min-h-0 flex-1">
         {wide && (
           <aside aria-label="Teams" className="w-64 shrink-0 overflow-y-auto bg-panel p-4">
@@ -78,7 +84,7 @@ export function TeamsPage() {
                 <li key={id}>
                   <a href={addressOf(id)} aria-current={id === row?.id ? 'page' : undefined} className="block rounded-lg px-3 py-2 hover:bg-raised focus-visible:outline-2 focus-visible:outline-ring aria-[current=page]:bg-lift">
                     <span className="block truncate font-medium">{name}</span>
-                    <span className={`block truncate text-[13px] empty:hidden ${line?.problem ? 'text-red' : drafts[id] ? 'text-amber' : 'text-soft'}`}>{line?.problem ? "Can't be read" : drafts[id] ? 'Not saved' : usedText(line!)}</span>
+                    <StateOf line={line} changed={!!drafts[id]} />
                   </a>
                 </li>
               ))}
@@ -88,19 +94,24 @@ export function TeamsPage() {
         )}
         {row
           ? row.line?.problem
-            ? <Broken line={row.line} teams={teams} />
-            : <Editor key={row.id} row={row} fresh={row.id === fresh} teams={teams} taken={rows} onGo={go} onCreate={create} />
+            ? <Broken line={row.line} title={title} teams={teams} />
+            : <Editor key={row.id} row={row} title={title} fresh={row.id === fresh} teams={teams} taken={rows} onGo={go} onCreate={create} />
           : asked
-            ? <p className="p-6">There is no team "{asked}". <a href="#/teams" className="text-primary underline underline-offset-4">All teams</a></p>
+            ? <main className="p-4 sm:p-6">{title}<p className="mt-2">There is no team "{asked}".</p></main>
             : <EmptyState title="No teams here">lgtm writes the ready-made ones when it starts again.</EmptyState>}
       </div>
     </>
   );
 }
 
-type EditorProps = { row: Row; fresh: boolean; teams: TeamsState; taken: Row[]; onGo: (id: string | null) => void; onCreate: (team: Team, name: string) => void };
+const StateOf = ({ line, changed }: { line: TeamLine | null; changed: boolean }) => (
+  <span className={`block truncate text-small empty:hidden ${line?.problem ? 'text-red' : changed ? 'text-amber' : 'text-soft'}`}>{line?.problem ? "Can't be read" : changed ? 'Not saved' : line && usedText(line)}</span>
+);
 
-function Editor({ row: { id, line }, fresh, teams, taken, onGo, onCreate }: EditorProps) {
+/** `title` names the team, and is also the way to another one where there is no list beside it. */
+type EditorProps = { row: Row; title: ReactNode; fresh: boolean; teams: TeamsState; taken: Row[]; onGo: (id: string | null) => void; onCreate: (team: Team, name: string) => void };
+
+function Editor({ row: { id, line }, title, fresh, teams, taken, onGo, onCreate }: EditorProps) {
   const draft = teams.draftOf(id);
   const team = (draft?.team ?? line?.team)!;
   const saved = line?.team ?? null;
@@ -188,6 +199,10 @@ function Editor({ row: { id, line }, fresh, teams, taken, onGo, onCreate }: Edit
     toast('Saved. The next task can use this team.');
     onGo(done.id);
   };
+  const open = (step: string) => {
+    setPicked(step);
+    setSheet(true);
+  };
   const actions = useRef({ save, undo });
   actions.current = { save, undo };
   useEffect(() => {
@@ -230,11 +245,12 @@ function Editor({ row: { id, line }, fresh, teams, taken, onGo, onCreate }: Edit
   return (
     <main className="flex min-w-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1">
-        <section aria-label="Loop" className="flex min-w-0 flex-1 flex-col">
-          <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
-            <div className="min-w-0">
+        {/* On a phone the head scrolls away with the loop. */}
+        <section aria-label="Loop" className="flex min-w-0 flex-1 flex-col max-md:overflow-y-auto">
+          <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3 sm:px-6">
+            <div className="min-w-0 max-sm:w-full">
               <div className="flex items-center gap-2">
-                {renaming ? <NameField name={team.name} onDone={endName} /> : <h2 className="truncate text-[20px] leading-[26px] font-bold">{team.name}</h2>}
+                {renaming ? <NameField name={team.name} onDone={endName} /> : title}
                 <DropdownMenu modal={false}>
                   <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" aria-label="Team actions" title="Team actions"><Ellipsis aria-hidden /></Button></DropdownMenuTrigger>
                   <DropdownMenuContent align="start" className="border-line shadow-float">
@@ -247,43 +263,43 @@ function Editor({ row: { id, line }, fresh, teams, taken, onGo, onCreate }: Edit
                     {deletable && <DropdownMenuSeparator />}
                     {deletable && (
                       <DropdownMenuItem aria-disabled={inUse || undefined} className="aria-disabled:opacity-60" onSelect={(event) => (inUse ? event.preventDefault() : setAsking(true))}>
-                        <span>Delete team{inUse && <span className="block text-[13px] text-dim">{usedText(line!)}</span>}</span>
+                        <span>Delete team{inUse && <span className="block text-small text-soft">{usedText(line!)}</span>}</span>
                       </DropdownMenuItem>
                     )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
-              <p className="text-[13px] text-soft empty:hidden">{[line ? usedText(line) : 'Not saved yet', team.adviser && 'Asks the adviser after two failed tries'].filter(Boolean).join('. ')}</p>
-              {doubled && <p className="text-[13px] text-amber">Another team has this name. The board shows them as one.</p>}
+              <p className="text-small text-soft empty:hidden">{[line ? usedText(line) : 'Not saved yet', team.adviser && 'Asks the adviser after two failed tries'].filter(Boolean).join('. ')}</p>
+              {doubled && <p className="text-small text-amber">Another team has this name. The board shows them as one.</p>}
               {line && !inUse && (
-                <details className="mt-1 text-[13px] text-soft">
-                  <summary className="w-fit cursor-pointer rounded-sm hover:text-text focus-visible:outline-2 focus-visible:outline-ring">How to use it</summary>
+                <details className="mt-1 text-small text-soft">
+                  <summary className="w-fit content-center hover:text-text pointer-coarse:min-h-11">How to use it</summary>
                   <p className="mt-1 max-w-prose">For one task: type /lgtm and say "team {id}". For every task of a project: write <code className="font-mono">team: {id}</code> in that project's file in .lgtm/projects.</p>
                 </details>
               )}
             </div>
-            {mode && <div className="ml-auto"><Choice even label="Loop" value={mode} options={modes} onChange={(to) => to !== 'custom' && to !== mode && edit(withMode(id, team, to), `The loop is now ${to === 'quick' ? 'Quick' : 'Standard'}.`)} /></div>}
+            {mode && <div className="ml-auto max-sm:w-full"><Choice label="Loop" value={mode} options={modes} onChange={(to) => to !== 'custom' && to !== mode && edit(withMode(id, team, to), `The loop is now ${to === 'quick' ? 'Quick' : 'Standard'}.`)} /></div>}
           </header>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
-            <LoopView team={team} problems={problems} chosen={chosen} onChoose={setPicked} onOpen={() => !roomy && setSheet(true)} onAdd={add} onMove={move} />
+          <div className="px-4 py-4 sm:px-6 md:min-h-0 md:flex-1 md:overflow-y-auto">
+            {roomy ? <LoopView team={team} problems={problems} chosen={chosen} onChoose={setPicked} onAdd={add} onMove={move} /> : <PhoneLoop team={team} problems={problems} onOpen={open} />}
           </div>
         </section>
         {roomy && <aside aria-label="Step" className="w-80 shrink-0 overflow-y-auto bg-panel p-5 xl:w-88">{editor}</aside>}
         {!roomy && sheet && (
-          <Sheet full label={`Step ${at + 1}`} onClose={() => setSheet(false)}>
-            <div className="sticky top-0 z-10 flex h-14 items-center justify-between border-b border-faint bg-header px-4"><span className="truncate font-medium">{team.steps[at]?.name}</span><Button variant="outline" size="sm" onClick={() => setSheet(false)}>Done</Button></div>
-            <div className="p-4">{editor}</div>
+          <Sheet title={`Step ${at + 1}, ${team.steps[at]?.name}`} onClose={() => setSheet(false)}>
+            {editor}
             {live}
           </Sheet>
         )}
       </div>
       {(draft || justSaved) && (
-        <div className="bar-in flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 border-t border-line bg-header px-4 py-3 sm:px-6">
-          <div className="min-w-0 flex-1 basis-64">
+        <div className="bar-in flex shrink-0 flex-wrap items-center justify-end gap-x-6 gap-y-3 border-t border-line bg-header px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-6">
+          {/* Long words take a line of their own above the buttons. */}
+          <div className="min-w-0 flex-auto">
             <SaveText justSaved={justSaved && !draft} failed={failed} offline={offline} outOfDate={teams.isOutOfDate(id)}>
               {wrong.length > 0 && (
                 <p>Fix this to save: {[...new Set(wrong.map(({ step }) => step))].map((step, i) => (
-                  <span key={step}>{i > 0 && ', '}<button type="button" onClick={() => goToField(team.steps[step]!.id, wrong.find((one) => one.step === step)!.field)} className="cursor-pointer rounded-sm text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">{team.steps[step]!.name || `Step ${step + 1}`}</button></span>
+                  <span key={step}>{i > 0 && ', '}<button type="button" onClick={() => goToField(team.steps[step]!.id, wrong.find((one) => one.step === step)!.field)} className="inline cursor-pointer rounded-sm text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">{team.steps[step]!.name || `Step ${step + 1}`}</button></span>
                 ))}</p>
               )}
             </SaveText>
@@ -319,7 +335,7 @@ function SaveText({ justSaved, failed, offline, outOfDate, children }: { justSav
   if (outOfDate) return <p className="text-amber">The team's file changed after you started. Saving replaces it.</p>;
   if (failed) return <p role="alert" className="text-red">{failed}</p>;
   if (children) return children;
-  return <><p className="font-medium">Not saved yet</p><p className="text-[13px] text-soft">Running tasks keep their old loop. The next task uses this one.</p></>;
+  return <><p className="font-medium">Not saved yet</p><p className="text-small text-soft max-sm:hidden">Running tasks keep their old loop. The next task uses this one.</p></>;
 }
 
 function NameField({ name, onDone }: { name: string; onDone: (name: string | null) => void }) {
@@ -344,12 +360,11 @@ function Ask({ title, text, yes, onYes, onNo }: { title: string; text: string; y
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   return (
-    <Sheet label={title} onClose={onNo}>
-      <h2 className="text-[20px] leading-[26px] font-bold">{title}</h2>
-      <p className="mt-2 text-soft">{text}</p>
+    <Sheet title={title} onClose={onNo}>
+      <p className="text-soft">{text}</p>
       {problem && <p role="alert" className="mt-2 text-red">{problem}</p>}
       <div className="mt-6 flex justify-end gap-2">
-        <Button autoFocus variant="outline" onClick={onNo}>Cancel</Button>
+        <Button data-first variant="outline" onClick={onNo}>Cancel</Button>
         <ActButton busy={busy} onClick={async () => {
           setBusy(true);
           setProblem((await onYes()) ?? '');
@@ -360,13 +375,13 @@ function Ask({ title, text, yes, onYes, onNo }: { title: string; text: string; y
   );
 }
 
-function Broken({ line, teams }: { line: TeamLine; teams: TeamsState }) {
+function Broken({ line, title, teams }: { line: TeamLine; title: ReactNode; teams: TeamsState }) {
   const [asking, setAsking] = useState(false);
   return (
-    <main className="min-w-0 flex-1 space-y-4 overflow-y-auto p-6">
-      <h2 className="text-[20px] leading-[26px] font-bold">{line.id}</h2>
+    <main className="min-w-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
+      {title}
       <p className="text-red">lgtm can't read this team, so no task can start with it.</p>
-      <p className="rounded-lg bg-well p-4 font-mono text-[13px] break-words whitespace-pre-wrap">{line.problem}</p>
+      <p className="rounded-lg bg-well p-4 font-mono text-small break-words whitespace-pre-wrap">{line.problem}</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" onClick={() => void teams.load()}>Look again</Button>
         {line.readyMade && <Button variant="outline" onClick={() => setAsking(true)}>Reset to the ready-made team</Button>}

@@ -33,8 +33,8 @@ export function useShow(path: string, body?: unknown) {
 function ShowNote({ said, problem }: { said: string; problem: string }) {
   return (
     <>
-      <span role="status" className="text-[13px] text-soft">{said}</span>
-      {problem && <span role="alert" className="text-[13px] text-red">{problem}</span>}
+      <span role="status" className="text-small text-soft">{said}</span>
+      {problem && <span role="alert" className="text-small text-red">{problem}</span>}
     </>
   );
 }

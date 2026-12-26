@@ -1,42 +1,61 @@
+import { ChevronDown } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { Button } from '@/components/ui/button.tsx';
 import type { Review } from '../api.ts';
 import { count } from '../words.ts';
-import { Changes } from './Changes.tsx';
+import { Advice } from './Advice.tsx';
 import { Checks } from './Checks.tsx';
-import { Comments } from './Comments.tsx';
-import { LostTests, Since, TimesLine } from './Since.tsx';
+import { Code } from './Code.tsx';
+import { type Asking, Comments } from './Comments.tsx';
+import { hasCode, linesIn } from './files.ts';
+import { LostTests } from './Since.tsx';
+import type { Sending } from './useSending.ts';
 
 const Fold = ({ title, open = false, children }: { title: string; open?: boolean; children: ReactNode }) => (
-  <details open={open}>
-    <summary className="cursor-pointer py-1 font-medium">{title}</summary>
-    <div className="pt-2 pb-4">{children}</div>
+  <details open={open} className="group/fold">
+    <summary className="flex min-h-12 list-none items-center justify-between gap-3 py-2 text-label [&::-webkit-details-marker]:hidden"><span className="min-w-0 break-words">{title}</span><ChevronDown aria-hidden className="size-4 shrink-0 text-soft group-open/fold:rotate-180" /></summary>
+    <div className="space-y-3 pb-4">{children}</div>
   </details>
 );
 
-/** Everything that is not about one decision, as far as there is any. The worker's own words come last, because they are not proof. */
-export function More({ review, reload }: { review: Review; reload: () => Promise<void> }) {
-  const failed = review.checks.filter((check) => !check.ok).length;
-  const own = review.comments.filter((comment) => comment.decision === null).length;
+type Props = { review: Review; sending: Sending; reload: () => Promise<void>; onAsk: (asking: Asking) => void };
+
+/** What does not belong to one decision, as far as there is any. */
+export function More({ review, sending, reload, onAsk }: Props) {
+  // A stopped task shows what failed higher up, because there that is the proof.
+  const checks = review.canRetry ? review.checks.filter(({ ok }) => ok) : review.checks;
+  const failed = checks.filter(({ ok }) => !ok).length;
+  const { files } = review;
   return (
-    <div className="space-y-2">
-      {review.since && <Since since={review.since} />}
-      {review.tests && <LostTests tests={review.tests} />}
-      {review.checks.length > 0 && (
-        <Fold title={failed ? `${count(failed, 'check')} failed` : `${count(review.checks.length, 'check')} passed`} open={failed > 0 || review.checks.some((check) => check.isNew)}><Checks review={review} /></Fold>
+    <div className="divide-y divide-faint border-y border-faint empty:hidden">
+      {!review.yourTurn && review.tests && <div className="py-3 empty:hidden"><LostTests tests={review.tests} /></div>}
+      {checks.length > 0 && (
+        <Fold title={failed ? `${count(failed, 'check')} failed` : `${count(checks.length, 'check')} passed`} open={failed > 0 || checks.some(({ isNew }) => isNew)}><Checks review={review} checks={checks} /></Fold>
       )}
-      {review.files.length > 0 && <Fold title={`Code, ${count(review.files.length, 'file')}`}><Changes files={review.files} /></Fold>}
-      {(own > 0 || review.yourTurn) && (
-        <Fold title={own ? `Comments about the whole task, ${own}` : 'Comment on the whole task'} open={own > 0}>
-          <Comments review={review} decision={null} reload={reload} />
-        </Fold>
-      )}
-      {review.summary && (
-        <Fold title={`What ${review.summary.who === 'Your terminal' ? 'your terminal' : review.summary.who} says about it. This is not proof`}>
-          <p className="break-words">{review.summary.why}</p>
-          {review.summary.proof.map((text, i) => <pre key={i} className="mt-2 font-sans break-words whitespace-pre-wrap text-soft">{text}</pre>)}
-        </Fold>
-      )}
-      <TimesLine times={review.times} open={review.open} />
+      {hasCode(review) && <Fold title={files.length ? `Code, ${count(files.length, 'file')}, ${count(linesIn(files), 'line')}` : 'Code'}><Code review={review} /></Fold>}
+      <Words {...{ review, sending, reload, onAsk }} />
     </div>
   );
 }
+
+/** What was said about the task. The worker's own words come last, because they are not proof. */
+function Words({ review, sending, reload, onAsk, open = false }: Props & { open?: boolean }) {
+  const own = review.comments.filter((comment) => comment.decision === null).length;
+  const { summary } = review;
+  return (
+    <>
+      {own > 0 && <Fold title={`Comments on the whole task, ${own}`} open><Comments review={review} about={null} sending={sending} /></Fold>}
+      {review.yourTurn && <Button variant="ghost" className="h-12 w-full justify-start rounded-none px-0" onClick={() => onAsk({ about: [null] })}>Comment on the whole task</Button>}
+      {summary && (
+        <Fold title={`What ${summary.who === 'Your terminal' ? 'your terminal' : summary.who} says. This is not proof`} open={open}>
+          <p className="break-words">{summary.why}</p>
+          {summary.proof.map((text, i) => <pre key={i} className="font-sans break-words whitespace-pre-wrap text-soft">{text}</pre>)}
+        </Fold>
+      )}
+      {review.yourTurn && <div className="py-3"><Advice review={review} reload={reload} /></div>}
+    </>
+  );
+}
+
+/** On the desk, where the checks and the code have a tab of their own. */
+export const DeskMore = (props: Props) => <div className="divide-y divide-faint border-y border-faint empty:hidden"><Words {...props} open /></div>;

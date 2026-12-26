@@ -10,10 +10,13 @@ const SESSIONS_EVERY_MS = 6_000;
 // The tab title says how much needs you, so the page keeps looking in the background, only less often.
 const HIDDEN_EVERY_MS = 30_000;
 
+/** This is the computer that lgtm runs on. Elsewhere a terminal or a local address opens nothing you can see. */
+export const isHere = () => /(^|\.)localhost$/.test(globalThis.location?.hostname ?? 'localhost');
+
 /** lgtm itself does not answer, so nothing can be sent. */
 export class Offline extends Error {
   constructor() {
-    super('lgtm is not running. Start it with "npm start" in the lgtm folder. This page connects again by itself.');
+    super(`${isHere() ? 'lgtm is not running. Start it with "npm start" in the lgtm folder.' : 'Your computer does not answer. Is it on, and is Tailscale on here?'} This page connects again by itself.`);
   }
 }
 

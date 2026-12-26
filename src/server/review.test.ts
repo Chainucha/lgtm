@@ -113,6 +113,31 @@ test('an approval counts only for the commit on the page, also when the files lo
   expect(store.task(id).state.kind).toBe('your-turn');
 });
 
+test('a yes to a part ends with a new commit, on the page too', async () => {
+  const id = toYourTurn([LOW, HIGH]);
+  await reviews.approve(id, ['p2'], { version: 'v1', commit });
+  commit = 'c2';
+  expect((await reviews.read(id)).parts.map(({ approved }) => approved)).toEqual([false, false]);
+});
+
+test('new code after you looked must be looked at again before your yes', async () => {
+  const id = toYourTurn();
+  reviews.look(id, 'd1', (await reviews.read(id)).decisions[0]!.look);
+  expect(await lookedAt(id)).toEqual([true]);
+  version = 'v2';
+  expect(await lookedAt(id)).toEqual([false]);
+  reviews.look(id, 'd1', (await reviews.read(id)).decisions[0]!.look);
+  version = 'v3';
+  expect(await lookedAt(id)).toEqual([false]);
+});
+
+test('a yes is refused while a change you wrote is not sent', async () => {
+  const id = toYourTurn();
+  reviews.comment(id, null, 'more room');
+  await expect(reviews.approve(id, [], { version: 'v1', commit })).rejects.toThrow('not sent yet');
+  expect(store.task(id).step).toBe('you');
+});
+
 test('a high-risk part is approved on its own, never as part of a group', async () => {
   const id = toYourTurn([LOW, HIGH]);
   await expect(reviews.approve(id, ['p1', 'p2'], { version: 'v1', commit })).rejects.toThrow('on its own');
@@ -254,6 +279,20 @@ test('a page shows how it looked in the last try, and says when nothing changed'
   expect((await shown()).before).toMatchObject({ same: true });
 });
 
+test('a task in a list has one picture, and one at the width of a phone comes first', async () => {
+  const id = toYourTurn();
+  const picture = async () => (await reviews.list()).find((task) => task.id === id)!.picture;
+  expect(await picture()).toBeNull();
+  const start = Buffer.alloc(24);
+  start.writeUInt32BE(390, 16);
+  start.writeUInt32BE(2000, 20);
+  mkdirSync(join(proofFolder, String(id), '4'), { recursive: true });
+  for (const name of ['page-1.png', 'page-2-phone.png']) writeFileSync(join(proofFolder, String(id), '4', name), start);
+  const show = (picture: string) => ({ decision: 'd1', kind: 'page' as const, what: '/', result: 'passed' as const, note: '', pictures: [picture] });
+  store.saveEvidence(id, { run: 4, at: 4, version: 'v1', steady: true, checks: [], shows: [show('page-1.png'), show('page-2-phone.png')] });
+  expect(await picture()).toMatchObject({ src: `/proof/${id}/4/page-2-phone.png`, size: 'phone', height: 2000 });
+});
+
 test('the page gets the loop, the path with its failed tries, and where the task is now', async () => {
   const id = toYourTurn();
   store.comment(id, null, 'more room');
@@ -308,16 +347,37 @@ function comeAgain(id: number, evidence: Partial<Evidence> = {}) {
   store.record(id, { kind: 'passed', run: 5, why: 'ok', proof: [] });
 }
 
-test('what you looked at stays looked at after a change, as long as the same proof passes', async () => {
+const sameAs = async (id: number) => (await reviews.read(id)).decisions.map(({ same }) => same);
+const later = () => new Promise((done) => setTimeout(done, 5));
+
+test('after your answer everything needs a look again, and the page knows what you saw before it', async () => {
   const id = toYourTurn();
   expect(await lookedAt(id)).toEqual([false]);
   await lookAtAll(id);
-  expect(await lookedAt(id)).toEqual([true]);
+  expect([await lookedAt(id), await sameAs(id)]).toEqual([[true], [false]]);
+  await later();
   reviews.comment(id, null, 'more room');
   reviews.askForChanges(id);
+  await later();
   version = 'v2';
   comeAgain(id);
-  expect(await lookedAt(id)).toEqual([true]);
+  expect([await lookedAt(id), await sameAs(id)]).toEqual([[false], [true]]);
+  // A look now does not make it new, so its place in the review stays.
+  await lookAtAll(id);
+  expect([await lookedAt(id), await sameAs(id)]).toEqual([[true], [true]]);
+});
+
+test('a decision whose proof changed after your answer is not the same as you saw, also when you looked at it', async () => {
+  const id = toYourTurn();
+  await lookAtAll(id);
+  await later();
+  reviews.comment(id, 'd1', 'shorter link');
+  reviews.askForChanges(id);
+  await later();
+  comeAgain(id);
+  expect(await sameAs(id)).toEqual([false]);
+  await lookAtAll(id);
+  expect([await lookedAt(id), await sameAs(id)]).toEqual([[true], [false]]);
 });
 
 test('a decision needs a new look when its proof changed, or when you asked to change it', async () => {
@@ -365,7 +425,7 @@ test('the second look shows only what changed since you asked for changes', asyn
   sinceCommit = { seen: patch('b.ts', 1) };
   comeAgain(id, { commit: 'new', base: 'c1' });
   const { since } = await reviews.read(id);
-  expect(since).toMatchObject({ approved: false, files: [{ path: 'b.ts' }] });
+  expect(since).toMatchObject({ approved: false, asked: [{ decision: null, text: 'more room' }], files: [{ path: 'b.ts' }] });
 });
 
 test('work that only came from the main branch is not shown as a change since your last look', async () => {

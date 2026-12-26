@@ -31,7 +31,6 @@
   --color-raised: #2e3139;
   --color-lift: #343842;
   --color-note: #3b3c2c;
-  --shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 12px rgb(0 0 0 / 0.18);
   --shadow-float: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 8px 16px rgb(0 0 0 / 0.3), 0 20px 48px rgb(0 0 0 / 0.4);
   --ease-settle: cubic-bezier(0.2, 0.8, 0.2, 1);
   --color-line: #454955;
@@ -64,6 +63,27 @@
   --color-input: #7b8190;
   --color-ring: #d2e4d2;
 
+  /* There is no Regular, so the page has Light and Medium. Light breaks up on a dark page below 16 px, so smaller text is Medium. */
+  --text-*: initial;
+  --text-headline: 1.5rem;
+  --text-headline--line-height: 2rem;
+  --text-headline--font-weight: 700;
+  --text-title: 1.25rem;
+  --text-title--line-height: 1.75rem;
+  --text-title--font-weight: 700;
+  --text-lead: 1.125rem;
+  --text-lead--line-height: 1.75rem;
+  --text-lead--font-weight: 500;
+  --text-body: 1rem;
+  --text-body--line-height: 1.5rem;
+  --text-body--font-weight: 300;
+  --text-label: 0.875rem;
+  --text-label--line-height: 1.25rem;
+  --text-label--font-weight: 500;
+  --text-small: 0.8125rem;
+  --text-small--line-height: 1.25rem;
+  --text-small--font-weight: 500;
+
   --font-sans: 'Anakotmai', 'Segoe UI', sans-serif;
   --font-mono: Consolas, monospace;
 }
@@ -71,20 +91,55 @@
 /* lgtm has one look, so the dark styles of shadcn/ui always apply. */
 @custom-variant dark (&);
 
+/* A phone on its side has no room for bars that stay. */
+@custom-variant low (@media (height < 30rem));
+
 @layer base {
   * {
     @apply border-border;
   }
+  :root {
+    /* How long something moves: a press, a colour, something that opens, something that closes. */
+    --press: 100ms;
+    --fade: 150ms;
+    --move: 240ms;
+    --leave: 180ms;
+    /* The bar at the bottom, with its line. */
+    --bar: calc(4rem + 1px + env(safe-area-inset-bottom));
+  }
+  /* A phone is held closer, and is read in one column. */
+  @media (width < 40rem) {
+    :root {
+      --text-headline: 1.75rem;
+      --text-headline--line-height: 2.25rem;
+      --text-title: 1.375rem;
+      --text-title--line-height: 2rem;
+      --text-lead: 1.1875rem;
+      --text-body: 1.0625rem;
+      --text-body--line-height: 1.625rem;
+      --text-label: 0.9375rem;
+      --text-label--line-height: 1.375rem;
+    }
+  }
   html {
     color-scheme: dark;
-    /* The approve bar stays at the bottom, so what has focus must stop above it. */
-    scroll-padding-bottom: 12rem;
+    text-size-adjust: 100%;
+    /* What has focus must stop above the bar. */
+    scroll-padding: 4rem 0 calc(var(--bar) + 1rem);
+  }
+  /* The bar itself is always in sight, so focus in it scrolls nothing. */
+  [data-bar] :is(a, button) {
+    scroll-margin-bottom: calc(-1 * var(--bar) - 1rem);
+  }
+  html:has(dialog[open]) {
+    overflow: hidden;
   }
   summary {
     @apply cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-ring;
   }
   body {
-    @apply bg-page text-[15px] text-text font-sans;
+    @apply bg-page text-body text-text font-sans;
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   }
 }
 
@@ -96,6 +151,7 @@
 /* The canvas has its own dark mode with another background. */
 .react-flow {
   --xy-background-color: transparent;
+  font-weight: 500;
 }
 
 [data-picked] .react-flow__pane {
@@ -110,6 +166,9 @@
 }
 @keyframes open {
   from { opacity: 0; transform: scale(0.7); }
+}
+@keyframes up {
+  from { opacity: 0; transform: translateY(24px); }
 }
 @keyframes slide {
   from { opacity: 0; transform: translateX(12px); }
@@ -144,6 +203,9 @@
   .details-in {
     animation: open 180ms var(--ease-settle);
     transform-origin: var(--radix-popover-content-transform-origin);
+  }
+  .sheet {
+    animation: up var(--move) var(--ease-settle);
   }
   .found {
     animation: found 400ms ease-in-out 320ms;
