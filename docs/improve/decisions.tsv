@@ -1,0 +1,8 @@
+ts	phase	decision	why	evidence	result
+2026-12-25T17:22:15Z	start	Ran the work as quick lgtm tasks: research in the normal folder, two build tasks in their own copies	Agents that lgtm starts would hang on the trust question here, and the live lgtm runs from the normal folder, so only documents may change there	lgtm task 7	main stays at a46d7ac
+2026-12-25T17:22:15Z	research	Made a demo with work in every state and photographed 13 pages at two sizes before changing anything	So before and after are compared on the same data	scratchpad demo2, shots-before	no page errors, no sideways scrolling
+2026-12-25T17:22:16Z	speed	Threw out the first numbers for a next visit and measured again	The script started each load with an empty cache, so it could not show a next visit	docs/improve/speed.md	confirmed: the app is downloaded again on every visit
+2026-12-25T17:29:37Z	research	Build six flow fixes, five features, speed, and eight of the ten UI changes	They remove needless work from the person, and most need no agent	flow-features.md, ui.md	tasks 8 and 9
+2026-12-25T17:29:37Z	research	Leave out opening a task's site over Tailscale	It is a new exposure, and only the person may choose that	ui.md change 4	asked at the end
+2026-12-25T17:29:38Z	research	Leave out reusing a check result and the later list	The first can hide a forgotten file, the second can become a second to-do list	flow-features.md fix 4, feature 5	not built
+2026-12-25T17:29:38Z	speed	Compress and keep files, load big pages later. Don't send code lines separately	Compression alone takes the largest real review from 680 KB to 191 KB	commit 4e805da, speed.mjs	list 2.1 s to 1.0 s, next visit 929 KB to 3 KB
