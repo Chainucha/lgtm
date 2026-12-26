@@ -72,12 +72,17 @@ const SHOWS_RULE = `lgtm runs the project's own checks after this step and looks
 When the user should choose between designs, name each version: "1 | design | A: calm header | /page?look=a". A version can also be an .html file or a picture in the task's folder, or a page on localhost. The user compares them side by side.
 A decision you name nothing for is shown to the user as your claim only. That is fine when it is true. Don't name a test that doesn't really test the decision.`;
 
+const markRule = (id: number) => `Start the description of each helper you use with "lgtm ${id}/1:", or "lgtm ${id}/2,3:" when it works on parts 2 and 3.`;
+
 function forMain(task: Task, run: number): string {
   const move = task.place.kind === 'copy'
     ? `Work in the task's folder. If this session is not in it yet, call EnterWorktree with path ${task.place.folder} first.`
     : `Work on the branch ${branchOf(task.id)}. If it does not exist yet, create it from the branch the folder is on.`;
   const checked = isCheckedNext(task.loop, task.step);
-  return `This step is yours. ${move} Commit the work on that branch, and only files that belong to this task. Don't merge it into the main branch, and don't push.
+  const byPart = task.parts.length
+    ? `\nShow the user which part you work on: lgtm part ${task.id} 1 when you begin part 1, and lgtm part ${task.id} 1 --done when it is finished. ${markRule(task.id)}`
+    : '';
+  return `This step is yours. ${move} Commit the work on that branch, and only files that belong to this task. Don't merge it into the main branch, and don't push.${byPart}
 Finished: lgtm done ${task.id} --run ${run} --why "why it is right, in one sentence" --proof "what you saw"${checked ? ' --shows "1 | test | title of the test" --shows "2 | page | /path"' : ''}
 Not possible: the same command with --failed, and the reason in --why
 You need the user: lgtm ask ${task.id} "question", ask it here too, then lgtm decide ${task.id} "the answer"${task.decisions.length ? ' (with --under 1 when it follows from decision 1)' : ''}${checked ? `\n\n${SHOWS_RULE}` : ''}`;

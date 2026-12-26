@@ -1,10 +1,12 @@
-import { isAgent, type Loop, type Step, YOU } from './loop.ts';
+import { isAgent, type Loop, MAIN, type Step, YOU } from './loop.ts';
 import type { Place } from './place.ts';
 import type { Shows } from './proof.ts';
 
 export type Risk = 'low' | 'medium' | 'high';
 /** `decisions` are the ids of the ones it makes true, and `after` those of the earlier parts it waits for. An older part has neither. */
 export type Part = { id: string; name: string; risk: Risk; changesDatabase: boolean; decisions?: string[]; after?: string[] };
+/** A part that is worked on again has no `doneAt`. */
+export type PartWork = { startedAt?: number; doneAt?: number };
 /**
  * `after` is the id of the earlier decision this one follows from. `at` is when it was saved.
  * Decisions saved before lgtm kept these have neither.
@@ -89,6 +91,8 @@ export type Task = {
   question?: string;
   /** Answers to choose from, when the question came with any. */
   options?: string[];
+  /** When your terminal began and finished a part, by the id of the part. Helpers are not in it. */
+  partWork?: Record<string, PartWork>;
   /** The tasks that must be ready before this one starts its next step. */
   after: number[];
   /** Belongs to the stop the task is at, so it goes away when the task moves on. */
@@ -116,6 +120,8 @@ export type TaskEvent =
   | ({ kind: 'misnamed'; run: number } & Outcome)
   | { kind: 'limit-hit'; run: number; until: number }
   | { kind: 'parts-set'; parts: Part[] }
+  /** Your terminal began a part, or finished it. `part` is its number. */
+  | { kind: 'part-worked'; part: number; done: boolean }
   | { kind: 'shows-set'; shows: Shows[] }
   | { kind: 'asked'; question: string; options?: string[] }
   /** `under` is the number of the decision this one follows from. */
@@ -179,6 +185,8 @@ export function createTask(id: number, input: NewTask, at: number): Task {
   return withParts(task, input.parts, at);
 }
 
+/** The ids of new parts are the same as before, but they name other work. */
+const withoutPartWork = ({ partWork: _, ...task }: Task): Task => task;
 const withoutAdvice = ({ advice: _, ...task }: Task): Task => task;
 
 function askAdviser(task: Task, at: number): Task {
@@ -266,6 +274,18 @@ function decide(task: Task, { text, under }: Extract<TaskEvent, { kind: 'decided
   return moves ? { ...rest, decisions: decisions.with(known, { ...old, after }) } : rest;
 }
 
+function workOnPart(task: Task, { part: number, done }: Extract<TaskEvent, { kind: 'part-worked' }>, at: number): Task {
+  const { id, parts, partWork = {} } = task;
+  const step = stepOf(task);
+  if (task.state.kind !== 'running' || step.who !== MAIN) throw new NotAllowed(`Task ${id} is at "${step.name}", and your terminal has no step to do there. Nothing changed.`);
+  const part = parts[number - 1];
+  if (!part) throw new NotAllowed(`Task ${id} has no part ${number}. ${parts.length ? `Give a number from 1 to ${parts.length}` : 'It has no parts'}`);
+  const { startedAt, doneAt } = partWork[part.id] ?? {};
+  if (done ? doneAt !== undefined : startedAt !== undefined && doneAt === undefined) return task;
+  const now: PartWork = done ? { ...(startedAt !== undefined && { startedAt }), doneAt: at } : { startedAt: at };
+  return { ...task, partWork: { ...partWork, [part.id]: now } };
+}
+
 /** Returns the same task object when the event changes nothing. */
 export function apply(task: Task, event: TaskEvent, at: number): Task {
   const { state } = task;
@@ -313,7 +333,9 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       return { ...task, state: { kind: 'paused', until: event.until } };
     case 'parts-set':
       if (!isOpen(task) || state.kind === 'your-turn') return refuse();
-      return withParts(task, event.parts, at);
+      return withParts(withoutPartWork(task), event.parts, at);
+    case 'part-worked':
+      return workOnPart(task, event, at);
     case 'shows-set':
       return isOpen(task) ? { ...task, shows: event.shows } : refuse();
     case 'asked': {
@@ -378,6 +400,7 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'launched':
     case 'given':
     case 'shows-set':
+    case 'part-worked':
     case 'advice-moved':
       return null;
     case 'watched': {

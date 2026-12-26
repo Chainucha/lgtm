@@ -1,3 +1,5 @@
+import type { Mark } from '../core/parts.ts';
+
 /** What lgtm needs from the program that runs the agents. Only this folder knows which program that is. */
 export type Agent = { terminal: string; pane: string };
 
@@ -33,7 +35,10 @@ export type Helper = {
   /** The helper that started it. Null when the chat did, or when Claude doesn't say which helper it was. */
   parent: string | null;
   type: string;
+  /** What it does, without the mark. */
   about: string;
+  /** The parts of a task it works on, when its description says so. */
+  mark?: Mark;
   model: string | null;
   startedAt: number;
   /** When it last wrote something down. */

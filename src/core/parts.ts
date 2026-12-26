@@ -1,4 +1,29 @@
-import type { Part, Risk } from './task.ts';
+import type { Part, Risk, Task } from './task.ts';
+
+/** What a helper works on: a task, and the numbers of its parts. One chat can work on two tasks at once, so the task is always named. */
+export type Mark = { task: number; parts: number[] };
+
+const MARK = /^\s*lgtm\s+(\d+)\/(\d+(?:\s*,\s*\d+)*)\s*:\s*/i;
+
+/** Takes "lgtm 10/2,3: " off the start of a helper's description. */
+export function readMark(description: string): { mark?: Mark; about: string } {
+  const found = MARK.exec(description);
+  if (!found) return { about: description };
+  return { mark: { task: Number(found[1]), parts: found[2]!.split(',').map(Number) }, about: description.slice(found[0].length) };
+}
+
+/**
+ * The helpers of one task, by the id of the part they work on. `whole` has those that name no part of it.
+ * A chat works for one task at a time, but its helpers can be marked for another one.
+ */
+export function helpersOf<T extends { mark?: Mark }>(task: Pick<Task, 'id' | 'parts'>, chats: { task: number | null; helpers: T[] }[]): { parts: Record<string, T[]>; whole: T[] } {
+  const own = chats.flatMap((chat) => chat.helpers.filter(({ mark }) => (mark ? mark.task : chat.task) === task.id));
+  const isOn = ({ mark }: T, i: number) => mark?.parts.includes(i + 1);
+  return {
+    parts: Object.fromEntries(task.parts.map(({ id }, i) => [id, own.filter((helper) => isOn(helper, i))])),
+    whole: own.filter((helper) => !task.parts.some((_, i) => isOn(helper, i))),
+  };
+}
 
 /** "high, database, for 1 3, after 2 | name". The numbers after "for" are the decisions it makes true, and after "after" the earlier parts it waits for. */
 export const PART = String.raw`(low|medium|high)\b([^|\n]*)\|\s*(.+?)`;

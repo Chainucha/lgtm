@@ -134,6 +134,8 @@ test('every command that is run twice changes nothing the second time', async ()
     ['unlink', '2', '--after', '3'],
     ['link', '2', '--after', '3'],
     ['unlink', '2', '--after', '3', '--after', '1'],
+    ['part', '1', '2'],
+    ['part', '1', '2', '--done'],
     ['done', '1', '--run', '2', '--why', 'it filters'],
     ...['1', '2', '3'].map((id) => ['abandon', id, '--why', 'not needed']),
   ]) {
@@ -144,6 +146,50 @@ test('every command that is run twice changes nothing the second time', async ()
     expect(all()).toEqual(before);
   }
   expect(store.openTasks()).toEqual([]);
+});
+
+/** The terminal has a task with two parts at Do. */
+async function atDoWithParts() {
+  await begin();
+  await round();
+  orca.says('PART: low | Filter button\nPART: low, after 1 | Saved filters\nLGTM: passed - ok');
+  await round();
+  await round();
+}
+
+test('the terminal says which part it works on, and that adds nothing to the history', async () => {
+  await atDoWithParts();
+  const history = store.history(1);
+  vi.useFakeTimers({ now: 1_000, toFake: ['Date'] });
+  expect(await lgtm('part', '1', '1')).toBe('Saved. Task 1: Do is being done by the main terminal.');
+  vi.setSystemTime(2_000);
+  await lgtm('part', '1', '1', '--done');
+  await lgtm('part', '1', '2', '--done');
+  expect(store.task(1).partWork).toEqual({ p1: { startedAt: 1_000, doneAt: 2_000 }, p2: { doneAt: 2_000 } });
+  vi.setSystemTime(3_000);
+  await lgtm('part', '1', '1');
+  expect(store.task(1).partWork!.p1).toEqual({ startedAt: 3_000 });
+  expect(store.history(1)).toEqual(history);
+});
+
+test('a part that does not exist, or a step that is not of the terminal, is refused and saves nothing', async () => {
+  await begin();
+  await round();
+  await expect(lgtm('part', '1', '1')).rejects.toThrow('Task 1 is at "Plan", and your terminal has no step to do there');
+  orca.says(PLAN);
+  await round();
+  await round();
+  for (const number of ['0', '3']) await expect(lgtm('part', '1', number)).rejects.toThrow(`Task 1 has no part ${number}. Give a number from 1 to 2`);
+  for (const args of [[], ['two']]) await expect(lgtm('part', '1', ...args)).rejects.toThrow('Give the number of the part: lgtm part 3 2');
+  expect(store.task(1)).not.toHaveProperty('partWork');
+});
+
+test('the terminal reads the numbers and the order of the parts, and how to say who works on which', async () => {
+  await atDoWithParts();
+  const told = await lgtm('history', '1');
+  expect(told).toContain('1. Filter button (low risk)\n2. Saved filters (low risk, after 1)');
+  expect(told).toContain('lgtm part 1 1 --done');
+  expect(told).toContain('Start the description of each helper you use with "lgtm 1/1:"');
 });
 
 /** Takes a quick task from Do to done, with your yes in between. */

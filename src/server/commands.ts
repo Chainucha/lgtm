@@ -37,6 +37,7 @@ lgtm unlink <task> --after <task>...
 lgtm decide <task> "what the user decided" [--under <number of an earlier decision>]
 lgtm ask <task> "question for the user" [--option "answer to choose"]...
 lgtm done <task> --run <number> --why "text" [--proof "text"]... [--shows "1 | test | title"]... [--shows "2 | page | /path"]... [--shows "3 | design | name | /path or file"]... [--leave] [--failed]
+lgtm part <task> <number of a part> [--done]
 lgtm history <task> [--all] [--line <number>]
 lgtm retry <task> [--why "text"]
 lgtm abandon <task> --why "text"
@@ -207,6 +208,12 @@ export function createCommands({ home, store, limits, stopWork, versionOf, leftO
       if (!question) throw new NotAllowed('Write the question: lgtm ask 3 "question"');
       const options = [...new Set(values.option?.map((one) => one.trim()).filter(Boolean))];
       return change(taskFrom(id, terminal), { kind: 'asked', question, ...(options.length && { options }) }, 'Saved. Ask the user here too. They can also answer on the page, and lgtm then wakes this terminal.');
+    },
+
+    part(args) {
+      const { values, positionals: [id, number = ''] } = parseArgs({ args, allowPositionals: true, options: { done: flag } });
+      if (!/^\d+$/.test(number)) throw new NotAllowed('Give the number of the part: lgtm part 3 2, and lgtm part 3 2 --done when it is finished');
+      return change(taskFrom(id), { kind: 'part-worked', part: Number(number), done: !!values.done }, 'Saved.');
     },
 
     async done(args, { terminal }) {
