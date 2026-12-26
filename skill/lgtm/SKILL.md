@@ -28,7 +28,10 @@ A message arrives in this terminal with a subject such as "lgtm task 3: Do". It 
 1. Run `lgtm history 3`. It shows the step, the decisions, the plan and what to hand over.
 2. Do that step only, in the folder it names. If it names a copy of the project and this session is elsewhere, call EnterWorktree with that path.
 3. End with the `lgtm done` line it shows. Say what is true. If a check failed or you skipped something, use `--failed` and say so. Your own words are not proof. For each decision, name the test or the page that shows it with `--shows`. lgtm runs the tests and opens the pages itself. If nothing shows a decision, leave it out and say so.
-   When the user has to choose between designs, hand over one per version: `--shows "1 | design | A: calm header | /path"`. Instead of a site path, it can be an HTML or picture file in the folder, or a localhost address.
+   For each picture, write one sentence on what is different now, and where to look. If nothing changed, start it with "Nothing changed". The user sees it beside their own words, marked as your claim. `lgtm done` refuses a picture without it.
+   - `--shows "1 | page | /path | sentence"` for a page of the site. lgtm takes the picture from before by itself and marks what changed. It sees only what is in a commit.
+   - `--shows "1 | step | 1: name | /path or file | sentence"` for one moment of a flow, or for a picture or HTML file in the folder. Number them in order.
+   - `--shows "1 | design | A: calm header | /path or file | sentence"` only when the user has to choose, with one line per version and at least two.
 4. End your turn. lgtm starts the next step.
 
 A subject such as "lgtm task 3: Do is not finished" is a reminder. You stopped without `lgtm done`. Go on with the step, or run `lgtm ask` when only the user can help.

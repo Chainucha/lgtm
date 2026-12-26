@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, expect, test } from 'vitest';
-import { backToMain, baseOf, mergeTrouble, moveMain, putTogether, type Together, togetherFolder } from './merge.ts';
+import { backToMain, baseOf, mergeTrouble, moveMain, picturesCopy, picturesFolder, putTogether, type Together, togetherFolder } from './merge.ts';
 
 let project: string;
 const git = (folder: string, ...args: string[]) => execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -188,6 +188,44 @@ test('a folder that somebody deleted is made again, and one that somebody works 
   git(folder, 'switch', '-qc', 'mine');
   writeFileSync(join(folder, 'page.txt'), 'mine');
   await expect(together(work)).rejects.toThrow('is on the branch mine');
+  expect(read('page.txt', folder)).toBe('mine');
+});
+
+test('the copy for pictures loses every .env file that Git does not track, and never gets the one of your folder', async () => {
+  writeFileSync(join(project, '.gitignore'), '.env*\n!.env.defaults\nnode_modules\n');
+  writeFileSync(join(project, '.env.defaults'), 'COLOUR=red');
+  git(project, 'add', '.');
+  git(project, 'commit', '-qm', 'settings');
+  writeFileSync(join(project, '.env'), 'KEY=production');
+  const folder = await picturesCopy(project, at('main'), 'leave');
+  expect(folder).toBe(picturesFolder(project));
+  expect(existsSync(join(folder, '.env'))).toBe(false);
+
+  for (const inner of ['api', 'node_modules/tool']) mkdirSync(join(folder, inner), { recursive: true });
+  for (const file of ['.env', '.env.local', 'api/.env.production', 'node_modules/tool/.env']) writeFileSync(join(folder, file), 'KEY=production');
+  // A link is how some projects share one .env between copies. Windows allows links only in developer mode.
+  try {
+    symlinkSync(join(project, '.env'), join(folder, 'api/.env'));
+  } catch {}
+  await picturesCopy(project, at('main'), 'leave');
+  expect(['.env', '.env.local', 'api/.env.production', 'api/.env'].filter((file) => existsSync(join(folder, file)))).toEqual([]);
+  expect([read('.env.defaults', folder), read('node_modules/tool/.env', folder), read('.env')]).toEqual(['COLOUR=red', 'KEY=production', 'KEY=production']);
+
+  await picturesCopy(project, at('main'), 'copy');
+  expect(read('.env', folder)).toBe('KEY=production');
+});
+
+test('the copy for pictures is not taken from somebody, and files in its place stay', async () => {
+  mkdirSync(picturesFolder(project), { recursive: true });
+  writeFileSync(join(picturesFolder(project), 'holiday.png'), 'mine');
+  await expect(picturesCopy(project, at('main'), 'leave')).rejects.toThrow('already exists');
+  expect(read('holiday.png', picturesFolder(project))).toBe('mine');
+  rmSync(picturesFolder(project), { recursive: true });
+
+  const folder = await picturesCopy(project, at('main'), 'leave');
+  git(folder, 'switch', '-qc', 'mine');
+  writeFileSync(join(folder, 'page.txt'), 'mine');
+  await expect(picturesCopy(project, at('main'), 'leave')).rejects.toThrow('is on the branch mine');
   expect(read('page.txt', folder)).toBe('mine');
 });
 

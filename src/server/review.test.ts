@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { readPatch, sameLines } from '../core/changes.ts';
 import { type Loop, withMerge } from '../core/loop.ts';
-import type { Evidence } from '../core/proof.ts';
+import type { Difference, Evidence } from '../core/proof.ts';
 import { READY_MADE } from '../core/ready-made.ts';
 import type { Part } from '../core/task.ts';
 import type { TestList } from '../core/test-list.ts';
@@ -254,29 +254,30 @@ test('reads new, changed and binary files from a patch', () => {
   expect(sameLines(all, all)).toEqual(['new.ts']);
 });
 
-test('a page shows how it looked in the last try, and says when nothing changed', async () => {
-  const png = (width: number, height: number, end = '') => {
-    const start = Buffer.alloc(24);
-    start.writeUInt32BE(width, 16);
-    start.writeUInt32BE(height, 20);
-    return Buffer.concat([start, Buffer.from(end)]);
-  };
+test('a page comes with its older looks and what is different, and one that is gone is left out', async () => {
   const id = toYourTurn();
-  const save = (run: number, end: string) => {
-    mkdirSync(join(proofFolder, String(id), String(run)), { recursive: true });
-    writeFileSync(join(proofFolder, String(id), String(run), 'page-1-phone.png'), png(390, 2000, end));
-    const shows = [{ decision: 'd1', kind: 'page' as const, what: '/', result: 'passed' as const, note: '', pictures: ['page-1-phone.png'] }];
-    store.saveEvidence(id, { run, at: run, version: 'v1', steady: true, checks: [], shows });
-  };
-  save(4, 'old');
-  save(5, 'new');
-  const shown = async () => (await reviews.read(id)).decisions[0]!.shows[0]!;
-  expect(await shown()).toMatchObject({
-    pictures: [{ size: 'phone', src: `/proof/${id}/5/page-1-phone.png`, width: 390, height: 2000 }],
-    before: { label: 'Last try', same: false, pictures: [{ src: `/proof/${id}/4/page-1-phone.png` }] },
+  const start = Buffer.alloc(24);
+  start.writeUInt32BE(390, 16);
+  start.writeUInt32BE(2000, 20);
+  const folder = join(proofFolder, String(id), '4');
+  mkdirSync(folder, { recursive: true });
+  for (const name of ['now-1-phone.png', 'before-1-phone.png']) writeFileSync(join(folder, name), start);
+  const difference: Difference = { kind: 'areas', boxes: [{ x: 1, y: 2, width: 3, height: 4 }] };
+  store.saveEvidence(id, {
+    run: 4, at: 4, version: 'v1', steady: true, checks: [],
+    shows: [{
+      decision: 'd1', kind: 'page', what: '/', says: { changed: true, text: 'Larger' }, result: 'passed', note: '', pictures: ['now-1-phone.png', 'now-1-desktop.png'],
+      against: [{ label: 'Before', note: '', pictures: ['before-1-phone.png', null], differences: [difference, null] }, { label: 'Last try', note: 'This page is new', pictures: [null, null], differences: [null, null] }],
+    }],
   });
-  save(6, 'new');
-  expect((await shown()).before).toMatchObject({ same: true });
+  expect((await reviews.read(id)).decisions[0]!.shows[0]).toMatchObject({
+    says: { text: 'Larger' },
+    pictures: [{ size: 'phone', src: `/proof/${id}/4/now-1-phone.png` }],
+    against: [
+      { label: 'Before', looks: [{ picture: { size: 'phone', src: `/proof/${id}/4/before-1-phone.png` }, difference }] },
+      { label: 'Last try', note: 'This page is new', looks: [] },
+    ],
+  });
 });
 
 test('a task in a list has one picture, and one at the width of a phone comes first', async () => {

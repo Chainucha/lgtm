@@ -7,7 +7,7 @@ type AgainProps = { review: Review; since: NonNullable<Review['since']> };
 /** On a second look, one line that says what it was about. What you asked is in the sheet. */
 export function AgainRow({ review: { decisions }, since: { approved, asked }, onOpen }: AgainProps & { onOpen: () => void }) {
   const fresh = decisions.filter(({ same }) => !same).length;
-  const says = approved ? 'New code since your yes' : asked.length === 1 ? `You asked: ${asked[0]!.text}` : `You asked for ${asked.length} changes`;
+  const says = approved ? 'New code since your yes' : `You asked for ${count(asked.length, 'change')}`;
   return (
     <button type="button" onClick={onOpen} className="-mx-2 flex h-11 w-[calc(100%+1rem)] cursor-pointer items-center gap-2 rounded-md px-2 text-left text-label text-soft hover:bg-panel hover:text-text focus-visible:outline-2 focus-visible:outline-ring">
       <span className="min-w-0 flex-1 truncate">{says}</span>

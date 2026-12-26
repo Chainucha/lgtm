@@ -2,14 +2,14 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openDemo, openElsewhere, openPage } from './demo/browser.mjs';
 
-/** Opens a running demo in Chrome and checks what the specification asks of a slice: `node scripts/check-ui.mjs 5 [port]`. Without a number it runs all of them. */
+/** Opens a running demo in Chrome and checks what the specification asks of a slice: `node scripts/check-ui.mjs 5 [port]`, or `5,12` for two. Without a number it runs all of them. */
 const WEB = join(import.meta.dirname, '../src/web');
 const PHONE = { width: 390, height: 844 };
 const SHORT = { width: 390, height: 660 };
 const MIDDLE = { width: 820, height: 1180 };
 const DESK = { width: 1280, height: 800 };
 const WIDE = { width: 1440, height: 900 };
-const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/agents', '#/teams', '#/lessons', ...Array.from({ length: 13 }, (_, i) => `#/task/${i + 1}`)];
+const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/agents', '#/teams', '#/lessons', ...Array.from({ length: 15 }, (_, i) => `#/task/${i + 1}`)];
 const FINGER = 44;
 
 const failures = [];
@@ -134,7 +134,7 @@ async function pictures(demo) {
   const empty = await phone.locator('[data-picture]').evaluateAll((all) => all.filter((one) => !(one instanceof HTMLImageElement) && !one.querySelector('[data-step-block], svg')).length);
   check(!empty, `${empty} pictures of work are empty`);
   const linked = await phone.locator('main a[href^="#/task/"]').evaluateAll((all) => all.map((link) => [link.hash, !!link.closest('li, article')?.querySelector('[data-picture]')]));
-  check(linked.length === 13 && linked.every(([, drawn]) => drawn), `Not every task has a picture: ${JSON.stringify(linked)}`);
+  check(linked.length === 15 && linked.every(([, drawn]) => drawn), `Not every task has a picture: ${JSON.stringify(linked)}`);
   await phone.context().close();
 }
 
@@ -175,8 +175,21 @@ async function home(demo) {
 
 // Slice 5: the walk through a review. No press reaches the demo, so its work stays as it is.
 const STOPS = { 4: 3, 5: 5, 12: 1, 13: 5 };
-const HIGHEST = 344;
+/** Tests and "No proof" begin here or higher. Above a picture stand what you asked and what the worker says, so there it counts how much of the picture you see. */
+const HIGHEST = 364;
 const IN_SIGHT = 200;
+/** With the bars of Safari, when all the words above a picture take two lines. */
+const IN_SIGHT_SHORT = 100;
+/** The first proof of a stop, or null. `shown` is how much of it stands above the bar or the end of the window. */
+const firstProof = (page) =>
+  page.evaluate(() => {
+    const proof = document.querySelector('[data-proof]');
+    if (!proof) return null;
+    const { top } = proof.getBoundingClientRect();
+    const bar = document.querySelector('[data-bar=action]').getBoundingClientRect();
+    const end = bar.left < innerWidth / 2 ? bar.top : innerHeight;
+    return { top: Math.round(top), shown: Math.round(end - top), hasWords: !!document.querySelector('[data-says]') };
+  });
 const bar = (page) => page.locator('[data-bar=action]');
 async function sentBy(page) {
   const sent = [];
@@ -197,12 +210,10 @@ async function walk(demo) {
       if (stops > 1) check((await page.getByRole('button', { name: new RegExp(`^Stop 1 of ${stops}\\.`) }).count()) === 1, `Task ${task} has not ${stops} stops`);
       for (let at = 1; at <= stops; at++) {
         const where = `${sizeName(size)} task ${task}, stop ${at}`;
-        const seen = await page.evaluate(() => {
-          const proof = document.querySelector('[data-proof]')?.getBoundingClientRect();
-          return proof && { top: Math.round(proof.top), shown: Math.round(document.querySelector('[data-bar=action]').getBoundingClientRect().top - proof.top) };
-        });
+        const seen = await firstProof(page);
         const isYes = at > 1 && at === stops;
-        check(isYes || (seen && seen.top <= (size === MIDDLE ? HIGHEST + 56 : HIGHEST) && seen.shown >= IN_SIGHT), `${where}: the proof is at ${JSON.stringify(seen)}`);
+        const isHigh = seen && (seen.hasWords || seen.top <= (size === MIDDLE ? HIGHEST + 56 : HIGHEST));
+        check(isYes || (isHigh && seen.shown >= (seen.hasWords && size === SHORT ? IN_SIGHT_SHORT : IN_SIGHT)), `${where}: the proof is at ${JSON.stringify(seen)}`);
         if (seen) console.log(`${where}: proof at ${seen.top}`);
         if (size !== MIDDLE) {
           const small = await smallTargets(page);
@@ -427,8 +438,8 @@ async function secondLook(demo) {
     stops.push(await page.locator('[data-stop]').getAttribute('data-stop'));
     const next = bar(page).getByRole('button', { name: /^(Next|Look at)/ });
     if (stops.at(-1).startsWith('part')) break;
-    const top = (await page.locator('[data-proof]').first().boundingBox()).y;
-    check(top <= 344, `On a second look the proof of ${stops.at(-1)} starts at ${top}`);
+    const seen = await firstProof(page);
+    check((seen.hasWords || seen.top <= HIGHEST) && seen.shown >= IN_SIGHT, `On a second look the proof of ${stops.at(-1)} is at ${JSON.stringify(seen)}`);
     await page.waitForTimeout(AWAKE);
     await next.click();
     await page.waitForTimeout(100);
@@ -438,7 +449,11 @@ async function secondLook(demo) {
 
   await page.go('#/task/5');
   check(await page.getByRole('radio', { name: 'Last try' }).isVisible(), 'The last try is not named');
-  await page.getByRole('button', { name: /^You asked: .*1 of 5 to look at$/ }).click();
+  const asked = page.getByRole('button', { name: /^You asked for 1 change/ });
+  check(!(await asked.count()) && (await page.locator('[data-stop]').textContent()).includes('Then you saidPut the menu beside the name, not under it'), 'The decision does not say what you asked for last, or it is said twice');
+  await page.waitForTimeout(AWAKE);
+  await bar(page).getByRole('button', { name: /^Next/ }).click();
+  await page.getByRole('button', { name: 'You asked for 1 change 1 of 5 to look at' }).click();
   check(await page.getByRole('dialog').getByText('Put the menu beside the name, not under it').isVisible(), 'You can not read all of what you asked for');
   await page.keyboard.press('Escape');
   await page.getByText(/^Code, 5 files/).click();
@@ -484,12 +499,13 @@ async function reviewDesk(demo) {
       check(parts === 3, `${where} has ${parts} parts`);
       const seen = [];
       for (let i = 0; i < stops + 3; i++) {
-        const top = await page.evaluate(() => [Math.round(document.querySelector('[data-proof]')?.getBoundingClientRect().top ?? 0), document.documentElement.scrollHeight - innerHeight]);
+        const proof = await firstProof(page);
+        const over = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
         const now = await stopAt();
         if (now !== seen.at(-1)) {
           seen.push(now);
-          check(top[0] <= 220 && top[1] <= 0, `${where}, ${now}: the proof is at ${top[0]}, and the page scrolls by ${top[1]}`);
-          if (top[0]) console.log(`${where}, ${now}: proof at ${top[0]}`);
+          check(over <= 0 && (!proof || (proof.hasWords ? proof.shown >= size.height / 2 : proof.top <= 220)), `${where}, ${now}: the proof is at ${JSON.stringify(proof)}, and the page scrolls by ${over}`);
+          if (proof) console.log(`${where}, ${now}: proof at ${proof.top}`);
         }
         await page.waitForTimeout(AWAKE);
         await page.keyboard.down('j');
@@ -713,11 +729,135 @@ async function bell(demo) {
   }
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell };
+// Slice 12: what changed, in your words, in the words of the worker, and on the picture.
+const AMBER = 'rgb(255, 180, 84)';
+/** Each decision of task 14 is another case: what lgtm says beside the claim, whether that is a warning, how many areas are marked at each width, and whether there is a switch. */
+const CASES = [
+  { asked: 'A line at the top tells about the sale', saw: /^1 area changed, and the rest moved up or down\. Compared with before\./, marks: true, flips: true },
+  { asked: 'The cart shows how much you save', saw: /^The worker names a change, but lgtm sees none in the picture\./, doubt: true, flips: true },
+  { asked: 'The names of the games stay as they are', saw: /^The worker says nothing changed, but lgtm sees a change\. 1 area changed\./, doubt: true, marks: true, flips: true },
+  { asked: 'The sale has a page of its own', saw: /^This page is new\.$/ },
+  { asked: 'Old orders keep their old price', saw: /^No picture from before\. The site stopped while starting:/, doubt: true },
+  { asked: 'The page about us is dark', saw: /^Most of the page changed, so no areas are marked\./, flips: true },
+  { asked: 'The buttons are yellow during the sale', saw: /^9 areas changed\./, marks: true, flips: true, silent: true },
+];
+/** The marks that you see, and how many of them leave their picture. */
+const marksIn = (page) =>
+  page.locator('[data-mark]').evaluateAll((all) => {
+    const seen = all.filter((mark) => mark.checkVisibility({ visibilityProperty: true }));
+    const leaves = (mark) => {
+      const [own, picture] = [mark.getBoundingClientRect(), mark.parentElement.querySelector('img').getBoundingClientRect()];
+      return own.left < picture.left - 0.5 || own.top < picture.top - 0.5 || own.right > picture.right + 0.5 || own.bottom > picture.bottom + 0.5;
+    };
+    return { count: seen.length, outside: seen.filter(leaves).length };
+  });
+const cropAt = (page) => page.locator('[data-crop]').first().evaluate((crop) => crop.scrollTop);
+
+async function whatChanged(demo) {
+  await Promise.all([PHONE, DESK].map(async (size) => {
+    const page = await openPage(demo, size);
+    const sent = await sentBy(page);
+    const name = sizeName(size);
+    const stop = page.locator('[data-stop]');
+    const jump = async (asked) => {
+      if (size === PHONE) await page.getByRole('button', { name: /^Stop \d/ }).click();
+      await (size === PHONE ? page.getByRole('dialog') : page.getByRole('complementary', { name: 'This task' })).getByRole('button', { name: asked }).click();
+      await stop.getByRole('heading', { name: asked }).waitFor();
+    };
+    const colourOf = (what) => what.evaluate((one) => getComputedStyle(one).color);
+    await page.go('#/task/14');
+    for (const { asked, saw, doubt = false, marks = false, flips = false, silent = false } of CASES) {
+      const where = `${name}, "${asked}"`;
+      await jump(asked);
+      // Top to bottom: your words, the claim, what lgtm saw, the picture.
+      const says = stop.locator('[data-says]');
+      const line = stop.locator('p, button').filter({ hasText: saw }).last();
+      const parts = [stop.getByText('You asked', { exact: true }), stop.getByRole('heading', { name: asked }), silent ? stop.getByText('The worker did not say what changed.') : says.getByText('Worker says'), line, stop.locator('[data-proof]')];
+      const tops = [];
+      for (const part of parts) tops.push((await part.boundingBox({ timeout: 2_000 }).catch(() => null))?.y ?? NaN);
+      check(tops.every((top, i) => !i || top > tops[i - 1]), `${where}: the parts stand at ${tops.join(', ')}`);
+      check((await says.getByText('Claim, not proof').count()) === (silent ? 0 : 1), `${where}: a claim is not marked as one`);
+      check((await colourOf(line)) === AMBER === doubt, `${where}: "${await line.textContent()}" is ${doubt ? 'not ' : ''}amber`);
+      if (silent) check((await colourOf(parts[2])) === AMBER, `${where}: a worker that says nothing is no warning`);
+      check((await firstProof(page)).shown >= IN_SIGHT, `${where}: you see ${(await firstProof(page)).shown} px of the picture`);
+      const seen = await marksIn(page);
+      check(seen.count > 0 === marks && !seen.outside, `${where}: the marks are ${JSON.stringify(seen)}`);
+      check((await stop.getByRole('radio', { name: 'Before', exact: true }).count()) === (flips ? 1 : 0), `${where}: the switch is ${flips ? 'missing' : 'there for nothing'}`);
+      check(!(await page.getByRole('button', { name: /^Use / }).count()), `${where}: a page can be picked like a version`);
+      if (!marks) continue;
+      const crop = await cropAt(page);
+      const [first, view] = [await stop.locator('[data-mark]').first().boundingBox(), await stop.locator('[data-crop]').boundingBox()];
+      check(first.y >= view.y - 0.5 && first.y < view.y + view.height, `${where}: the first area is out of sight`);
+      await stop.getByRole('radio', { name: 'Before', exact: true }).click();
+      check(!(await marksIn(page)).count && (await cropAt(page)) === crop, `${where}: "Before" has marks, or stands at another place`);
+      await stop.getByRole('radio', { name: 'Now', exact: true }).click();
+      await stop.getByRole('button', { name: 'Marks' }).click();
+      check(!(await marksIn(page)).count, `${where}: the marks can not be hidden`);
+      await stop.getByRole('button', { name: 'Marks' }).click();
+    }
+    await jump(CASES[0].asked);
+    const details = stop.getByRole('button', { name: /Show all$/ });
+    await details.click();
+    check(!(await details.count()) && (await stop.getByText('No button to close it.').isVisible()), `${name}: you can not read all of what you asked`);
+
+    // Three looks of one page. The marks are compared with the older one you saw last.
+    await page.go('#/task/5');
+    const saw = () => stop.locator('[data-saw]').textContent();
+    check((await stop.getByRole('radiogroup', { name: 'Before and now' }).getByRole('radio').allTextContents()).join() === 'Before,Last try,Now' && (await saw()).includes('Compared with before.'), `${name}: a page after a change request does not start with "Before"`);
+    await page.keyboard.press('ArrowLeft');
+    check(await stop.getByRole('radio', { name: 'Last try' }).isChecked(), `${name}: an arrow does not show the last try`);
+    await page.keyboard.press('ArrowRight');
+    check((await saw()).includes('Compared with the last try.') && (await marksIn(page)).count > 1, `${name}: the marks are not compared with the last try: ${await saw()}`);
+    await stop.locator('[data-proof]').first().click();
+    const large = page.getByRole('dialog');
+    const place = () => large.getByRole('region', { name: 'Pictures' }).evaluate((area) => area.scrollTop);
+    check((await marksIn(page)).outside === 0, `${name}: a mark in the large view leaves its picture`);
+    const from = await place();
+    await large.getByRole('button', { name: /^Next area/ }).click();
+    await large.getByRole('button', { name: /^Next area\s*2 of/ }).click();
+    check((await large.getByRole('button', { name: /^Next area\s*3 of/ }).count()) === 1 && (size !== PHONE || (await place()) > from), `${name}: "Next area" does not go to the next one`);
+    check(!(await large.getByRole('button', { name: /^(Use|Keep)/ }).count()), `${name}: "Now" can be picked`);
+    if (size === PHONE) check(!(await smallTargets(page)).length, `The large view has small targets: ${(await smallTargets(page)).join(' | ')}`);
+    await large.getByRole('radio', { name: 'Before', exact: true }).click();
+    check(await large.getByRole('button', { name: 'Keep the old one' }).isVisible(), `${name}: the old look can not be kept`);
+    await page.keyboard.press('Escape');
+
+    // A flow and versions look alike, and only versions are for choosing.
+    await page.go('#/task/15');
+    const steps = stop.getByRole('list', { name: 'Steps' });
+    check((await steps.getByRole('button').count()) === 3 && (await steps.locator('svg').count()) === 2, `${name}: a flow is not three steps with arrows`);
+    await steps.getByRole('button', { name: 'Step 2, Type the code' }).click();
+    check((await stop.locator('[data-says]').textContent()).includes('a wrong code says so at once') && (await stop.getByText('Picture made by the worker.').filter({ visible: true }).count()) === 1, `${name}: a step does not say what the worker says about it`);
+    const flowPicture = () => stop.locator('[data-crop]').boundingBox();
+    const { y } = await flowPicture();
+    await page.keyboard.press('ArrowRight');
+    check((await steps.getByRole('button', { name: /^Step 3/ }).getAttribute('aria-pressed')) === 'true' && (await flowPicture()).y === y, `${name}: an arrow does not go to the next step, or it moves the picture`);
+    check((await flowPicture()).y + IN_SIGHT <= (size === PHONE ? (await bar(page).boundingBox()).y : size.height), `${name}: the large picture of a flow is out of sight`);
+    check(!(await page.getByRole('button', { name: /^Use / }).count()), `${name}: a step can be picked like a version`);
+    if (size === PHONE) check(!(await smallTargets(page)).length, `A flow has small targets: ${(await smallTargets(page)).join(' | ')}`);
+    await page.go('#/task/4');
+    await stop.getByRole('button', { name: 'B, dark list' }).click();
+    check((await stop.locator('[data-says]').textContent()).includes('A dark page with amber buttons') && (await bar(page).getByRole('button', { name: 'Use B' }).count()) === 1, `${name}: a version has not its own words or no button`);
+
+    // After the end nothing is an alarm.
+    await page.answer('/api/tasks/14', (review) => ({ ...review, yourTurn: false, open: false, state: 'done', alert: 'grey' }));
+    await page.go('#/task/14');
+    for (let i = 0; i < CASES.length; i++) {
+      const loud = await stop.locator('p').evaluateAll((all, amber) => all.filter((one) => getComputedStyle(one).color === amber).map((one) => one.textContent), AMBER);
+      check(!loud.length, `${name}: an ended task warns: ${loud.join(' | ')}`);
+      await page.getByRole('button', { name: 'Next decision' }).click();
+    }
+    check(sent.every(isFor('/looks ')), `${name}: looking sent ${sent.join(' | ')}`);
+    check(!page.errors.length, `${name} errors: ${page.errors.join(' | ')}`);
+    await page.context().close();
+  }));
+}
+
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged };
 
 const [slice, port = '4543'] = process.argv.slice(2);
 const demo = await openDemo(Number(port));
-for (const one of slice ? [slice] : Object.keys(SLICES)) await SLICES[one](demo);
+for (const one of slice?.split(',') ?? Object.keys(SLICES)) await SLICES[one](demo);
 await everyPage(demo);
 await demo.close();
 for (const failure of failures) console.log(`FAILED ${failure}`);

@@ -86,7 +86,9 @@ function Task({ review, problem, next, tasks, chat, reload }: Around & { review:
   const close = () => setOpen(null);
   const isStop = stop?.shows === 'decision' || stop?.shows === 'together';
   const steps = <StepRow task={asker ? { ...review, alert: 'amber', asks: true } : review} says={asker ? 'Waits for you' : stateOf(review, now, Date.now()).text} onOpen={() => setOpen('steps')} />;
-  const again = review.since && isStop && <AgainRow review={review} since={review.since} onOpen={() => setOpen('again')} />;
+  // The decision itself says what you asked, when that was all of it.
+  const isSaid = stop?.shows === 'decision' && review.since?.asked.length === 1 && review.since.asked[0]!.decision === stop.decision;
+  const again = review.since && isStop && !isSaid && <AgainRow review={review} since={review.since} onOpen={() => setOpen('again')} />;
   const decided = !stop && review.decisions.length > 0 && <Decided review={review} />;
   const more = { review, sending, reload, onAsk: setOpen };
   useReviewKeys(desk && stop ? (key) => (key === 'j' ? walk.goOn() : key === 'k' ? walk.goBack() : undefined) : null);

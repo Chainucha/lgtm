@@ -32,6 +32,8 @@
   --color-lift: #343842;
   --color-note: #3b3c2c;
   --shadow-float: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 8px 16px rgb(0 0 0 / 0.3), 0 20px 48px rgb(0 0 0 / 0.4);
+  /* The line around what changed. It is dark on both sides, so it shows on a page of any colour. */
+  --shadow-mark: inset 0 0 0 1px var(--color-header), inset 0 0 0 3px var(--color-amber), inset 0 0 0 4px var(--color-header);
   --ease-settle: cubic-bezier(0.2, 0.8, 0.2, 1);
   --color-line: #454955;
   --color-faint: #363943;

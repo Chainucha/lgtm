@@ -1,10 +1,15 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { setImmediate } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 import { runChecks } from '../../src/checks/checks.ts';
+import { differenceOf } from '../../src/checks/differences.ts';
+import { takePictures } from '../../src/checks/pictures.ts';
 import { quick, withMerge } from '../../src/core/loop.ts';
-import type { Shows } from '../../src/core/proof.ts';
+import type { Against, Shows, ShowsResult } from '../../src/core/proof.ts';
 import { READY_MADE } from '../../src/core/ready-made.ts';
 import type { Decision, Part, Risk, TaskEvent } from '../../src/core/task.ts';
 import { openStore, type Store } from '../../src/store/store.ts';
@@ -27,10 +32,11 @@ function write(folder: string, files: Record<string, string>) {
   }
 }
 
-type Look = { background?: string; ink?: string; card?: string; accent?: string; gap?: number; title?: string; extra?: string };
+type Look = { background?: string; ink?: string; card?: string; accent?: string; gap?: number; title?: string; extra?: string; /** The size of the price, in px. */ price?: number; /** Where the menu for the Genre stands. */ genre?: 'under' | 'beside'; banner?: string };
 /** A small page that looks different on a phone and on a computer. */
-function page({ background = '#f4f4f7', ink = '#16161a', card = '#fff', accent = '#3dffd0', gap = 16, title = 'Top games this week', extra = '' }: Look = {}): string {
-  const cards = Array.from({ length: 9 }, (_, i) => `<article><h3>${i + 1}. Dream Maze ${i + 1}</h3><p>A maze that rewrites itself.</p><button>${gap > 16 ? 'Play now' : 'Open'}</button></article>`);
+function page({ background = '#f4f4f7', ink = '#16161a', card = '#fff', accent = '#3dffd0', gap = 16, title = 'Top games this week', extra = '', price = 0, genre, banner = '' }: Look = {}): string {
+  const menu = '<span class=genre>Puzzle ▾</span>';
+  const cards = Array.from({ length: 9 }, (_, i) => `<article><h3>${i + 1}. Dream Maze ${i + 1}${genre === 'beside' ? ` ${menu}` : ''}</h3>${genre === 'under' ? menu : ''}<p>A maze with ${(i + 3) * 7} doors.</p>${price ? `<b>${(i + 2) * 15} baht</b>` : ''}<button>${gap > 16 ? 'Play now' : 'Open'}</button></article>`);
   return `<!doctype html>
 <meta name=viewport content="width=device-width">
 <style>
@@ -39,9 +45,13 @@ body{margin:0;font:16px system-ui;background:${background};color:${ink}}
 header{padding:28px;font-size:28px;font-weight:700}
 main{display:grid;gap:${gap}px;padding:0 28px 28px;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
 article{background:${card};border-radius:14px;padding:20px}
+b{display:block;height:36px;font-size:${price}px;line-height:28px}
+.genre{display:inline-block;border:1px solid currentColor;border-radius:8px;padding:0 6px;font-size:13px;font-weight:400;line-height:20px;vertical-align:top}
+.banner{padding:18px 28px;background:#3b2fff;color:#fff;font-weight:600}
 button{background:${accent};border:0;border-radius:14px;padding:10px 18px;font-weight:600}
 ${extra}
 </style>
+${banner && `<div class=banner>${banner}</div>`}
 <header>${title}</header>
 <main>
 ${cards.join('\n')}
@@ -62,11 +72,20 @@ if (failed.length) {
 console.log(\`\${tests.length} tests passed\`);
 `;
 
+/** The pages of each site before any task. The page "/" is in page.html, and "/cart" is in cart.html. */
+const SITES: Record<string, Record<string, string>> = {
+  shop: Object.fromEntries(['Cart', 'Help', 'Orders', 'About', 'Games'].map((title) => [`${title.toLowerCase()}.html`, page({ title })])),
+  gamerank: { 'queue.html': page({ title: 'Queue' }), 'profile.html': page({ title: 'Your profile' }) },
+  'reff-menu': { 'menu.html': page({ title: 'Menu', price: 13 }) },
+};
+const fileOf = ({ kind, what }: Shows) => (kind === 'page' ? (what === '/' ? 'page.html' : `${what.slice(1)}.html`) : what);
+
 function makeProject(name: string, home: string, code: string): string {
   const folder = join(code, name);
   write(folder, {
     'package.json': `{"name":"${name}","private":true}\n`,
     'page.html': page(),
+    ...SITES[name],
     'src/filter.js': 'export const filter = (rows) => rows;\n',
     'src/price.js': 'export function price(value) {\n  return value;\n}\n',
     'junit.mjs': JUNIT,
@@ -92,16 +111,77 @@ type NewTask = {
   files?: Record<string, string>;
   tests?: string[];
   shows?: Shows[];
+  /** Why there is no picture from before of a page. */
+  noBefore?: Record<string, string>;
   then: (go: Go) => Promise<void> | void;
 };
 type Go = ReturnType<typeof goOn>;
 
-type Place = { store: Store; lists: ReturnType<typeof createTestLists>; home: string; id: number; root: string; folder: string };
+type Shoot = (file: string) => Promise<string[]>;
+const BROWSERS = 4;
+const FILES_AT_ONCE = 4;
+/** Takes the pictures of a file once, however many tasks show it. Opening a browser takes longer than a picture, so a few files share one. */
+function camera(folder: string): Shoot {
+  const taken = new Map<string, Promise<string[]>>();
+  const waiting: { address: string; done: (files: string[]) => void; fail: (why: unknown) => void }[] = [];
+  let open = 0;
+  let round = 0;
+  mkdirSync(folder, { recursive: true });
+  async function work() {
+    open++;
+    // All that is asked for in this moment comes first, so that the first browser is full too.
+    await setImmediate();
+    for (let some = waiting.splice(0, FILES_AT_ONCE); some.length; some = waiting.splice(0, FILES_AT_ONCE)) {
+      try {
+        const pictures = await takePictures(some.map(({ address }) => address), `${++round}`, folder, new AbortController().signal);
+        some.forEach(({ done }, i) => done(pictures[i]!.files.map((file) => join(folder, file))));
+      } catch (error) {
+        for (const { fail } of some) fail(error);
+      }
+    }
+    open--;
+  }
+  return (file) => {
+    const content = createHash('sha256').update(readFileSync(file)).digest('hex');
+    const known = taken.get(content);
+    if (known) return known;
+    const all = new Promise<string[]>((done, fail) => waiting.push({ address: pathToFileURL(file).href, done, fail }));
+    taken.set(content, all);
+    if (open < BROWSERS) void work();
+    return all;
+  };
+}
+
+type Try = { root: string; folder: string; proof: string; noBefore: Record<string, string>; /** The pictures of the last try, for each page. */ last: Map<string, string[]> };
+/** What lgtm saw of the pages of a site and of the steps of a flow. These projects have no site, so the pictures are of the files on main and in the task's folder. */
+async function lookAt(shows: Shows, i: number, shoot: Shoot, { root, folder, proof, noBefore, last }: Try): Promise<ShowsResult> {
+  const keep = (files: string[], name: string) =>
+    files.map((file) => {
+      const kept = `${name}-${i + 1}-${basename(file).split('-').slice(2).join('-')}`;
+      copyFileSync(file, join(proof, kept));
+      return kept;
+    });
+  const now = await shoot(join(folder, fileOf(shows)));
+  const seen: ShowsResult = { ...shows, result: 'passed', note: '', pictures: keep(now, shows.kind) };
+  if (shows.kind !== 'page') return seen;
+  const before = join(root, fileOf(shows));
+  const why = existsSync(before) ? (noBefore[shows.what] ?? '') : 'This page is new';
+  const against = (label: Against['label'], files: string[], note = ''): Against => ({
+    label, note, pictures: files.length ? keep(files, label === 'Before' ? 'before' : 'last') : now.map(() => null),
+    differences: now.map((file, at) => (files[at] ? differenceOf(readFileSync(files[at]), readFileSync(file), { before: 2, now: 2 }) : null)),
+  });
+  const older = last.get(shows.what);
+  last.set(shows.what, now);
+  return { ...seen, against: [against('Before', why ? [] : await shoot(before), why), ...(older ? [against('Last try', older)] : [])] };
+}
+
+type Place = { store: Store; lists: ReturnType<typeof createTestLists>; home: string; id: number; root: string; folder: string; shoot: Shoot };
 
 /** What can happen to a task after its start. Each thing takes a number of minutes. */
-function goOn({ store, lists, home, id, root, folder }: Place, { project, title, ago, files = {}, tests = [], shows = [] }: NewTask) {
+function goOn({ store, lists, home, id, root, folder, shoot }: Place, { project, title, ago, files = {}, tests = [], shows = [], noBefore = {} }: NewTask) {
   let at = now - ago;
   let run = 0;
+  const last = new Map<string, string[]>();
   const tip = () => git(folder, 'rev-parse', 'HEAD');
   const record = (event: TaskEvent) => store.record(id, event, at);
   const starts = () => {
@@ -124,14 +204,23 @@ function goOn({ store, lists, home, id, root, folder }: Place, { project, title,
       git(folder, 'commit', '-qm', title);
     },
     async check(minutes = 2) {
+      // The checks of one task may not start while those of another run, so this one starts in the store when the results are here.
+      const own = run + 1;
+      const proof = join(home, 'proof', String(id), String(own));
+      mkdirSync(proof, { recursive: true });
+      const isLookedAt = ({ kind }: Shows) => kind === 'page' || kind === 'step';
+      const [found, looked] = await Promise.all([
+        runChecks({
+          run: own, folder, checks: [TYPES, TESTS], shows: shows.filter((one) => !isLookedAt(one)), proofFolder: proof, clean: (text) => text, signal: new AbortController().signal,
+          keepTests: (version, list) => lists.save(project, version, list),
+        }),
+        Promise.all(shows.filter(isLookedAt).map((one, i) => lookAt(one, i, shoot, { root, folder, proof, noBefore, last }))),
+      ]);
       starts();
-      const found = await runChecks({
-        run, folder, checks: [TYPES, TESTS], shows, proofFolder: join(home, 'proof', String(id), String(run)), clean: (text) => text, signal: new AbortController().signal,
-        keepTests: (version, list) => lists.save(project, version, list),
-      });
+      const inOrder = shows.map((one) => (isLookedAt(one) ? looked : found.shows).shift()!);
       at += minutes * MINUTE;
       const [types, all] = found.checks as [typeof found.checks[0] & {}, typeof found.checks[0] & {}];
-      store.saveEvidence(id, { ...found, at, commit: tip(), base: store.task(id).base!, checks: [{ ...types, seconds: 6 }, { ...all, seconds: 48 }] });
+      store.saveEvidence(id, { ...found, shows: inOrder, at, commit: tip(), base: store.task(id).base!, checks: [{ ...types, seconds: 6 }, { ...all, seconds: 48 }] });
       record(all.ok
         ? { kind: 'passed', run, why: 'All checks passed', proof: ['Types passed in 6 s', `Tests passed in 48 s, ${all.tests!.passed} tests passed and 0 failed`] }
         : { kind: 'failed', run, why: 'Failed: Tests', proof: ['Types passed in 6 s', `Tests failed in 48 s:\n${all.end}`] });
@@ -165,7 +254,10 @@ function goOn({ store, lists, home, id, root, folder }: Place, { project, title,
 }
 
 const test = (decision: number, what: string): Shows => ({ decision: `d${decision}`, kind: 'test', what });
-const design = (decision: number, name: string, what: string): Shows => ({ decision: `d${decision}`, kind: 'design', name, what });
+const claim = (text: string) => (text ? { says: { changed: !text.startsWith('Nothing changed'), text } } : {});
+const design = (decision: number, name: string, what: string, says: string): Shows => ({ decision: `d${decision}`, kind: 'design', name, what, ...claim(says) });
+const step = (decision: number, name: string, what: string, says: string): Shows => ({ decision: `d${decision}`, kind: 'step', name, what, ...claim(says) });
+const onSite = (decision: number, what: string, says = ''): Shows => ({ decision: `d${decision}`, kind: 'page', what, ...claim(says) });
 
 /** Makes three small Git projects and a home of lgtm with made-up work in every state. Later pictures and checks name the tasks by number, so new ones come at the end. */
 export async function seed(demo: string) {
@@ -176,9 +268,12 @@ export async function seed(demo: string) {
   mkdirSync(join(home, 'teams'), { recursive: true });
   const folders = Object.fromEntries(PROJECTS.map((name) => [name, makeProject(name, home, code)]));
   const lists = createTestLists(home);
+  const shoot = camera(join(demo, 'pictures'));
   const store = openStore(join(home, 'lgtm.db'), { limits: { agentsAtOnce: 99, openTasksPerProject: 99 }, secretsOf: () => [] });
 
-  async function task(one: NewTask): Promise<number> {
+  // Each task has its number at once, and what happens to it goes on beside the others.
+  const running: (Promise<void> | void)[] = [];
+  function task(one: NewTask): number {
     const { project, title, decisions, parts = [], team = 'build', quickly = false, ago, after = [], then } = one;
     const id = store.nextId();
     const root = folders[project]!;
@@ -192,12 +287,12 @@ export async function seed(demo: string) {
       loop: withMerge(quickly ? quick({ adviser, steps }) : { adviser, steps }),
       place: { kind: 'copy', folder, branch: `lgtm/task-${id}`, address: `task-${id}.localhost`, firstPort: 4600 + id * 10 },
     }, now - ago);
-    await then(goOn({ store, lists, home, id, root, folder }, one));
+    running.push(then(goOn({ store, lists, home, id, root, folder, shoot }, one)));
     return id;
   }
 
   // 1 to 3 have ended.
-  await task({
+  task({
     project: 'shop', title: 'Put the prices in the list', ago: 30 * HOUR,
     decisions: ['The list shows the price of each game'],
     tests: ['shows the price'], shows: [test(1, 'shows the price')],
@@ -215,7 +310,7 @@ export async function seed(demo: string) {
       go.pass(0, 'The work is in main on this computer. lgtm did not push it');
     },
   });
-  await task({
+  task({
     project: 'gamerank', title: 'Ranking page loads twice as fast', ago: 52 * HOUR,
     decisions: ['Pictures load only when you scroll to them', 'The first page has 20 games'],
     tests: ['loads pictures late', 'first page has 20 games'], shows: [test(1, 'loads pictures late'), test(2, 'first page has 20 games')],
@@ -236,7 +331,7 @@ export async function seed(demo: string) {
       go.pass(0);
     },
   });
-  await task({
+  task({
     project: 'reff-menu', title: 'Try a menu with tabs', ago: 74 * HOUR, team: 'design',
     decisions: ['Tabs for food and drinks'],
     then(go) {
@@ -245,8 +340,11 @@ export async function seed(demo: string) {
     },
   });
 
+  // The others begin from a main that has the work of these.
+  await Promise.all(running);
+
   // 4 and 5 are yours to check. Task 5 comes back after a change request.
-  await task({
+  task({
     project: 'shop', title: 'Home page designs', team: 'design', ago: 95 * MINUTE,
     decisions: ['Three versions of the home page to choose from', 'Playing a game stays one click away'],
     parts: [['low', 'Home page look']],
@@ -256,7 +354,12 @@ export async function seed(demo: string) {
       'design/c.html': page({ background: '#3b2fff', ink: '#fff', card: '#5145ff', accent: '#fff', gap: 28, extra: 'h3{font-size:26px}' }),
     },
     tests: ['one click starts a game'],
-    shows: [design(1, 'A: calm cards', 'design/a.html'), design(1, 'B: dark list', 'design/b.html'), design(1, 'C: big and bold', 'design/c.html'), test(2, 'one click starts a game')],
+    shows: [
+      design(1, 'A: calm cards', 'design/a.html', 'White cards with more room between them, so one game stands out at a time.'),
+      design(1, 'B: dark list', 'design/b.html', 'A dark page with amber buttons, and the cards stand closer.'),
+      design(1, 'C: big and bold', 'design/c.html', 'Large names on blue. You see fewer games at once.'),
+      test(2, 'one click starts a game'),
+    ],
     async then(go) {
       go.pass(9);
       go.write();
@@ -264,7 +367,7 @@ export async function seed(demo: string) {
       await go.check();
     },
   });
-  await task({
+  task({
     project: 'gamerank', title: 'Moderators can fix a wrong Genre', ago: 5 * HOUR,
     decisions: [
       'A moderator changes the Genre from the queue, without opening the game',
@@ -278,10 +381,10 @@ export async function seed(demo: string) {
       'src/filter.js': 'export const filter = (rows, genre) => (genre ? rows.filter((row) => row.genre === genre) : rows);\n',
       'src/history.js': 'export function remember(change) {\n  const row = { ...change, at: Date.now() };\n  return db.insert("genre_history", row);\n}\n\nexport const last = (game) => db.first("genre_history", { game });\n',
       'src/queue.js': `${Array.from({ length: 60 }, (_, i) => `export const row${i + 1} = (game) => ({ id: game.id, line: ${i + 1} });`).join('\n')}\n`,
-      'page.html': page({ gap: 24, title: 'Queue' }),
+      'queue.html': page({ title: 'Queue', genre: 'under' }),
     },
     tests: ['changes the genre from the queue', 'keeps the old genre', 'tells the second moderator', 'reads the errors out'],
-    shows: [test(1, 'changes the genre from the queue'), design(1, 'Queue', 'page.html'), test(2, 'keeps the old genre'), test(3, 'tells the second moderator'), test(4, 'reads the errors out')],
+    shows: [test(1, 'changes the genre from the queue'), onSite(1, '/queue', 'Each game has a menu for its Genre, beside the name.'), test(2, 'keeps the old genre'), test(3, 'tells the second moderator'), test(4, 'reads the errors out')],
     async then(go) {
       go.pass(11);
       go.write();
@@ -289,14 +392,14 @@ export async function seed(demo: string) {
       await go.check(3);
       go.wait(15);
       go.askForChanges('Put the menu beside the name, not under it');
-      go.write({ 'page.html': page({ gap: 24, title: 'Queue', accent: '#ffd23d' }) });
+      go.write({ 'queue.html': page({ title: 'Queue', genre: 'beside' }) });
       go.pass(12);
       await go.check(3);
     },
   });
 
   // 6 stopped, 7 asks, 8 and 9 are at work, 10 asks for a permission, and 11 waits for 6.
-  const stopped = await task({
+  const stopped = task({
     project: 'gamerank', title: 'Import the scores from the old site', ago: 3 * HOUR,
     decisions: ['Every score from before 2024 is imported', 'A score that exists already is skipped'],
     parts: [['high', 'Import']],
@@ -313,7 +416,7 @@ export async function seed(demo: string) {
       go.record({ kind: 'advised', ask: 1, text: 'Both tries changed the loop, but the test file has a header line that is counted as a score.\n\n1. Skip the first line of the file.\n2. Then run the test again before changing anything else.' });
     },
   });
-  await task({
+  task({
     project: 'reff-menu', title: 'Menu with prices from the sheet', team: 'design', ago: 80 * MINUTE,
     decisions: ['Prices come from the sheet, once an hour', 'The café sees when the sheet was read last'],
     then(go) {
@@ -322,7 +425,7 @@ export async function seed(demo: string) {
       go.record({ kind: 'asked', question: 'What should the menu show when the sheet can’t be read: the last prices, or no prices?', options: ['The last prices, with their time', 'No prices'] });
     },
   });
-  await task({
+  task({
     project: 'shop', title: 'Search that forgives typing mistakes', ago: 26 * MINUTE,
     decisions: ['A search finds the game with one wrong letter', 'Results appear while you type'],
     parts: [['medium', 'Search'], ['low', 'Results while typing']],
@@ -331,12 +434,12 @@ export async function seed(demo: string) {
       go.terminalWorks();
     },
   });
-  await task({
+  task({
     project: 'gamerank', title: 'Weekly mail to game makers', ago: 12 * MINUTE,
     decisions: ['One mail each Monday, with the place of each game', 'A maker can stop the mail with one click'],
     then: (go) => go.agentWorks(),
   });
-  await task({
+  task({
     project: 'shop', title: 'Pay with PromptPay', ago: 50 * MINUTE,
     decisions: ['A QR code for each order', 'The order is paid only when the bank says so'],
     parts: [['high', 'Payment'], ['low', 'QR code']],
@@ -353,18 +456,18 @@ export async function seed(demo: string) {
       go.agentWorks(true);
     },
   });
-  await task({
+  task({
     project: 'gamerank', title: 'Show what the import skipped', ago: 90 * MINUTE, after: [stopped], quickly: true,
     decisions: ['A list of skipped scores, with the reason'],
     then: () => {},
   });
 
   // The smallest review, and a large one: 1 without proof, 2 to judge and 7 proven.
-  await task({
+  task({
     project: 'reff-menu', title: 'Bigger prices on the menu', ago: 40 * MINUTE, quickly: true,
     decisions: ['The price is as large as the name of the dish'],
-    files: { 'page.html': page({ title: 'Menu', accent: '#ffd23d' }) },
-    shows: [{ decision: 'd1', kind: 'design', name: 'Menu', what: 'page.html' }],
+    files: { 'menu.html': page({ title: 'Menu', price: 19 }) },
+    shows: [onSite(1, '/menu', 'The prices are larger. Look at the line above each button.')],
     async then(go) {
       go.write();
       go.pass(12);
@@ -372,13 +475,13 @@ export async function seed(demo: string) {
     },
   });
   const rules = ['A name has at most 40 letters', 'Two players can’t have the same name', 'A name with only spaces is refused', 'Old names stay in old results', 'The new name shows in every list', 'A change is possible once a week', 'Bad words are refused'];
-  await task({
+  task({
     project: 'gamerank', title: 'Players choose their own name', ago: 70 * MINUTE,
     decisions: ['The name can be changed on the profile page', 'The profile page shows the old name for a week', ...rules, 'The mail to a player uses the new name'],
     parts: [['medium', 'Names'], ['low', 'Profile page']],
-    files: { 'profile.html': page({ title: 'Your profile', gap: 20 }), 'old-name.html': page({ title: 'Was: Maze Fan', background: '#15171c', ink: '#f3f4f6', card: '#23262e' }) },
+    files: { 'profile.html': page({ title: 'Your profile <button>Change name</button>' }), 'old-name.html': page({ title: 'Was: Maze Fan', background: '#15171c', ink: '#f3f4f6', card: '#23262e' }) },
     tests: rules,
-    shows: [design(1, 'Profile', 'profile.html'), design(2, 'Profile with the old name', 'old-name.html'), ...rules.map((name, i) => test(i + 3, name))],
+    shows: [onSite(1, '/profile', 'A button to change the name stands beside the title.'), step(2, '1: The week after a change', 'old-name.html', 'The old name stands at the top of the page.'), ...rules.map((name, i) => test(i + 3, name))],
     async then(go) {
       go.pass(8);
       go.write();
@@ -386,6 +489,63 @@ export async function seed(demo: string) {
       await go.check();
     },
   });
+
+  // Everything that a page can tell about a change, each in its own decision.
+  task({
+    project: 'shop', title: 'Get ready for the sale', ago: 30 * MINUTE, quickly: true,
+    decisions: [
+      'A line at the top tells about the sale\nIt stands above the title on every page, and it goes away when the sale ends.\nIt is one line on a computer. On a phone it may take two, but the first game stays in sight without scrolling.\nNo button to close it.',
+      'The cart shows how much you save', 'The names of the games stay as they are', 'The sale has a page of its own', 'Old orders keep their old price', 'The page about us is dark', 'The buttons are yellow during the sale',
+    ],
+    files: {
+      'page.html': page({ banner: 'Sale: half the price until Sunday' }),
+      'help.html': page({ title: 'Help' }).replace('Dream Maze 4', 'Dream Castle 4'),
+      'sale.html': page({ title: 'Sale', accent: '#ffd23d' }),
+      'orders.html': page({ title: 'Orders', price: 16 }),
+      'about.html': page({ title: 'About', background: '#15171c', ink: '#f3f4f6', card: '#23262e' }),
+      'games.html': page({ title: 'Games', accent: '#ffd23d' }),
+    },
+    shows: [
+      onSite(1, '/', 'A blue line with the sale stands at the top.'),
+      onSite(2, '/cart', 'What you save stands under the total.'),
+      onSite(3, '/help', 'Nothing changed. This page only shows the names.'),
+      onSite(4, '/sale', 'The page lists all games of the sale.'),
+      onSite(5, '/orders', 'Each order shows the price you paid.'),
+      onSite(6, '/about', 'The whole page is dark now.'),
+      onSite(7, '/games'),
+    ],
+    tests: ['shows the price'], noBefore: { '/orders': `The site stopped while starting:\nError: connect ECONNREFUSED 127.0.0.1:5432\n${'    at the database, one more line that a program prints when it stops\n'.repeat(12)}` },
+    async then(go) {
+      go.write();
+      go.pass(14);
+      await go.check(1);
+    },
+  });
+  task({
+    project: 'shop', title: 'Pay with a gift card', ago: 20 * MINUTE, quickly: true,
+    decisions: ['You pay with a gift card in three steps', 'The cart and the list of games name the gift card'],
+    files: {
+      'flow/choose.html': page({ title: 'How do you want to pay?', gap: 12 }),
+      'flow/code.html': page({ title: 'Type the code of your card', background: '#e9f5ff', accent: '#ffd23d' }),
+      'flow/paid.html': page({ title: 'Paid. Have fun!', background: '#e6f7ea', accent: '#fff' }),
+      'cart.html': page({ title: 'Cart, gift cards welcome' }),
+      'games.html': page({ title: 'Games and gift cards' }),
+    },
+    shows: [
+      step(1, '1: Choose the gift card', 'flow/choose.html', 'The gift card is one of the ways to pay.'),
+      step(1, '2: Type the code', 'flow/code.html', 'You type the code, and a wrong code says so at once.'),
+      step(1, '3: Paid', 'flow/paid.html', 'The page says that it is paid, and what is left on the card.'),
+      onSite(2, '/cart', 'The title names gift cards.'), onSite(2, '/games', 'The title names gift cards.'),
+    ],
+    tests: ['shows the price'],
+    async then(go) {
+      go.write();
+      go.pass(9);
+      await go.check(1);
+    },
+  });
+
+  await Promise.all(running);
 
   const failed = store.history(2).find(({ went }) => went === 'badly');
   store.close();

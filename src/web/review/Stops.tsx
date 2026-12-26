@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button.tsx';
 import { type Review, send } from '../api.ts';
 import { iconOf } from '../shell/LoopShape.tsx';
 import { count, isProven, lacksProof, splitDecision, timeOf } from '../words.ts';
+import { AskedLabel, AskedMore, lastSaid } from './Asked.tsx';
 import { Chain } from './Chain.tsx';
 import { type Asking, type Change, ChangeList, Comments } from './Comments.tsx';
 import { HeadsUp } from './HeadsUp.tsx';
@@ -64,8 +65,6 @@ function Heading({ text, ref }: { text: string; ref: Ref<HTMLHeadingElement> }) 
   );
 }
 
-const Details = ({ text }: { text: string }) => text && <p className="break-words whitespace-pre-line text-soft">{text}</p>;
-
 type OneProof = Pick<StopProps, 'review' | 'sending' | 'looks' | 'onLook' | 'onAsk'> & { judged: Judged; aside?: ReactNode; within?: boolean };
 /** The proof of one decision, with a way to choose between its versions. */
 const ProofOf = ({ review, sending, looks, onLook, onAsk, judged, ...rest }: OneProof) => (
@@ -83,13 +82,15 @@ function Decision({ judged, ...props }: StopProps & { judged: Judged }) {
   const when = at === undefined ? '' : timeOf(at);
   return (
     <>
-      <Heading ref={walk.heading} text={title} />
+      <div className="space-y-1">
+        <div><AskedLabel /><Heading ref={walk.heading} text={title} /></div>
+        <AskedMore review={review} judged={judged} details={details} />
+      </div>
       <ProofOf
         {...props} judged={judged}
         aside={review.yourTurn && <Button variant="ghost" className="-mr-2 px-2 text-soft" onClick={() => onAsk({ about: [id] })}>Ask for a change</Button>}
       />
-      <Comments review={review} about={id} sending={sending} />
-      <Details text={details} />
+      <Comments review={review} about={id} sending={sending} without={lastSaid(review, judged)?.id} />
       {when && <p className="text-small text-dim">Decided {when.includes(',') ? 'on' : 'at'} {when}</p>}
     </>
   );
@@ -116,11 +117,11 @@ function Together({ all, same, ...props }: StopProps & { all: Judged[]; same: bo
               <details className="group">
                 <summary className="flex list-none gap-3 rounded-lg px-4 py-3 [&::-webkit-details-marker]:hidden">
                   <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-soft" />
-                  <span className="min-w-0 flex-1"><span className="line-clamp-2 break-words group-open:line-clamp-none">{title}</span><span className="block text-small text-soft">{isProven(judged) ? `${count(tests, 'test')} passed` : <VerdictText {...judged} calm={!lacksProof(judged)} />}</span></span>
+                  <span className="min-w-0 flex-1"><span className="hidden text-small text-soft group-open:block">You asked</span><span className="line-clamp-2 break-words group-open:line-clamp-none">{title}</span><span className="block text-small text-soft">{isProven(judged) ? `${count(tests, 'test')} passed` : <VerdictText {...judged} calm={!lacksProof(judged)} />}</span></span>
                 </summary>
-                <div className="space-y-3 px-4 pb-4"><Details text={details} /><ProofOf {...props} judged={judged} within /></div>
+                <div className="space-y-3 px-4 pb-4"><AskedMore review={review} judged={judged} details={details} /><ProofOf {...props} judged={judged} within /></div>
               </details>
-              <div className="px-4 pb-3 empty:hidden"><Comments review={review} about={id} sending={sending} /></div>
+              <div className="px-4 pb-3 empty:hidden"><Comments review={review} about={id} sending={sending} without={lastSaid(review, judged)?.id} /></div>
             </li>
           );
         })}
@@ -146,10 +147,12 @@ function HighRisk({ part, ...props }: StopProps & { part: Review['parts'][number
         <ul data-proof className="space-y-3">
           {own.map((judged) => (
             <li key={judged.decision.id} className="space-y-3 rounded-lg bg-raised p-4">
-              <h3 className="font-medium break-words">{splitDecision(judged.decision.text).title}</h3>
-              <Details text={splitDecision(judged.decision.text).details} />
+              <div className="space-y-1">
+                <div><AskedLabel /><h3 className="font-medium break-words">{splitDecision(judged.decision.text).title}</h3></div>
+                <AskedMore review={review} judged={judged} details={splitDecision(judged.decision.text).details} />
+              </div>
               <ProofOf {...props} judged={judged} within />
-              <Comments review={review} about={judged.decision.id} sending={sending} />
+              <Comments review={review} about={judged.decision.id} sending={sending} without={lastSaid(review, judged)?.id} />
             </li>
           ))}
         </ul>
