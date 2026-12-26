@@ -23,6 +23,16 @@ const inOrca: Line[] = [
       ...finished('s-7', ['Read how the search works today', 'Compare three search libraries', 'Review the first version', 'Read how the search works today']),
     ],
   },
+  {
+    id: 's-16', project: 'shop', title: 'Filter rankings without a reload', asked: 'go on', said: '', state: 'working', ago: 22 * MINUTE, terminal: 'term-16',
+    helpers: [
+      helper('f1', { type: 'coder', about: 'Put each filter in the page link', mark: { task: 16, parts: [1] }, startedAt: start - 38 * MINUTE, heardAt: start - 24 * MINUTE, state: 'finished' }),
+      helper('f2', { type: 'coder', about: 'Builds the bar and its buttons', mark: { task: 16, parts: [3] } }),
+      helper('f3', { type: 'researcher', about: 'Finds the old filter styles', mark: { task: 16, parts: [3] }, startedAt: start - 2 * MINUTE }),
+      helper('f4', { about: 'Looks for other pages that reload', startedAt: start - 3 * MINUTE }),
+    ],
+  },
+  { id: 's-17', project: 'reff-menu', title: 'Share a dish', asked: 'go on', said: '', state: 'working', ago: 5 * MINUTE, terminal: 'term-17' },
   { id: 's-task-9', project: 'gamerank', title: 'lgtm 9 Plan', asked: '', said: '', state: 'working', ago: 12 * MINUTE, terminal: 'a9' },
   { id: 's-task-10', project: 'shop', title: 'lgtm 10 Code review', asked: '', said: 'May I run npm audit?', state: 'waiting', ago: 3 * MINUTE, terminal: 'a10' },
   {

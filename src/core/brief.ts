@@ -1,5 +1,5 @@
 import { branchOf } from './place.ts';
-import { isCheckedNext, MAIN, YOU } from './loop.ts';
+import { isCheckedNext, MAIN, workStep, YOU } from './loop.ts';
 import { lessonText, type Lesson } from './lesson.ts';
 import { SAYS_RULE, SHOWS_FORMS } from './shows.ts';
 import { type HistoryLine, NEW_TRY, stepOf, type Task } from './task.ts';
@@ -37,10 +37,12 @@ export const decisionsText = ({ decisions }: Pick<Task, 'decisions'>) =>
     return parent ? text.replace(/$/m, ` (follows from ${parent})`) : text;
   });
 
+const placesOf = (ids: string[], all: { id: string }[]) => ids.map((id) => all.findIndex((one) => one.id === id) + 1).join(' ');
+
 const parts = (task: Task) =>
-  task.parts.map(({ name, risk, changesDatabase, decisions = [] }) => {
-    const numbers = decisions.map((id) => task.decisions.findIndex((decision) => decision.id === id) + 1);
-    return `${name} (${risk} risk${changesDatabase ? ', changes the database' : ''}${numbers.length ? `, for ${numbers.join(' ')}` : ''})`;
+  task.parts.map(({ name, risk, changesDatabase, decisions, after }) => {
+    const about = [`${risk} risk`, changesDatabase && 'changes the database', decisions && `for ${placesOf(decisions, task.decisions)}`, after && `after ${placesOf(after, task.parts)}`];
+    return `${name} (${about.filter(Boolean).join(', ')})`;
   });
 
 /** The latest result of each earlier step, and what went wrong if this step has to be done again. */
@@ -75,13 +77,19 @@ Use "step" for one moment of a flow, or for a picture or .html file in the task'
 Use "design" only when the user should choose between versions, with at least two for the decision.
 A decision you name nothing for is shown to the user as your claim only. That is fine when it is true. Don't name a test that doesn't really test the decision.`;
 
+const markRule = (id: number) => `Start the description of each helper you use with "lgtm ${id}/1:", or "lgtm ${id}/2,3:" when it works on parts 2 and 3.`;
+
 function forMain(task: Task, run: number): string {
   const move = task.place.kind === 'copy'
     ? `Work in the task's folder. If this session is not in it yet, call EnterWorktree with path ${task.place.folder} first.`
     : `Work on the branch ${branchOf(task.id)}. If it does not exist yet, create it from the branch the folder is on.`;
   const checked = isCheckedNext(task.loop, task.step);
-  return `This step is yours. ${move} Commit the work on that branch, and only files that belong to this task. Don't merge it into the main branch, and don't push.
-Finished: lgtm done ${task.id} --run ${run} --why "why it is right, in one sentence" --proof "what you saw"${checked ? ' --shows "1 | test | title of the test" --shows "2 | page | /path | what is different now, and where to look"' : ''}
+  const byPart = task.parts.length
+    ? `\nShow the user which part you work on: lgtm part ${task.id} 1 when you begin part 1, and lgtm part ${task.id} 1 --done when it is finished, also when a helper did it. ${markRule(task.id)}`
+    : '';
+  return `This step is yours. ${move} Commit the work on that branch, and only files that belong to this task. Don't merge it into the main branch, and don't push.${byPart}
+Finished: lgtm done ${task.id} --run ${run} --why "why it is right, in one sentence" --proof "what you saw" --not-done "what you left out, and why"${checked ? ' --shows "1 | test | title of the test" --shows "2 | page | /path | what is different now, and where to look"' : ''}
+Use --not-done once for each thing you left out or did differently, ${task.parts.length ? 'with "1 | why" when it is about part 1, ' : ''}or write --not-done nothing. The user reads it as it is.
 Not possible: the same command with --failed, and the reason in --why
 You need the user: lgtm ask ${task.id} "question", ask it here too, then lgtm decide ${task.id} "the answer"${task.decisions.length ? ' (with --under 1 when it follows from decision 1)' : ''}${checked ? `\n\n${SHOWS_RULE}` : ''}`;
 }
@@ -89,16 +97,22 @@ You need the user: lgtm ask ${task.id} "question", ask it here too, then lgtm de
 function forAgent(task: Task): string {
   const planning = !task.parts.length && task.loop.steps[0]!.id === task.step
     ? `\nAt the end, split the work into parts, one line each, high when a mistake would be costly.
-After "for" come the numbers of the decisions that the part makes true. The user sees their proof before the yes to a high-risk part:
+After "for" come the numbers of the decisions that the part makes true. The user sees their proof before the yes to a high-risk part.
+After "after" come the numbers of the earlier parts it needs first. Leave that out when it can start right away:
 PART: low, for 1 | name of the part
-PART: medium, for 2 | name of the part
-PART: high, database, for 1 3 | name of a part that changes the database\n`
+PART: medium, for 2, after 1 | name of the part
+PART: high, database, for 1 3, after 1 2 | name of a part that changes the database\n`
     : '';
   return `Do only this step. Don't change the project's files unless the step says so. The next worker reads your last message, so put the whole result in it.
 Keep it under 7,000 characters, because the rest is cut off. Start it with exactly one of these lines:
 LGTM: passed - why, in one sentence
 LGTM: failed - why, in one sentence
-${planning}${isCheckedNext(task.loop, task.step) ? `\nThen one line for each decision you can show:\nSHOWS: 1 | test | title of the test\nSHOWS: 2 | page | /path | what is different now, and where to look\n${SHOWS_RULE}\n` : ''}`;
+${planning}${isCheckedNext(task.loop, task.step) ? `\nThen one line for each decision you can show:\nSHOWS: 1 | test | title of the test\nSHOWS: 2 | page | /path | what is different now, and where to look\n${SHOWS_RULE}\n` : ''}${workStep(task.loop)?.id === task.step ? `${task.parts.length ? `\n${markRule(task.id)}\n` : ''}
+At the end, one line for each thing you left out or did differently${task.parts.length ? ', with the number of a part when it is about one' : ''}. The user reads it as it is:
+NOT DONE: what, and why${task.parts.length ? '\nNOT DONE: 1 | why part 1 is not finished' : ''}
+Or this line when nothing is left:
+NOT DONE: nothing
+` : ''}`;
 }
 
 /** Everything the worker of the running step needs to know. */
@@ -113,7 +127,7 @@ Decided by the user:
 ${numbered(decisionsText(task))}
 
 Parts:
-${list(parts(task))}
+${numbered(parts(task))}
 
 What happened so far:
 ${historyText(history)}

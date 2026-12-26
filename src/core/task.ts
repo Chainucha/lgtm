@@ -1,10 +1,14 @@
-import { isAgent, type Loop, type Step, YOU } from './loop.ts';
+import { isAgent, type Loop, MAIN, type Step, YOU } from './loop.ts';
 import type { Place } from './place.ts';
 import type { Shows } from './proof.ts';
 
 export type Risk = 'low' | 'medium' | 'high';
-/** `decisions` are the ids of the ones it makes true. Nothing says so for an older part. */
-export type Part = { id: string; name: string; risk: Risk; changesDatabase: boolean; decisions?: string[] };
+/** `decisions` are the ids of the ones it makes true, and `after` those of the earlier parts it waits for. An older part has neither. */
+export type Part = { id: string; name: string; risk: Risk; changesDatabase: boolean; decisions?: string[]; after?: string[] };
+/** What the worker says it did not do. `part` is the id of the part it is about, if any. */
+export type NotDone = { text: string; part?: string };
+/** A part that is worked on again has no `doneAt`. */
+export type PartWork = { startedAt?: number; doneAt?: number };
 /**
  * `after` is the id of the earlier decision this one follows from. `at` is when it was saved.
  * Decisions saved before lgtm kept these have neither.
@@ -89,6 +93,10 @@ export type Task = {
   question?: string;
   /** Answers to choose from, when the question came with any. */
   options?: string[];
+  /** When your terminal began and finished a part, by the id of the part. Helpers are not in it. */
+  partWork?: Record<string, PartWork>;
+  /** What the last worker says it left out. An empty list means nothing, and without a list it did not say. */
+  notDone?: NotDone[];
   /** The tasks that must be ready before this one starts its next step. */
   after: number[];
   /** Belongs to the stop the task is at, so it goes away when the task moves on. */
@@ -108,7 +116,8 @@ export type TaskEvent =
   | { kind: 'launched'; run: number; agent: AgentRef; version?: string }
   | { kind: 'given'; run: number }
   | { kind: 'watched'; run: number; watch: Watch }
-  | ({ kind: 'passed'; run: number; testedCommit?: string } & Outcome)
+  /** `notDone` is null when the worker did not say what it left out, and missing for a step that is not asked. */
+  | ({ kind: 'passed'; run: number; testedCommit?: string; notDone?: NotDone[] | null } & Outcome)
   | ({ kind: 'failed'; run: number } & Outcome)
   /** A program around the work failed, such as a closed terminal. Nobody judged the work itself. `stop` means that only you can solve it. */
   | ({ kind: 'broke'; run: number; stop?: true } & Outcome)
@@ -116,6 +125,8 @@ export type TaskEvent =
   | ({ kind: 'misnamed'; run: number } & Outcome)
   | { kind: 'limit-hit'; run: number; until: number }
   | { kind: 'parts-set'; parts: Part[] }
+  /** Your terminal began a part, or finished it. `part` is its number. */
+  | { kind: 'part-worked'; part: number; done: boolean }
   | { kind: 'shows-set'; shows: Shows[] }
   | { kind: 'asked'; question: string; options?: string[] }
   /** `under` is the number of the decision this one follows from. */
@@ -148,15 +159,16 @@ export function stepOf(task: Task, id = task.step): Step {
   return step;
 }
 
-/** The database makes a part high risk. A decision that does not exist is left out. */
-function checked({ decisions = [], ...part }: Part, known: Decision[]): Part {
+/** The database makes a part high risk. A decision that does not exist is left out. A part waits only for earlier ones, so there is never a circle. */
+function checked({ decisions = [], after = [], ...part }: Part, known: Decision[], earlier: Part[]): Part {
   const own = decisions.filter((id) => known.some((decision) => decision.id === id));
-  return { ...part, ...(part.changesDatabase && { risk: 'high' }), ...(own.length && { decisions: own }) };
+  const first = after.filter((id) => earlier.some((other) => other.id === id));
+  return { ...part, ...(part.changesDatabase && { risk: 'high' }), ...(own.length && { decisions: own }), ...(first.length && { after: first }) };
 }
 
 function withParts(task: Task, parts: Part[], at: number): Task {
   const { databaseSince = at, ...rest } = task;
-  const next = { ...rest, parts: parts.map((part) => checked(part, task.decisions)) };
+  const next = { ...rest, parts: parts.map((part, i) => checked(part, task.decisions, parts.slice(0, i))) };
   return parts.some((part) => part.changesDatabase) ? { ...next, databaseSince } : next;
 }
 
@@ -178,6 +190,15 @@ export function createTask(id: number, input: NewTask, at: number): Task {
   return withParts(task, input.parts, at);
 }
 
+/** The ids of new parts are the same as before, but they name other work. */
+const withoutPartWork = ({ partWork: _, ...task }: Task): Task => task;
+/** Without a list the worker did not say. With one, a part it began counts as finished, unless the list names it. */
+function handOver({ notDone: _, ...task }: Task, notDone: NotDone[] | null, at: number): Task {
+  if (!notDone) return task;
+  const left = notDone.map(({ part }) => part);
+  const work = Object.entries(task.partWork ?? {}).filter(([id]) => !left.includes(id)).map(([id, one]) => [id, { doneAt: at, ...one }]);
+  return { ...task, notDone, ...(task.partWork && { partWork: Object.fromEntries(work) }) };
+}
 const withoutAdvice = ({ advice: _, ...task }: Task): Task => task;
 
 function askAdviser(task: Task, at: number): Task {
@@ -265,6 +286,18 @@ function decide(task: Task, { text, under }: Extract<TaskEvent, { kind: 'decided
   return moves ? { ...rest, decisions: decisions.with(known, { ...old, after }) } : rest;
 }
 
+function workOnPart(task: Task, { part: number, done }: Extract<TaskEvent, { kind: 'part-worked' }>, at: number): Task {
+  const { id, parts, partWork = {} } = task;
+  const step = stepOf(task);
+  if (task.state.kind !== 'running' || step.who !== MAIN) throw new NotAllowed(`Task ${id} is at "${step.name}", and your terminal has no step to do there. Nothing changed.`);
+  const part = parts[number - 1];
+  if (!part) throw new NotAllowed(`Task ${id} has no part ${number}. ${parts.length ? `Give a number from 1 to ${parts.length}` : 'It has no parts'}`);
+  const { startedAt, doneAt } = partWork[part.id] ?? {};
+  if (done ? doneAt !== undefined : startedAt !== undefined && doneAt === undefined) return task;
+  const now: PartWork = done ? { ...(startedAt !== undefined && { startedAt }), doneAt: at } : { startedAt: at };
+  return { ...task, partWork: { ...partWork, [part.id]: now } };
+}
+
 /** Returns the same task object when the event changes nothing. */
 export function apply(task: Task, event: TaskEvent, at: number): Task {
   const { state } = task;
@@ -299,6 +332,7 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       if (event.run > task.runs) return refuse();
       if (state.kind !== 'running' || state.run !== event.run) return task;
       if (event.kind === 'passed') {
+        if (event.notDone !== undefined) return finishStep(handOver(task, event.notDone, at));
         if (stepOf(task).does !== 'test-together') return finishStep(task);
         const { testedCommit: _, ...rest } = task;
         return finishStep({ ...rest, ...(event.testedCommit && { testedCommit: event.testedCommit }) });
@@ -312,7 +346,9 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       return { ...task, state: { kind: 'paused', until: event.until } };
     case 'parts-set':
       if (!isOpen(task) || state.kind === 'your-turn') return refuse();
-      return withParts(task, event.parts, at);
+      return withParts(withoutPartWork(task), event.parts, at);
+    case 'part-worked':
+      return workOnPart(task, event, at);
     case 'shows-set':
       return isOpen(task) ? { ...task, shows: event.shows } : refuse();
     case 'asked': {
@@ -377,6 +413,7 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'launched':
     case 'given':
     case 'shows-set':
+    case 'part-worked':
     case 'advice-moved':
       return null;
     case 'watched': {

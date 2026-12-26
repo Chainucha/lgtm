@@ -16,7 +16,7 @@ What the user added: $ARGUMENTS
 1. Collect the decisions the user made in this chat. Use their words. Don't add decisions of your own. Start each one with a line of at most 70 characters that says it all, and put details on the next lines. The page shows that line as the title. If something that matters is still open, ask before you start. When a decision only came up because of an earlier one, write it as `--decision "under 1 | text"`, with the number of that earlier `--decision`.
 2. Run one command:
    `lgtm start "short title" --decision "first decision" --decision "second decision"`
-   - Add `--quick` when the user says quick. Quick has no plan, so add the parts yourself: `--part "low, for 1 | name"`, `--part "high, database, for 2 3 | name"`. The numbers after `for` are the decisions the part makes true, so the user sees their proof with the part. A part that changes the database is always high.
+   - Add `--quick` when the user says quick. Quick has no plan, so add the parts yourself: `--part "low, for 1 | name"`, `--part "high, database, for 2 3 | name"`. The numbers after `for` are the decisions the part makes true, so the user sees their proof with the part. Add `after 1` when the part can only start after part 1: `--part "low, for 2, after 1 | name"`. A part that changes the database is always high.
    - Add `--after 3` when the user says this work must wait for task 3.
    - Add `--team name` when the user names a team, and `--project folder` when the project is not the current folder.
 3. Tell the user the task number and end your turn. Don't wait or check again and again. lgtm wakes this terminal.
@@ -27,7 +27,9 @@ A message arrives in this terminal with a subject such as "lgtm task 3: Do". It 
 
 1. Run `lgtm history 3`. It shows the step, the decisions, the plan and what to hand over.
 2. Do that step only, in the folder it names. If it names a copy of the project and this session is elsewhere, call EnterWorktree with that path.
+   When the task has parts, run `lgtm part 3 1` when you begin part 1 and `lgtm part 3 1 --done` when it is finished, also when a helper did it. The user sees who works on what.
 3. End with the `lgtm done` line it shows. Say what is true. If a check failed or you skipped something, use `--failed` and say so. Your own words are not proof. For each decision, name the test or the page that shows it with `--shows`. lgtm runs the tests and opens the pages itself. If nothing shows a decision, leave it out and say so.
+   Say what you did not do, once for each thing: `--not-done "what, and why"`, `--not-done "3 | why"` when it is about part 3, or `--not-done nothing`. `lgtm done` refuses without it and saves nothing, so add it and run the command again. The parts you don't name count as done.
    For each picture, write one sentence on what is different now, and where to look. If nothing changed, start it with "Nothing changed". The user sees it beside their own words, marked as your claim. `lgtm done` refuses a picture without it.
    - `--shows "1 | page | /path | sentence"` for a page of the site. lgtm takes the picture from before by itself and marks what changed. It sees only what is in a commit.
    - `--shows "1 | step | 1: name | /path or file | sentence"` for one moment of a flow, or for a picture or HTML file in the folder. Number them in order.
@@ -38,7 +40,7 @@ A subject such as "lgtm task 3: Do is not finished" is a reminder. You stopped w
 
 ## Rules
 
-- You may use your own helper agents inside a step. Keep to two at once, because lgtm runs agents too.
+- You may use your own helper agents inside a step. Keep to two at once, because lgtm runs agents too. When the task has parts, start the description of each helper with its task and part, such as `lgtm 3/1: Write the form`, or `lgtm 3/1,2: Write the form` for two parts. lgtm then shows the helper on those parts, and leaves the mark out.
 - When only the user can decide, run `lgtm ask 3 "question"` and ask it here as well. Add `--option "answer"` for each answer when there are a few clear ones, because the user often answers on a phone. Save an answer they give here with `lgtm decide 3 "answer"`. An answer from the page is saved already, and lgtm wakes this terminal with "your question is answered". Run `lgtm history 3` and go on. When the answer follows from a decision in `lgtm history 3`, add its number: `lgtm decide 3 "answer" --under 2`.
 - Never approve the result for the user, and never start code review yourself.
 - Don't merge into the main branch, and never push. After the user's yes, lgtm tests the work together with the main branch and merges it on this computer. In a project with `merge: hand` the user merges.

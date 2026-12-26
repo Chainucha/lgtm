@@ -151,6 +151,18 @@ test('helpers tell what they do, who started them and whether they still work', 
   expect(chat!.helpers.find(({ id }) => id === 'a1')).toEqual({ id: 'a1', parent: null, type: 'Explore', about: 'About a1', model: 'haiku', startedAt: expect.any(Number), heardAt: NOW - MINUTE, state: 'finished' });
 });
 
+test('a helper tells which parts of a task it works on, when its description starts with that', async () => {
+  const pc = computer();
+  pc.chat(10);
+  pc.says(10, human('go'));
+  pc.helper(10, 'a1', { description: 'lgtm 10/2,3: Write the form' });
+  pc.helper(10, 'a2', { description: 'Write the form' });
+  const [marked, plain] = (await pc.read())[0]!.helpers.sort((a, b) => a.id.localeCompare(b.id));
+  expect(marked).toMatchObject({ about: 'Write the form', mark: { task: 10, parts: [2, 3] } });
+  expect(plain).toMatchObject({ about: 'Write the form' });
+  expect(plain).not.toHaveProperty('mark');
+});
+
 test('a finished helper that got more work is working again', async () => {
   const pc = computer();
   pc.chat(10);

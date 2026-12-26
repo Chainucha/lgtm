@@ -5,11 +5,12 @@ import { type Alert, alertOf } from '../core/alert.ts';
 import { type FileChange, sameLines } from '../core/changes.ts';
 import { branchOf } from '../core/place.ts';
 import { circleProblem } from '../core/links.ts';
-import { isMergedByLgtm, type Step, YOU } from '../core/loop.ts';
+import { isMergedByLgtm, type Step, workStep, YOU } from '../core/loop.ts';
 import { type HistoryRow, type PathLine, pathOf } from '../core/path.ts';
 import { type Against, type CheckResult, type Difference, type Evidence, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { isWaiting, type Limits, neverReady, waitsFor, waitsForTasks } from '../core/schedule.ts';
-import { isOpen, NotAllowed, type Part, retryStep, stepOf, stoppedTerminal, type Task } from '../core/task.ts';
+import { type Summary, summaryOf } from '../core/summary.ts';
+import { isOpen, NotAllowed, type Part, type PartWork, retryStep, stepOf, stoppedTerminal, type Task } from '../core/task.ts';
 import { compareTests, type TestChange, type TestList } from '../core/test-list.ts';
 import { type Times, timesOf } from '../core/times.ts';
 import type { MergeTrouble } from '../folders/merge.ts';
@@ -76,7 +77,8 @@ export type Review = Omit<TaskLine, 'decisions'> & {
    */
   decisions: (Omit<Judged, 'shows'> & { shows: Shown[]; look: string; looked: boolean; same: boolean })[];
   checks: CheckResult[];
-  parts: (Part & { approved: boolean })[];
+  /** What was left out of a part is in `inShort`. */
+  parts: (Part & PartWork & { approved: boolean })[];
   comments: Comment[];
   files: FileChange[];
   /** While you check again: what you asked for the last time, and what is different since then. */
@@ -89,6 +91,8 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   folder: string;
   /** What the worker says about the work. It is never proof. */
   summary: { who: string; why: string; proof: string[] } | null;
+  /** What was done, checked and not done, and what waits for you. */
+  inShort: Summary;
   advice: AdviceView | null;
   /** Your yes also merges the work, unless the project says you do that by hand. */
   mergedByLgtm: boolean;
@@ -310,8 +314,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const comments = store.comments(id);
       const looks = store.looks.of(id);
       const history = store.history(id);
-      const yours = task.loop.steps.findIndex((step) => step.who === YOU);
-      const work = task.loop.steps.slice(0, yours).findLast((step) => step.who !== 'lgtm');
+      const work = workStep(task.loop);
       const said = history.findLast((line) => line.step === work?.id && line.went === 'well');
       const approved = task.state.kind === 'your-turn' && (task.state.commit ?? null) === commit ? task.state.approved : [];
       const line = await lineOf(task, store.recentTasks().find((row) => row.task.id === id)?.changedAt ?? 0);
@@ -319,6 +322,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const path = pathOf(task, history, line.now);
       const answers = answersOf(task, path);
       const answeredAt = answers.at(-1)?.at ?? 0;
+      const summary = said ? { who: work!.who === 'main' ? 'Your terminal' : work!.who, why: said.why, proof: said.proof } : null;
       const mergedByLgtm = isMergedByLgtm(task.loop);
       const willMerge = mergedByLgtm && isYours;
       // Each of these asks Git several things, which is slow on Windows. So none waits for another.
@@ -359,7 +363,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
           };
         }),
         checks: evidence?.checks ?? [],
-        parts: task.parts.map((part) => ({ ...part, approved: approved.includes(part.id) })),
+        parts: task.parts.map((part) => ({ ...part, ...task.partWork?.[part.id], approved: approved.includes(part.id) })),
         comments,
         files: files.map(shorten),
         since,
@@ -368,7 +372,8 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         overlaps,
         site,
         folder: task.place.folder,
-        summary: said ? { who: work!.who === 'main' ? 'Your terminal' : work!.who, why: said.why, proof: said.proof } : null,
+        summary,
+        inShort: summaryOf({ task, said: summary, evidence, version, alert: line.alert, now: line.now }),
         advice: viewAdvice(task),
         mergedByLgtm,
         leftOut: left,

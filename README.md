@@ -37,7 +37,7 @@ On a phone that is all of Work, and the four pages are in a bar at the bottom. A
 
 **List** is the page from the phone. **Show as list** under **View** switches to it and back.
 
-**Order** shows which task waits for which, and at the right what to do first, or the task you chose. **Show as text** under **View** draws the same without a canvas. You see it only while a task waits for another.
+**Order** shows which task waits for which, and at the right what to do first, or the task you chose. **Show as text** under **View** draws the same without a canvas. You see it only while a task waits for another. **Show its parts** opens the parts of the task you chose.
 
 **Agents** shows who works right now: each chat, the helpers it started, and the helpers those started. Those that wait for you come first, with what they ask. You answer in the terminal on your computer. Finished helpers are one line, which you can open. While your mouse or the keyboard is in the list, nothing in it moves. It catches up a few seconds after you leave. Of a chat outside your projects you only see how many helpers it has.
 
@@ -56,6 +56,22 @@ A high-risk part shows the proof of its own decisions. The planner names them, a
 When the merge would stop on something, that button comes before your yes: ask Claude to solve a clash, or look again after you saved your own work. **Approve anyway** stays possible, because the merge checks it once more.
 
 On a computer the proof fills the middle. Your other work stands at the left, and the decisions and buttons at the right. Press J to go on, K to go back, and ← and → for the other version of a picture. No key says yes. **View** turns the letters off.
+
+### In short
+
+Each task page says the task in four lines: what is done, what is checked, what is not done, and which decision it needs from you. The first and third line are the words of the worker, the second is what lgtm saw itself. When a task went back to the worker, the page says that the first three lines are about the try before.
+
+### Parts
+
+The parts of a task are drawn as blocks, with an arrow from each part to the ones that come after it. Open them with the tab **Parts** on a computer, or with the row that counts them on a phone. The address is `#/task/10/parts`. You can only look there, so nothing starts or stops.
+
+- The colour and the word on a block say how the part stands: done, working, waiting or needs you. After the work is handed over it can also be "Not done", when the worker left it out, or "Not known", when the worker did not say.
+- A blue arrow with dots means that someone works on the part it leads to.
+- Below a part hang the helpers that work or worked on it, and your terminal when it does the part itself.
+- **Whole task** has what belongs to no single part: the agents of the steps, helpers that named no part, and a question or a step that stopped.
+- When a chat is closed or a task has ended, lgtm no longer knows the helpers. The parts keep their state, and the page says so.
+
+The planner says which part needs which. At the start, `--part "low, after 1 | name"` does the same. The worker says which part it begins with `lgtm part`, and `/lgtm` tells it how.
 
 ### Questions
 

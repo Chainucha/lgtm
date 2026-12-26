@@ -74,6 +74,7 @@ function cleanTask(input: NewTask, clean: (text: string) => string): NewTask {
 function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEvent {
   switch (event.kind) {
     case 'passed':
+      return { ...event, why: clean(event.why), proof: event.proof.map(clean), ...(event.notDone && { notDone: event.notDone.map((one) => ({ ...one, text: clean(one.text) })) }) };
     case 'failed':
     case 'broke':
     case 'misnamed':
@@ -99,6 +100,7 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
     case 'started':
     case 'launched':
     case 'given':
+    case 'part-worked':
     case 'watched':
     case 'limit-hit':
     case 'approved':

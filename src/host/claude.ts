@@ -3,6 +3,7 @@ import { open, readdir, readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join } from 'node:path';
 import { z } from 'zod';
+import { readMark } from '../core/parts.ts';
 import type { Chat, Helper } from './host.ts';
 import { type Process, processes as realProcesses, type Processes } from './processes.ts';
 
@@ -158,7 +159,7 @@ async function helpersIn(folder: string, now: number): Promise<Pick<Chat, 'helpe
         id,
         parent: helper.parentAgentId ?? null,
         type: helper.agentType,
-        about: helper.description,
+        ...readMark(helper.description),
         model: helper.model ?? null,
         startedAt: Math.round(file.birthtimeMs),
         heardAt: Math.round(file.mtimeMs),

@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { readResult } from './answer.ts';
+import { helpersOf, readMark } from './parts.ts';
 import { READY_MADE } from './ready-made.ts';
 import { apply, createTask } from './task.ts';
 
@@ -35,4 +36,62 @@ test('a number that no decision has is dropped, so a part never points at nothin
   const { parts } = apply(task, { kind: 'parts-set', parts: partsIn('PART: high, for 1 7 | Link\nPART: low, for 9 | Button') }, 0);
   expect(parts[0]!.decisions).toEqual(['d1']);
   expect(parts[1]).not.toHaveProperty('decisions');
+});
+
+const saved = (text: string) => {
+  const task = createTask(1, { project: 'shop', title: 'Filter', decisions: [{ id: 'd1', text: 'in the link' }], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' } }, 0);
+  return apply(task, { kind: 'parts-set', parts: partsIn(text) }, 0).parts;
+};
+
+test('a planner can say which parts must be ready before another one starts', () => {
+  const parts = saved('PART: low | Table\nPART: low, for 1, after 1 | Button\nPART: high, after part 1 and 2, for 1, database | Saved filters');
+  expect(parts.map(({ after }) => after)).toEqual([undefined, ['p1'], ['p1', 'p2']]);
+  expect(parts[2]).toMatchObject({ decisions: ['d1'], changesDatabase: true });
+});
+
+test.each([
+  ['after the table'],
+  ['after 1-2'],
+  ['after all'],
+])('a part with an unclear order, such as "%s", stays in the list and waits for nothing', (order) => {
+  const last = saved(`PART: low | Table\nPART: low | Button\nPART: high, for 1, ${order} | Payment`)[2]!;
+  expect(last).toEqual({ id: 'p3', name: 'Payment', risk: 'high', changesDatabase: false, decisions: ['d1'] });
+});
+
+test('a part waits only for earlier parts, never for itself, a later one, or one that does not exist', () => {
+  const parts = saved('PART: low, after 1 2 | Table\nPART: low, after 0 1 3 9 | Button\nPART: low | Rest');
+  expect(parts.map(({ after }) => after)).toEqual([undefined, ['p1'], undefined]);
+});
+
+const helper = (id: string, description: string) => ({ id, ...readMark(description) });
+const PARTS = ['p1', 'p2', 'p3'].map((id) => ({ id, name: id, risk: 'low' as const, changesDatabase: false }));
+/** The helpers on each part of a task, and those on the task as a whole. */
+const namesOn = (id: number, ...chats: Parameters<typeof helpersOf<ReturnType<typeof helper>>>[1]) => {
+  const { parts, whole } = helpersOf({ id, parts: PARTS }, chats);
+  return { ...Object.fromEntries(Object.entries(parts).map(([part, helpers]) => [part, helpers.map((one) => one.id)])), whole: whole.map((one) => one.id) };
+};
+
+test('a helper whose description starts with "lgtm 10/2,3:" stands on parts 2 and 3 of task 10, without that mark in its text', () => {
+  expect(readMark('lgtm 10/2,3: Write the form')).toEqual({ mark: { task: 10, parts: [2, 3] }, about: 'Write the form' });
+  expect(readMark('LGTM 10/2, 3 : Write the form')).toEqual({ mark: { task: 10, parts: [2, 3] }, about: 'Write the form' });
+  expect(namesOn(10, { task: 10, helpers: [helper('coder', 'lgtm 10/2,3: Write the form')] })).toEqual({ p1: [], p2: ['coder'], p3: ['coder'], whole: [] });
+});
+
+test.each(['Write the form', 'Look at lgtm 10/2: the form', 'lgtm 10: the form', 'lgtm 10/x: the form'])('a helper without a mark, such as "%s", stands on the whole task and keeps its text', (description) => {
+  expect(readMark(description)).toEqual({ about: description });
+  expect(namesOn(10, { task: 10, helpers: [helper('coder', description)] })).toEqual({ p1: [], p2: [], p3: [], whole: ['coder'] });
+});
+
+test('a helper marked with a part that does not exist stands on the whole task, never on another part', () => {
+  const helpers = [helper('lost', 'lgtm 10/9: x'), helper('zero', 'lgtm 10/0: x'), helper('half', 'lgtm 10/2,9: x')];
+  expect(namesOn(10, { task: 10, helpers })).toEqual({ p1: [], p2: ['half'], p3: [], whole: ['lost', 'zero'] });
+});
+
+test('when one chat works on two tasks, each helper stands on the task it is marked with', () => {
+  const chats = [
+    { task: 9, helpers: [helper('for 9', 'lgtm 9/1: x'), helper('for 10', 'lgtm 10/1: x'), helper('no mark', 'x')] },
+    { task: null, helpers: [helper('other chat', 'x')] },
+  ];
+  expect(namesOn(9, ...chats)).toEqual({ p1: ['for 9'], p2: [], p3: [], whole: ['no mark'] });
+  expect(namesOn(10, ...chats)).toEqual({ p1: ['for 10'], p2: [], p3: [], whole: [] });
 });

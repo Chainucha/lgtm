@@ -85,6 +85,41 @@ function toYourTurn(parts: Part[] = [], proven = true, folder = 'C:/shop', loop:
   return id;
 }
 
+test('the page gets the four lines, and when your terminal worked on each part', async () => {
+  const { id } = store.create({
+    project: 'shop', title: 'Filter', decisions: [{ id: 'd1', text: 'in the link' }], parts: [LOW, { ...HIGH, after: ['p1'] }], terminal: 't1',
+    loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' },
+  });
+  store.setBase(id, 'c1');
+  store.record(id, { kind: 'started' });
+  store.record(id, { kind: 'passed', run: 1, why: 'a plan', proof: [] });
+  store.record(id, { kind: 'started' });
+  store.record(id, { kind: 'part-worked', part: 1, done: false }, 5);
+  store.record(id, { kind: 'part-worked', part: 1, done: true }, 9);
+  expect((await reviews.read(id)).inShort).toMatchObject({ done: { text: 'Nothing handed over yet', by: null }, checked: { text: 'Nothing checked yet' } });
+
+  store.record(id, { kind: 'passed', run: 2, why: 'the button filters', proof: [], notDone: [{ part: 'p2', text: 'no s3cret yet' }] });
+  const { inShort, parts } = await reviews.read(id);
+  expect(parts).toMatchObject([{ id: 'p1', startedAt: 5, doneAt: 9 }, { id: 'p2', after: ['p1'] }]);
+  expect(parts[1]).not.toHaveProperty('startedAt');
+  expect(inShort).toEqual({
+    done: { text: 'the button filters', by: 'Your terminal' },
+    checked: { text: 'Nothing checked yet', went: null },
+    notDone: { text: 'saved filters: no [hidden] yet', said: [{ part: 'p2', text: 'no [hidden] yet' }], unproven: [] },
+    needed: { text: 'Nothing now', kind: null },
+    again: false,
+  });
+});
+
+test('a task saved before lgtm kept these things still opens, and says that the worker did not say what is left', async () => {
+  const id = toYourTurn([LOW]);
+  expect(store.task(id)).not.toHaveProperty('notDone');
+  expect(store.task(id)).not.toHaveProperty('partWork');
+  const { inShort, parts } = await reviews.read(id);
+  expect(inShort.notDone).toEqual({ text: 'The worker did not say', said: null, unproven: [] });
+  expect(parts).toEqual([{ ...LOW, approved: false }]);
+});
+
 test('an approval with proof starts code review', async () => {
   const id = toYourTurn();
   await reviews.approve(id, [], { version: 'v1', commit });

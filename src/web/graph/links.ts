@@ -9,8 +9,8 @@ export type Graph = { tasks: TaskLine[]; byId: Map<number, TaskLine>; links: Lin
 /** The same rule as in the scheduler: a task may start when the ones before it are done. */
 const kindOf = ({ state }: TaskLine): Kind => (state === 'done' ? 'ready' : state === 'abandoned' ? 'never' : 'open');
 
-/** Everything you reach from a task, in one direction. */
-export function reach(links: Link[], start: number, way: 'before' | 'after'): Set<number> {
+/** Everything you reach from one, in one direction. */
+export function reach(links: Pick<Link, 'from' | 'to'>[], start: number, way: 'before' | 'after'): Set<number> {
   const found = new Set<number>();
   const visit = (id: number) => {
     for (const { from, to } of links) {

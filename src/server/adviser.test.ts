@@ -100,7 +100,7 @@ async function fail(id: number, title = 'Filter the list', ...more: string[]) {
 async function work(id: number) {
   await driver.round();
   const { state } = store.task(id);
-  await lgtm('done', String(id), '--run', String(state.kind === 'running' && state.run), '--why', 'done', '--proof', 'it runs');
+  await lgtm('done', String(id), '--run', String(state.kind === 'running' && state.run), '--why', 'done', '--not-done', 'nothing', '--proof', 'it runs');
   await driver.round();
 }
 /** Ends a task that failed twice, by a third try that works. */

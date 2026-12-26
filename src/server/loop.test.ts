@@ -113,7 +113,7 @@ test('a task goes through Plan and Do, and each worker gets what it needs', asyn
   const work = await lgtm('history', '1');
   expect(work).toContain('Use a query parameter.');
   expect(work).toContain('lgtm done 1 --run 2');
-  expect(await lgtm('done', '1', '--run', '2', '--why', 'it filters', '--proof', 'npm test: 12 passed')).toContain('Saved. Task 1: Check');
+  expect(await lgtm('done', '1', '--run', '2', '--why', 'it filters', '--not-done', 'nothing', '--proof', 'npm test: 12 passed')).toContain('Saved. Task 1: Check');
 });
 
 test('every command that is run twice changes nothing the second time', async () => {
@@ -134,7 +134,9 @@ test('every command that is run twice changes nothing the second time', async ()
     ['unlink', '2', '--after', '3'],
     ['link', '2', '--after', '3'],
     ['unlink', '2', '--after', '3', '--after', '1'],
-    ['done', '1', '--run', '2', '--why', 'it filters'],
+    ['part', '1', '2'],
+    ['part', '1', '2', '--done'],
+    ['done', '1', '--run', '2', '--why', 'it filters', '--not-done', 'nothing'],
     ...['1', '2', '3'].map((id) => ['abandon', id, '--why', 'not needed']),
   ]) {
     await lgtm(...args);
@@ -146,10 +148,54 @@ test('every command that is run twice changes nothing the second time', async ()
   expect(store.openTasks()).toEqual([]);
 });
 
+/** The terminal has a task with two parts at Do. */
+async function atDoWithParts() {
+  await begin();
+  await round();
+  orca.says('PART: low | Filter button\nPART: low, after 1 | Saved filters\nLGTM: passed - ok');
+  await round();
+  await round();
+}
+
+test('the terminal says which part it works on, and that adds nothing to the history', async () => {
+  await atDoWithParts();
+  const history = store.history(1);
+  vi.useFakeTimers({ now: 1_000, toFake: ['Date'] });
+  expect(await lgtm('part', '1', '1')).toBe('Saved. Task 1: Do is being done by the main terminal.');
+  vi.setSystemTime(2_000);
+  await lgtm('part', '1', '1', '--done');
+  await lgtm('part', '1', '2', '--done');
+  expect(store.task(1).partWork).toEqual({ p1: { startedAt: 1_000, doneAt: 2_000 }, p2: { doneAt: 2_000 } });
+  vi.setSystemTime(3_000);
+  await lgtm('part', '1', '1');
+  expect(store.task(1).partWork!.p1).toEqual({ startedAt: 3_000 });
+  expect(store.history(1)).toEqual(history);
+});
+
+test('a part that does not exist, or a step that is not of the terminal, is refused and saves nothing', async () => {
+  await begin();
+  await round();
+  await expect(lgtm('part', '1', '1')).rejects.toThrow('Task 1 is at "Plan", and your terminal has no step to do there');
+  orca.says(PLAN);
+  await round();
+  await round();
+  for (const number of ['0', '3']) await expect(lgtm('part', '1', number)).rejects.toThrow(`Task 1 has no part ${number}. Give a number from 1 to 2`);
+  for (const args of [[], ['two']]) await expect(lgtm('part', '1', ...args)).rejects.toThrow('Give the number of the part: lgtm part 3 2');
+  expect(store.task(1)).not.toHaveProperty('partWork');
+});
+
+test('the terminal reads the numbers and the order of the parts, and how to say who works on which', async () => {
+  await atDoWithParts();
+  const told = await lgtm('history', '1');
+  expect(told).toContain('1. Filter button (low risk)\n2. Saved filters (low risk, after 1)');
+  expect(told).toContain('lgtm part 1 1 --done');
+  expect(told).toContain('Start the description of each helper you use with "lgtm 1/1:"');
+});
+
 /** Takes a quick task from Do to done, with your yes in between. */
 async function finishQuick(id: number) {
   await round();
-  await lgtm('done', String(id), '--run', '1', '--why', 'it works');
+  await lgtm('done', String(id), '--run', '1', '--why', 'it works', '--not-done', 'nothing');
   await round();
   store.record(id, { kind: 'approved', parts: [] });
 }
@@ -245,7 +291,7 @@ test('a running task keeps the loop it started with, and the next task gets the 
   orca.says(PLAN);
   await round();
   await round();
-  expect(await lgtm('done', '1', '--run', '2', '--why', 'it filters')).toContain(`Task 1: ${checked!.name}`);
+  expect(await lgtm('done', '1', '--run', '2', '--why', 'it filters', '--not-done', 'nothing')).toContain(`Task 1: ${checked!.name}`);
   expect(store.task(1).loop.steps.map(({ name }) => name)).toEqual(['Plan', 'Do', 'Check', 'You check', 'Code review']);
 
   expect(await lgtm('start', 'Sort the list')).toContain('Steps: Plan, Build it, You check.');
@@ -341,7 +387,7 @@ async function untilCheck(...shows: string[]) {
   orca.says(PLAN);
   await round();
   await round();
-  await lgtm('done', '1', '--run', '2', '--why', 'it works', ...shows.flatMap((line) => ['--shows', line]));
+  await lgtm('done', '1', '--run', '2', '--why', 'it works', '--not-done', 'nothing', ...shows.flatMap((line) => ['--shows', line]));
 }
 
 test('only the folder of an ended task can be removed, and unsaved work keeps it', async () => {
@@ -400,7 +446,7 @@ test('a failed check sends the work back with the output, and the second one sto
   expect(store.task(1).step).toBe('do');
   await round();
   expect(await lgtm('history', '1')).toContain('expected 1, got 2');
-  await lgtm('done', '1', '--run', '4', '--why', 'fixed');
+  await lgtm('done', '1', '--run', '4', '--why', 'fixed', '--not-done', 'nothing');
   await round();
   expect(store.task(1).state).toMatchObject({ kind: 'needs-you', why: 'Failed: Tests' });
 });
@@ -415,14 +461,14 @@ test('a wrong test name goes back to the worker once, with the closest names, an
   await round();
   expect(await lgtm('history', '1')).toMatch(/Sent back because: Check went back to Do, because a named test did not run\s+keep filter: No test with this name ran. The closest names are "keeps the filter"/);
 
-  await lgtm('done', '1', '--run', '4', '--why', 'ok', '--shows', '1 | test | keep filter');
+  await lgtm('done', '1', '--run', '4', '--why', 'ok', '--not-done', 'nothing', '--shows', '1 | test | keep filter');
   await round();
   expect(store.task(1)).toMatchObject({ step: 'you', state: { kind: 'your-turn' } });
   expect(await lgtm('history', '1')).toContain('1. Keep the filter in the link: claim only');
 
   store.record(1, { kind: 'changes-requested', why: 'more' });
   await round();
-  await lgtm('done', '1', '--run', '6', '--why', 'ok', '--shows', '1 | test | other');
+  await lgtm('done', '1', '--run', '6', '--why', 'ok', '--not-done', 'nothing', '--shows', '1 | test | other');
   await round();
   expect(store.task(1).step).toBe('do');
 });
@@ -435,7 +481,7 @@ test('a wrong test name in a check after your yes costs no second yes', async ()
   await lgtm('start', 'Filter the list', '--decision', 'Keep the filter');
   await round();
   store.record(1, { kind: 'shows-set', shows: [{ decision: 'd1', kind: 'test', what: 'x' }] });
-  await lgtm('done', '1', '--run', '1', '--why', 'ok');
+  await lgtm('done', '1', '--run', '1', '--why', 'ok', '--not-done', 'nothing');
   store.record(1, { kind: 'approved', parts: [] });
   await round();
   expect(store.task(1).state.kind).toBe('done');
@@ -496,7 +542,7 @@ test('checks of two tasks run one after the other', async () => {
   };
   for (const title of ['One', 'Two']) await lgtm('start', title, '--quick');
   await round();
-  for (const id of ['1', '2']) await lgtm('done', id, '--run', '1', '--why', 'ok');
+  for (const id of ['1', '2']) await lgtm('done', id, '--run', '1', '--why', 'ok', '--not-done', 'nothing');
   await round();
   expect(most).toBe(1);
   expect(store.openTasks().map(({ state }) => state.kind)).toEqual(['your-turn', 'your-turn']);
@@ -507,7 +553,7 @@ test('a task that waits behind the checks of another says so', async () => {
   check = (_task, run) => new Promise((resolve) => (finish = () => resolve(seen(run))));
   for (const title of ['One', 'Two']) await lgtm('start', title, '--quick');
   await round();
-  for (const id of ['1', '2']) await lgtm('done', id, '--run', '1', '--why', 'ok');
+  for (const id of ['1', '2']) await lgtm('done', id, '--run', '1', '--why', 'ok', '--not-done', 'nothing');
   expect(await lgtm('history', '2')).toContain('Now: Check starts next');
   const working = round();
   await vi.waitFor(() => expect(store.task(1).state.kind).toBe('running'));
@@ -523,7 +569,7 @@ test('a task that waits behind the checks of another says so', async () => {
 test('checks that were cut off do not hold up the next task for ever', async () => {
   for (const title of ['One', 'Two']) await lgtm('start', title, '--quick');
   await round();
-  for (const id of ['2', '1']) await lgtm('done', id, '--run', '1', '--why', 'ok');
+  for (const id of ['2', '1']) await lgtm('done', id, '--run', '1', '--why', 'ok', '--not-done', 'nothing');
   store.record(2, { kind: 'started' });
   store.close();
   connect();
@@ -778,6 +824,8 @@ test.each([
   [['start', 'x', '--part', 'huge | y'], 'Write a part as'],
   [['start', 'x', '--decision', 'a', '--part', 'low, for all | y'], 'Write a part as'],
   [['start', 'x', '--decision', 'a', '--part', 'low, for 1 9 | y'], 'There is no decision 9'],
+  [['start', 'x', '--part', 'low, after the first | y'], 'Write a part as'],
+  [['start', 'x', '--part', 'low | y', '--part', 'low, after 2 | z'], 'Part 2 can only wait for an earlier part, and 2 is not one'],
 ])('lgtm %j explains the mistake', async (args, message) => {
   await begin();
   await round();
@@ -792,7 +840,7 @@ async function approveQuick(id = 1, title = 'Filter the list') {
 }
 async function workAndApprove(id: number, commit = 'c7') {
   await round();
-  await lgtm('done', String(id), '--run', String(store.task(id).runs), '--why', 'it works');
+  await lgtm('done', String(id), '--run', String(store.task(id).runs), '--why', 'it works', '--not-done', 'nothing');
   await round();
   store.record(id, { kind: 'approved', parts: [], commit });
 }
@@ -911,7 +959,7 @@ test('a terminal that stops before Do is finished gets one reminder, then the ca
   expect(reminders()).toBe(1);
   expect(store.task(1)).toMatchObject({ step: 'do', state: { kind: 'running', run: 1 }, fails: {} });
 
-  expect(await lgtm('done', '1', '--run', '1', '--why', 'it works')).toContain('Saved. Task 1: Check');
+  expect(await lgtm('done', '1', '--run', '1', '--why', 'it works', '--not-done', 'nothing')).toContain('Saved. Task 1: Check');
   expect(alert()).toBe('grey');
 });
 
@@ -1009,7 +1057,7 @@ test('a task that was at work when lgtm got this version goes on, is watched, an
   await after(5);
   await after(5);
   expect([reminders(), alert()]).toEqual([1, 'amber']);
-  await lgtm('done', '1', '--run', '1', '--why', 'it works');
+  await lgtm('done', '1', '--run', '1', '--why', 'it works', '--not-done', 'nothing');
   await round();
   store.record(1, { kind: 'approved', parts: [] });
   expect(store.task(1).state.kind).toBe('done');
@@ -1053,7 +1101,7 @@ test('two approved tasks are tested and merged one after the other', async () =>
   order.length = 0;
   await lgtm('start', 'Three', '--quick');
   await round();
-  for (const id of [2, 3]) await lgtm('done', String(id), '--run', '1', '--why', 'ok');
+  for (const id of [2, 3]) await lgtm('done', String(id), '--run', '1', '--why', 'ok', '--not-done', 'nothing');
   await round();
   for (const id of [2, 3]) store.record(id, { kind: 'approved', parts: [], commit: 'c' });
   await round();
@@ -1096,7 +1144,7 @@ test('"lgtm done" is refused while files of the task are in no commit, until the
   await lgtm('start', 'Filter the list', '--quick', '--decision', 'Keep the filter');
   await round();
   leftOut = ['src/new.ts'];
-  const done = ['done', '1', '--run', '1', '--why', 'ok', '--shows', '1 | test | x'];
+  const done = ['done', '1', '--run', '1', '--why', 'ok', '--not-done', 'nothing', '--shows', '1 | test | x'];
   const before = store.task(1);
   await expect(lgtm(...done)).rejects.toThrow('Nothing was saved. These files are in no commit on lgtm/task-1, so they would not be merged: src/new.ts. Commit what belongs to this task and run the command again, or add --leave to leave them out');
   expect(store.task(1)).toEqual(before);
@@ -1113,8 +1161,63 @@ test('"lgtm done" does not look at commits when the step failed, or when you mer
   mergeBy = 'lgtm';
   await lgtm('start', 'Not possible', '--quick');
   await round();
-  expect(await lgtm('done', '1', '--run', '1', '--why', 'ok')).toContain('Saved.');
+  expect(await lgtm('done', '1', '--run', '1', '--why', 'ok', '--not-done', 'nothing')).toContain('Saved.');
   expect(await lgtm('done', '2', '--run', '1', '--why', 'no way', '--failed')).toContain('Saved.');
+});
+
+test('"lgtm done" without --not-done is refused, shows what to add, and changes nothing however often it is tried', async () => {
+  await atDoWithParts();
+  const done = ['done', '1', '--run', '2', '--why', 'it filters', '--shows', '1 | test | x'];
+  const before = [store.task(1), store.history(1)];
+  for (const terminal of ['main-1', 'main-1', 'other']) {
+    const refusal = await from(terminal, ...done).catch((error: Error) => error.message);
+    expect(refusal).toMatch(/^Nothing was saved\./);
+    for (const line of ['--not-done nothing', '--not-done "what you left out, and why"', '--not-done "1 | why"']) expect(refusal).toContain(`\n${line}`);
+    await expect(from(terminal, ...done, '--not-done', ' ')).rejects.toThrow('Nothing was saved.');
+  }
+  expect([store.task(1), store.history(1)]).toEqual(before);
+
+  expect(await lgtm(...done, '--not-done', 'nothing')).toContain('Saved. Task 1: Check');
+  expect(store.task(1).notDone).toEqual([]);
+  expect(await lgtm(...done)).toContain('Nothing changed.');
+});
+
+test('the worker says what it left out, as a whole or for one part, and a new try replaces it', async () => {
+  await atDoWithParts();
+  await expect(lgtm('done', '1', '--run', '2', '--why', 'ok', '--not-done', '7 | no time')).rejects.toThrow("Nothing was saved. Task 1 has no part 7, so --not-done can't be about it");
+  await lgtm('done', '1', '--run', '2', '--why', 'ok', '--not-done', '2 | the design is missing', '--not-done', 'No Thai text yet');
+  expect(store.task(1).notDone).toEqual([{ part: 'p2', text: 'the design is missing' }, { text: 'No Thai text yet' }]);
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'you', notDone: [{ part: 'p2' }, {}] });
+  store.record(1, { kind: 'changes-requested', why: 'finish it' });
+  await round();
+  await lgtm('done', '1', '--run', '4', '--why', 'ok', '--not-done', 'Nothing');
+  expect(store.task(1).notDone).toEqual([]);
+});
+
+test('a step that did not work out needs no --not-done, because --why has the reason', async () => {
+  await atDoWithParts();
+  expect(await lgtm('done', '1', '--run', '2', '--why', 'no way', '--failed')).toContain('Saved.');
+  expect(store.task(1)).not.toHaveProperty('notDone');
+});
+
+test.each([
+  ['NOT DONE: 1 | the source is offline\n- **NOT DONE:** prices of 2025', [{ part: 'p1', text: 'the source is offline' }, { text: 'prices of 2025' }]],
+  ['NOT DONE: 9 | the source is offline', [{ text: '9 | the source is offline' }]],
+  ['NOT DONE: nothing', []],
+  ['All fine', undefined],
+])('an agent that does the work and writes "%s" is taken at its word', async (words, notDone) => {
+  await lgtm('start', 'Compare', '--team', 'research', '--part', 'low | Prices');
+  await round();
+  orca.says('LGTM: passed - the questions\nNOT DONE: only the worker of the task is asked');
+  await round();
+  expect(store.task(1)).not.toHaveProperty('notDone');
+  await round();
+  expect(orca.newest().told[0]).toContain('NOT DONE: nothing');
+  orca.says(`${words}\nLGTM: passed - three sources`);
+  await round();
+  expect(store.task(1).step).toBe('check');
+  expect(store.task(1).notDone).toEqual(notDone);
 });
 
 test('an unknown command shows all commands', async () => {

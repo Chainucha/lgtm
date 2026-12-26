@@ -115,11 +115,11 @@ test.each([
 test('a chat in the home folder shows its helpers while it works on a task, and never its own words', async () => {
   const home = { folder: 'C:/Users/me', title: 'personal', asked: 'personal', said: 'personal' };
   const rows = [session({ ...home, branch: 'personal', helperIds: ['h1'] }), session({ ...home, id: 'other', terminal: 't2', helperIds: ['h2'] })];
-  const chats = [chat({ ...home, helpers: [helper({ about: 'Try top-s3cret' })] }), chat({ ...home, id: 'c2', helpers: [helper({ id: 'h2', about: 'personal' })] })];
+  const chats = [chat({ ...home, helpers: [helper({ about: 'Try top-s3cret', mark: { task: 7, parts: [2] } })] }), chat({ ...home, id: 'c2', helpers: [helper({ id: 'h2', about: 'personal' })] })];
   const task = { id: 7, terminal: 't1', state: { kind: 'your-turn' }, place: { kind: 'normal', folder: 'C:/code/api' } } as unknown as Task;
   const lines = await only(sessions(rows, [task], chats));
   expect(lines).toMatchObject([
-    { task: 7, private: true, title: '', helpersPrivate: false, helpers: [{ id: 'h1', about: 'Try [hidden]' }] },
+    { task: 7, private: true, title: '', helpersPrivate: false, helpers: [{ id: 'h1', about: 'Try [hidden]', mark: { task: 7, parts: [2] } }] },
     { task: null, private: true, title: '', helpersPrivate: true, helpers: [] },
   ]);
   expect(JSON.stringify(lines)).not.toMatch(/personal|Users/);
