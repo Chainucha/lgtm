@@ -141,6 +141,24 @@ test('a line that was taken out at the end gives a thin box at the bottom', () =
   expect(boxes[0]!.y + boxes[0]!.height).toBe(HEIGHT - LINE);
 });
 
+test('on a page shorter than the window, moved content gives no box at the empty end', () => {
+  const short = TWENTY.slice(0, 8);
+  const without = picture(HEIGHT, lines(short));
+  const withBanner = picture(HEIGHT, [banner(0, 40), ...lines(short, 40)]);
+  const added = boxesIn(without, withBanner, 'moved');
+  expect(added).toHaveLength(1);
+  expectAround(added[0], banner(0, 40));
+  const removed = boxesIn(withBanner, without, 'moved');
+  expect(removed).toHaveLength(1);
+  expect(removed[0]).toMatchObject({ x: 0, y: 0, width: WIDTH });
+});
+
+test('a line at the end that was pushed out of the page still gives a box', () => {
+  const boxes = boxesIn(page, picture(HEIGHT, [banner(0, LINE), ...lines(TWENTY.slice(0, -1), LINE), button(240 + LINE)]), 'moved');
+  expect(boxes).toHaveLength(2);
+  expect(boxes[1]!.y + boxes[1]!.height).toBe(HEIGHT);
+});
+
 test('a page in other colours is different almost everywhere', () => {
   const dark = picture(HEIGHT, TWENTY.flatMap((id) => text(id, id * LINE, WHITE)), { background: BLACK });
   expect(differenceOf(page, dark, ONE)).toEqual({ kind: 'most' });

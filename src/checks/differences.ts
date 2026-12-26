@@ -145,8 +145,10 @@ function lineUp(before: Raster, now: Raster, dots: number): Lines {
   }
   follow(now.height);
   const left = before.height - (now.height - shift);
-  if (left > 0 && !isRounding(before.height - left, before.height)) cuts.push(now.height);
-  if (hasMoved && left < 0 && -left <= dots) from.fill(before.height - 1, now.height + left);
+  // A page that is shorter than the window ends in empty rows, and moved content only changes how many there are.
+  const isEmptyEnd = () => hasMoved && Array.from({ length: left }, (_, i) => before.height - left + i).every((row) => sameRow(before, row, now, now.height - 1));
+  if (left > 0 && !isEmptyEnd() && !isRounding(before.height - left, before.height)) cuts.push(now.height);
+  if (hasMoved && left < 0) from.fill(before.height - 1, now.height + left);
   return { from, cuts };
 }
 
