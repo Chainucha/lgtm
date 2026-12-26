@@ -9,7 +9,7 @@ const SHORT = { width: 390, height: 660 };
 const MIDDLE = { width: 820, height: 1180 };
 const DESK = { width: 1280, height: 800 };
 const WIDE = { width: 1440, height: 900 };
-const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/agents', '#/teams', '#/lessons', ...Array.from({ length: 13 }, (_, i) => `#/task/${i + 1}`)];
+const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/agents', '#/teams', '#/lessons', ...Array.from({ length: 15 }, (_, i) => `#/task/${i + 1}`), ...[2, 5, 7, 9, 13, 14, 15].map((id) => `#/task/${id}/parts`)];
 const FINGER = 44;
 
 const failures = [];
@@ -134,7 +134,7 @@ async function pictures(demo) {
   const empty = await phone.locator('[data-picture]').evaluateAll((all) => all.filter((one) => !(one instanceof HTMLImageElement) && !one.querySelector('[data-step-block], svg')).length);
   check(!empty, `${empty} pictures of work are empty`);
   const linked = await phone.locator('main a[href^="#/task/"]').evaluateAll((all) => all.map((link) => [link.hash, !!link.closest('li, article')?.querySelector('[data-picture]')]));
-  check(linked.length === 13 && linked.every(([, drawn]) => drawn), `Not every task has a picture: ${JSON.stringify(linked)}`);
+  check(linked.length === 15 && linked.every(([, drawn]) => drawn), `Not every task has a picture: ${JSON.stringify(linked)}`);
   await phone.context().close();
 }
 
@@ -713,7 +713,84 @@ async function bell(demo) {
   }
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell };
+// Slice 12: the parts of a task.
+/** The text colours of the Parts view, each with the grounds it stands on. */
+const IN_PARTS = { text: ['ground', 'card', 'whole', 'whole-head'], soft: ['ground', 'card', 'whole', 'whole-head'], 'done-text': ['card'], 'working-text': ['card'], 'waiting-text': ['card'], 'needs-text': ['card'], 'risk-text': ['card', 'risk-ground'] };
+const drawn = (page) =>
+  page.evaluate(() => ({
+    parts: [...document.querySelectorAll('.p-group')].map((group) => group.className.replace('p-group is-', '')),
+    // The legend has a lit arrow too.
+    lit: document.querySelectorAll('.p-canvas g.is-lit:not(.p-key *)').length,
+    over: [...document.querySelectorAll('.p-card')].filter((card) => card.scrollWidth > card.clientWidth + 1).length,
+    clash: [...document.querySelectorAll('[data-box]')].some((one, i, all) => all.slice(i + 1).some((other) => {
+      const [a, b] = [one.getBoundingClientRect(), other.getBoundingClientRect()];
+      return a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+    })),
+  }));
+
+async function parts(demo) {
+  const css = readFileSync(join(WEB, 'parts/parts.css'), 'utf8');
+  const colour = (name) => new RegExp(`--p-${name}: (#[0-9a-f]{6})`).exec(css)[1];
+  for (const [name, grounds] of Object.entries(IN_PARTS)) {
+    for (const ground of grounds) check(contrast(colour(name), colour(ground)) >= 4.5, `In the parts ${name} on ${ground} has too little contrast`);
+  }
+  for (const size of [PHONE, MIDDLE, DESK, WIDE]) {
+    const page = await openPage(demo, size);
+    for (const [task, states, lit] of [[14, 'done working working waiting waiting', 2], [5, 'needs done done left', 0], [2, 'done done done', 0], [7, 'waiting waiting', 0], [15, 'working done', 0], [13, 'unknown unknown', 0], [9, '', 0]]) {
+      await page.go(`#/task/${task}/parts`);
+      const seen = await drawn(page);
+      check(seen.parts.join(' ') === states && seen.lit === lit && !seen.over && !seen.clash, `${sizeName(size)} the parts of task ${task} are ${JSON.stringify(seen)}`);
+      if (size === PHONE) check(!(await smallTargets(page)).length, `The parts of task ${task} have small targets: ${(await smallTargets(page)).join(' | ')}`);
+    }
+    check(!page.errors.length, `Slice 12 errors: ${page.errors.join(' | ')}`);
+    await page.context().close();
+  }
+
+  const phone = await openPage(demo, PHONE);
+  const sheet = phone.getByRole('dialog', { name: 'Parts' });
+  await phone.go('#/task/14');
+  const row = phone.getByRole('link', { name: /^5 parts/ });
+  await row.scrollIntoViewIfNeeded();
+  const place = await phone.evaluate(() => scrollY);
+  for (const close of [() => sheet.getByRole('button', { name: 'Close' }).tap(), () => phone.keyboard.press('Escape'), () => phone.goBack()]) {
+    await row.tap();
+    await sheet.waitFor();
+    check(phone.url().endsWith('#/task/14/parts'), 'The sheet of the parts has no address');
+    await close();
+    await sheet.waitFor({ state: 'detached' });
+    check(phone.url().endsWith('#/task/14') && (await phone.evaluate(() => scrollY)) === place, `After closing the parts the page is at ${phone.url()}`);
+  }
+  await phone.go('#/task/14/parts');
+  await sheet.getByRole('button', { name: 'Close' }).tap();
+  await sheet.waitFor({ state: 'detached' });
+  check(phone.url().endsWith('#/task/14'), 'A page that opened with its parts does not go to its task');
+  await phone.context().close();
+
+  const desk = await openPage(demo, WIDE);
+  await desk.go('#/task/14');
+  await desk.getByRole('tab', { name: 'Now' }).focus();
+  await desk.keyboard.press('ArrowRight');
+  await desk.locator('.p-group').first().waitFor();
+  check(desk.url().endsWith('#/task/14/parts') && (await desk.evaluate(() => document.activeElement.id)) === 'tab-parts', 'The arrow keys do not open the parts');
+  await desk.keyboard.press('Tab');
+  check((await desk.evaluate(() => document.activeElement.getAttribute('aria-label'))) === 'Back to task 14', 'After the tab the keyboard does not come to the way back');
+  await desk.keyboard.press('Tab');
+  check((await desk.evaluate(() => document.activeElement.className)) === 'p-canvas', 'The keyboard can not scroll the drawing');
+  check(!(await desk.locator('.p-canvas button, .p-canvas input, .p-canvas a').count()), 'The drawing has something to press');
+  const runs = () => desk.locator('.p-spark').first().evaluate((spark) => getComputedStyle(spark).animationName);
+  check((await runs()) === 'p-run', 'The dots of a lit arrow stand still');
+  await desk.emulateMedia({ reducedMotion: 'reduce' });
+  check((await runs()) === 'none', 'The dots of a lit arrow move for someone who wants no motion');
+  await desk.getByRole('link', { name: 'Back to task 14' }).press('Enter');
+  await desk.getByRole('complementary', { name: 'This task' }).getByText('Decision needed').waitFor();
+  await desk.go('#/graph/6');
+  await desk.getByRole('link', { name: 'Show its parts' }).click();
+  await desk.getByRole('heading', { name: 'Whole task' }).waitFor();
+  check(desk.url().endsWith('#/task/6/parts'), 'Order does not lead to the parts');
+  await desk.context().close();
+}
+
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: parts };
 
 const [slice, port = '4543'] = process.argv.slice(2);
 const demo = await openDemo(Number(port));

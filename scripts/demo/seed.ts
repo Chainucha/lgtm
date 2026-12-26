@@ -6,7 +6,7 @@ import { runChecks } from '../../src/checks/checks.ts';
 import { quick, withMerge } from '../../src/core/loop.ts';
 import type { Shows } from '../../src/core/proof.ts';
 import { READY_MADE } from '../../src/core/ready-made.ts';
-import type { Decision, Part, Risk, TaskEvent } from '../../src/core/task.ts';
+import type { Decision, NotDone, Part, Risk, TaskEvent } from '../../src/core/task.ts';
 import { openStore, type Store } from '../../src/store/store.ts';
 import { createTestLists } from '../../src/store/test-lists.ts';
 
@@ -84,7 +84,7 @@ type NewTask = {
   title: string;
   /** A pair is a decision that follows from an earlier one, by its number. */
   decisions: (string | [under: number, text: string])[];
-  parts?: [risk: Risk, name: string, changesDatabase?: true, decisions?: string[]][];
+  parts?: [risk: Risk, name: string, more?: Pick<Partial<Part>, 'changesDatabase' | 'decisions' | 'after'>][];
   team?: 'build' | 'design';
   quickly?: boolean;
   ago: number;
@@ -112,11 +112,11 @@ function goOn({ store, lists, home, id, root, folder }: Place, { project, title,
   store.setBase(id, tip(), at);
   return {
     record,
-    pass(minutes: number, why = 'It follows the plan', proof: string[] = []) {
+    pass(minutes: number, why = 'It follows the plan', notDone?: NotDone[]) {
       starts();
       record({ kind: 'launched', run, agent: { terminal: `a${id}${run}`, pane: `a${id}${run}` } });
       at += minutes * MINUTE;
-      record({ kind: 'passed', run, why, proof });
+      record({ kind: 'passed', run, why, proof: [], ...(notDone && { notDone }) });
     },
     write(more: Record<string, string> = {}, all = tests) {
       write(folder, { ...files, ...more, 'tests.txt': `${['starts', ...all].join('\n')}\n` });
@@ -157,6 +157,8 @@ function goOn({ store, lists, home, id, root, folder }: Place, { project, title,
       starts();
       record({ kind: 'given', run });
     },
+    begins: (part: number) => record({ kind: 'part-worked', part, done: false }),
+    finishes: (part: number) => record({ kind: 'part-worked', part, done: true }),
     merge() {
       git(root, 'merge', '-q', '--no-ff', '-m', `Merge lgtm task ${id}: ${title}`, `lgtm/task-${id}`);
       lists.save(project, git(root, 'rev-parse', 'main^{tree}'), { ran: ['starts', ...tests], skipped: [] });
@@ -188,7 +190,7 @@ export async function seed(demo: string) {
     store.create({
       project, title, after, team: name, terminal: `term-${id}`,
       decisions: decisions.map((text, i): Decision => (typeof text === 'string' ? { id: `d${i + 1}`, text } : { id: `d${i + 1}`, text: text[1], after: `d${text[0]}` })),
-      parts: parts.map(([risk, name, changesDatabase = false, decisions], i): Part => ({ id: `p${i + 1}`, name, risk, changesDatabase, ...(decisions && { decisions }) })),
+      parts: parts.map(([risk, name, more], i): Part => ({ id: `p${i + 1}`, name, risk, changesDatabase: false, ...more })),
       loop: withMerge(quickly ? quick({ adviser, steps }) : { adviser, steps }),
       place: { kind: 'copy', folder, branch: `lgtm/task-${id}`, address: `task-${id}.localhost`, firstPort: 4600 + id * 10 },
     }, now - ago);
@@ -218,6 +220,7 @@ export async function seed(demo: string) {
   await task({
     project: 'gamerank', title: 'Ranking page loads twice as fast', ago: 52 * HOUR,
     decisions: ['Pictures load only when you scroll to them', 'The first page has 20 games'],
+    parts: [['low', 'Load pictures late'], ['low', 'Shorter first page'], ['medium', 'Measure both together', { after: ['p1', 'p2'] }]],
     tests: ['loads pictures late', 'first page has 20 games'], shows: [test(1, 'loads pictures late'), test(2, 'first page has 20 games')],
     files: { 'src/filter.js': 'export const filter = (rows) => rows.slice(0, 20);\n' },
     async then(go) {
@@ -226,10 +229,10 @@ export async function seed(demo: string) {
       go.pass(20);
       await go.check();
       go.write();
-      go.pass(9);
+      go.pass(9, 'The page needs half the time', []);
       await go.check();
       go.wait(120);
-      go.yes([]);
+      go.yes(['p1', 'p2', 'p3']);
       go.pass(7, 'No problems found');
       go.pass(2);
       go.merge();
@@ -273,7 +276,7 @@ export async function seed(demo: string) {
       'Screening form: the Tier and Content radio groups carry their error for screen readers, as the text fields already do, and a failed submit is announced\nWith role=alert, and "Fix the marked fields." when only field errors exist.',
       [4, 'The queue shows the raw name when a Genre is not in the list'],
     ],
-    parts: [['high', 'Genre history table and the race between two moderators', true, ['d2', 'd3']], ['medium', 'Genre menu in the queue'], ['low', 'Screening form errors'], ['low', 'Raw Genre name']],
+    parts: [['high', 'Genre history table and the race between two moderators', { changesDatabase: true, decisions: ['d2', 'd3'] }], ['medium', 'Genre menu in the queue', { after: ['p1'] }], ['low', 'Screening form errors'], ['low', 'Raw Genre name', { after: ['p2'] }]],
     files: {
       'src/filter.js': 'export const filter = (rows, genre) => (genre ? rows.filter((row) => row.genre === genre) : rows);\n',
       'src/history.js': 'export function remember(change) {\n  const row = { ...change, at: Date.now() };\n  return db.insert("genre_history", row);\n}\n\nexport const last = (game) => db.first("genre_history", { game });\n',
@@ -290,7 +293,7 @@ export async function seed(demo: string) {
       go.wait(15);
       go.askForChanges('Put the menu beside the name, not under it');
       go.write({ 'page.html': page({ gap: 24, title: 'Queue', accent: '#ffd23d' }) });
-      go.pass(12);
+      go.pass(12, 'The menu stands beside the name', [{ part: 'p4', text: 'only the queue shows the raw name, the other lists still show nothing' }]);
       await go.check(3);
     },
   });
@@ -316,9 +319,11 @@ export async function seed(demo: string) {
   await task({
     project: 'reff-menu', title: 'Menu with prices from the sheet', team: 'design', ago: 80 * MINUTE,
     decisions: ['Prices come from the sheet, once an hour', 'The café sees when the sheet was read last'],
+    parts: [['medium', 'Read the sheet once an hour'], ['low', 'Show when it was read', { after: ['p1'] }]],
     then(go) {
       go.pass(8);
       go.terminalWorks();
+      go.begins(1);
       go.record({ kind: 'asked', question: 'What should the menu show when the sheet can’t be read: the last prices, or no prices?', options: ['The last prices, with their time', 'No prices'] });
     },
   });
@@ -384,6 +389,43 @@ export async function seed(demo: string) {
       go.write();
       go.pass(40, 'All ten decisions are built');
       await go.check();
+    },
+  });
+
+  // One with every kind of work on its parts, and one that came back to your terminal.
+  await task({
+    project: 'shop', title: 'Filter rankings without a reload', ago: 45 * MINUTE,
+    decisions: ['A link opens the list with the same filters', 'The list changes without a reload', 'The old genre column goes away'],
+    parts: [
+      ['low', 'Keep the filters in the link', { decisions: ['d1'] }],
+      ['medium', 'Filter rankings on the server', { after: ['p1'] }],
+      ['low', 'Build the filter bar', { after: ['p1'] }],
+      ['medium', 'Update the list without a reload', { decisions: ['d2'], after: ['p2', 'p3'] }],
+      ['high', 'Remove the old genre column', { changesDatabase: true, decisions: ['d3'], after: ['p4'] }],
+    ],
+    then(go) {
+      go.pass(6, 'Five parts, and two of them can go side by side');
+      go.terminalWorks();
+      go.wait(15);
+      go.finishes(1);
+      go.wait(2);
+      go.begins(2);
+    },
+  });
+  await task({
+    project: 'reff-menu', title: 'Guests can share a dish as a picture, with its name in Thai and English, the price of today and a link back to the menu', ago: 52 * MINUTE,
+    decisions: ['The picture has the name of the dish in Thai and English', 'It works without an account'],
+    parts: [['low', 'Draw the picture'], ['low', 'ปุ่มแชร์ในหน้าเมนู', { after: ['p1'] }]],
+    tests: ['!draws the Thai name', 'needs no account'], shows: [test(1, 'draws the Thai name'), test(2, 'needs no account')],
+    async then(go) {
+      go.pass(7, 'Two parts, one after the other');
+      go.write();
+      go.pass(31, 'Every dish has a picture and a button', []);
+      await go.check();
+      go.wait(1);
+      go.terminalWorks();
+      go.wait(3);
+      go.begins(1);
     },
   });
 
