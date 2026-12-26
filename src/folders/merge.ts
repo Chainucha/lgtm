@@ -32,6 +32,12 @@ async function emptyCopy(project: string, folder: string, at: string): Promise<s
   return folder;
 }
 
+/** Deletes every .env file that Git does not track. Git also lists links to a file elsewhere, which findEnvFiles leaves out. */
+export async function removeEnvFiles(copy: string): Promise<void> {
+  const left = await git(copy, 'ls-files', '--others', '-z', '--', ':(glob,icase)**/.env*', ':(exclude,glob)**/node_modules/**');
+  for (const file of left.split('\0').filter(Boolean)) rmSync(join(copy, file));
+}
+
 /**
  * The copy for pictures, at one commit and without its packages. With `leave`, no .env file is in it that Git does not track.
  * Git ignores such a file, so it would stay from an earlier time, and a hook of the project can put it there too.
@@ -39,11 +45,7 @@ async function emptyCopy(project: string, folder: string, at: string): Promise<s
 export async function picturesCopy(project: string, at: string, envFiles: 'leave' | 'copy'): Promise<string> {
   const folder = await emptyCopy(project, picturesFolder(project), at);
   if (envFiles === 'copy') addEnvFiles(project, folder);
-  else {
-    // Git also lists links to a file elsewhere, which findEnvFiles leaves out.
-    const left = await git(folder, 'ls-files', '--others', '-z', '--', ':(glob,icase)**/.env*', ':(exclude,glob)**/node_modules/**');
-    for (const file of left.split('\0').filter(Boolean)) rmSync(join(folder, file));
-  }
+  else await removeEnvFiles(folder);
   return folder;
 }
 

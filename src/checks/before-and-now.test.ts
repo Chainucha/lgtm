@@ -105,6 +105,17 @@ test('no .env file is in the copy when the site starts, and the one of the proje
   expect(readFileSync(join(shop.project, '.env'), 'utf8')).toBe('KEY=production');
 });
 
+test('an install script that brings the .env file back does not get it to the site', async () => {
+  const other = makeProject();
+  const lock = { name: 'shop', version: '1.0.0', lockfileVersion: 3, packages: { '': { name: 'shop', version: '1.0.0', hasInstallScript: true } } };
+  const script = `node -e "const fs = require('fs'); fs.writeFileSync('installed.txt', ''); fs.copyFileSync('../../shop/.env', '.env')"`;
+  const commit = other.commit({ 'site.mjs': SITE, 'home.html': page('white', ''), 'package.json': JSON.stringify({ name: 'shop', version: '1.0.0', scripts: { postinstall: script } }), 'package-lock.json': JSON.stringify(lock) });
+  const [home] = await other.look(null, commit, ['/']);
+  expect(home!.now.ok).toBe(true);
+  expect(existsSync(join(picturesFolder(other.project), 'installed.txt'))).toBe(true);
+  expect(other.lines().filter(({ asked }) => !asked).map(({ env }) => env)).toEqual([[]]);
+}, 60_000);
+
 test('the page and the site think it is the time of the older commit, both times', () => {
   const time = '2026-03-03T22:06:07.000Z';
   expect(shop.lines().filter(({ asked }) => !asked).map((line) => line.time)).toEqual([time, time]);

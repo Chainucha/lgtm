@@ -94,7 +94,7 @@ Above each picture stands **You asked**, in your own words, with your last comme
 
 lgtm opens the page itself, once from the code the task started with and once from its newest commit, and compares the two. It marks what is different on **Now**. When the content only moved, it says so and marks the rest. When the worker claims a change and both pictures are the same, you read that in amber. After you sent work back, **Last try** shows what you saw then. When there is no picture from before, the page says why, and that never fails the task.
 
-Both pictures are taken in a folder of their own beside the project, with the clock set to the same time. That folder holds no `.env` file, unless you set `env_files: copy`. Comparing works from top to bottom, so a column that moved beside another one gets many small marks. A bar that stays in place while you scroll can get a mark too.
+Both pictures are taken in a folder of their own beside the project, with the clock set to the same time. lgtm deletes every `.env` file there that Git does not track, also after it installed the packages, unless you set `env_files: copy`. A command in `run` that fetches keys by itself is yours to watch. Comparing works from top to bottom, so a column that moved beside another one gets many small marks. A bar that stays in place while you scroll can get a mark too.
 
 The worker hands over one line for each thing to look at:
 

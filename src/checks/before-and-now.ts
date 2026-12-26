@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { git, gitSays, installPackages } from '../folders/copy.ts';
-import { picturesCopy } from '../folders/merge.ts';
+import { picturesCopy, removeEnvFiles } from '../folders/merge.ts';
 import { answers, freePort, type Picture, takePictures, withSite } from './pictures.ts';
 
 /** What stands in the way when something from an earlier time still runs in the copy. The work of the task is not the reason then. */
@@ -57,6 +57,8 @@ export async function beforeAndNow({ project, run, base, now, paths, proofFolder
     if (left && (await answers(left, signal))) throw new Error(`A site from an earlier time still runs in ${folder}, on ${left}. Close it first`);
     try {
       await installPackages(folder);
+      // An install script of the project can bring the keys back.
+      if (envFiles === 'leave') await removeEnvFiles(folder);
       const address = `http://localhost:${await freePort()}`;
       writeFileSync(running, address);
       const work = () => takePictures(pages.map((path) => new URL(path, address).href), name, proofFolder, signal, time);
