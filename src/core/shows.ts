@@ -5,10 +5,11 @@ const PATH = /^\/(?!\/)/;
 const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1|[\w.-]+\.localhost)(:\d+)?(\/|$)/i;
 const FILE = /\.(html?|png|jpe?g|webp)$/i;
 const isPlace = (where: string) => PATH.test(where) || LOCAL.test(where) || (FILE.test(where) && !where.includes(':'));
-/** Such a name tells the time of a picture, so it is not a version to choose. A letter or number may stand before it. */
-const TIME_NAME = /^([A-Z]|\d+)?\s*[:.)-]?\s*(before|after|old|now)\b/i;
+/** Such a name only tells the time of a picture, so it is not a version to choose. A letter or number may stand before it. "After dark" is a real name. */
+const TIME_NAME = /^([A-Z]|\d+)?\s*[:.)-]?\s*(before|after|old|now)(\s+(the\s+)?(changes?|look|page|version))?\s*($|[:.,;(]|\s-)/i;
 export const isTime = (name: string) => TIME_NAME.test(name);
-const UNCHANGED = /^nothing (has )?changed\b/i;
+/** "Nothing changed except the button" names a change. */
+const UNCHANGED = /^nothing (has )?changed\b(?!,?\s+but\b)(?![^.;]*\b(except|besides|apart from|other than)\b)/i;
 
 export const SHOWS_FORMS = [
   '1 | test | exact title of the test',
@@ -58,8 +59,13 @@ function readOne(line: string, decisions: Decision[]): { shows?: Shows; problem?
 /** Reads what a worker points at. The number is the decision's place in the list. `shows` holds all that can be used, also when something about it is a problem. */
 export function readShows(lines: string[], decisions: Decision[]): { shows: Shows[]; problems: string[] } {
   const read = lines.map((line) => readOne(line, decisions));
-  const shows = read.flatMap((one) => one.shows ?? []);
-  const problems = read.flatMap(({ problem }) => problem ?? []);
+  const all = read.flatMap((one) => one.shows ?? []);
+  const isAgain = (one: Shows, i: number) => one.kind === 'page' && all.findIndex(({ kind, decision, what }) => kind === 'page' && decision === one.decision && what === one.what) < i;
+  const shows = all.filter((one, i) => !isAgain(one, i));
+  const problems = [
+    ...read.flatMap(({ problem }) => problem ?? []),
+    ...all.filter(isAgain).map(({ what }) => `The page ${what} stands there twice for one decision. Name it once, and say all that changed in that sentence.`),
+  ];
   const designs = shows.filter(({ kind }) => kind === 'design');
   for (const { name, decision } of designs) {
     if (isTime(name!)) problems.push(`"${name}" is not a version to choose. Name the page with "page", and lgtm takes the picture from before by itself. For a picture file use "step".`);

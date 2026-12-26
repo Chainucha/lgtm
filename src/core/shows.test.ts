@@ -29,6 +29,16 @@ test('a sentence can say that nothing changed, and can hold a line of its own', 
   expect(read('1 | page | / | Nothing changed, only the code is shorter | faster').shows[0]!.says).toEqual({ changed: false, text: 'Nothing changed, only the code is shorter | faster' });
 });
 
+test.each(['Nothing changed except the button, which is green', 'Nothing has changed on this page apart from the title', 'Nothing changed, but the prices are larger'])('a sentence that names an exception is a change: %s', (text) => {
+  expect(read(`1 | page | / | ${text}`).shows[0]!.says).toEqual({ changed: true, text });
+});
+
+test('a page stands there once for each decision', () => {
+  const { shows, problems } = read('1 | page | / | New title', '1 | page | / | New button', '2 | page | / | New footer');
+  expect(problems).toEqual([expect.stringContaining('The page / stands there twice')]);
+  expect(shows.map(({ says }) => says!.text)).toEqual(['New title', 'New footer']);
+});
+
 test.each(['1 | page | /', '1 | page | / | ', '1 | step | 1: start | a.png'])('a picture needs a sentence, but can still be used: %s', (line) => {
   const { shows, problems } = read(line);
   expect(problems).toEqual([expect.stringContaining('does not say what changed')]);
@@ -52,12 +62,12 @@ test('one design is no choice', () => {
   expect(read('1 | design | A: calm | /a | Calm', '2 | design | A: loud | /b | Loud').problems).toEqual([expect.stringContaining('the only design'), expect.stringContaining('the only design')]);
 });
 
-test.each(['Before', 'B: After', '2. after the change', 'old'])('a design named "%s" is a time and not a version', (name) => {
+test.each(['Before', 'B: After', '2. after the change', 'old', 'Old look', 'Now (dark)', 'After: calm'])('a design named "%s" is a time and not a version', (name) => {
   expect(read(`1 | design | ${name} | a.png | Calm`, '1 | design | C: loud | b.png | Loud').problems).toEqual([expect.stringContaining('not a version to choose')]);
 });
 
 test('a version may only begin like one of those words', () => {
-  expect(read('1 | design | A: Oldstyle numbers | a.png | Calm', '1 | design | Nowhere | b.png | Loud').problems).toEqual([]);
+  expect(read('1 | design | A: Oldstyle numbers | a.png | Calm', '1 | design | Nowhere | b.png | Loud', '1 | design | C: After dark | c.png | Dark', '1 | design | Old paper | d.png | Warm', '1 | design | Now playing | e.png | Big').problems).toEqual([]);
 });
 
 test('a file comes from the worker, a page does not', () => {
