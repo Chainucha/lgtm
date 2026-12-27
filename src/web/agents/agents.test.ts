@@ -11,7 +11,7 @@ const NOW = 100 * 24 * 60 * MIN;
 const ago = (minutes: number) => NOW - minutes * MIN;
 const helper = (id: string, more: Partial<Helper> = {}): Helper => ({ id, parent: null, type: 'Explore', about: `about ${id}`, model: null, startedAt: ago(9), heardAt: NOW, state: 'working', ...more });
 const chat = (id: string, { helpers = [], ...more }: Partial<SessionLine> = {}): SessionLine => ({
-  id, project: 'shop', workspace: '', branch: 'main', title: id, asked: '', said: '', state: 'working', since: ago(10), open: true, task: null, step: null, where: 'orca', folder: '', private: false, helpersPrivate: false,
+  id, project: 'shop', workspace: '', branch: 'main', title: id, asked: '', said: '', doing: '', state: 'working', since: ago(10), open: true, task: null, step: null, where: 'orca', folder: '', private: false, helpersPrivate: false,
   helpers, helperCount: { working: helpers.filter(({ state }) => state === 'working').length, done: helpers.filter(({ state }) => state === 'finished').length }, helpersUnreadable: false, ...more,
 });
 const task = (id: number, more: Partial<TaskLine> = {}): TaskLine => ({

@@ -10,14 +10,14 @@ import { decisionsIn, type Stop, yesesOf } from './stops.ts';
 import type { Walk } from './useWalk.ts';
 import { VerdictText } from './Verdict.tsx';
 
-type Props = { review: Review; walk: Walk; changes: number };
+type Props = { review: Review; walk: Walk; changes: number; titled?: boolean };
 
 export const DecisionsSheet = ({ onClose, ...props }: Props & { onClose: () => void }) => (
-  <Sheet title={`All decisions, ${provenLine(props.review.decisions).toLowerCase()}`} onClose={onClose}><DecisionsMap {...props} onGo={onClose} /></Sheet>
+  <Sheet title={`All decisions, ${provenLine(props.review.decisions).toLowerCase()}`} onClose={onClose}><DecisionsMap {...props} titled onGo={onClose} /></Sheet>
 );
 
 /** All that this review is about, as blocks. A tap goes to its stop. */
-export function DecisionsMap({ review, walk, changes, onGo }: Props & { onGo?: () => void }) {
+export function DecisionsMap({ review, walk, changes, titled = false, onGo }: Props & { onGo?: () => void }) {
   const { tops, isTree } = readDecisions(review.decisions);
   const calm = !review.yourTurn && !review.canRetry;
   const goTo = (stop: Stop | undefined) => {
@@ -38,7 +38,7 @@ export function DecisionsMap({ review, walk, changes, onGo }: Props & { onGo?: (
   return (
     <>
       <DecisionTree
-        title={review.title}
+        title={titled ? review.title : undefined}
         tops={tops}
         draw={(one) => block(
           walk.stops.find((stop) => decisionsIn(stop).includes(idOf(one))),
@@ -48,7 +48,7 @@ export function DecisionsMap({ review, walk, changes, onGo }: Props & { onGo?: (
         )}
       />
       {others.length > 0 && (
-        <section className="mt-6 space-y-2">
+        <section className={`space-y-2 ${titled ? 'mt-6' : ''}`}>
           <h3 className="text-label font-bold">Then your yes</h3>
           {others.map((stop) => (
             <div key={stop.key}>

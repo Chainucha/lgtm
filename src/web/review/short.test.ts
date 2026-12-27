@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Review } from '../api.ts';
-import { againWords, shortLines } from './short.ts';
+import { againWords, briefLines, shortLines } from './short.ts';
 
 const short: Review['inShort'] = {
   done: { text: 'The filter stays in the link', by: 'Your terminal' }, checked: { text: 'All checks passed, with 48 tests', went: 'well' },
@@ -22,6 +22,17 @@ test('Before any work the four lines are still there, and claim nothing', () => 
 });
 
 test('When a task went back to the worker, the summary says that three of its lines are about the try before', () => {
-  expect(againWords({ ...short, again: true })).toBe('The task went back to the worker. Done, Checked and Not done are about the try before this one.');
-  expect(againWords(short)).toBe('');
+  const again = { ...short, again: true };
+  expect(againWords(again, shortLines(again))).toBe('The task went back to the worker. Done, Checked and Not done are about the try before this one.');
+  expect(againWords(again, briefLines(again))).toBe('The task went back to the worker. Checked and Not done are about the try before this one.');
+  expect(againWords(short, shortLines(short))).toBe('');
+});
+
+test('Beside the decisions stand only Checked and Not done, and only when there is something to say', () => {
+  const labels = (more: Partial<Review['inShort']>) => briefLines({ ...short, ...more }).map(({ label }) => label);
+  const nobody = { text: 'Nothing handed over yet', by: null };
+  const unchecked = { text: 'Nothing checked yet', went: null };
+  expect(labels({})).toEqual(['Checked', 'Not done']);
+  expect(labels({ checked: unchecked })).toEqual(['Not done']);
+  expect(labels({ done: nobody, checked: unchecked })).toEqual([]);
 });

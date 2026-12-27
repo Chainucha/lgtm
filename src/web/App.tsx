@@ -107,14 +107,14 @@ export function App() {
       <Suspense fallback={<Loading />}>
         {open === 'board' && <BoardPage tasks={tasks} sessions={sessions} listed={showsList} />}
         {open === 'teams' && <TeamsPage />}
-        {open === 'graph' && <GraphPage tasks={tasks} sessions={sessions} />}
+        {open === 'graph' && <GraphPage tasks={tasks} sessions={sessions} listed={showsList} />}
       </Suspense>
       {open === 'agents' && <AgentsPage tasks={tasks} sessions={sessions} />}
       {open === 'lessons' && <LessonsPage />}
       {open === 'list' && <WorkList tasks={tasks} sessions={sessions} desk={desk} />}
       {typeof open === 'number' && (
         <div className={desk ? 'flex min-h-0 flex-1' : 'contents'}>
-          <ReviewPage key={open} id={open} changedAt={tasks.value?.find((task) => task.id === open)?.changedAt} next={next ?? null} tasks={tasks.value ?? []} chat={chatOf(sessions.value ?? [], open)} sessions={sessions.value} inParts={inParts} />
+          <ReviewPage key={open} id={open} changedAt={tasks.value?.find((task) => task.id === open)?.changedAt} next={next ?? null} tasks={tasks.value ?? []} chat={chatOf(sessions.value ?? [], open)} sessions={sessions.value} missing={tasks.problem ? [] : missingChats(sessions)} inParts={inParts} />
         </div>
       )}
     </>

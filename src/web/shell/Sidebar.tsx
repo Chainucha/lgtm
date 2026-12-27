@@ -56,7 +56,8 @@ export function Sidebar({ page, work, needs, alert, atWork, tasks, sessions, tas
           );
         })}
       </nav>
-      {open && <YourWork tasks={tasks} sessions={sessions} task={task} byKey={page === 'board'} />}
+      {/* The list has all of it already. */}
+      {open && page !== 'list' && <YourWork tasks={tasks} sessions={sessions} task={task} onWork={page === 'board' || page === 'graph'} byKey={page === 'board'} />}
     </div>
   );
 }
@@ -70,8 +71,8 @@ function useHeld(next: Card[]) {
   return { cards, hold: { onPointerEnter: () => setHeld(true), onPointerLeave: () => setHeld(false) } };
 }
 
-/** `byKey`: N goes to the next one that needs you. */
-function YourWork({ tasks, sessions, task, byKey }: Pick<Props, 'tasks' | 'sessions' | 'task'> & { byKey: boolean }) {
+/** `onWork`: the page itself shows what is at work. `byKey`: N goes to the next one that needs you. */
+function YourWork({ tasks, sessions, task, onWork, byKey }: Pick<Props, 'tasks' | 'sessions' | 'task'> & { onWork: boolean; byKey: boolean }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
@@ -87,7 +88,7 @@ function YourWork({ tasks, sessions, task, byKey }: Pick<Props, 'tasks' | 'sessi
   });
   const { cards, hold } = useHeld(cardsOf(groupWork(tasks, sessions, now)));
   const needs = cards.filter(({ group }) => group === 'needsYou');
-  const working = cards.filter(({ group }) => group === 'working');
+  const working = onWork ? [] : cards.filter(({ group }) => group === 'working');
   const graph = graphOf(tasks);
   const row = (card: Card) => {
     const held = card.item.kind === 'task' && card.group === 'needsYou' ? heldWords(heldBy(graph, card.item.task.id).length) : '';

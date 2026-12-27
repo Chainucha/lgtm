@@ -11,6 +11,7 @@ import { StepRow } from '../shell/StepRow.tsx';
 import { useMedia } from '../shell/useMedia.ts';
 import { LetterKeys, ViewMenu } from '../shell/ViewMenu.tsx';
 import { count } from '../words.ts';
+import { AtWork } from './AtWork.tsx';
 import { type Said, SaidBar, WalkBar } from './Bar.tsx';
 import { type Asking, ChangeSheet, useChanges } from './Comments.tsx';
 import { DecisionsMap, DecisionsSheet } from './DecisionsSheet.tsx';
@@ -42,6 +43,8 @@ type Around = {
   tasks: TaskLine[];
   chat: SessionLine | null;
   sessions: SessionLine[] | null;
+  /** Why some of them can be missing. */
+  missing: string[];
   /** The address asks for its parts. */
   inParts: boolean;
 };
@@ -86,7 +89,7 @@ function useParts(task: number, isOpen: boolean) {
 type Open = 'steps' | 'decisions' | 'known' | 'again' | 'hint' | Asking | null;
 
 /** One task. While it is your turn it is a walk from stop to stop, and else it says how it stands. */
-function Task({ review, problem, next, tasks, chat, sessions, inParts, reload }: Around & { review: Review; problem: string | null; reload: () => Promise<void> }) {
+function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, reload }: Around & { review: Review; problem: string | null; reload: () => Promise<void> }) {
   const desk = useMedia('(min-width: 1024px)');
   const changes = useChanges(review);
   const walk = useWalk(review, changes.length > 0);
@@ -112,12 +115,11 @@ function Task({ review, problem, next, tasks, chat, sessions, inParts, reload }:
   // The decision itself says what you asked, when that was all of it.
   const isSaid = stop?.shows === 'decision' && review.since?.asked.length === 1 && review.since.asked[0]!.decision === stop.decision;
   const again = review.since && isStop && !isSaid && <AgainRow review={review} since={review.since} onOpen={() => setOpen('again')} />;
-  const decided = !stop && review.decisions.length > 0 && <Decided review={review} />;
+  const decided = !stop && review.decisions.length > 0 && <Decided review={review} titled={!desk} />;
   const more = { review, sending, reload, onAsk: setOpen };
   const parts = useParts(review.id, inParts);
-  const short = <InShort review={review} />;
   const isUnderWay = !review.yourTurn && !review.question && !review.canRetry && !review.remarks;
-  const inBrief = <div className="space-y-2">{short}{review.parts.length > 0 && <PartsRow review={review} sessions={sessions} />}</div>;
+  const inBrief = <div className="space-y-2"><InShort review={review} />{review.parts.length > 0 && <PartsRow review={review} sessions={sessions} />}</div>;
   useReviewKeys(desk && stop && !inParts ? (key) => (key === 'j' ? walk.goOn() : key === 'k' ? walk.goBack() : undefined) : null);
 
   const first = (
@@ -126,7 +128,8 @@ function Task({ review, problem, next, tasks, chat, sessions, inParts, reload }:
       {problem && <p role="alert" className="text-red">{problem}</p>}
       {answer.gone && !review.question && <GoneNote gone={answer.gone} />}
       {review.question && <Question key={review.question} review={review} question={review.question} answer={answer} hasTerminal={hasTerminal} />}
-      {!review.yourTurn && !review.question && <Stands review={review} standing={standingOf(review, !!asker, Date.now())} tasks={tasks} asker={asker} hasTerminal={hasTerminal} loop={desk && review.open && !review.canRetry && !review.remarks} />}
+      {!review.yourTurn && !review.question && <Stands review={review} standing={standingOf(review, !!asker, Date.now())} tasks={tasks} asker={asker} hasTerminal={hasTerminal} />}
+      {desk && review.state === 'running' && !review.question && <AtWork review={review} tasks={tasks} sessions={sessions} missing={missing} />}
       {review.remarks && <Remarks remarks={review.remarks} />}
       {!desk && isUnderWay && inBrief}
       {review.canRetry && <Stopped review={review} retry={retry} sending={sending} reload={reload} />}
@@ -168,15 +171,14 @@ function Task({ review, problem, next, tasks, chat, sessions, inParts, reload }:
           aside={(
             <>
               <div className="space-y-1">
-                <span className="block xl:hidden"><Back /></span>
                 <h1 className="line-clamp-3 text-title break-words" title={review.title}>{review.title}</h1>
                 <p className="flex justify-between gap-3 text-small text-soft"><span className="truncate">{review.project}, task {review.id}</span>{at && <span className="shrink-0 tabular-nums"><span className="sr-only">Stop </span>{at}</span>}</p>
                 {steps}
                 {again}
+                {known.length > 0 && stop?.shows !== 'all' && <HeadsUpRow known={known} onOpen={() => setOpen('known')} />}
               </div>
-              {short}
-              {known.length > 0 && stop?.shows !== 'all' && <HeadsUp review={review} known={known} sending={sending} onAsk={setOpen} />}
               {stop ? <DecisionsMap review={review} walk={walk} changes={changes.length} /> : decided}
+              <InShort review={review} brief />
               {!review.open && <TimesLine times={review.times} open={false} />}
             </>
           )}

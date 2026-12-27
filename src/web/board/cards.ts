@@ -77,6 +77,9 @@ const STATE = {
 /** The words of a status where there is little room. */
 export const shortOf = ({ status, short }: Card) => short ?? ({ 'Waits in the terminal': 'Waits for you', 'Finished, not looked at yet': 'Finished' })[status] ?? status;
 
+/** What it does right now, as far as Orca says so. */
+export const doingOf = ({ item }: Card): string => chatsOf(item).find(({ doing }) => doing)?.doing ?? '';
+
 export const isPrivate = (item: Item) => item.kind === 'session' && item.session.private;
 
 function read(item: Item, group: Group, tasks: ReadonlyMap<number, TaskLine>): Card {

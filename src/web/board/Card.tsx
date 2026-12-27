@@ -9,7 +9,7 @@ import { ALERT_TEXT } from '../words.ts';
 import { lines } from '../work.ts';
 import { Actions } from './Actions.tsx';
 import { AtLevel, useLevel } from './AtLevel.tsx';
-import { CARD, type Card, isPrivate, type Level, shortOf, sizeOf, ZOOM } from './cards.ts';
+import { CARD, type Card, doingOf, isPrivate, type Level, shortOf, sizeOf, ZOOM } from './cards.ts';
 
 export type CardData = { card: Card; now: number; opened: boolean; stop: boolean; inProject: boolean; onOpen: (key: string) => void };
 export type CardNode = Node<CardData, 'card'>;
@@ -71,6 +71,7 @@ function Live({ data, level }: { data: CardData; level: Level }) {
   const told = close && session?.asked && session.said;
   const drawn = steps && !needs;
   const room = CARD.width * ZOOM[level] - (close ? 40 : 32);
+  const doing = needs ? '' : doingOf(card);
   return (
     <div className={`flex h-full flex-col gap-1.5 ${close ? 'p-5' : 'p-4'}`}>
       <div className="flex items-center justify-between gap-3">
@@ -85,7 +86,12 @@ function Live({ data, level }: { data: CardData; level: Level }) {
         ? <Said asked={session.asked} said={session.said} />
         : (close || !drawn) && <p className={`text-[15px] leading-[21px] break-words text-soft ${needs && !close ? 'line-clamp-1' : 'line-clamp-2'}`}>{project && !drawn && `${project}. `}{card.about}</p>}
       <div className="mt-auto space-y-2">
-        {steps && (close || drawn) && <Steps task={steps} room={room} near={!close} />}
+        {(doing || (steps && (close || drawn))) && (
+          <div className={close ? 'space-y-2' : 'flex items-center gap-2.5'}>
+            {steps && (close || drawn) && <Steps task={steps} room={room} near={!close} />}
+            {doing && <p className="min-w-0 flex-1 truncate text-[13px] leading-[18px] text-soft">{doing}</p>}
+          </div>
+        )}
         {close && <div className="nodrag relative z-10 flex w-fit items-center gap-2"><Actions card={card} loud={false} brief /></div>}
       </div>
     </div>

@@ -8,6 +8,7 @@ import { Checks } from './Checks.tsx';
 import { Code } from './Code.tsx';
 import { type Asking, Comments } from './Comments.tsx';
 import { hasCode, linesIn } from './files.ts';
+import { InShort } from './InShort.tsx';
 import { LostTests } from './Since.tsx';
 import type { Sending } from './useSending.ts';
 
@@ -58,4 +59,9 @@ function Words({ review, sending, reload, onAsk, open = false }: Props & { open?
 }
 
 /** On the desk, where the checks and the code have a tab of their own. */
-export const DeskMore = (props: Props) => <div className="divide-y divide-faint border-y border-faint empty:hidden"><Words {...props} open /></div>;
+export const DeskMore = (props: Props) => (
+  <>
+    <InShort review={props.review} />
+    <div className="divide-y divide-faint border-y border-faint empty:hidden"><Words {...props} open /></div>
+  </>
+);
