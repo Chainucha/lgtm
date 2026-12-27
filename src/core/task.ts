@@ -247,8 +247,12 @@ export function mayAskForNames(task: Task): boolean {
 export const retryStep = (task: Task, change = false): Step =>
   stepOf(task, (task.state.kind === 'needs-you' && task.state.unjudged && !change ? undefined : stepOf(task).if_fails) ?? task.step);
 
-/** Who fixes what an agent found after your yes. Its step may not say where a failure goes, and then it is the one who did the work. */
-export const fixStep = (task: Task): Step => stepOf(task, stepOf(task).if_fails ?? workStep(task.loop)?.id);
+/** Who fixes what an agent found after your yes. It is always a step before your check, because only what you saw is merged. */
+export function fixStep(task: Task): Step {
+  const { steps } = task.loop;
+  const own = steps.findIndex(({ id }) => id === stepOf(task).if_fails);
+  return own >= 0 && own < steps.findIndex(({ who }) => who === YOU) ? steps[own]! : stepOf(task, workStep(task.loop)?.id);
+}
 
 /** What you approved at another commit no longer counts, because you have not seen what will be merged. */
 const stillApproved = (state: Extract<TaskState, { kind: 'your-turn' }>, commit: string | undefined) => (state.commit === commit ? state.approved : []);

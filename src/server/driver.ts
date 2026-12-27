@@ -200,8 +200,17 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
       reminded.add(showsKey);
       return host.giveWork(agent, `${problems.join('\n')}\n${AGAIN}`);
     }
-    reminded.delete(key);
-    reminded.delete(showsKey);
+    // After your yes nobody reads the message before the merge, so lgtm never guesses that it says nothing important.
+    const last = result?.passed && looksAfterYou(task.loop, task.step) ? result.fixFirst : { list: [], unread: false };
+    const firstKey = `${key}/first`;
+    if (until === null && last.unread && !reminded.has(firstKey)) {
+      reminded.add(firstKey);
+      return host.giveWork(agent, `lgtm could not read what you would fix first. Write "FIX FIRST: file and line, what goes wrong, and when" once for each, on a line of its own directly after the LGTM line. When there is nothing, leave those words out. ${AGAIN}`);
+    }
+    const remarks = last.list.length ? last.list
+      : last.unread ? ['It would fix something first, but lgtm could not read what. Press the row of steps to read its message.']
+        : cut && result?.passed && looksAfterYou(task.loop, task.step) ? ['Its message was cut off, so lgtm may not know all that it found. Press the row of steps to read what arrived.'] : [];
+    for (const one of [key, showsKey, firstKey]) reminded.delete(one);
 
     if (until !== null) store.record(task.id, { kind: 'limit-hit', run, until });
     else if (!result) store.record(task.id, { kind: 'broke', run, why: `${stepOf(task).who} gave no result`, proof: [text] });
@@ -215,7 +224,7 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
       const why = touched ? `${result.why} (Files in the folder changed while ${stepOf(task).who} worked)` : result.why;
       const outcome = { run, why, proof: [text] };
       if (!result.passed) store.record(task.id, { kind: 'failed', ...outcome });
-      else if (result.fixFirst.length && looksAfterYou(task.loop, task.step)) store.record(task.id, { kind: 'remarked', ...outcome, list: result.fixFirst });
+      else if (remarks.length) store.record(task.id, { kind: 'remarked', ...outcome, list: remarks });
       else store.record(task.id, { kind: 'passed', ...outcome, ...(workStep(task.loop)?.id === task.step && { notDone: readNotDone(result.notDone, task.parts) }) });
     }
     await host.stopAgent(agent).catch(() => {});

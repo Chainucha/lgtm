@@ -199,6 +199,15 @@ test('a step that does not say where a failure goes sends what it found back to 
   expect(play(atRemarks({ loop }), { kind: 'changes-requested', why: 'x' }).step).toBe('do');
 });
 
+test.each(['docs', 'you'])('what an agent found is always fixed before your check, also when its step goes back to "%s"', (back) => {
+  const loop = structuredClone(build);
+  loop.steps.splice(4, 0, { id: 'docs', name: 'Docs', who: 'language-checker', hands_over: 'Text', tries: 2 });
+  loop.steps.at(-1)!.if_fails = back;
+  expect(loopProblems(loop)).toEqual([]);
+  const found = play(atYou({ loop }), { kind: 'approved', parts: [], commit: 'c1' }, start, pass(4), start, remarked(5));
+  expect(play(found, { kind: 'changes-requested', why: 'x' }).step).toBe('do');
+});
+
 test('Quick is Do, Check and your review, without the adviser', () => {
   const loop = quick(build);
   expect(loop.steps.map((step) => step.id)).toEqual(['do', 'check', 'you']);
