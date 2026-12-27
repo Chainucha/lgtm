@@ -7,6 +7,8 @@ import { type HistoryLine, NEW_TRY, stepOf, type Task } from './task.ts';
 const LAST_LINES = 12;
 const LONGEST_WHY = 300;
 const LONGEST_HANDOVER = 20_000;
+/** Above this a task is split when it can be. Of the first ten tasks of lgtm, five were larger, and all of those had 2,300 lines or more. */
+const LARGE_TASK = 1_000;
 
 /** What earlier work says about this task. lgtm looks it up itself, so it costs no agent. */
 export type Known = { lessons: Lesson[]; pages: { file: string; about: string }[] };
@@ -84,10 +86,11 @@ function forMain(task: Task, run: number): string {
     ? `Work in the task's folder. If this session is not in it yet, call EnterWorktree with path ${task.place.folder} first.`
     : `Work on the branch ${branchOf(task.id)}. If it does not exist yet, create it from the branch the folder is on.`;
   const checked = isCheckedNext(task.loop, task.step);
+  const split = task.parts.length > 1 ? `\nIf the plan says that some parts could be a task of their own, ask the user with lgtm ask before you begin, with one --option to split and one to keep it together. When they split it, start the rest with lgtm start and --after ${task.id}, and name it with --not-done here.` : '';
   const byPart = task.parts.length
     ? `\nShow the user which part you work on: lgtm part ${task.id} 1 when you begin part 1, and lgtm part ${task.id} 1 --done when it is finished, also when a helper did it. ${markRule(task.id)}`
     : '';
-  return `This step is yours. ${move} Commit the work on that branch, and only files that belong to this task. Don't merge it into the main branch, and don't push.${byPart}
+  return `This step is yours. ${move} Commit the work on that branch, and only files that belong to this task. Don't merge it into the main branch, and don't push.${split}${byPart}
 Finished: lgtm done ${task.id} --run ${run} --why "why it is right, in one sentence" --proof "what you saw" --not-done "what you left out, and why"${checked ? ' --shows "1 | test | title of the test" --shows "2 | page | /path | what is different now, and where to look"' : ''}
 Use --not-done once for each thing you left out or did differently, ${task.parts.length ? 'with "1 | why" when it is about part 1, ' : ''}or write --not-done nothing. The user reads it as it is.
 Not possible: the same command with --failed, and the reason in --why
@@ -101,7 +104,8 @@ After "for" come the numbers of the decisions that the part makes true. The user
 After "after" come the numbers of the earlier parts it needs first. Leave that out when it can start right away:
 PART: low, for 1 | name of the part
 PART: medium, for 2, after 1 | name of the part
-PART: high, database, for 1 3, after 1 2 | name of a part that changes the database\n`
+PART: high, database, for 1 3, after 1 2 | name of a part that changes the database
+If the whole will likely change more than ${LARGE_TASK} lines and some parts are of use alone, say in the plan which of them could be a task of their own. The next worker asks the user.\n`
     : '';
   return `Do only this step. Don't change the project's files unless the step says so. The next worker reads your last message, so put the whole result in it.
 Keep it under 7,000 characters, because the rest is cut off. Start it with exactly one of these lines:

@@ -11,6 +11,10 @@ export function readPatch(text: string): FileChange[] {
   });
 }
 
+/** The added and removed lines of a change, without their sign. */
+export const changedLines = (patch: string): string[] =>
+  patch.slice(Math.max(0, patch.search(/^@@/m))).split('\n').filter((line) => /^[+-]/.test(line)).map((line) => line.slice(1));
+
 /** The lines of the old file that a change removes, or that new lines are put in front of. */
 function touchedLines(patch: string): Set<number> {
   const touched = new Set<number>();

@@ -1,7 +1,9 @@
 import type { Review } from '../api.ts';
+import { count } from '../words.ts';
 
 type Files = Review['files'];
 export const linesIn = (files: Files) => files.reduce((sum, { added, removed }) => sum + added + removed, 0);
+export const sizeOf = (files: Files) => `${linesIn(files)} lines in ${count(files.length, 'file')}`;
 
 export const hasCode = ({ files, site }: Pick<Review, 'files' | 'site'>) => files.length > 0 || site !== null;
 

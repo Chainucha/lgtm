@@ -7,7 +7,9 @@ import { iconOf } from '../shell/LoopShape.tsx';
 import { count, isProven, lacksProof, splitDecision, timeOf } from '../words.ts';
 import { AskedLabel, AskedMore, lastSaid } from './Asked.tsx';
 import { Chain } from './Chain.tsx';
+import { Changes } from './Changes.tsx';
 import { type Asking, type Change, ChangeList, Comments } from './Comments.tsx';
+import { sizeOf } from './files.ts';
 import { HeadsUp } from './HeadsUp.tsx';
 import { type Known, troubleIn } from './know.ts';
 import { type Judged, Proof, savePick, versionsOf } from './Proof.tsx';
@@ -39,12 +41,14 @@ export function lookAt(review: Review, judged: Judged, looks: StopProps['looks']
 export function StopView({ stop, ...props }: StopProps & { stop: Stop }) {
   const { review, walk } = props;
   const judgedOf = (id: string) => review.decisions.find(({ decision }) => decision.id === id)!;
+  const found = stop.shows === 'part' ? review.found.find(({ id }) => id === stop.part) : undefined;
   const last = stop.yes && walk.stops.at(-1) === stop && stop.shows !== 'all' && <Yes {...props} stop={stop} />;
   return (
     <section data-stop={stop.key} aria-label="This stop" className="row-in space-y-4">
       {stop.shows === 'decision' && <Decision {...props} judged={judgedOf(stop.decision)} />}
       {stop.shows === 'together' && <Together {...props} all={stop.decisions.map(judgedOf)} same={stop.same} />}
-      {stop.shows === 'part' && <HighRisk {...props} part={review.parts.find(({ id }) => id === stop.part)!} />}
+      {found && <FoundRisk review={review} walk={walk} found={found} />}
+      {stop.shows === 'part' && !found && <HighRisk {...props} part={review.parts.find(({ id }) => id === stop.part)!} />}
       {stop.shows === 'all' && <><Heading ref={walk.heading} text={props.changes.length ? `${count(props.changes.length, 'change')} to send` : 'Your yes'} /><Yes {...props} stop={stop} /></>}
       {last}
     </section>
@@ -161,6 +165,20 @@ function HighRisk({ part, ...props }: StopProps & { part: Review['parts'][number
   );
 }
 
+/** Nobody planned this one. No decision belongs to it, so its proof is the code itself. */
+function FoundRisk({ review, walk, found }: Pick<StopProps, 'review' | 'walk'> & { found: Review['found'][number] }) {
+  return (
+    <>
+      <div>
+        <p className="text-label font-bold text-amber">High risk, found in the code</p>
+        <Heading ref={walk.heading} text={found.name} />
+        <p className="text-small text-soft">The plan did not say this. Your project file calls it risky, so it needs a yes of its own.</p>
+      </div>
+      <div data-proof><Changes files={review.files.filter(({ path }) => found.files.includes(path))} open /></div>
+    </>
+  );
+}
+
 /** An older part does not say which decisions are its own, so this shows all of them and says so. */
 function AllOf({ review, walk }: Pick<StopProps, 'review' | 'walk'>) {
   return (
@@ -207,6 +225,7 @@ function Yes({ review, changes, sending, known, onAsk, stop }: StopProps & { sto
       {since?.approved && since.files.length > 0 && <p>The code changed after your yes, so it needs your yes again.</p>}
       <After review={review} />
       {stop.shows === 'all' && <div><p className="text-small text-soft">It covers</p><p className="break-words">{covers.join(', ') || 'The whole task'}</p></div>}
+      {review.files.length > 0 && <p className="text-small text-soft">The change has {sizeOf(review.files)}.</p>}
       {stop.shows === 'all' && <HeadsUp review={review} known={known} sending={sending} onAsk={onAsk} without={troubleIn(known)} />}
       {unproven > 0 && <p className="text-amber">No proof for {count(unproven, 'decision')}. Your yes is saved as "approved without evidence".</p>}
     </div>

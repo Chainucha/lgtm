@@ -143,7 +143,6 @@ function start(): Service {
         return 'No team';
       }
     },
-    versionOf,
     changesSince,
     versionsUpTo,
     testsIn: lists.read,

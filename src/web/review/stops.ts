@@ -12,6 +12,9 @@ export type Stop = { key: string; yes: string[] | null } & (
 
 type Seen = ReadonlySet<string>;
 
+/** All that needs a yes: the planned parts, and the risky changes that lgtm found itself. */
+export const yesesOf = ({ parts, found }: Pick<Review, 'parts' | 'found'>): Review['parts'] => [...parts, ...found];
+
 /** A yes to these parts is the last one. */
 const isLastYes = (parts: Review['parts'], yes: string[]) => parts.every(({ id, approved }) => approved || yes.includes(id));
 

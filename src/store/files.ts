@@ -24,6 +24,19 @@ export const teamFile = z.strictObject({
   steps: z.array(stepFile, 'needs at least one step').min(1, 'needs at least one step'),
 });
 const checkFile = z.strictObject({ name: text, run: text, minutes: z.number().positive().default(10) });
+const isPattern = (value: string) => {
+  try {
+    return !!new RegExp(value);
+  } catch {
+    return false;
+  }
+};
+const riskyFile = z.strictObject({
+  name: text,
+  files: z.array(text, 'needs at least one file').min(1, 'needs at least one file'),
+  lines: text.refine(isPattern, 'is not a pattern that lgtm can read').optional(),
+  database: z.boolean().default(false),
+});
 const siteFile = z.strictObject({ run: text, address: z.url({ protocol: /^https?$/ }) });
 const projectFile = z.strictObject({
   name: text,
@@ -31,6 +44,8 @@ const projectFile = z.strictObject({
   team: id,
   checks: z.array(checkFile).default([]),
   site: siteFile.optional(),
+  /** Changes that need a yes of their own, whatever the plan says. This file is outside the project, so no task can change it. */
+  risky: z.array(riskyFile).refine((rules) => new Set(rules.map(({ name }) => name)).size === rules.length, 'two of them have the same name').optional(),
   /** "leave" is the safe choice, because .env files often hold the keys of the real site. */
   env_files: z.enum(['leave', 'copy']).default('leave'),
   /** "lgtm": your yes also merges the work into the main branch on this computer. "hand": you merge it yourself. lgtm never pushes. */

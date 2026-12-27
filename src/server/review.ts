@@ -7,6 +7,7 @@ import { branchOf } from '../core/place.ts';
 import { circleProblem } from '../core/links.ts';
 import { isMergedByLgtm, type Step, workStep, YOU } from '../core/loop.ts';
 import { type HistoryRow, type PathLine, pathOf } from '../core/path.ts';
+import { findRisky, type Found } from '../core/risky.ts';
 import { type Against, type CheckResult, type Difference, type Evidence, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { isWaiting, type Limits, neverReady, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { type Summary, summaryOf } from '../core/summary.ts';
@@ -79,6 +80,8 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   checks: CheckResult[];
   /** What was left out of a part is in `inShort`. */
   parts: (Part & PartWork & { approved: boolean })[];
+  /** While you check: risky changes that lgtm found in the files itself. Each needs a yes of its own, like a high-risk part. */
+  found: (Found & { approved: boolean })[];
   comments: Comment[];
   files: FileChange[];
   /** While you check again: what you asked for the last time, and what is different since then. */
@@ -122,7 +125,6 @@ type Options = {
   projectOf: (id: string) => Project;
   /** The name of the team a project uses now, for a task that did not keep its own. */
   teamOf: (project: string) => string;
-  versionOf: (folder: string) => Promise<string>;
   /** Asked only for a task that is done. */
   mergeStateOf: (project: string, branch: string) => Promise<MergeState>;
   /** The newest commit on the task's branch, or null without a branch. */
@@ -143,7 +145,7 @@ const shorten = (file: FileChange): FileChange =>
 
 export type Reviews = ReturnType<typeof createReviews>;
 
-export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, versionsUpTo, testsIn, mergeStateOf, newestCommit, leftOut, mergeTrouble, wake }: Options) {
+export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, changesSince, versionsUpTo, testsIn, mergeStateOf, newestCommit, leftOut, mergeTrouble, wake }: Options) {
   const merges = new Map<number, { at: number; state: Promise<MergeState | null> }>();
   /** Null when git can't tell, for example because the project folder is gone. */
   function mergeOf(task: Task): Promise<MergeState | null> {
@@ -215,6 +217,9 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
 
   const changesOf = async (task: Task) =>
     task.base && task.placeReady ? changesSince(task.place.folder, task.base) : { version: '', files: [] };
+
+  /** Worked out from the code each time, so it is about what you see and no worker can leave it out. */
+  const foundIn = (task: Task, files: FileChange[]): Found[] => findRisky(projectOf(task.project).risky ?? [], files, task.parts);
 
   async function overlapsOf(task: Task, code: Promise<{ files: FileChange[] }>): Promise<Review['overlaps']> {
     const others = store.openTasks().filter((other) => other.id !== task.id && other.project === task.project);
@@ -364,6 +369,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         }),
         checks: evidence?.checks ?? [],
         parts: task.parts.map((part) => ({ ...part, ...task.partWork?.[part.id], approved: approved.includes(part.id) })),
+        found: isYours ? foundIn(task, files).map((one) => ({ ...one, approved: approved.includes(one.id) })) : [],
         comments,
         files: files.map(shorten),
         since,
@@ -415,12 +421,12 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       // A yes sends the work on, and a change you wrote on another device would never be sent.
       if (store.comments(id).some(({ sent }) => !sent)) throw new NotAllowed('You wrote a change that is not sent yet. Load the page again');
       const commit = await newestCommit(task);
-      const version = await versionOf(task.place.folder);
+      const { version, files } = await changesOf(task);
       if (version !== seen.version || commit !== seen.commit) throw new NotAllowed('The code changed after this page was loaded. Look at the new version first');
       const unproven = judge(task.decisions, store.evidence(id), version)
         .filter(({ verdict, outOfDate }) => outOfDate || verdict === 'claim only' || verdict === 'check failed')
         .map(({ decision }) => decision.text);
-      store.record(id, { kind: 'approved', parts, unproven, ...(commit && { commit }) });
+      store.record(id, { kind: 'approved', parts, unproven, found: foundIn(task, files), ...(commit && { commit }) });
     },
 
     /** Sends every comment that was not sent yet, as one request. */

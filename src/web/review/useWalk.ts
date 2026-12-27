@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { type Review, send } from '../api.ts';
 import { thingsToKnow, troubleIn } from './know.ts';
-import { type Act, actOf, decisionsIn, isPassed, nextStop, type Stop, stopsOf } from './stops.ts';
+import { type Act, actOf, decisionsIn, isPassed, nextStop, type Stop, stopsOf, yesesOf } from './stops.ts';
 
 /** A second tap of a double tap comes sooner than this. */
 const STILL_MS = 800;
@@ -33,8 +33,9 @@ export function useWalk(review: Review, hasChanges: boolean): Walk {
   // lgtm keeps what you looked at. This is only what it has not told back yet.
   const [justSeen, setJustSeen] = useState<string[]>([]);
   const seen = new Set(review.decisions.flatMap(({ decision, look, looked }) => (looked || justSeen.includes(look) ? [decision.id] : [])));
-  const stops = stopsOf(review);
-  const passed = (stop: Stop) => isPassed(stop, seen, review.parts);
+  const parts = yesesOf(review);
+  const stops = stopsOf({ ...review, parts });
+  const passed = (stop: Stop) => isPassed(stop, seen, parts);
   const first = stops.find((stop) => !passed(stop)) ?? stops[0];
   const [key, setKey] = useState<string>();
   if (startedAt !== turn) {
@@ -46,7 +47,7 @@ export function useWalk(review: Review, hasChanges: boolean): Walk {
   const movedAt = useRef(-STILL_MS);
   const heading = useRef<HTMLHeadingElement>(null);
 
-  const act = stop ? actOf(stops, stop, { parts: review.parts, passed, hasChanges }) : null;
+  const act = stop ? actOf(stops, stop, { parts, passed, hasChanges }) : null;
 
   const shown = useRef(stop?.key);
   const sees = [stop?.key, act?.does, troubleIn(thingsToKnow(review))?.key, review.version, review.commit, ...review.decisions.map(({ look }) => look)].join();
