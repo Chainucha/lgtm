@@ -612,7 +612,8 @@ async function reviewDesk(demo) {
   const asking = busy.getByRole('region', { name: 'At work' });
   check((await asking.getByText('Waits for code-reviewer').isVisible()) && (await asking.getByRole('heading').allTextContents()).join() === 'Your terminal' && (await asking.locator('[data-helper]').count()) === 1, 'An agent that asks you seems to have started itself');
   check((await busy.getByText('May I run npm audit?').count()) === 1, 'What an agent asks you stands there more than once');
-  // Another width is no other page.
+  // Another width is no other page. Nothing is saved, because the other checks need task 5 as it is.
+  await sentBy(busy);
   await busy.go('#/task/5');
   await busy.waitForTimeout(AWAKE);
   await bar(busy).getByRole('button', { name: /^Next/ }).click();
