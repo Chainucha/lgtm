@@ -115,3 +115,10 @@ test('lists every chat with what it needs from you', async () => {
   expect(sessions[0]).toMatchObject({ terminal: 't1', project: 'shop', branch: 'filters', title: 'Filters', asked: 'go', since: 7 });
   expect(sessions[5]!.terminal).toBeNull();
 });
+
+test('says what a chat does only while the chat itself works', async () => {
+  const chat = (state: string, main: string | null) => ({ paneKey: 'p', state, stateStartedAt: 7, toolName: 'Bash', toolInput: 'npm test', ...(main && { mainAgent: { state: main } }) });
+  const agents = [chat('working', 'working'), chat('working', 'done'), chat('done', 'working'), chat('working', null)];
+  const { orca } = host({ 'worktree ps': { worktrees: [{ repo: 'shop', path: 'C:/shop', displayName: 'shop', agents }] } });
+  expect((await orca.sessions()).map(({ doing }) => doing)).toEqual(['Runs npm test', '', '', '']);
+});

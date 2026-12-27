@@ -52,7 +52,7 @@ export function fakeHost() {
     becomes: (state: AgentState) => Object.assign(newest(), { state }),
     /** The chats that Orca lists. */
     lists: (...chats: Partial<Session>[]) => {
-      sessions = chats.map((chat) => ({ id: 'pane-1', terminal: 'main-1', project: 'shop', folder: 'C:/shop', workspace: 'shop', branch: '', title: '', asked: '', said: '', state: 'idle', since: 0, helperIds: [], ...chat }));
+      sessions = chats.map((chat) => ({ id: 'pane-1', terminal: 'main-1', project: 'shop', folder: 'C:/shop', workspace: 'shop', branch: '', title: '', asked: '', said: '', doing: '', state: 'idle', since: 0, helperIds: [], ...chat }));
     },
     starts: (how: typeof start) => {
       start = how;

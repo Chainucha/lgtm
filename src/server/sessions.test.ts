@@ -5,7 +5,7 @@ import { type Chat, type Helper, HostError, type Session } from '../host/host.ts
 import { createSessions } from './sessions.ts';
 
 const session = (more: Partial<Session>): Session => ({
-  id: 'p1', terminal: 't1', project: 'shop', folder: 'C:/code/shop', workspace: 'filters', branch: 'filters', title: 'Add filters', asked: 'make it blue', said: 'Done with key s3cret', state: 'idle', since: 5, helperIds: [], ...more,
+  id: 'p1', terminal: 't1', project: 'shop', folder: 'C:/code/shop', workspace: 'filters', branch: 'filters', title: 'Add filters', asked: 'make it blue', said: 'Done with key s3cret', doing: '', state: 'idle', since: 5, helperIds: [], ...more,
 });
 const helper = (more: Partial<Helper> = {}): Helper => ({
   id: 'h1', parent: null, type: 'Explore', about: 'Find the filters', model: 'haiku', startedAt: 1, heardAt: 2, state: 'working', ...more,
@@ -38,6 +38,11 @@ test.each(['C:/Users/me', 'C:\\Users\\me', 'C:/Users', 'C:/'])('the words of a c
 
 test.each(['C:/code/shop', 'D:/shop', 'C:/Users/me/code/shop', 'C:/Users/meg'])('a chat in the project %s has its title', async (folder) => {
   expect((await sessions([session({ folder })]).list.list()).sessions[0]).toMatchObject({ project: 'shop', title: 'Add filters', asked: 'make it blue', said: 'Done with key [hidden]', open: true });
+});
+
+test('what a chat does reaches the page without secrets, and never from a private chat', async () => {
+  const rows = [session({ doing: 'Edits s3cret.ts' }), session({ id: 'home', folder: 'C:/Users/me', doing: 'Edits diary.md' })];
+  expect((await sessions(rows).list.list()).sessions.map(({ doing }) => doing)).toEqual(['Edits [hidden].ts', '']);
 });
 
 test('a chat names the task it works on, as its terminal or as its agent', async () => {

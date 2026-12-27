@@ -15,6 +15,8 @@ export type SessionLine = {
   branch: string;
   asked: string;
   said: string;
+  /** What it does right now, in a few safe words. Empty when lgtm doesn't know. */
+  doing: string;
   state: SessionState;
   since: number;
   /** Its terminal is open, so the page can bring it to the front. */
@@ -131,6 +133,7 @@ export function createSessions({ host, chats, openTasks, projects, secretsIn, pl
       title: clean(session.title),
       asked: clean(session.asked),
       said: clean(session.said),
+      doing: clean(session.doing),
       state: session.state,
       since: session.since,
       open: session.terminal !== null,
@@ -173,6 +176,7 @@ export function createSessions({ host, chats, openTasks, projects, secretsIn, pl
         const neighbour = sessions.find(({ folder }) => samePath(folder, main));
         const session: Session = {
           ...chat,
+          doing: '',
           terminal: null,
           helperIds: [],
           project: nameAt(main) ?? (neighbour ? nameOf(neighbour) : basename(main)),
