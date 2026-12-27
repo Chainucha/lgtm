@@ -198,6 +198,13 @@ function goOn({ store, lists, home, id, root, folder, shoot }: Place, { project,
       at += minutes * MINUTE;
       record({ kind: 'passed', run, why, proof: [], ...(notDone && { notDone }) });
     },
+    /** A review passes, but would fix these things first. */
+    finds(minutes: number, list: string[]) {
+      starts();
+      record({ kind: 'launched', run, agent: { terminal: `a${id}${run}`, pane: `a${id}${run}` } });
+      at += minutes * MINUTE;
+      record({ kind: 'remarked', run, why: 'It does what was decided', proof: [`LGTM: passed - It does what was decided\n\n${list.map((one) => `FIX FIRST: ${one}`).join('\n')}`], list });
+    },
     write(more: Record<string, string> = {}, all = tests) {
       write(folder, { ...files, ...more, 'tests.txt': `${['starts', ...all].join('\n')}\n` });
       git(folder, 'add', '.');
@@ -584,6 +591,26 @@ export async function seed(demo: string) {
       go.terminalWorks();
       go.wait(3);
       go.begins(1);
+    },
+  });
+
+  // Its review passed, and found something that should not be merged like this.
+  task({
+    project: 'gamerank', title: 'Players can copy a link to their rank', ago: 45 * MINUTE,
+    decisions: ['The link opens the list at the rank of the player', 'It works without an account'],
+    tests: ['opens at the rank', 'needs no account'], shows: [test(1, 'opens at the rank'), test(2, 'needs no account')],
+    files: { 'src/link.js': 'export const link = (player) => `/?player=${player.name}`;\n' },
+    async then(go) {
+      go.pass(6);
+      go.write();
+      go.pass(18, 'Each rank has a button that copies its link', []);
+      await go.check();
+      go.wait(9);
+      go.yes([]);
+      go.finds(7, [
+        'src/link.js:1, a name with "&" or "#" in it makes a link to another player, because the name is not encoded',
+        'src/link.js:1, two players with the same name get the same link, so the second one sees the rank of the first',
+      ]);
     },
   });
 

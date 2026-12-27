@@ -58,6 +58,7 @@ export function pathOf(task: Task, history: HistoryRow[], now: string): PathLine
         started = own;
         return;
       case 'passed':
+      case 'remarked':
         delete fails[step];
         return end({ step, from: started?.at ?? arrived, went: 'passed', to: at });
       case 'failed': {
@@ -78,6 +79,7 @@ export function pathOf(task: Task, history: HistoryRow[], now: string): PathLine
         fails = {};
         arrived = at;
         break;
+      case 'went-on':
       case 'limit-hit':
       case 'broke':
       case 'misnamed':

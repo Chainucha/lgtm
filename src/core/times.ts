@@ -5,7 +5,7 @@ import type { HistoryRow, LineKind, PathLine } from './path.ts';
 export type Times = {
   /** From the start to the end, or until now. */
   all: number;
-  /** The task could not go on without you: your check, a question, or a stop. Nights count too. */
+  /** The task could not go on without you: your check, a question, a choice, or a stop. Nights count too. */
   you: number;
   /** lgtm ran checks or merged. */
   lgtm: number;
@@ -27,8 +27,8 @@ function lengthOf(spans: Span[]): number {
 }
 
 /** From each line that opens to the next one that closes. What is still open lasts until `end`. */
-function between(history: HistoryRow[], end: number, opens: (line: HistoryRow, i: number) => boolean, closes: LineKind): Span[] {
-  return history.flatMap((line, i): Span[] => (opens(line, i) ? [[line.at, history.slice(i + 1).find(({ kind }) => kind === closes)?.at ?? end]] : []));
+function between(history: HistoryRow[], end: number, opens: (line: HistoryRow, i: number) => boolean, ...closes: LineKind[]): Span[] {
+  return history.flatMap((line, i): Span[] => (opens(line, i) ? [[line.at, history.slice(i + 1).find(({ kind }) => kind !== null && closes.includes(kind))?.at ?? end]] : []));
 }
 
 /** `stopped` is true while the task waits for you to try again. */
@@ -46,6 +46,7 @@ export function timesOf({ steps }: Loop, history: HistoryRow[], path: PathLine[]
     const next = history.slice(i + 1).find((later) => later.kind === 'started' || later.kind === 'retried' || later.kind === 'place-ready');
     return next ? next.kind === 'retried' : stopped;
   };
+  const choices = between(history, end, ({ kind }) => kind === 'remarked', 'changes-requested', 'went-on');
   const stops = between(history, end, isStop, 'retried');
-  return { all: end - start, you: lengthOf([...checks, ...questions, ...stops]), lgtm: lengthOf(spansOf(LGTM)), looks: checks.length };
+  return { all: end - start, you: lengthOf([...checks, ...questions, ...choices, ...stops]), lgtm: lengthOf(spansOf(LGTM)), looks: checks.length };
 }

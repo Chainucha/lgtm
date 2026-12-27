@@ -25,6 +25,7 @@ const lookBody = z.object({ decision: z.string(), look: z.string().regex(/^[0-9a
 const phoneBody = z.object({ endpoint: z.string().max(2_000), keys: z.object({ p256dh: z.string().regex(/^[\w-]{87}=?$/), auth: z.string().regex(/^[\w-]{22}(==)?$/) }) });
 const endpointBody = z.object({ endpoint: z.string().max(2_000) });
 const approveBody = z.object({ parts: z.array(z.string()), version: z.string(), commit: z.string().nullable() });
+const remarksBody = z.object({ run: z.number().int(), fix: z.boolean() });
 const showBody = z.object({ id: z.string() });
 const noteBody = z.object({ text: z.string().max(5_000) });
 const spot = z.number().min(-1e6).max(1e6).nullable();
@@ -172,6 +173,11 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
   });
   app.post('/api/tasks/:id{[0-9]+}/changes', (c) => {
     service().reviews.askForChanges(idOf(c));
+    return c.body(null, 204);
+  });
+  app.post('/api/tasks/:id{[0-9]+}/remarks', async (c) => {
+    const { run, fix } = await readBody(c, remarksBody);
+    service().reviews.choose(idOf(c), run, fix);
     return c.body(null, 204);
   });
   app.delete('/api/tasks/:id{[0-9]+}/after/:other{[0-9]+}', (c) => {

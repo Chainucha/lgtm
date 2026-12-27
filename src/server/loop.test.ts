@@ -1223,3 +1223,136 @@ test.each([
 test('an unknown command shows all commands', async () => {
   for (const args of [[], ['help'], ['constructor']]) expect(await lgtm(...args)).toContain('lgtm ports');
 });
+
+const FOUND = 'LGTM: passed - it filters\n\n- FIX FIRST: src/list.ts:9, an empty list shows an error, when nothing fits the filter\n**FIX FIRST:** src/link.ts:4 loses the filter, when you press Back\n\nThe name `rows` could be shorter.';
+/** Works through the task until its code review said this. Your yes is in between. */
+async function reviewSays(text: string, cut = false) {
+  mergeBy = 'lgtm';
+  await lgtm('start', 'Filter the list');
+  await round();
+  orca.says('LGTM: passed - ok');
+  await round();
+  await workAndApprove(1);
+  await round();
+  orca.says(text, cut);
+  await round();
+}
+
+test('what a review would fix first stops the task before the merge, and you can send it back', async () => {
+  const merged: string[] = [];
+  merge = async (_task, tested) => (merged.push(tested), MERGED);
+  await reviewSays(FOUND);
+  expect(orca.newest().told[0]).toContain('FIX FIRST:');
+  await round();
+  const task = store.task(1);
+  expect(task).toMatchObject({ step: 'review', approvedCommit: 'c7', state: { kind: 'remarks', list: ['src/list.ts:9, an empty list shows an error, when nothing fits the filter', 'src/link.ts:4 loses the filter, when you press Back'] } });
+  expect(alertOf(task, 60_000, Date.now(), [task])).toBe('amber');
+  expect(await lgtm('history', '1')).toContain('Now: Code review passed, but found something to fix first. The user chooses on the page');
+
+  store.record(1, { kind: 'changes-requested', why: 'src/list.ts:9 shows an error' });
+  await round();
+  const told = await lgtm('history', '1');
+  expect(told).toContain('The user wants this fixed, from Code review:\nsrc/list.ts:9 shows an error');
+  expect(told).toContain('The whole message of Code review');
+  expect(told).toContain('The name `rows` could be shorter.');
+  expect(told).not.toContain('Sent back because');
+  expect(merged).toEqual([]);
+
+  await lgtm('done', '1', '--run', String(store.task(1).runs), '--why', 'fixed', '--not-done', 'nothing');
+  await round();
+  expect(store.task(1).state.kind).toBe('your-turn');
+});
+
+test('you can go on without fixing what a review found, and exactly what you approved is merged', async () => {
+  await reviewSays(FOUND);
+  store.record(1, { kind: 'went-on' });
+  await round();
+  await round();
+  expect(store.task(1)).toMatchObject({ state: { kind: 'done' }, testedCommit: 'c7 on main 1' });
+});
+
+test.each(['LGTM: passed - ok\nThe name could be shorter.', 'LGTM: passed - ok\nFIX FIRST: nothing', 'LGTM: passed - ok\nFIX FIRST: None found.'])('a review that would fix nothing first stops nothing: %j', async (text) => {
+  await reviewSays(text);
+  expect(store.task(1).step).not.toBe('review');
+});
+
+test('only an agent after your yes is asked what to fix first, and before it such a line changes nothing', async () => {
+  await lgtm('start', 'Filter the list');
+  await round();
+  expect(orca.newest().told[0]).not.toContain('FIX FIRST');
+  orca.says('LGTM: passed - a plan\nFIX FIRST: the title');
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'do' });
+});
+
+test('a review whose words lgtm can not read is asked once more, and then stops the task instead of the merge', async () => {
+  await reviewSays('LGTM: passed - ok\nPlease FIX FIRST the empty list.');
+  expect(orca.newest().told.at(-1)).toContain('lgtm could not read what you would fix first');
+  expect(store.task(1)).toMatchObject({ step: 'review', state: { kind: 'running' } });
+  orca.says('LGTM: passed - ok\nPlease FIX FIRST the empty list.');
+  await round();
+  expect(store.task(1).state).toMatchObject({ kind: 'remarks', list: [expect.stringContaining('could not read')] });
+});
+
+test.each([
+  ['LGTM: passed - ok\nIt starts well', [expect.stringContaining('cut off')]],
+  ['LGTM: passed - ok\nFIX FIRST: a.ts:1 breaks', ['a.ts:1 breaks', expect.stringContaining('There may be more')]],
+])('a review that is cut off twice stops the task, because the end of it is missing: %j', async (text, list) => {
+  await reviewSays(text, true);
+  expect(store.task(1).state.kind).toBe('running');
+  orca.says(text, true);
+  await round();
+  expect(store.task(1).state).toMatchObject({ kind: 'remarks', list });
+});
+
+test('what you wanted fixed stays in the work after a failed check, and goes away with your next answer', async () => {
+  await reviewSays(FOUND);
+  store.record(1, { kind: 'changes-requested', why: 'the first thing\nthe second thing' });
+  await round();
+  await lgtm('done', '1', '--run', String(store.task(1).runs), '--why', 'fixed', '--not-done', 'nothing');
+  check = async (_task, run) => seen(run, [], false);
+  await round();
+  await round();
+  const told = await lgtm('history', '1');
+  expect(told).toContain('Sent back because: Check failed');
+  expect(told).toContain('The user wants this fixed, from Code review:\nthe first thing\nthe second thing');
+
+  check = async (_task, run) => seen(run);
+  await lgtm('done', '1', '--run', String(store.task(1).runs), '--why', 'fixed', '--not-done', 'nothing');
+  await round();
+  store.record(1, { kind: 'changes-requested', why: 'more room' });
+  await round();
+  const next = await lgtm('history', '1');
+  expect(next).toContain('The user asked for changes:\nmore room');
+  expect(next).not.toContain('The user wants this fixed');
+});
+
+test('changes you ask for after a yes to one part are your own words, and no review is named', async () => {
+  await lgtm('start', 'Filter the list', '--part', 'low | One', '--part', 'low | Two');
+  await round();
+  orca.says('LGTM: passed - ok');
+  await round();
+  await round();
+  await lgtm('done', '1', '--run', String(store.task(1).runs), '--why', 'it works', '--not-done', 'nothing');
+  await round();
+  store.record(1, { kind: 'approved', parts: ['p1'] });
+  store.record(1, { kind: 'changes-requested', why: 'more room' });
+  await round();
+  const told = await lgtm('history', '1');
+  expect(told).toContain('The user asked for changes:\nmore room');
+  expect(told).not.toMatch(/The whole message of|wants this fixed/);
+});
+
+test('a step that passed and fails after another try is no wish of yours, and Do gets the new failure', async () => {
+  merge = async () => ({ state: 'in the way', into: 'main', folder: 'C:/shop', files: ['notes.md'] });
+  await reviewSays('LGTM: passed - ok');
+  for (let i = 0; i < 3; i++) await round();
+  expect(store.task(1)).toMatchObject({ step: 'lgtm:merge', state: { kind: 'needs-you' } });
+  testTogether = async (_task, commit, run) => ({ state: 'tested', into: 'main', commit, evidence: seen(run, [], false) });
+  await lgtm('retry', '1', '--why', 'Test it again');
+  for (let i = 0; i < 3; i++) await round();
+  const told = await lgtm('history', '1');
+  expect(store.task(1).step).toBe('do');
+  expect(told).toMatch(/Sent back because: Test together failed[\s\S]*expected 1, got 2/);
+  expect(told).not.toContain('The user wants this fixed');
+});

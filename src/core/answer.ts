@@ -1,7 +1,8 @@
 import { PART, partFrom } from './parts.ts';
+import { type FixFirst, readFixFirst } from './fix-first.ts';
 import type { Part } from './task.ts';
 
-export type Answer = { passed: boolean; why: string; parts: Part[]; shows: string[]; notDone: string[] };
+export type Answer = { passed: boolean; why: string; parts: Part[]; shows: string[]; notDone: string[]; fixFirst: FixFirst };
 
 const RESULT = /^[\s*_`>#-]*LGTM:\s*(passed|failed)\b[\s*_`]*[-–—:]*\s*(.*?)[\s*_`]*$/gim;
 const PARTS = new RegExp(String.raw`^[\s*_\x60>#-]*PART:\s*${PART}[\s*_\x60]*$`, 'gim');
@@ -15,5 +16,5 @@ export function readResult(text: string): Answer | null {
   if (!last) return null;
   const parts = [...text.matchAll(PARTS)].map(partFrom);
   const linesOf = (pattern: RegExp) => [...text.matchAll(pattern)].map(([, line]) => line!);
-  return { passed: last[1]!.toLowerCase() === 'passed', why: last[2] || 'No reason given', parts, shows: linesOf(SHOWS), notDone: linesOf(NOT_DONE) };
+  return { passed: last[1]!.toLowerCase() === 'passed', why: last[2] || 'No reason given', parts, shows: linesOf(SHOWS), notDone: linesOf(NOT_DONE), fixFirst: readFixFirst(text) };
 }

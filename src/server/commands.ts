@@ -123,6 +123,8 @@ export function createCommands({ home, store, limits, stopWork, versionOf, leftO
       }
       case 'your-turn':
         return 'ready for you to check';
+      case 'remarks':
+        return `${step.name} passed, but found something to fix first. The user chooses on the page`;
       case 'needs-you':
         return `stopped at ${step.name}, it needs you: ${state.why}`;
       case 'done':

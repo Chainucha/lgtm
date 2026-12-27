@@ -31,6 +31,12 @@ export function isCheckedNext({ steps }: Loop, id: string): boolean {
 /** The step whose result you look at: the last one before your check that lgtm does not do itself. */
 export const workStep = ({ steps }: Loop): Step | undefined => steps.slice(0, steps.findIndex(({ who }) => who === YOU)).findLast(({ who }) => who !== LGTM);
 
+/** An agent that looks at the work after your yes. What it finds would reach you too late, so it can hold the task. */
+export function looksAfterYou({ steps }: Loop, id: string): boolean {
+  const at = steps.findIndex((step) => step.id === id);
+  return at > steps.findIndex(({ who }) => who === YOU) && isAgent(steps[at]!);
+}
+
 /** Your yes also means "merge it". Otherwise you merge the branch yourself. */
 export const isMergedByLgtm = ({ steps }: Loop) => steps.some(({ does }) => does === 'merge');
 

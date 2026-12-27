@@ -11,7 +11,7 @@ import { findRisky, type Found } from '../core/risky.ts';
 import { type Against, type CheckResult, type Difference, type Evidence, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { isWaiting, type Limits, neverReady, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { type Summary, summaryOf } from '../core/summary.ts';
-import { isOpen, NotAllowed, type Part, type PartWork, retryStep, stepOf, stoppedTerminal, type Task } from '../core/task.ts';
+import { fixStep, isOpen, NotAllowed, type Part, type PartWork, retryStep, stepOf, stoppedTerminal, type Task } from '../core/task.ts';
 import { compareTests, type TestChange, type TestList } from '../core/test-list.ts';
 import { type Times, timesOf } from '../core/times.ts';
 import type { MergeTrouble } from '../folders/merge.ts';
@@ -97,6 +97,8 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   /** What was done, checked and not done, and what waits for you. */
   inShort: Summary;
   advice: AdviceView | null;
+  /** What an agent would fix before the task goes on, after your yes. `run` names the look that found it, and `back` the step that would fix it. */
+  remarks: { run: number; list: string[]; back: string } | null;
   /** Your yes also merges the work, unless the project says you do that by hand. */
   mergedByLgtm: boolean;
   /** While you check: files that are in no commit of the task's branch, so lgtm would not merge them. */
@@ -165,6 +167,8 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     switch (state.kind) {
       case 'needs-you':
         return `Stopped at ${step.name}. ${state.why}${task.advice?.kind === 'given' ? '. The adviser answered' : ''}`;
+      case 'remarks':
+        return `${step.name} passed, but would fix ${state.list.length === 1 ? 'one thing' : `${state.list.length} things`} first`;
       case 'your-turn':
         return 'Ready for you to check';
       case 'running':
@@ -392,6 +396,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         summary,
         inShort: summaryOf({ task, said: summary, evidence, version, alert: line.alert, now: line.now }),
         advice: viewAdvice(task),
+        remarks: task.state.kind === 'remarks' ? { run: task.state.run, list: task.state.list, back: fixStep(task).name } : null,
         mergedByLgtm,
         leftOut: left,
         mergeTrouble: trouble,
@@ -451,6 +456,13 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       });
       store.record(id, { kind: 'changes-requested', why: why.join('\n') });
       store.sendComments(id);
+    },
+
+    /** Your choice about what an agent found after your yes. The page names the look it showed, so a newer one is never answered unseen. */
+    choose(id: number, run: number, fix: boolean): void {
+      const { state } = store.task(id);
+      if (state.kind !== 'remarks' || state.run !== run) throw new NotAllowed('This choice was made already. Load the page again');
+      store.record(id, fix ? { kind: 'changes-requested', why: state.list.join('\n') } : { kind: 'went-on' });
     },
 
     /** The page ends a wait only when it would never end by itself. Every other order is decided in the terminal. */

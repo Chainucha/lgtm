@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { quick } from './loop.ts';
+import { quick, withMerge } from './loop.ts';
 import { type Go, type HistoryRow, pathOf } from './path.ts';
 import { READY_MADE } from './ready-made.ts';
 import { apply, createTask, describe, type Part, type Task, type TaskEvent } from './task.ts';
@@ -57,6 +57,15 @@ const cases: [string, ReturnType<typeof play>, string[]][] = [
 test.each(cases)('%s, also in a history from before the lines had a kind', (_name, played, goes) => {
   expect(goesOf(played)).toEqual(goes);
   expect(goesOf({ ...played, history: played.history.map((line) => ({ ...line, kind: null })) })).toEqual(goes);
+});
+
+test('what a review found waits for you, and your choice sends it back to Do or lets it go on', () => {
+  const found: Parameters<typeof play>[0] = [start, 'passed', start, 'passed', start, 'passed', approve(), start, { kind: 'remarked', run: 4, why: '', proof: [], list: ['x'] }];
+  const loop = withMerge(READY_MADE.build!);
+  const before = ['plan passed 1', 'do passed 3', 'check passed 5', 'you passed 6', 'review passed 8'];
+  expect(goesOf(play(found, { loop }))).toEqual([...before, 'review now 9']);
+  expect(goesOf(play([...found, again, start], { loop }))).toEqual([...before, 'review sent back 9 do', 'do now 11']);
+  expect(goesOf(play([...found, { kind: 'went-on' }], { loop }))).toEqual([...before, 'lgtm:together now 10']);
 });
 
 test('a program that failed is no failed try, and the step goes on where it was', () => {
