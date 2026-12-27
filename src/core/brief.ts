@@ -2,7 +2,7 @@ import { branchOf } from './place.ts';
 import { isCheckedNext, looksAfterYou, MAIN, workStep, YOU } from './loop.ts';
 import { lessonText, type Lesson } from './lesson.ts';
 import { SAYS_RULE, SHOWS_FORMS } from './shows.ts';
-import { type HistoryLine, NEW_TRY, stepOf, type Task } from './task.ts';
+import { type HistoryLine, NEW_TRY, saidByYou, stepOf, type Task } from './task.ts';
 
 const LAST_LINES = 12;
 const LONGEST_WHY = 300;
@@ -61,7 +61,7 @@ function handedOver(task: Task, history: HistoryLine[]): string {
   if (again?.what.startsWith(NEW_TRY) && again.why) sections.push(`The user said about this new try:\n${again.why}`);
   const judged = history.filter((line) => line.went !== null);
   // The step passed, and you sent its work back all the same. That counts until you check again, also when a check fails in between.
-  const at = judged.findLastIndex(({ step, went }, i) => went === 'badly' && step !== yours && judged[i - 1]?.step === step && judged[i - 1]?.went === 'well');
+  const at = judged.findLastIndex(({ step, went }, i) => went === 'badly' && saidByYou(judged[i]!) && step !== yours && judged[i - 1]?.step === step && judged[i - 1]?.went === 'well');
   const choice = judged.slice(at + 1).some(({ step }) => step === yours) ? undefined : judged[at];
   if (choice) {
     const { name } = stepOf(task, choice.step);

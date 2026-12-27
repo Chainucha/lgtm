@@ -201,13 +201,13 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
       return host.giveWork(agent, `${problems.join('\n')}\n${AGAIN}`);
     }
     // After your yes nobody reads the message before the merge, so lgtm never guesses that it says nothing important.
-    const last = result?.passed && looksAfterYou(task.loop, task.step) ? result.fixFirst : { list: [], unread: false };
+    const last = result?.passed && looksAfterYou(task.loop, task.step) ? result.fixFirst : { list: [], unread: false, more: false };
     const firstKey = `${key}/first`;
     if (until === null && last.unread && !reminded.has(firstKey)) {
       reminded.add(firstKey);
       return host.giveWork(agent, `lgtm could not read what you would fix first. Write "FIX FIRST: file and line, what goes wrong, and when" once for each, on a line of its own directly after the LGTM line. When there is nothing, leave those words out. ${AGAIN}`);
     }
-    const remarks = last.list.length ? last.list
+    const remarks = last.list.length ? [...last.list, ...(last.more || cut ? ['There may be more. Press the row of steps to read its message.'] : [])]
       : last.unread ? ['It would fix something first, but lgtm could not read what. Press the row of steps to read its message.']
         : cut && result?.passed && looksAfterYou(task.loop, task.step) ? ['Its message was cut off, so lgtm may not know all that it found. Press the row of steps to read what arrived.'] : [];
     for (const one of [key, showsKey, firstKey]) reminded.delete(one);
