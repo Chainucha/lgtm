@@ -22,6 +22,7 @@ import { DeskMore, More } from './More.tsx';
 import { StepsSheet } from './Path.tsx';
 import { AnswerBar, GoneNote, Question, useAnswer } from './Question.tsx';
 import { Again, AgainRow, TimesLine } from './Since.tsx';
+import { Remarks, RemarksBar } from './Remarks.tsx';
 import { Decided, Stands } from './Standing.tsx';
 import { standingOf } from './standing.ts';
 import { HintSheet, RetryBar, Stopped, useRetry } from './Stopped.tsx';
@@ -115,7 +116,7 @@ function Task({ review, problem, next, tasks, chat, sessions, inParts, reload }:
   const more = { review, sending, reload, onAsk: setOpen };
   const parts = useParts(review.id, inParts);
   const short = <InShort review={review} />;
-  const isUnderWay = !review.yourTurn && !review.question && !review.canRetry;
+  const isUnderWay = !review.yourTurn && !review.question && !review.canRetry && !review.remarks;
   const inBrief = <div className="space-y-2">{short}{review.parts.length > 0 && <PartsRow review={review} sessions={sessions} />}</div>;
   useReviewKeys(desk && stop && !inParts ? (key) => (key === 'j' ? walk.goOn() : key === 'k' ? walk.goBack() : undefined) : null);
 
@@ -125,7 +126,8 @@ function Task({ review, problem, next, tasks, chat, sessions, inParts, reload }:
       {problem && <p role="alert" className="text-red">{problem}</p>}
       {answer.gone && !review.question && <GoneNote gone={answer.gone} />}
       {review.question && <Question key={review.question} review={review} question={review.question} answer={answer} hasTerminal={hasTerminal} />}
-      {!review.yourTurn && !review.question && <Stands review={review} standing={standingOf(review, !!asker, Date.now())} tasks={tasks} asker={asker} hasTerminal={hasTerminal} loop={desk && review.open && !review.canRetry} />}
+      {!review.yourTurn && !review.question && <Stands review={review} standing={standingOf(review, !!asker, Date.now())} tasks={tasks} asker={asker} hasTerminal={hasTerminal} loop={desk && review.open && !review.canRetry && !review.remarks} />}
+      {review.remarks && <Remarks remarks={review.remarks} />}
       {!desk && isUnderWay && inBrief}
       {review.canRetry && <Stopped review={review} retry={retry} sending={sending} reload={reload} />}
       {stop && <StopView key={stop.key} {...props} stop={stop} />}
@@ -136,6 +138,7 @@ function Task({ review, problem, next, tasks, chat, sessions, inParts, reload }:
   );
   const bar = review.question ? <AnswerBar question={review.question} answer={answer} sending={sending} />
     : review.canRetry ? <RetryBar retry={retry} sending={sending} onHint={() => setOpen('hint')} />
+      : review.remarks ? <RemarksBar key={review.remarks.run} review={review} remarks={review.remarks} sending={sending} onSaid={setSaid} />
       : review.yourTurn && stop ? <WalkBar {...props} stop={stop} reload={reload} onSaid={setSaid} tell={setTold} />
         : said && <SaidBar review={review} said={said} next={next} />;
   const sheets = (

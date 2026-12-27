@@ -30,6 +30,7 @@ export function loadSenderKeys(home: string): SenderKeys {
 export function wordsFor({ id, state, now }: Pick<TaskLine, 'id' | 'state' | 'now'>, asks: boolean): string {
   if (asks) return `Task ${id} has a question for you`;
   if (state === 'your-turn') return `Task ${id} is ready for you to check`;
+  if (state === 'remarks') return `Task ${id} has something to fix first, and you choose`;
   if (state === 'needs-you') return `Task ${id} stopped and needs you`;
   return `Task ${id} needs you`;
 }

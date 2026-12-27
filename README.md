@@ -89,6 +89,15 @@ lgtm keeps the names of the tests that ran. When a test from before the task is 
 
 A task also says how long it took, how long it waited for you and how often it came to you. These are facts for you, not a score.
 
+### What a review finds after your yes
+
+Code review comes after your yes. When it fails, the work goes back to Do. When it passes but would still fix something before the merge, the task stops and shows you what it found.
+
+- **Fix these first** sends the work back to Do with the whole review. You check the result once more.
+- **Merge anyway** goes on with exactly what you approved. In a project you merge by hand the button says **Go on anyway**.
+
+Small remarks stop nothing. Press the row of steps at the top to read all that it wrote. This works for every agent that has a step after yours, also in a team you made.
+
 ### Messages on your phone
 
 lgtm can tell your phone when a task begins to need you. It is off until you tap the bell at the top right of Work on your phone and turn on **Tell me on this device**. A browser that can't have messages shows no bell. On an iPhone, first add lgtm to your Home Screen and open it from there.

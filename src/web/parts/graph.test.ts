@@ -155,3 +155,9 @@ test('A task without parts shows the agents and helpers of the whole task', () =
   expect([parts, arrows]).toEqual([[], []]);
   expect(whole.workers.map(({ name, says }) => [name, says])).toEqual([['tech-lead', 'Done, took 6 min'], ['code-reviewer', 'Working, 5 min'], ['coder', 'Working, 9 min']]);
 });
+
+test('A review whose work you sent back is done, and did not fail', () => {
+  const sentBack: Go = { step: 'review', went: 'sent back', from: ago(12), to: ago(6), back: 'do' };
+  const seen = at('do', FOUR, { path: [line(went('plan', 40, 34)), line(went('review', 20, 12), 'It works'), line(sentBack), line({ step: 'do', went: 'now', from: ago(6) })] });
+  expect(graph(seen).whole.workers.find(({ name }) => name === 'code-reviewer')).toMatchObject({ state: 'done', says: 'Done, took 8 min' });
+});

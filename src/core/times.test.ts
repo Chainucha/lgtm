@@ -49,3 +49,15 @@ test('a stop counts until you try again, a failure that lgtm repeats does not', 
   expect(timesAt(breaksTwice, 23)).toMatchObject({ you: 20 });
   expect(timesAt([...failsTwice, [14, answer], [24, retry], [24, start]], 30)).toMatchObject({ you: 20 });
 });
+
+test('a choice about what a review found counts until you make it', () => {
+  const history: HistoryRow[] = [
+    { at: 0, kind: 'created', step: 'do', what: '', went: null, why: '', proof: [] },
+    { at: 1 * MINUTE, kind: 'started', step: 'review', what: '', went: null, why: '', proof: [] },
+    { at: 5 * MINUTE, kind: 'remarked', step: 'review', what: '', went: 'well', why: '', proof: [] },
+  ];
+  const timesOn = (more: HistoryRow[]) => timesOf(READY_MADE.build!, [...history, ...more], [], { open: true, stopped: false }, 40 * MINUTE).you / MINUTE;
+  expect(timesOn([])).toBe(35);
+  expect(timesOn([{ at: 9 * MINUTE, kind: 'went-on', step: 'review', what: '', went: null, why: '', proof: [] }])).toBe(4);
+  expect(timesOn([{ at: 8 * MINUTE, kind: 'changes-requested', step: 'review', what: '', went: 'badly', why: '', proof: [] }])).toBe(3);
+});

@@ -11,8 +11,8 @@ export type Summary = {
   checked: { text: string; went: 'well' | 'badly' | null };
   /** `said` is the worker's list, or null when it did not say. `unproven` holds the ids of decisions without proof. */
   notDone: { text: string; said: NotDone[] | null; unproven: string[] };
-  /** The one thing that waits for you. `look` is a stop that you solve in a terminal or by hand. */
-  needed: { text: string; kind: 'answer' | 'yes' | 'try again' | 'look' | null };
+  /** The one thing that waits for you. `choose` is about what an agent found after your yes. `look` is a stop that you solve in a terminal or by hand. */
+  needed: { text: string; kind: 'answer' | 'yes' | 'choose' | 'try again' | 'look' | null };
   /** The task went back to the worker, so the first three lines are about the try before. */
   again: boolean;
 };
@@ -65,6 +65,7 @@ function neededOf({ task, alert, now }: Known): Summary['needed'] {
   const { question, state } = task;
   if (question !== undefined && isOpen(task)) return { text: question, kind: 'answer' };
   if (state.kind === 'your-turn') return { text: 'Your yes, or what should be different', kind: 'yes' };
+  if (state.kind === 'remarks') return { text: `Fix what ${stepOf(task).name} found, or go on without`, kind: 'choose' };
   if (state.kind === 'needs-you') return { text: sentences('Try again, or abandon the task', state.why), kind: 'try again' };
   if (alert === 'red') return { text: `No sign of life from ${stepOf(task).who}. Look at its terminal`, kind: 'look' };
   return alert === 'amber' ? { text: now, kind: 'look' } : { text: 'Nothing now', kind: null };

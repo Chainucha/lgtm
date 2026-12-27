@@ -13,9 +13,10 @@ let tailscaleOn = true;
 let app: ReturnType<typeof createApp>;
 const approved: string[][] = [];
 const unlinked: number[][] = [];
+const chosen: unknown[][] = [];
 let tasks: unknown[] = [];
 const phonesAdded: string[] = [];
-const reviews = { approve: async (_id: number, parts: string[]) => void approved.push(parts), stopWaiting: (...ids: number[]) => void unlinked.push(ids), list: () => tasks } as unknown as Reviews;
+const reviews = { approve: async (_id: number, parts: string[]) => void approved.push(parts), choose: (...choice: unknown[]) => void chosen.push(choice), stopWaiting: (...ids: number[]) => void unlinked.push(ids), list: () => tasks } as unknown as Reviews;
 
 const shown: string[] = [];
 const sessions = { list: async () => ({ sessions: [], outsideRead: true, orcaProblem: null }), show: async (id: string) => void shown.push(id), showTask: async () => {} };
@@ -90,6 +91,17 @@ const approve = (headers: Record<string, string>) =>
   app.request(`http://${headers.host}/api/tasks/3/approve`, {
     method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ parts: ['p1'], version: 'v1', commit: 'c1' }),
   });
+
+test('only the page can choose about what a review found, and only with all of its answer', async () => {
+  const choose = (headers: Record<string, string>, body: unknown) =>
+    app.request(`http://${headers.host}/api/tasks/3/remarks`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  const own = { host: page, cookie: `lgtm=${token}`, origin: `http://${page}` };
+  expect((await choose({ host: cli, authorization: `Bearer ${token}` }, { run: 4, fix: false })).status).toBe(403);
+  expect((await choose(own, { run: 4 })).status).toBe(400);
+  expect(chosen).toEqual([]);
+  expect((await choose(own, { run: 4, fix: false })).status).toBe(204);
+  expect(chosen).toEqual([[3, 4, false]]);
+});
 
 test('only the page can approve, a command with the right token can not', async () => {
   expect((await approve({ host: cli, authorization: `Bearer ${token}` })).status).toBe(403);

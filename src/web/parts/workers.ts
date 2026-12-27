@@ -45,7 +45,7 @@ export const helperWorkers = (helpers: SeenHelper[], now: number): Worker[] =>
 /** The agents that lgtm started for the steps of the task, each with its last run. */
 export function agentWorkers({ loop, path, state, alert }: Pick<Review, 'loop' | 'path' | 'state' | 'alert'>, now: number): Worker[] {
   return loop.filter(isAgent).flatMap(({ id, name, who }): Worker[] => {
-    const line = path.findLast(({ go }) => go?.step === id && (go.went !== 'now' || state === 'running'));
+    const line = path.findLast(({ go }) => go?.step === id && go.went !== 'sent back' && (go.went !== 'now' || state === 'running'));
     if (!line?.go) return [];
     const { go, why } = line;
     const worker = (state: State, says: string, about: string): Worker[] => [{ key: `agent ${id}`, kind: 'agent', name: who, about, state, says }];

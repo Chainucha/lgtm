@@ -1,4 +1,4 @@
-import { isAgent, type Loop, MAIN, type Step, YOU } from './loop.ts';
+import { isAgent, type Loop, MAIN, type Step, workStep, YOU } from './loop.ts';
 import type { Place } from './place.ts';
 import type { Shows } from './proof.ts';
 
@@ -53,6 +53,8 @@ export type TaskState =
   | { kind: 'paused'; until: number; why?: string }
   /** `commit` is the one that the parts in `approved` were approved at. */
   | { kind: 'your-turn'; approved: string[]; commit?: string }
+  /** The step passed, but its agent would fix the things in `list` before the task goes on. You choose. `run` names the look that found them. */
+  | { kind: 'remarks'; run: number; list: string[] }
   /** `unjudged` means nobody found a mistake in the work, so another try repeats only this step. */
   | { kind: 'needs-you'; why: string; unjudged?: true }
   | { kind: 'done' }
@@ -118,6 +120,8 @@ export type TaskEvent =
   | { kind: 'watched'; run: number; watch: Watch }
   /** `notDone` is null when the worker did not say what it left out, and missing for a step that is not asked. */
   | ({ kind: 'passed'; run: number; testedCommit?: string; notDone?: NotDone[] | null } & Outcome)
+  /** The step passed, and `list` is what its agent would fix first. */
+  | ({ kind: 'remarked'; run: number; list: string[] } & Outcome)
   | ({ kind: 'failed'; run: number } & Outcome)
   /** A program around the work failed, such as a closed terminal. Nobody judged the work itself. `stop` means that only you can solve it. */
   | ({ kind: 'broke'; run: number; stop?: true } & Outcome)
@@ -134,7 +138,10 @@ export type TaskEvent =
   | { kind: 'linked' | 'unlinked'; after: number[] }
   /** `unproven` holds the decisions that nothing showed when you approved. `found` are the risky changes that lgtm saw itself, and each needs a yes like a part. */
   | { kind: 'approved'; parts: string[]; unproven?: string[]; commit?: string; found?: Part[] }
+  /** From your check, or from what an agent found after your yes. */
   | { kind: 'changes-requested'; why: string; to?: string }
+  /** You leave what an agent found as it is. */
+  | { kind: 'went-on' }
   /** `change` means the work must become different, so it goes back to the step that can change it. */
   | { kind: 'retried'; why: string; change?: true }
   | { kind: 'advice-asked' }
@@ -240,6 +247,13 @@ export function mayAskForNames(task: Task): boolean {
 export const retryStep = (task: Task, change = false): Step =>
   stepOf(task, (task.state.kind === 'needs-you' && task.state.unjudged && !change ? undefined : stepOf(task).if_fails) ?? task.step);
 
+/** Who fixes what an agent found after your yes. It is always a step before your check, because only what you saw is merged. */
+export function fixStep(task: Task): Step {
+  const { steps } = task.loop;
+  const own = steps.findIndex(({ id }) => id === stepOf(task).if_fails);
+  return own >= 0 && own < steps.findIndex(({ who }) => who === YOU) ? steps[own]! : stepOf(task, workStep(task.loop)?.id);
+}
+
 /** What you approved at another commit no longer counts, because you have not seen what will be merged. */
 const stillApproved = (state: Extract<TaskState, { kind: 'your-turn' }>, commit: string | undefined) => (state.commit === commit ? state.approved : []);
 
@@ -327,6 +341,7 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
     case 'watched':
       return state.kind === 'running' && state.run === event.run ? { ...task, state: { ...state, watch: event.watch } } : task;
     case 'passed':
+    case 'remarked':
     case 'failed':
     case 'broke':
     case 'misnamed':
@@ -339,6 +354,7 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
         const { testedCommit: _, ...rest } = task;
         return finishStep({ ...rest, ...(event.testedCommit && { testedCommit: event.testedCommit }) });
       }
+      if (event.kind === 'remarked') return { ...task, state: { kind: 'remarks', run: event.run, list: event.list } };
       if (event.kind === 'failed') return failStep(task, event.why, at);
       if (event.kind === 'misnamed') return mayAskForNames(task) ? enter({ ...task, namesAsked: true }, stepOf(task).if_fails!) : refuse();
       if (event.kind === 'broke') {
@@ -372,8 +388,8 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
     case 'approved':
       return state.kind === 'your-turn' ? approve(task, stillApproved(state, event.commit), event) : refuse();
     case 'changes-requested': {
-      if (state.kind !== 'your-turn') return refuse();
-      const to = event.to ?? stepOf(task).if_fails;
+      if (state.kind !== 'your-turn' && state.kind !== 'remarks') return refuse();
+      const to = event.to ?? (state.kind === 'remarks' ? fixStep(task).id : stepOf(task).if_fails);
       if (to === undefined) throw new NotAllowed('Say which step should make the change');
       const order = task.loop.steps.map((step) => step.id);
       if (!order.includes(to) || order.indexOf(to) >= order.indexOf(task.step)) {
@@ -381,6 +397,8 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       }
       return enter(triesFromZero(task), to);
     }
+    case 'went-on':
+      return state.kind === 'remarks' ? finishStep(task) : refuse();
     case 'retried':
       return state.kind === 'needs-you' ? enter(triesFromZero(task), retryStep(task, event.change).id) : refuse();
     case 'advice-asked':
@@ -430,6 +448,8 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
       return line(`${step.name} started, done by ${step.who}`);
     case 'passed':
       return line(`${step.name} passed`, 'well', event.why, event.proof);
+    case 'remarked':
+      return line(`${step.name} passed, with ${event.list.length === 1 ? 'one thing' : `${event.list.length} things`} to fix first`, 'well', event.why, event.proof);
     case 'failed':
       return line(`${step.name} failed, try ${after.fails[step.id]} of ${step.tries}`, 'badly', event.why, event.proof);
     case 'misnamed':
@@ -459,6 +479,8 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     }
     case 'changes-requested':
       return line(`You asked for changes, back to ${stepOf(after).name}`, 'badly', event.why);
+    case 'went-on':
+      return line('You went on without fixing it', null, before.state.kind === 'remarks' ? before.state.list.join('\n') : '');
     case 'retried':
       return line(after.step === before.step ? `${NEW_TRY} of ${step.name}` : `${NEW_TRY}, back to ${stepOf(after).name}`, null, event.why);
     case 'abandoned':

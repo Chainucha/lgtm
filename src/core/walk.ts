@@ -1,4 +1,4 @@
-import { LGTM, type Loop } from './loop.ts';
+import { LGTM, looksAfterYou, type Loop } from './loop.ts';
 import { apply, createTask, isOpen, mayAskForNames, stepOf, type Task, type TaskEvent } from './task.ts';
 
 export type Move = { from: Task; event: TaskEvent; to: Task };
@@ -16,6 +16,7 @@ function choices(task: Task): TaskEvent[] {
         // Only a merge can meet something that you have to solve first.
         ...(stepOf(task).does === 'merge' ? [{ kind: 'broke' as const, run, why: '', proof: [], stop: true as const }] : []),
         { kind: 'passed', run, why: '', proof: [] },
+        ...(looksAfterYou(task.loop, task.step) ? [{ kind: 'remarked' as const, run, why: '', proof: [], list: [''] }] : []),
         { kind: 'failed', run, why: '', proof: [] },
         { kind: 'broke', run, why: '', proof: [] },
         ...(stepOf(task).who === LGTM && mayAskForNames(task) ? [{ kind: 'misnamed' as const, run, why: '', proof: [] }] : []),
@@ -23,6 +24,8 @@ function choices(task: Task): TaskEvent[] {
       ];
     case 'your-turn':
       return [{ kind: 'approved', parts: [] }, { kind: 'changes-requested', why: '' }];
+    case 'remarks':
+      return [{ kind: 'changes-requested', why: '' }, { kind: 'went-on' }, { kind: 'abandoned', why: '' }];
     case 'needs-you':
       return [{ kind: 'retried', why: '' }, { kind: 'retried', why: '', change: true }, { kind: 'abandoned', why: '' }];
     case 'done':

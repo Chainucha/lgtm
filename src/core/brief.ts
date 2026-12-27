@@ -1,8 +1,8 @@
 import { branchOf } from './place.ts';
-import { isCheckedNext, MAIN, workStep, YOU } from './loop.ts';
+import { isCheckedNext, looksAfterYou, MAIN, workStep, YOU } from './loop.ts';
 import { lessonText, type Lesson } from './lesson.ts';
 import { SAYS_RULE, SHOWS_FORMS } from './shows.ts';
-import { type HistoryLine, NEW_TRY, stepOf, type Task } from './task.ts';
+import { type HistoryLine, NEW_TRY, saidByYou, stepOf, type Task } from './task.ts';
 
 const LAST_LINES = 12;
 const LONGEST_WHY = 300;
@@ -59,8 +59,17 @@ function handedOver(task: Task, history: HistoryLine[]): string {
   if (request?.went === 'badly') sections.push(`The user asked for changes:\n${request.why}`);
   const again = history.findLast((line) => line.went !== null || line.what.startsWith(NEW_TRY));
   if (again?.what.startsWith(NEW_TRY) && again.why) sections.push(`The user said about this new try:\n${again.why}`);
-  const latest = history.findLast((line) => line.went !== null);
-  if (latest?.went === 'badly' && latest !== request) sections.push(`Sent back because: ${[latest.what, latest.why, ...latest.proof].join('\n')}`);
+  const judged = history.filter((line) => line.went !== null);
+  // The step passed, and you sent its work back all the same. That counts until you check again, also when a check fails in between.
+  const at = judged.findLastIndex(({ step, went }, i) => went === 'badly' && saidByYou(judged[i]!) && step !== yours && judged[i - 1]?.step === step && judged[i - 1]?.went === 'well');
+  const choice = judged.slice(at + 1).some(({ step }) => step === yours) ? undefined : judged[at];
+  if (choice) {
+    const { name } = stepOf(task, choice.step);
+    sections.push(`The user wants this fixed, from ${name}:\n${choice.why}`);
+    sections.push(`The whole message of ${name}, to understand those points. The rest of it can wait:\n${judged[at - 1]!.proof.join('\n')}`);
+  }
+  const latest = judged.at(-1);
+  if (latest?.went === 'badly' && latest !== request && latest !== choice) sections.push(`Sent back because: ${[latest.what, latest.why, ...latest.proof].join('\n')}`);
   return sections.map((section) => `\n${cut(section, Math.floor(LONGEST_HANDOVER / sections.length))}\n`).join('');
 }
 
@@ -116,6 +125,11 @@ At the end, one line for each thing you left out or did differently${task.parts.
 NOT DONE: what, and why${task.parts.length ? '\nNOT DONE: 1 | why part 1 is not finished' : ''}
 Or this line when nothing is left:
 NOT DONE: nothing
+` : ''}${looksAfterYou(task.loop, task.step) ? `
+The user already said yes, and the task goes on by itself when this step passes. So nobody reads your message before that.
+When it passes but something should still be fixed before the task goes on, add one line for each directly after the LGTM line. The task then stops, and the user chooses:
+FIX FIRST: the file and line, what goes wrong, and when
+Use it for a real fault only. What can wait stands in your text. Leave the line out when there is nothing.
 ` : ''}`;
 }
 
