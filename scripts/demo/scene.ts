@@ -34,6 +34,7 @@ const inOrca: Line[] = [
   },
   { id: 's-17', project: 'reff-menu', title: 'Share a dish', asked: 'go on', said: '', state: 'working', ago: 5 * MINUTE, terminal: 'term-17', doing: 'Reads share.js' },
   { id: 's-task-9', project: 'gamerank', title: 'lgtm 9 Plan', asked: '', said: '', state: 'working', ago: 12 * MINUTE, terminal: 'a9', doing: 'Searches the code' },
+  { id: 's-10', project: 'shop', title: 'Pay with PromptPay', asked: 'go on', said: 'The payment works. The review runs now.', state: 'idle', ago: 9 * MINUTE, terminal: 'term-10' },
   { id: 's-task-10', project: 'shop', title: 'lgtm 10 Code review', asked: '', said: 'May I run npm audit?', state: 'waiting', ago: 3 * MINUTE, terminal: 'a10' },
   {
     id: 's-red', project: 'gamerank', title: 'Gamerank redesign, phase 2', asked: 'make the ranking page like version B', said: 'Done. The ranking page has the new look, 41 tests pass.', state: 'finished', ago: 50 * MINUTE, terminal: 'term-y',

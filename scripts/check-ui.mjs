@@ -7,6 +7,8 @@ const WEB = join(import.meta.dirname, '../src/web');
 const PHONE = { width: 390, height: 844 };
 const SHORT = { width: 390, height: 660 };
 const MIDDLE = { width: 820, height: 1180 };
+/** Here the sidebar is only icons. */
+const NARROW = { width: 1100, height: 800 };
 const DESK = { width: 1280, height: 800 };
 const WIDE = { width: 1440, height: 900 };
 const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/agents', '#/teams', '#/lessons', ...Array.from({ length: 18 }, (_, i) => `#/task/${i + 1}`), ...[2, 5, 7, 9, 13, 16, 17].map((id) => `#/task/${id}/parts`)];
@@ -33,7 +35,7 @@ const smallTargets = (page) =>
 
 /** Asked on every page and size. */
 async function everyPage(demo) {
-  await Promise.all([PHONE, MIDDLE, DESK, WIDE].map(async (size) => {
+  await Promise.all([PHONE, MIDDLE, NARROW, DESK, WIDE].map(async (size) => {
     const page = await openPage(demo, size);
     for (const hash of EVERY_PAGE) {
       await page.go(hash);
@@ -56,7 +58,7 @@ function contrast(one, other) {
   const [light, dark] = [luminance(one), luminance(other)].sort((a, b) => b - a);
   return (light + 0.05) / (dark + 0.05);
 }
-const GROUNDS = ['header', 'well', 'page', 'quiet', 'panel', 'raised', 'lift', 'secondary'];
+const GROUNDS = ['header', 'well', 'page', 'quiet', 'panel', 'raised', 'lift', 'frame', 'frame-lift', 'secondary'];
 /** The text colours that each ground may carry. */
 const ALLOWED = { text: GROUNDS, soft: GROUNDS.slice(0, -1), dim: ['header', 'well', 'page'], amber: GROUNDS, red: GROUNDS.slice(0, -1), primary: GROUNDS };
 
@@ -605,7 +607,26 @@ async function reviewDesk(demo) {
   check(!(await busy.getByText('Nothing handed over yet').count()) && (await busy.locator('[data-step-block]').count()) === 7, 'A task at work says that nothing is handed over, or draws its steps twice');
   await busy.go('#/task/9');
   check((await busy.getByRole('region', { name: 'At work' }).getByText('tech-lead, searches the code').isVisible()), 'An agent that lgtm started is not named');
+  // The agent asks, and your terminal started it. The question stands there once.
+  await busy.go('#/task/10');
+  const asking = busy.getByRole('region', { name: 'At work' });
+  check((await asking.getByText('Waits for code-reviewer').isVisible()) && (await asking.getByRole('heading').allTextContents()).join() === 'Your terminal' && (await asking.locator('[data-helper]').count()) === 1, 'An agent that asks you seems to have started itself');
+  check((await busy.getByText('May I run npm audit?').count()) === 1, 'What an agent asks you stands there more than once');
+  // Another width is no other page.
+  await busy.go('#/task/5');
+  await busy.waitForTimeout(AWAKE);
+  await bar(busy).getByRole('button', { name: /^Next/ }).click();
+  const second = await busy.locator('[data-stop]').getAttribute('data-stop');
+  for (const width of [820, 1100, WIDE.width]) {
+    await busy.setViewportSize({ width, height: WIDE.height });
+    await busy.waitForTimeout(200);
+    check((await busy.locator('[data-stop]').getAttribute('data-stop')) === second, `At a width of ${width} px the review starts again`);
+  }
   await busy.context().close();
+  const small = await openPage(demo, PHONE);
+  await small.go('#/task/8');
+  check((await small.getByRole('region', { name: 'At work' }).getByText('Your terminal, edits search.js').isVisible()) && !(await small.getByText('Nothing handed over yet').count()) && (await small.getByRole('link', { name: /^2 parts/ }).count()) === 1, 'A task at work on a phone does not show who works, or says that nothing is handed over');
+  await small.context().close();
 
   const slow = await openPage(demo, WIDE);
   const sent = await twoRisks(slow, 1200);
@@ -663,6 +684,24 @@ async function board(demo) {
   check((await loudCards()) === waiting, 'The page forgets that you hid the list');
   await page.getByRole('button', { name: 'Show the list' }).click();
   await list.waitFor();
+  // The task you read begins to need you.
+  const change = await page.answer('/api/tasks', (all) => all);
+  await page.go('');
+  await page.locator('[data-id="task 8"] button').first().click();
+  await page.getByRole('dialog').waitFor();
+  change((all) => all.map((task) => (task.id === 8 ? { ...task, alert: 'amber', state: 'your-turn' } : task)));
+  await list.getByRole('link', { name: /^Search that forgives/ }).waitFor({ timeout: 10_000 });
+  check(await page.getByRole('dialog').isVisible(), 'A card closes while you read it');
+  // While you point at the list, a task that begins to need you stays where it is.
+  change((all) => all);
+  await page.go('#/agents');
+  const own = list.getByRole('link', { name: /^Search that forgives/ });
+  await own.hover();
+  const before = await own.boundingBox();
+  change((all) => all.map((task) => (task.id === 8 ? { ...task, alert: 'amber', state: 'your-turn' } : task)));
+  await list.getByRole('link', { name: /^Search that forgives.*Ready for you/ }).waitFor({ timeout: 10_000 });
+  const after = await own.boundingBox();
+  check(before.y === after.y, `The row under the mouse went from ${before.y} to ${after.y}`);
   await page.go('#/list');
   check(!(await list.count()), 'The page List has its tasks also at the left');
   await page.context().close();

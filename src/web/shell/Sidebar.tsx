@@ -62,11 +62,12 @@ export function Sidebar({ page, work, needs, alert, atWork, tasks, sessions, tas
   );
 }
 
-/** While you point at the list its rows keep their place, because a click must hit what you see. */
+/** While you point at the list its rows keep their place, also one that begins to need you, because a click must hit what you see. */
 function useHeld(next: Card[]) {
   const [held, setHeld] = useState(false);
   const last = useRef(next);
-  const cards = held ? keepOrder(last.current, next) : next;
+  const groups = new Map(last.current.map(({ key, group }) => [key, group]));
+  const cards = held ? keepOrder(last.current, next).map((card) => ({ ...card, group: groups.get(card.key) ?? card.group })) : next;
   useEffect(() => void (last.current = cards));
   return { cards, hold: { onPointerEnter: () => setHeld(true), onPointerLeave: () => setHeld(false) } };
 }

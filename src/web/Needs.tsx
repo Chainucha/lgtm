@@ -19,21 +19,20 @@ export function HowMany({ needs }: { needs: Card[] }) {
 
 export const heldWords = (held: number) => (!held ? '' : held === 1 ? '1 task waits for this' : `${held} tasks wait for this`);
 
-/** On a canvas, `onFind` shows where the card is. `loud` is false while another button is the next step. */
-type Props = { needs: Card[]; tasks: TaskLine[]; now: number; loud?: boolean; onFind?: (key: string) => void };
+type Props = { needs: Card[]; tasks: TaskLine[]; now: number };
 
-/** What needs you: the first one large, and the others as rows. The same on Home and beside the board. */
-export function Needs({ needs, tasks, now, loud = true, onFind }: Props) {
+/** What needs you: the first one large, and the others as rows. */
+export function Needs({ needs, tasks, now }: Props) {
   const [all, setAll] = useState(false);
   const graph = useMemo(() => graphOf(tasks), [tasks]);
   const held = ({ item }: Card) => (item.kind === 'task' ? heldWords(heldBy(graph, item.task.id).length) : '');
-  const row = (card: Card) => <WorkRow key={card.key} card={card} now={now} rest={held(card)} onFind={onFind} />;
+  const row = (card: Card) => <WorkRow key={card.key} card={card} now={now} rest={held(card)} />;
   const first = firstOf(needs, isHere());
   const rows = needs.filter((card) => card !== first);
   const more = all ? 0 : rows.length - ROWS;
   return (
     <div className="space-y-3">
-      {first && <NowCard key={first.key} card={first} now={now} held={held(first)} loud={loud} onFind={onFind} />}
+      {first && <NowCard key={first.key} card={first} now={now} held={held(first)} />}
       {all && rows.length > PLAIN
         ? byProject(rows).map(([project, own]) => (
           <section key={project} className="pt-4">

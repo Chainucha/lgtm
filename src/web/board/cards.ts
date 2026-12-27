@@ -12,7 +12,7 @@ export type Group = 'needsYou' | 'finished' | 'working' | 'older';
 export type Mark = 'ready' | 'asks' | 'merge' | 'stopped' | 'silent' | 'working' | 'waiting' | 'finished' | 'halfway' | 'done';
 /** `small` is how it is drawn. While you point at the board it can differ from the group, so nothing jumps. */
 export type Card = { key: string; item: Item; group: Group; alert: Alert; mark: Mark; status: string; short?: string; title: string; about: string; small: boolean };
-/** `note` is for people who hear the page. The frames and the count in the header show the same. */
+/** `note` is for people who hear the page. The frames and the count beside Work show the same. */
 export type Lane = { key: string; name: string; note: string; cards: Card[]; hidden: number; canFold: boolean };
 
 const GROUPS: Group[] = ['needsYou', 'finished', 'working', 'older'];

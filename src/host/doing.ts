@@ -1,3 +1,5 @@
+import { isInside } from '../folders/copy.ts';
+
 /** Orca cuts what a tool gets, so half a secret can stand in it. Only words that can't hold one leave this file. */
 const FILE_TOOLS: Record<string, string> = { Edit: 'Edits', MultiEdit: 'Edits', NotebookEdit: 'Edits', Write: 'Writes', Read: 'Reads' };
 const OTHER_TOOLS: Record<string, string> = {
@@ -16,8 +18,8 @@ function commandOf(input: string): string[] {
   const first = input.split(/&&|\|\||[;|\n]/).map((part) => part.trim()).find((part) => part && !/^(cd|export|set|Set-Location|source|echo)\b/.test(part)) ?? '';
   const words = first.split(/\s+/);
   while (/^\w+=/.test(words[0] ?? '')) {
-    // With a quote the value goes on in the next words, and nobody knows how far.
-    if (/["'$`(]/.test(words[0]!)) return [];
+    // With a quote or a backslash the value goes on in the next words, and nobody knows how far.
+    if (/["'$`(\\]/.test(words[0]!)) return [];
     words.shift();
   }
   return words;
@@ -31,13 +33,17 @@ function runs(input: string): string {
   return `Runs ${name} ${second}${script}`;
 }
 
-/** What an agent does right now, in a few words. Empty when nothing safe can be said. */
-export function doingOf(tool: string | null | undefined, input: string | null | undefined): string {
+/** Its own project, or the copies that lgtm makes beside it. The name of any other file can be private. */
+const isOwn = (folder: string, path: string) => isInside(folder, path) || isInside(`${folder}.worktrees`, path);
+
+/** What an agent in this folder does right now, in a few words. Empty when nothing safe can be said. */
+export function doingOf(tool: string | null | undefined, input: string | null | undefined, folder: string): string {
   if (!tool) return '';
   if (SHELLS.includes(tool)) return runs(input ?? '');
   const verb = FILE_TOOLS[tool];
   if (!verb) return OTHER_TOOLS[tool] ?? '';
   // A path that was cut has no ending, or half of one, so the name must look whole.
-  const name = /(?:^|[\\/])([\w.-]+\.[a-z]{1,5})$/i.exec((input ?? '').trim())?.[1] ?? '';
+  const path = (input ?? '').trim();
+  const name = isOwn(folder, path) ? (/[\\/]([\w.-]+\.[a-z]{1,5})$/i.exec(path)?.[1] ?? '') : '';
   return name && name.length <= LONGEST_NAME && !name.startsWith('.env') ? `${verb} ${name}` : `${verb} a file`;
 }

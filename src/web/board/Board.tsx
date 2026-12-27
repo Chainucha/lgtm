@@ -62,7 +62,8 @@ function Canvas({ tasks, sessions, listed, view, setView, board }: CanvasProps) 
   }, []);
 
   const all = useMemo(() => cardsOf(groupWork(tasks, sessions, now)), [tasks, sessions, now]);
-  const cards = useMemo(() => (listed ? all.filter(({ group }) => group !== 'needsYou') : all), [all, listed]);
+  // A card that you read in keeps its place, also when it begins to need you.
+  const cards = useMemo(() => (listed ? all.filter(({ group, key }) => group !== 'needsYou' || key === opened) : all), [all, listed, opened]);
   const movedKeys = Object.keys(board.places).filter((id) => !isNote(id));
   const next = useMemo(() => lanesOf(cards, view, unfolded, new Set(movedKeys)), [cards, view, unfolded, movedKeys.join()]);
   const shown = useRef<{ view: BoardView; lanes: Lane[]; needs: Card[]; shape: Shape | null; room: typeof room }>({ view, lanes: next, needs: [], shape: null, room });

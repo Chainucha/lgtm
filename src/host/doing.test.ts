@@ -9,14 +9,16 @@ test.each([
   ['PowerShell', 'Get-ChildItem C:\\code', 'Runs a command'],
   ['Bash', 'grep -rn "x" src', 'Runs grep'],
   ['Edit', 'C:\\code\\shop\\src\\Sidebar.tsx', 'Edits Sidebar.tsx'],
-  ['Read', '/c/code/shop/README.md', 'Reads README.md'],
+  ['Read', 'C:/code/shop.worktrees/task-3/README.md', 'Reads README.md'],
+  ['Read', 'C:/Users/me/Documents/my-lawyer.txt', 'Reads a file'],
+  ['Read', 'C:/code/shop-private/plan.md', 'Reads a file'],
   ['Write', 'C:/code/shop/src/half-a-na', 'Writes a file'],
   ['Grep', 'anything', 'Searches the code'],
   ['Agent', 'Look at the queue', 'Starts a helper'],
   ['SomethingNew', 'anything', ''],
   [null, null, ''],
 ])('%s with %j says %j', (tool, input, words) => {
-  expect(doingOf(tool, input)).toBe(words);
+  expect(doingOf(tool, input, 'C:/code/shop')).toBe(words);
 });
 
 test.each([
@@ -25,6 +27,7 @@ test.each([
   ['Bash', 'TOKEN=$(cat s3cretvalue) npm test'],
   ['Bash', 'curl -H "Authorization: Bearer s3cretvalue" https://me:s3cretvalue@shop.example'],
   ['Bash', 's3cretvalue'],
+  ['Bash', 'PASS=abc\\ git two'],
   ['Bash', 'npm s3cretvalue'],
   ['Bash', 'git clone https://s3cretvalue@github.com/a/b'],
   ['Bash', 'export KEY=s3cretvalue; psql postgres://me:s3cretvalue@db'],
@@ -33,5 +36,5 @@ test.each([
   ['Grep', 's3cretvalue'],
   ['s3cretvalue', 's3cretvalue'],
 ])('%s with %j lets no secret out', (tool, input) => {
-  expect(doingOf(tool, input)).not.toMatch(/s3cret|example|two/);
+  expect(doingOf(tool, input, 'C:/code/shop')).not.toMatch(/s3cret|example|two/);
 });

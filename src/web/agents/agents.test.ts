@@ -64,6 +64,12 @@ test('a helper of a chat you interrupted has stopped, unless it was heard after 
   expect(view([chat('a', { state: 'stopped', since: ago(5), helpers: [helper('cut', { heardAt: ago(5) })] })]).live).toEqual([]);
 });
 
+test('when the agent of a step asks you, your terminal is still the one that started it', () => {
+  const chats = [chat('agent', { task: 3, step: 'Code review', state: 'waiting' }), chat('main', { task: 3, state: 'idle' })];
+  const { head, session, rows } = view(chats, [task(3)]).live[0]!;
+  expect([head.id, session.id, names(rows)]).toEqual(['main', 'agent', ['agent']]);
+});
+
 test('all chats of a task are one block, with the agent of the step as a helper', () => {
   const chats = [
     chat('agent', { task: 3, step: 'Code review', since: ago(5), helpers: [helper('below')] }),

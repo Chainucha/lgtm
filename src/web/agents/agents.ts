@@ -21,6 +21,8 @@ export type Block = {
   task: TaskLine | null;
   /** The chat you go to from here. It is the one that waits for you, when one does. */
   session: SessionLine;
+  /** The chat at the top of the drawing, which started the others. */
+  head: SessionLine;
   alert: Alert;
   mark: Mark;
   status: string;
@@ -86,6 +88,7 @@ export function blockOf(card: Card): Block | null {
     title: card.title,
     task,
     session: asks ?? head,
+    head,
     ...(doing ? chatStatus(doing) : chats.some(isBusy) ? waitsForHelpers(working.length + hidden.working, head.where) : { alert: card.alert, mark: card.mark, status: card.status }),
     at: doing ? doing.since : Math.max(head.since, ...(working.length ? [Math.min(...working.map(({ startedAt }) => startedAt))] : [])),
     place: task ? [task.project, `task ${task.id}`, step].filter(Boolean).join(', ') : head.private ? '' : [head.project, head.branch].filter(Boolean).join(', '),
@@ -118,7 +121,7 @@ export function freshChats({ value, problem, at }: Loaded<SessionLine[]>, now: n
   return problem instanceof Offline ? [] : value.filter(({ where }) => where !== 'orca');
 }
 
-/** What waits for you is in the other number of the header. */
+/** What waits for you is in the number beside Work. */
 export const atWorkIn = (groups: Groups): number =>
   [groups.needsYou, groups.finished, groups.working, groups.older].flat().filter((item) => chatsOf(item).some(isBusy) && !chatsOf(item).some(({ state }) => state === 'waiting')).length;
 

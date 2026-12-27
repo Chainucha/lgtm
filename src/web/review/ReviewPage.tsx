@@ -119,7 +119,10 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
   const more = { review, sending, reload, onAsk: setOpen };
   const parts = useParts(review.id, inParts);
   const isUnderWay = !review.yourTurn && !review.question && !review.canRetry && !review.remarks;
-  const inBrief = <div className="space-y-2"><InShort review={review} />{review.parts.length > 0 && <PartsRow review={review} sessions={sessions} />}</div>;
+  const showsWork = review.state === 'running' && !review.question;
+  // Until something is handed over or checked, all four lines would say so.
+  const hasNews = review.inShort.done.by !== null || review.inShort.checked.went !== null;
+  const inBrief = <div className="space-y-2 empty:hidden">{(!showsWork || hasNews) && <InShort review={review} />}{!showsWork && review.parts.length > 0 && <PartsRow review={review} sessions={sessions} />}</div>;
   useReviewKeys(desk && stop && !inParts ? (key) => (key === 'j' ? walk.goOn() : key === 'k' ? walk.goBack() : undefined) : null);
 
   const first = (
@@ -129,7 +132,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
       {answer.gone && !review.question && <GoneNote gone={answer.gone} />}
       {review.question && <Question key={review.question} review={review} question={review.question} answer={answer} hasTerminal={hasTerminal} />}
       {!review.yourTurn && !review.question && <Stands review={review} standing={standingOf(review, !!asker, Date.now())} tasks={tasks} asker={asker} hasTerminal={hasTerminal} />}
-      {desk && review.state === 'running' && !review.question && <AtWork review={review} tasks={tasks} sessions={sessions} missing={missing} />}
+      {showsWork && <AtWork review={review} tasks={tasks} sessions={sessions} missing={missing} asks={!!asker} />}
       {review.remarks && <Remarks remarks={review.remarks} />}
       {!desk && isUnderWay && inBrief}
       {review.canRetry && <Stopped review={review} retry={retry} sending={sending} reload={reload} />}

@@ -84,7 +84,7 @@ function sessionState({ state, interrupted, activity }: Row): SessionState {
 }
 
 /** While only its helpers work, Orca still names the last tool of the chat itself, which can be long over. */
-const doingIn = ({ state, mainAgent, toolName, toolInput }: Row) => (state === 'working' && mainAgent?.state === 'working' ? doingOf(toolName, toolInput) : '');
+const doingIn = ({ state, mainAgent, toolName, toolInput }: Row, folder: string) => (state === 'working' && mainAgent?.state === 'working' ? doingOf(toolName, toolInput, folder) : '');
 
 const STATES = { working: 'working', blocked: 'waiting', waiting: 'waiting', done: 'idle' } as const;
 
@@ -125,7 +125,7 @@ export function orcaHost(run: RunOrca = runOrca): Host {
           title: row.conversationName || row.activity?.title || '',
           asked: row.prompt ?? '',
           said: row.lastAssistantMessage ?? '',
-          doing: doingIn(row),
+          doing: doingIn(row, place.path),
           state: sessionState(row),
           since: row.stateStartedAt,
           helperIds: row.subagents?.map(({ id }) => id) ?? [],

@@ -6,10 +6,10 @@ import { WorkPicture } from './shell/WorkPicture.tsx';
 import { ago, ALERT_TEXT } from './words.ts';
 
 /** `held` says which tasks can't go on before this one is done. */
-type Props = { card: Card; now: number; held: string; loud?: boolean | undefined; onFind?: ((key: string) => void) | undefined };
+type Props = { card: Card; now: number; held: string; onFind?: ((key: string) => void) | undefined };
 
 /** The one thing that comes first. All of it is one link, and the button is the part of it you see. */
-export function NowCard({ card, now, held, loud = true, onFind }: Props) {
+export function NowCard({ card, now, held, onFind }: Props) {
   const { item, title, alert, status, about } = card;
   const button = buttonOf(card);
   return (
@@ -25,7 +25,7 @@ export function NowCard({ card, now, held, loud = true, onFind }: Props) {
           <p className="mt-1 line-clamp-2 break-words text-soft"><span className={`font-medium ${ALERT_TEXT[alert]}`}>{status}.</span> {about}</p>
           {held && <p className="mt-1 text-small text-soft">{held}</p>}
         </div>
-        <Opens card={card} label={`${button}: ${title}, ${item.project}, ${status}, ${ago(item.at, now)} ago`} className={buttonVariants({ variant: loud ? 'default' : 'outline', size: 'lg', className: `w-full ${WHOLE} after:rounded-xl` })}>{button}</Opens>
+        <Opens card={card} label={`${button}: ${title}, ${item.project}, ${status}, ${ago(item.at, now)} ago`} className={buttonVariants({ size: 'lg', className: `w-full ${WHOLE} after:rounded-xl` })}>{button}</Opens>
       </div>
     </article>
   );

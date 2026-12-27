@@ -18,10 +18,12 @@ type Props = {
   sessions: SessionLine[] | null;
   /** Why chats can be missing here. Then an empty page does not mean that nobody works. */
   missing: string[];
+  /** What a chat asks you stands above this already. */
+  asks: boolean;
 };
 
 /** Who works on a task right now, what they do, and the helpers they started. */
-export function AtWork({ review, tasks, sessions, missing }: Props) {
+export function AtWork({ review, tasks, sessions, missing, asks }: Props) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 15_000);
@@ -29,40 +31,44 @@ export function AtWork({ review, tasks, sessions, missing }: Props) {
   }, []);
   const card = cardsOf(groupWork(tasks, sessions ?? [], now)).find(({ key }) => key === `task ${review.id}`);
   return (
-    <section aria-label="At work" className="space-y-4">
+    <section aria-label="At work" className="space-y-4 empty:hidden">
       {missing.map((text) => <p key={text} className="text-amber">{text}</p>)}
-      {card && <Agents review={review} card={card} now={now} />}
+      {card && <Agents review={review} card={card} asks={asks} now={now} />}
       {review.parts.length > 0 && <PartsRow review={review} sessions={sessions} />}
     </section>
   );
 }
 
-function Agents({ review, card, now }: { review: Review; card: Card; now: number }) {
+function Agents({ review, card, asks, now }: { review: Review; card: Card; asks: boolean; now: number }) {
   const { view, gone, handlers } = useSteady(agentsOfCard(card));
+  const blocks = [...view.live, ...view.added];
+  if (!blocks.length) return null;
+  const agent = whoIs(review.steps.find(({ state }) => state === 'now')?.who ?? MAIN);
   return (
-    <div {...handlers} className="empty:hidden">
-      {[...view.live, ...view.added].map((block) => (
-        <div key={block.key} data-block={block.key}><ChatDrawing block={block} now={now} gone={gone} head={<Head block={block} steps={review.steps} now={now} />} /></div>
+    <div {...handlers}>
+      {blocks.map((block) => (
+        <div key={block.key} data-block={block.key}><ChatDrawing block={block} now={now} gone={gone} head={<Head block={block} agent={agent} asks={asks} now={now} />} /></div>
       ))}
     </div>
   );
 }
 
-/** The chat itself. Its words are cut, because its terminal has all of them. */
-function Head({ block, steps, now }: { block: Block; steps: Review['steps']; now: number }) {
-  const { session, alert, mark, status, at, unreadable } = block;
-  const name = whoIs(steps.find((step) => step.name === session.step)?.who ?? MAIN);
+/** The chat that started the others. What it asks you stands above the drawing already, and its terminal has all of its words. */
+function Head({ block, agent, asks, now }: { block: Block; agent: string; asks: boolean; now: number }) {
+  const { head, session, unreadable } = block;
+  const own = head === session;
+  const said = asks && own ? '' : head.said;
   return (
     <div className={`${BLOCK} border-text px-4 py-3`}>
       <div className="flex items-center justify-between gap-3">
-        <StatusMark mark={mark} alert={alert} text={status} />
-        <Time at={at} now={now} />
+        {own ? head.state !== 'waiting' && <StatusMark mark={block.mark} alert={block.alert} text={block.status} /> : <StatusMark mark="waiting" alert="grey" text={`Waits for ${agent}`} />}
+        <span className="ml-auto"><Time at={own ? block.at : head.since} now={now} /></span>
       </div>
-      <h3 className="mt-1 text-lead">{name}{session.doing && <span className="font-normal text-soft">, {session.doing.charAt(0).toLowerCase() + session.doing.slice(1)}</span>}</h3>
-      {(session.asked || session.said) && (
+      <h3 className="mt-1 text-lead">{head.step ? agent : whoIs(MAIN)}{head.doing && <span className="font-normal text-soft">, {head.doing.charAt(0).toLowerCase() + head.doing.slice(1)}</span>}</h3>
+      {(head.asked || said) && (
         <dl className="mt-2 space-y-1 text-label">
-          {session.asked && <Line label="You asked" text={session.asked} />}
-          {session.said && <Line label="It said" text={session.said} />}
+          {head.asked && <Line label="You asked" text={head.asked} />}
+          {said && <Line label="It said" text={said} />}
         </dl>
       )}
       {unreadable && <p className="mt-2 text-small text-soft">lgtm can't read all helpers of this chat.</p>}

@@ -103,7 +103,7 @@ export function App() {
   const content = (
     <>
       {tasks.problem && <Notice tone="red">{tasks.problem.message}{tasks.value && ` You see how it was at ${timeOf(tasks.at)}.`}</Notice>}
-      {(open === 'board' || open === 'list') && !tasks.problem && missingChats(sessions).map((text) => <Notice key={text} tone="amber">{text}</Notice>)}
+      {isForm(open) && !tasks.problem && missingChats(sessions).map((text) => <Notice key={text} tone="amber">{text}</Notice>)}
       <Suspense fallback={<Loading />}>
         {open === 'board' && <BoardPage tasks={tasks} sessions={sessions} listed={showsList} />}
         {open === 'teams' && <TeamsPage />}
@@ -124,30 +124,26 @@ export function App() {
       <TooltipProvider delayDuration={400}>
       <Toasts>
       <p aria-live="polite" className="sr-only">{news}</p>
-      {desk ? (
-        <div className="flex h-dvh overflow-hidden bg-frame">
-          <Sidebar page={page} work={FORMS[form].to} needs={needs} alert={alert} atWork={atWork} tasks={tasks.value ?? []} sessions={sessions.value ?? []} task={typeof open === 'number' ? open : null} open={showsList} onOpen={roomy ? setListed : null} />
-          <div className="my-1.5 mr-1.5 flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-page">
-            {/* The tools of a page. A task has them beside its tabs, and a page without any has no row. */}
-            {page !== 'task' && (
-              <div className="hidden h-11 shrink-0 items-center gap-2 border-b border-line px-3 has-[button]:flex">
-                {isForm(page) && (linked || page === 'graph'
-                  ? <Choice label="Show work as" value={page} options={forms.map((value) => ({ value, text: FORMS[value].text }))} onChange={(to) => void (location.hash = FORMS[to].to)} />
-                  : <span className="px-1 text-label">{FORMS[page].text}</span>)}
-                <div id="tools" className="ml-auto flex items-center gap-1" />
-              </div>
-            )}
-            {/* With a key, every page begins at its top. */}
-            <div key={page} className={`flex min-h-0 flex-1 flex-col ${page === 'task' || CANVAS.includes(open) ? 'overflow-hidden' : 'overflow-y-auto'}`}>{content}</div>
-          </div>
+      {/* One tree for every width, so a page keeps its state when the window gets wider or a tablet turns. */}
+      <div className={desk ? 'flex h-dvh overflow-hidden bg-frame' : `flex flex-col pt-[env(safe-area-inset-top)] ${CANVAS.includes(open) ? 'h-dvh overflow-hidden' : 'min-h-dvh'}`}>
+        {desk
+          ? <Sidebar page={page} work={FORMS[form].to} needs={needs} alert={alert} atWork={atWork} tasks={tasks.value ?? []} sessions={sessions.value ?? []} task={typeof open === 'number' ? open : null} open={showsList} onOpen={roomy ? setListed : null} />
+          : <AppHeader page={page} needs={needs} alert={alert} atWork={atWork} />}
+        <div className={desk ? 'my-1.5 mr-1.5 flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-page' : 'contents'}>
+          {/* The tools of a page. A task has them beside its tabs, and a page without any has no row. */}
+          {desk && page !== 'task' && (
+            <div className="hidden h-11 shrink-0 items-center gap-2 border-b border-line px-3 has-[button]:flex">
+              {isForm(page) && (linked || page === 'graph'
+                ? <Choice label="Show work as" value={page} options={forms.map((value) => ({ value, text: FORMS[value].text }))} onChange={(to) => void (location.hash = FORMS[to].to)} />
+                : <span className="px-1 text-label">{FORMS[page].text}</span>)}
+              <div id="tools" className="ml-auto flex items-center gap-1" />
+            </div>
+          )}
+          {/* With a key, every page begins at its top. */}
+          <div key={page} className={desk ? `flex min-h-0 flex-1 flex-col ${page === 'task' || CANVAS.includes(open) ? 'overflow-hidden' : 'overflow-y-auto'}` : 'contents'}>{content}</div>
         </div>
-      ) : (
-        <div className={`flex flex-col pt-[env(safe-area-inset-top)] ${CANVAS.includes(open) ? 'h-dvh overflow-hidden' : 'min-h-dvh'}`}>
-          <AppHeader page={page} needs={needs} alert={alert} atWork={atWork} />
-          {content}
-          <TabBar page={page} needs={needs} alert={alert} />
-        </div>
-      )}
+        {!desk && <TabBar page={page} needs={needs} alert={alert} />}
+      </div>
       </Toasts>
       </TooltipProvider>
     </OfflineContext>
