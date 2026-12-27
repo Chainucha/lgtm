@@ -16,13 +16,13 @@ const nameIn = (loop: Step[], id: string | undefined) => loop.find((step) => ste
 /** Why work went back, in one or two short sentences. Empty when all went well at once. */
 export function whyAgain({ path, loop }: Pick<Route, 'path' | 'loop'>): string {
   const goes = goesOf(path);
-  const reasons = loop.flatMap(({ id, name, if_fails }) => {
+  const reasons = loop.flatMap(({ id, name, who, if_fails }) => {
     const bad = goes.filter((go) => go.step === id && isBad(go));
     if (!bad.length) return [];
     const last = goes.findLastIndex((go) => go.step === id && isBad(go));
     const back = bad.flatMap((go) => ('back' in go && go.back ? [go.back] : [])).at(-1) ?? if_fails ?? id;
     const ranAgain = goes.slice(last + 1).some((go) => go.step === back);
-    const what = goes[last]!.went === 'sent back' ? 'You asked for changes' : `${name} failed`;
+    const what = goes[last]!.went === 'failed' ? `${name} failed` : who === YOU ? 'You asked for changes' : `${name} found something to fix`;
     return [{ what, n: bad.length, back, ranAgain }];
   });
   if (reasons.every(({ n }) => n === 1)) {
@@ -45,6 +45,8 @@ export function stateOf({ path, loop, state, steps, waits, pausedUntil }: Route,
   switch (state) {
     case 'your-turn':
       return word('Your turn', 'text-amber');
+    case 'remarks':
+      return word('Your choice', 'text-amber');
     case 'needs-you':
       return word('Stopped', 'text-red');
     case 'abandoned':
@@ -84,7 +86,8 @@ export function sayStep(route: Route, i: number, now: number): string {
   const { path, loop, steps } = route;
   const { id, who, tries, if_fails } = loop[i]!;
   const { text } = stateOf(route, i, now);
-  const bad = goesOf(path).filter((go) => go.step === id && isBad(go)).length;
+  // What an agent found is no failed try, and only you decided to fix it.
+  const bad = goesOf(path).filter((go) => go.step === id && go.went === (who === YOU ? 'sent back' : 'failed')).length;
   const where = steps[i]!.state === 'past' ? `Done${text && `, ${text}`}` : steps[i]!.state === 'next' ? 'Still to come' : text;
   const again = who === YOU
     ? if_fails && `If you want changes, back to ${nameIn(loop, if_fails)}.`

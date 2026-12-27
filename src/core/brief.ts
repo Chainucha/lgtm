@@ -1,5 +1,5 @@
 import { branchOf } from './place.ts';
-import { isCheckedNext, MAIN, workStep, YOU } from './loop.ts';
+import { isCheckedNext, looksAfterYou, MAIN, workStep, YOU } from './loop.ts';
 import { lessonText, type Lesson } from './lesson.ts';
 import { SAYS_RULE, SHOWS_FORMS } from './shows.ts';
 import { type HistoryLine, NEW_TRY, stepOf, type Task } from './task.ts';
@@ -59,8 +59,10 @@ function handedOver(task: Task, history: HistoryLine[]): string {
   if (request?.went === 'badly') sections.push(`The user asked for changes:\n${request.why}`);
   const again = history.findLast((line) => line.went !== null || line.what.startsWith(NEW_TRY));
   if (again?.what.startsWith(NEW_TRY) && again.why) sections.push(`The user said about this new try:\n${again.why}`);
-  const latest = history.findLast((line) => line.went !== null);
+  const [latest, before] = history.filter((line) => line.went !== null).slice(-2).reverse();
   if (latest?.went === 'badly' && latest !== request) sections.push(`Sent back because: ${[latest.what, latest.why, ...latest.proof].join('\n')}`);
+  // The step passed, and you sent its work back all the same. Its points alone are short.
+  if (latest?.went === 'badly' && before?.went === 'well' && before.step === latest.step) sections.push(`The whole message of ${stepOf(task, before.step).name}, to understand those points. The rest of it can wait:\n${before.proof.join('\n')}`);
   return sections.map((section) => `\n${cut(section, Math.floor(LONGEST_HANDOVER / sections.length))}\n`).join('');
 }
 
@@ -116,6 +118,11 @@ At the end, one line for each thing you left out or did differently${task.parts.
 NOT DONE: what, and why${task.parts.length ? '\nNOT DONE: 1 | why part 1 is not finished' : ''}
 Or this line when nothing is left:
 NOT DONE: nothing
+` : ''}${looksAfterYou(task.loop, task.step) ? `
+The user already said yes, and the task goes on by itself when this step passes. So nobody reads your message before that.
+When it passes but something should still be fixed before the task goes on, add one line for each at the end. The task then stops, and the user chooses:
+FIX FIRST: the file and line, what goes wrong, and when
+Use it for a real fault only. What can wait stands in your text. Leave the line out when there is nothing.
 ` : ''}`;
 }
 

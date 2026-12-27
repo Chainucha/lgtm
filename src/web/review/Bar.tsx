@@ -96,9 +96,10 @@ function aboutOf(review: Review, stop: Stop) {
   return [...(inPart || decisionsIn(stop)), null];
 }
 
-function saidYes({ steps, mergedByLgtm }: Review): string {
+/** `said` is your answer in one sentence. */
+export function saidYes({ steps, mergedByLgtm }: Review, said = 'Approved.'): string {
   const after = steps[steps.findIndex(({ state }) => state === 'now') + 1]?.name;
-  return after ? `Approved. ${after} is next.${mergedByLgtm ? ' lgtm merges it when everything passes.' : ''}` : 'Approved. Ready for you to merge.';
+  return after ? `${said} ${after} is next.${mergedByLgtm ? ' lgtm merges it when everything passes.' : ''}` : `${said} Ready for you to merge.`;
 }
 
 /** The page may stay open while the work goes on, and then "Approved" alone is no longer true. */

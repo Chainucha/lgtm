@@ -9,6 +9,7 @@ export function alertOf(task: Task, silentAfterMs: number, at: number, all: Task
   if (neverReady(task, all).length || (task.question !== undefined && isOpen(task))) return 'amber';
   switch (task.state.kind) {
     case 'your-turn':
+    case 'remarks':
       return 'amber';
     case 'running':
       if (task.state.waiting || stoppedTerminal(task)) return 'amber';

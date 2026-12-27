@@ -208,6 +208,23 @@ test('when the rule goes away after you approved the rest, one more yes sends th
   expect(store.task(id).step).toBe('review');
 });
 
+test('the page shows what a review found after your yes, and your choice counts only for that look', async () => {
+  const id = toYourTurn([], true, 'C:/shop', withMerge(READY_MADE.build!));
+  await reviews.approve(id, [], { version, commit });
+  store.record(id, { kind: 'started' });
+  store.record(id, { kind: 'remarked', run: 4, why: 'ok', proof: ['all of it, with s3cret'], list: ['a.ts:1 shows s3cret'] });
+  const page = await reviews.read(id);
+  expect(page).toMatchObject({ state: 'remarks', alert: 'amber', yourTurn: false, now: 'Code review passed, but would fix one thing first', inShort: { needed: { kind: 'choose' } }, remarks: { run: 4, back: 'Do' } });
+  expect(page.remarks!.list).toHaveLength(1);
+  expect(JSON.stringify([page.remarks, store.history(id)])).not.toContain('s3cret');
+  expect(() => reviews.choose(id, 3, false)).toThrow('Load the page again');
+  reviews.choose(id, 4, true);
+  expect(store.task(id).step).toBe('do');
+  expect(store.history(id).at(-1)).toMatchObject({ what: 'You asked for changes, back to Do', why: page.remarks!.list[0] });
+  expect(() => reviews.choose(id, 4, false)).toThrow('Load the page again');
+  expect((await reviews.read(id)).remarks).toBeNull();
+});
+
 test('an approval of an older version is refused', async () => {
   const id = toYourTurn();
   version = 'v2';

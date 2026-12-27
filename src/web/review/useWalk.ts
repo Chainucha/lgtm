@@ -4,7 +4,7 @@ import { thingsToKnow, troubleIn } from './know.ts';
 import { type Act, actOf, decisionsIn, isPassed, nextStop, type Stop, stopsOf, yesesOf } from './stops.ts';
 
 /** A second tap of a double tap comes sooner than this. */
-const STILL_MS = 800;
+export const STILL_MS = 800;
 
 export type Walk = {
   stops: Stop[];

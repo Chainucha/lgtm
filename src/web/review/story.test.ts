@@ -35,6 +35,7 @@ test.each<[string[], string]>([
   [['do passed', 'check passed', 'you sent back do', 'do now'], 'You asked for changes once, so Do ran again.'],
   [['do passed', 'check failed 1 do', 'do passed', 'check passed', 'you sent back do', 'do now'], 'Check failed once, so Do ran again. You asked for changes once, so Do ran again.'],
   [['do passed', 'check failed 1 do', 'do passed', 'check failed 2 do', 'do passed', 'check passed', 'you sent back do', 'do now'], 'Check failed 2 times. You asked for changes once. Do ran 4 times.'],
+  [['do passed', 'check sent back do', 'do now'], 'Check found something to fix once, so Do ran again.'],
   [['do failed 1', 'do now'], 'Do failed once, so Do ran again.'],
 ])('%j is told in one look', (goes, text) => {
   expect(whyAgain(route(goes))).toBe(text);
@@ -60,6 +61,7 @@ test.each<[Partial<Route>, string, string]>([
   [{ state: 'running' }, 'Now, 12 min', 'text-text'],
   [{ state: 'needs-you' }, 'Stopped', 'text-red'],
   [{ state: 'your-turn' }, 'Your turn', 'text-amber'],
+  [{ state: 'remarks' }, 'Your choice', 'text-amber'],
   [{ state: 'ready' }, 'Starts next', 'text-text'],
   [{ state: 'ready', waits: true }, 'Waits', 'text-text'],
   [{ state: 'paused', waits: true, pausedUntil: NOW + MINUTE }, 'Paused until 14:06', 'text-text'],

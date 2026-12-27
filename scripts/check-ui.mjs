@@ -9,7 +9,7 @@ const SHORT = { width: 390, height: 660 };
 const MIDDLE = { width: 820, height: 1180 };
 const DESK = { width: 1280, height: 800 };
 const WIDE = { width: 1440, height: 900 };
-const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/agents', '#/teams', '#/lessons', ...Array.from({ length: 17 }, (_, i) => `#/task/${i + 1}`), ...[2, 5, 7, 9, 13, 16, 17].map((id) => `#/task/${id}/parts`)];
+const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/agents', '#/teams', '#/lessons', ...Array.from({ length: 18 }, (_, i) => `#/task/${i + 1}`), ...[2, 5, 7, 9, 13, 16, 17].map((id) => `#/task/${id}/parts`)];
 const FINGER = 44;
 
 const failures = [];
@@ -134,7 +134,7 @@ async function pictures(demo) {
   const empty = await phone.locator('[data-picture]').evaluateAll((all) => all.filter((one) => !(one instanceof HTMLImageElement) && !one.querySelector('[data-step-block], svg')).length);
   check(!empty, `${empty} pictures of work are empty`);
   const linked = await phone.locator('main a[href^="#/task/"]').evaluateAll((all) => all.map((link) => [link.hash, !!link.closest('li, article')?.querySelector('[data-picture]')]));
-  check(linked.length === 17 && linked.every(([, drawn]) => drawn), `Not every task has a picture: ${JSON.stringify(linked)}`);
+  check(linked.length === 18 && linked.every(([, drawn]) => drawn), `Not every task has a picture: ${JSON.stringify(linked)}`);
   await phone.context().close();
 }
 
@@ -433,6 +433,33 @@ async function states(demo) {
     await stopped.waitForTimeout(300);
     check(tries.length === 1 && tries[0].includes('Follow the adviser.') && tries[0].includes('Skip the header'), `Another try sent ${tries.join(' | ')}`);
     await stopped.context().close();
+  }
+
+  // What a review found after your yes stops the task before the merge.
+  for (const size of [PHONE, SHORT, DESK]) {
+    const found = await openPage(demo, size);
+    const choices = await sentBy(found);
+    await found.go('#/task/18');
+    const last = await found.getByText('two players with the same name').boundingBox();
+    check(last.y + last.height <= (await bar(found).boundingBox()).y, `${sizeName(size)} you have to scroll to what the review found`);
+    check(await found.getByText('Code review passed, but would fix 2 things first').first().isVisible(), `${sizeName(size)} the page does not say that the review passed`);
+    const [fix, leave] = ['Fix these first', 'Merge anyway'].map((name) => bar(found).getByRole('button', { name }));
+    check(size === DESK || !(await smallTargets(found)).length, `${sizeName(size)} the choice has small targets`);
+    // Long enough on the screen, or the press counts for nothing.
+    await found.waitForTimeout(900);
+    await leave.dblclick();
+    await found.waitForTimeout(300);
+    check(choices.join() === '/api/tasks/18/remarks {"run":4,"fix":false}', `${sizeName(size)} going on sent ${choices.join(' | ')}`);
+    choices.length = 0;
+    await found.go('');
+    await found.evaluate(() => (location.hash = '#/task/18'));
+    await fix.click();
+    check(!choices.length, `${sizeName(size)} a press counts before you can have read it`);
+    await found.waitForTimeout(900);
+    await fix.dblclick();
+    await found.waitForTimeout(300);
+    check(choices.join() === '/api/tasks/18/remarks {"run":4,"fix":true}', `${sizeName(size)} fixing first sent ${choices.join(' | ')}`);
+    await found.context().close();
   }
 
   // On another device nothing offers what only the computer can do.

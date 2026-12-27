@@ -179,6 +179,26 @@ test.each(Object.entries(loops))('%s: every path is safe', (_name, loop) => {
   expect(stuck).toEqual([]);
 });
 
+const remarked = (run: number): TaskEvent => ({ kind: 'remarked', run, why: 'ok', proof: [], list: ['a.ts:1 breaks'] });
+const atRemarks = (more: Partial<NewTask> = {}) => play(atYou(more), { kind: 'approved', parts: [] }, start, remarked(4));
+
+test('what an agent found after your yes waits for your choice', () => {
+  const task = atRemarks({ loop: withMerge(build) });
+  expect(task).toMatchObject({ step: 'review', state: { kind: 'remarks', run: 4 } });
+  expect(play(task, { kind: 'went-on' })).toMatchObject({ step: 'lgtm:together', state: { kind: 'ready' } });
+  expect(play(task, { kind: 'changes-requested', why: 'x' })).toMatchObject({ step: 'do', state: { kind: 'ready' }, fails: {} });
+  expect(play(task, { kind: 'abandoned', why: 'x' }).state.kind).toBe('abandoned');
+  expect(play(task, pass(4))).toBe(task);
+  for (const event of [start, { kind: 'approved', parts: [] }, { kind: 'retried', why: '' }] as TaskEvent[]) expect(() => play(task, event)).toThrow(NotAllowed);
+  expect(() => play(atYou(), { kind: 'went-on' })).toThrow(NotAllowed);
+});
+
+test('a step that does not say where a failure goes sends what it found back to the work', () => {
+  const loop = structuredClone(build);
+  delete loop.steps.at(-1)!.if_fails;
+  expect(play(atRemarks({ loop }), { kind: 'changes-requested', why: 'x' }).step).toBe('do');
+});
+
 test('Quick is Do, Check and your review, without the adviser', () => {
   const loop = quick(build);
   expect(loop.steps.map((step) => step.id)).toEqual(['do', 'check', 'you']);

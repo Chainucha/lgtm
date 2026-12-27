@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { readResult } from '../core/answer.ts';
 import { brief, type Known } from '../core/brief.ts';
-import { isCheckedNext, LGTM, MAIN, workStep, YOU } from '../core/loop.ts';
+import { isCheckedNext, LGTM, looksAfterYou, MAIN, workStep, YOU } from '../core/loop.ts';
 import { readNotDone } from '../core/not-done.ts';
 import { type Evidence, whatFailed } from '../core/proof.ts';
 import { readShows } from '../core/shows.ts';
@@ -215,6 +215,7 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
       const why = touched ? `${result.why} (Files in the folder changed while ${stepOf(task).who} worked)` : result.why;
       const outcome = { run, why, proof: [text] };
       if (!result.passed) store.record(task.id, { kind: 'failed', ...outcome });
+      else if (result.fixFirst.length && looksAfterYou(task.loop, task.step)) store.record(task.id, { kind: 'remarked', ...outcome, list: result.fixFirst });
       else store.record(task.id, { kind: 'passed', ...outcome, ...(workStep(task.loop)?.id === task.step && { notDone: readNotDone(result.notDone, task.parts) }) });
     }
     await host.stopAgent(agent).catch(() => {});

@@ -15,6 +15,8 @@ const words: Partial<Record<TaskEvent['kind'], string>> = {
   started: 'starts',
   passed: 'passes',
   failed: 'fails',
+  remarked: 'passes, but would fix something first',
+  'went-on': 'you go on without fixing it',
   broke: 'is stopped by a program',
   misnamed: 'misses a named test',
   'limit-hit': 'hits the usage limit',
@@ -28,6 +30,6 @@ for (const [title, loop] of Object.entries(loops)) {
   const moves = walk(loop);
   console.log(`\n${title}: ${moves.length} moves\n`);
   for (const { from, event, to } of moves) {
-    console.log(`  ${label(from).padEnd(64)} ${(words[event.kind] ?? event.kind).padEnd(25)} ${label(to)}`);
+    console.log(`  ${label(from).padEnd(64)} ${(words[event.kind] ?? event.kind).padEnd(38)} ${label(to)}`);
   }
 }
