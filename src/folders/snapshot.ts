@@ -42,10 +42,15 @@ export const commitOf = (folder: string): Promise<string> => git(folder, ['rev-p
 export const versionsUpTo = async (folder: string, commit: string, most = 200): Promise<string[]> =>
   (await git(folder, ['log', '--format=%T', `--max-count=${most}`, commit])).split(/\r?\n/);
 
+const DIFF = ['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--no-renames'];
+
+/** What a commit holds that an earlier one does not, whatever the folder shows now. */
+export const changesBetween = async (folder: string, from: string, to: string): Promise<FileChange[]> => readPatch(await git(folder, [...DIFF, from, to]));
+
 /** Everything that is different from a commit. */
 export function changesSince(folder: string, commit: string): Promise<{ version: string; files: FileChange[] }> {
   return asItIsNow(folder, async (snapshot) => ({
     version: await snapshot('write-tree'),
-    files: readPatch(await snapshot('-c', 'core.quotepath=off', 'diff', '--cached', '--no-color', '--no-ext-diff', '--no-renames', commit)),
+    files: readPatch(await snapshot(...DIFF, '--cached', commit)),
   }));
 }

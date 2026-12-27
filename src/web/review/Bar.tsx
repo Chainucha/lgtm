@@ -7,7 +7,7 @@ import { saveAsk } from './HeadsUp.tsx';
 import { troubleIn } from './know.ts';
 import { type Look, pickText } from './look.ts';
 import { type Judged, savePick, versionsOf } from './Proof.tsx';
-import { decisionsIn, type Stop } from './stops.ts';
+import { decisionsIn, type Stop, yesesOf } from './stops.ts';
 import { lookAt, type StopProps } from './Stops.tsx';
 
 /** `yes` is false when you asked for changes. */
@@ -87,7 +87,7 @@ export function WalkBar({ review, walk, stop, sending, changes, known, looks, on
   return <Bar problem={problem}>{other()}{main()}</Bar>;
 }
 
-const partOf = (review: Review, part: string) => review.parts.find(({ id }) => id === part)?.name;
+const partOf = (review: Review, part: string) => yesesOf(review).find(({ id }) => id === part)?.name;
 
 /** What a comment at this stop can be about. */
 function aboutOf(review: Review, stop: Stop) {

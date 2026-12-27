@@ -7,6 +7,7 @@ import { branchOf } from '../core/place.ts';
 import { circleProblem } from '../core/links.ts';
 import { isMergedByLgtm, type Step, workStep, YOU } from '../core/loop.ts';
 import { type HistoryRow, type PathLine, pathOf } from '../core/path.ts';
+import { findRisky, type Found } from '../core/risky.ts';
 import { type Against, type CheckResult, type Difference, type Evidence, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { isWaiting, type Limits, neverReady, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { type Summary, summaryOf } from '../core/summary.ts';
@@ -79,6 +80,8 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   checks: CheckResult[];
   /** What was left out of a part is in `inShort`. */
   parts: (Part & PartWork & { approved: boolean })[];
+  /** While you check: risky changes that lgtm found in the files itself. Each needs a yes of its own, like a high-risk part. */
+  found: (Found & { approved: boolean })[];
   comments: Comment[];
   files: FileChange[];
   /** While you check again: what you asked for the last time, and what is different since then. */
@@ -130,6 +133,7 @@ type Options = {
   leftOut: (task: Task) => Promise<string[]>;
   mergeTrouble: (task: Task) => Promise<MergeTrouble | null>;
   changesSince: (folder: string, commit: string) => Promise<{ version: string; files: FileChange[] }>;
+  changesBetween: (folder: string, from: string, to: string) => Promise<FileChange[]>;
   versionsUpTo: (folder: string, commit: string) => Promise<string[]>;
   testsIn: (project: string, version: string) => TestList | null;
   wake: Host['wake'];
@@ -143,7 +147,7 @@ const shorten = (file: FileChange): FileChange =>
 
 export type Reviews = ReturnType<typeof createReviews>;
 
-export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, versionsUpTo, testsIn, mergeStateOf, newestCommit, leftOut, mergeTrouble, wake }: Options) {
+export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, changesBetween, versionsUpTo, testsIn, mergeStateOf, newestCommit, leftOut, mergeTrouble, wake }: Options) {
   const merges = new Map<number, { at: number; state: Promise<MergeState | null> }>();
   /** Null when git can't tell, for example because the project folder is gone. */
   function mergeOf(task: Task): Promise<MergeState | null> {
@@ -215,6 +219,17 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
 
   const changesOf = async (task: Task) =>
     task.base && task.placeReady ? changesSince(task.place.folder, task.base) : { version: '', files: [] };
+
+  /**
+   * Worked out from the code each time, so no worker can leave it out.
+   * It reads the commit that your yes is for, because the folder can hold something else by then. Without a branch there is only the folder.
+   */
+  async function foundIn(task: Task, commit: string | null): Promise<Found[]> {
+    const { risky = [] } = projectOf(task.project);
+    if (!risky.length || !task.base) return [];
+    const files = commit ? await changesBetween(task.place.folder, task.base, commit) : (await changesOf(task)).files;
+    return findRisky(risky, files, task.parts);
+  }
 
   async function overlapsOf(task: Task, code: Promise<{ files: FileChange[] }>): Promise<Review['overlaps']> {
     const others = store.openTasks().filter((other) => other.id !== task.id && other.project === task.project);
@@ -327,7 +342,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const willMerge = mergedByLgtm && isYours;
       // Each of these asks Git several things, which is slow on Windows. So none waits for another.
       const code = changesOf(task);
-      const [{ version, files }, overlaps, site, left, trouble, since, tests] = await Promise.all([
+      const [{ version, files }, overlaps, site, left, trouble, since, tests, found] = await Promise.all([
         code,
         overlapsOf(task, code),
         siteOf(task),
@@ -335,6 +350,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         willMerge ? mergeTrouble(task).catch(() => null) : null,
         isYours ? sinceOf(task, answers, code, comments) : null,
         isYours ? testsOf(task, evidence) : null,
+        isYours ? foundIn(task, commit) : [],
       ]);
       const waits = isWaiting(task) && waitsFor(task, store.tasksInPlay(), limits, Date.now()) !== null;
       return {
@@ -364,6 +380,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         }),
         checks: evidence?.checks ?? [],
         parts: task.parts.map((part) => ({ ...part, ...task.partWork?.[part.id], approved: approved.includes(part.id) })),
+        found: found.map((one) => ({ ...one, files: one.files.map(shorten), approved: approved.includes(one.id) })),
         comments,
         files: files.map(shorten),
         since,
@@ -420,7 +437,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const unproven = judge(task.decisions, store.evidence(id), version)
         .filter(({ verdict, outOfDate }) => outOfDate || verdict === 'claim only' || verdict === 'check failed')
         .map(({ decision }) => decision.text);
-      store.record(id, { kind: 'approved', parts, unproven, ...(commit && { commit }) });
+      store.record(id, { kind: 'approved', parts, unproven, found: await foundIn(task, commit), ...(commit && { commit }) });
     },
 
     /** Sends every comment that was not sent yet, as one request. */

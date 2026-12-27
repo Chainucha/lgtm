@@ -318,6 +318,24 @@ async function theYes(demo) {
   check(sent.join(' ') === 'p1 p2 p3,p4', `The last yes approved ${sent.join(' ')}`);
   await page.context().close();
 
+  // A risky change that nobody planned comes after the planned parts, with its code, and has a yes of its own.
+  const risky = await openPage(demo, PHONE);
+  const yeses = await sentBy(risky);
+  await risky.answer('/api/tasks/5', (review) => ({
+    ...review,
+    decisions: review.decisions.map((one) => ({ ...one, looked: true })),
+    parts: review.parts.map((part) => ({ ...part, approved: part.risk === 'high' })),
+    found: [{ id: 'found: Sign-in', name: 'Sign-in', risk: 'high', changesDatabase: false, files: review.files.filter(({ path }) => path === 'src/history.js'), approved: false }],
+  }));
+  await risky.go('#/task/5');
+  check((await risky.locator('[data-stop]').getAttribute('data-stop')) === 'part found: Sign-in', 'A risky change that nobody planned has no stop of its own');
+  check((await risky.locator('[data-proof] details').count()) === 1 && (await risky.locator('[data-proof]').getByText('genre_history').first().isVisible()), 'A risky change does not show its code, and only that');
+  await risky.waitForTimeout(AWAKE);
+  await bar(risky).getByRole('button', { name: 'Approve this part: Sign-in' }).click();
+  await risky.waitForTimeout(200);
+  check(yeses.filter(isFor('/approve ')).length === 1 && yeses.some(isFor('"parts":["found: Sign-in"]')), `The yes to a risky change sent ${yeses.join(' | ')}`);
+  await risky.context().close();
+
   // New proof under your finger needs a look first.
   const small = await openPage(demo, PHONE);
   const said = await sentBy(small);

@@ -53,6 +53,10 @@ What you want changed is kept until the end. While there is something to send, i
 
 A high-risk part shows the proof of its own decisions. The planner names them, and at the start `--part "high, database, for 1 3 | name"` does the same.
 
+A plan can miss a risk. So lgtm also looks at the changed files itself, and asks for one more yes when they match what your project file calls risky. That stop shows only the code it is about. See [Risky changes](#risky-changes).
+
+The last stop says how many lines the change has. A planner that expects more than 1,000 names the parts that could be a task of their own, and Claude asks you before the work starts.
+
 When the merge would stop on something, that button comes before your yes: ask Claude to solve a clash, or look again after you saved your own work. **Approve anyway** stays possible, because the merge checks it once more.
 
 On a computer the proof fills the middle. Your other work stands at the left, and the decisions and buttons at the right. Press J to go on, K to go back, and ← and → for the other version of a picture. No key says yes. **View** turns the letters off.
@@ -192,6 +196,22 @@ A site that needs a database or a login needs a small program that starts it wit
 `env_files: leave` is the default, so a copy gets no `.env` files. In a project that has them, lgtm also adds no `site` by itself, because the site may then use the real database. Set `env_files: copy` only when they point to a test database.
 
 A decision counts as proven only when a test that lgtm ran shows it by name. For that, the test command must write a JUnit list to `{results}`. When Claude names a test that is not in that list, the task goes back to it once with the closest names. That is no failed try. The second time you see the decision without proof. lgtm takes pictures with your installed Chrome or Edge.
+
+### Risky changes
+
+Say in the project file which changes need a yes of their own, whatever the plan says:
+
+```yaml
+risky:
+  - name: Changes the database
+    files: ["db/migrations/**", "src/store/!(*.test).ts"]
+    lines: CREATE TABLE|ALTER TABLE   # leave this out when every change of these files counts
+    database: true                    # ask only when no part of the plan says so already
+  - name: Changes who can sign in
+    files: [src/proxy.ts]
+```
+
+`files` counts from the top of the project and takes `*`, `**`, `{a,b}` and `!(…)`. Write `db/**` for all of a folder, because `db` alone matches only a file of that name. A `*` skips names that start with a dot, so name those yourself: `.github/**`. Square brackets have a meaning of their own, so write `app/*/page.ts` for `app/[id]/page.ts`. `lines` is a pattern that an added or removed line must match, in small or capital letters. A file that Git shows as binary counts as a match. Without `risky` lgtm asks only for the parts that the plan calls high risk. The file is outside your project, so a task can't change it, and a change of the file counts at once. lgtm reads the commit that your yes is for, and not what lies in the folder.
 
 Your teams, projects and settings are YAML files in `.lgtm` in your user folder.
 

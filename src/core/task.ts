@@ -132,8 +132,8 @@ export type TaskEvent =
   /** `under` is the number of the decision this one follows from. */
   | { kind: 'decided'; text: string; under?: number }
   | { kind: 'linked' | 'unlinked'; after: number[] }
-  /** `unproven` holds the decisions that nothing showed when you approved. */
-  | { kind: 'approved'; parts: string[]; unproven?: string[]; commit?: string }
+  /** `unproven` holds the decisions that nothing showed when you approved. `found` are the risky changes that lgtm saw itself, and each needs a yes like a part. */
+  | { kind: 'approved'; parts: string[]; unproven?: string[]; commit?: string; found?: Part[] }
   | { kind: 'changes-requested'; why: string; to?: string }
   /** `change` means the work must become different, so it goes back to the step that can change it. */
   | { kind: 'retried'; why: string; change?: true }
@@ -243,18 +243,20 @@ export const retryStep = (task: Task, change = false): Step =>
 /** What you approved at another commit no longer counts, because you have not seen what will be merged. */
 const stillApproved = (state: Extract<TaskState, { kind: 'your-turn' }>, commit: string | undefined) => (state.commit === commit ? state.approved : []);
 
-function approve(task: Task, already: string[], ids: string[], commit: string | undefined): Task {
+function approve(task: Task, already: string[], { parts: ids, commit, found = [] }: Extract<TaskEvent, { kind: 'approved' }>): Task {
+  const parts = [...task.parts, ...found];
   const chosen = ids.map((id) => {
-    const part = task.parts.find((p) => p.id === id);
+    const part = parts.find((p) => p.id === id);
     if (!part) throw new NotAllowed(`Task ${task.id} has no part "${id}"`);
     return part;
   });
   if (chosen.length > 1 && chosen.some((part) => part.risk === 'high')) {
     throw new NotAllowed('Approve each high-risk part on its own');
   }
-  if (task.parts.length > 0 && chosen.length === 0) throw new NotAllowed('Say which parts you approve');
   const approved = [...new Set([...already, ...ids])];
-  const all = task.parts.every((part) => approved.includes(part.id));
+  const all = parts.every((part) => approved.includes(part.id));
+  // Nothing may be left to choose, when a risky change went away after you approved the rest.
+  if (!all && chosen.length === 0) throw new NotAllowed('Say which parts you approve');
   const { approvedCommit: _, ...rest } = task;
   return all ? finishStep({ ...rest, ...(commit && { approvedCommit: commit }) }) : { ...task, state: { kind: 'your-turn', approved, ...(commit && { commit }) } };
 }
@@ -368,7 +370,7 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       return isOpen(task) ? { ...task, after } : refuse();
     }
     case 'approved':
-      return state.kind === 'your-turn' ? approve(task, stillApproved(state, event.commit), event.parts, event.commit) : refuse();
+      return state.kind === 'your-turn' ? approve(task, stillApproved(state, event.commit), event) : refuse();
     case 'changes-requested': {
       if (state.kind !== 'your-turn') return refuse();
       const to = event.to ?? stepOf(task).if_fails;
@@ -447,7 +449,7 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'unlinked':
       return line(`No longer waits for ${namesOf(before.after.filter((id) => !after.after.includes(id)))}`);
     case 'approved': {
-      const names = before.parts.filter((part) => event.parts.includes(part.id)).map((part) => part.name);
+      const names = [...before.parts, ...(event.found ?? [])].filter((part) => event.parts.includes(part.id)).map((part) => part.name);
       const what = names.length ? `You approved ${names.join(', ')}` : 'You approved the result';
       const unproven = event.unproven ?? [];
       const { state } = before;

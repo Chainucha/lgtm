@@ -6,7 +6,7 @@ import { makeCopy, mergeStateOf, removeCopy } from '../folders/copy.ts';
 import { branchOf } from '../core/place.ts';
 import { choosePlace } from '../folders/place.ts';
 import { backToMain, baseOf, mergeTrouble, moveMain, putTogether, tipOf } from '../folders/merge.ts';
-import { changesSince, commitOf, versionOf, versionsUpTo } from '../folders/snapshot.ts';
+import { changesBetween, changesSince, commitOf, versionOf, versionsUpTo } from '../folders/snapshot.ts';
 import { claudeChats } from '../host/claude.ts';
 import { orcaHost } from '../host/orca.ts';
 import { claudeFolder } from '../host/roles.ts';
@@ -145,6 +145,7 @@ function start(): Service {
     },
     versionOf,
     changesSince,
+    changesBetween,
     versionsUpTo,
     testsIn: lists.read,
     wake: host.wake,

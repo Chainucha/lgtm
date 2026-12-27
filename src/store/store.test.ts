@@ -165,6 +165,26 @@ test('settings and projects have safe defaults', () => {
   expect(readProjects(home).shop).toMatchObject({ name: 'Shop', team: 'build' });
 });
 
+test('the risky changes of a project are read, and a mistake in them names the line', () => {
+  readProjects(home);
+  const write = (...lines: string[]) => writeFileSync(join(home, 'projects/shop.yaml'), ['name: Shop', 'folder: C:/shop', 'team: build', 'risky:', ...lines].join('\n'));
+  write('  - name: Database', '    files: [db/**]', '    lines: create table', '    database: true', '  - name: Sign-in', '    files: [src/proxy.ts]');
+  expect(readProjects(home).shop!.risky).toEqual([
+    { name: 'Database', files: ['db/**'], lines: 'create table', database: true },
+    { name: 'Sign-in', files: ['src/proxy.ts'], database: false },
+  ]);
+  write('  - name: Database', '    files: [db/**]', '    lines: "create (table"');
+  expect(() => readProjects(home)).toThrow('line 7: lines: is not a pattern');
+  for (const wrong of ['db/', './db/**', '/db/**', String.raw`db\\a.sql`]) {
+    write('  - name: Database', `    files: ['${wrong}']`);
+    expect(() => readProjects(home), wrong).toThrow('write it from the top of the project');
+  }
+  write('  - name: Database', '    files: []');
+  expect(() => readProjects(home)).toThrow('needs at least one file');
+  write('  - name: Database', '    files: [a]', '  - name: Database', '    files: [b]');
+  expect(() => readProjects(home)).toThrow('two of them have the same name');
+});
+
 test('a full database of version 4 opens, keeps every line and goes on', () => {
   const { id } = store.create({ ...input, decisions: [{ id: 'd1', text: 'in the link' }] });
   store.record(id, { kind: 'started' });

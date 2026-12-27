@@ -12,6 +12,9 @@ export type Stop = { key: string; yes: string[] | null } & (
 
 type Seen = ReadonlySet<string>;
 
+/** All that needs a yes: the planned parts, and the risky changes that lgtm found itself. */
+export const yesesOf = ({ parts, found }: Pick<Review, 'parts' | 'found'>): Review['parts'] => [...parts, ...found];
+
 /** A yes to these parts is the last one. */
 const isLastYes = (parts: Review['parts'], yes: string[]) => parts.every(({ id, approved }) => approved || yes.includes(id));
 
@@ -36,7 +39,9 @@ export function stopsOf({ decisions, parts, yourTurn, since }: Pick<Review, 'dec
   if (!yourTurn) return looks;
   const high = parts.filter(({ risk }) => risk === 'high').map(({ id }): Stop => ({ key: `part ${id}`, shows: 'part', part: id, yes: [id] }));
   const rest = parts.filter(({ risk, approved }) => risk !== 'high' && !approved).map(({ id }) => id);
-  if (high.length && !rest.length) return [...looks, ...high];
+  // When all have their yes and the task still waits, a risky change went away. Then one more press sends it on.
+  const isOpen = parts.some(({ approved }) => !approved);
+  if (high.length && !rest.length && isOpen) return [...looks, ...high];
   const [only] = looks;
   if (!high.length && only && looks.length === 1) return [{ ...only, yes: rest }];
   return [...looks, ...high, { key: 'yes', shows: 'all', yes: rest }];

@@ -6,7 +6,7 @@ import { Sheet } from '../shell/Sheet.tsx';
 import { count, isProven, provenLine } from '../words.ts';
 import { idOf, readDecisions } from './decided.ts';
 import { DecisionTree, DecisionWords } from './DecisionTree.tsx';
-import { decisionsIn, type Stop } from './stops.ts';
+import { decisionsIn, type Stop, yesesOf } from './stops.ts';
 import type { Walk } from './useWalk.ts';
 import { VerdictText } from './Verdict.tsx';
 
@@ -55,7 +55,7 @@ export function DecisionsMap({ review, walk, changes, onGo }: Props & { onGo?: (
               {block(stop, (
                 <>
                   <span className="min-w-0 flex-1 break-words">
-                    {stop.shows === 'part' && <><span className="block text-small text-amber">High risk</span>{review.parts.find(({ id }) => id === stop.part)?.name}</>}
+                    {stop.shows === 'part' && <><span className="block text-small text-amber">High risk</span>{yesesOf(review).find(({ id }) => id === stop.part)?.name}</>}
                     {stop.shows === 'all' && (changes ? `${count(changes, 'change')} to send` : others.length > 1 ? 'Everything else' : 'The whole task')}
                   </span>
                   {walk.passed(stop) && <Check aria-label="Approved" className="mt-0.5 size-4 shrink-0 text-soft" />}

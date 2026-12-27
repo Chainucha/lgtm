@@ -4,7 +4,7 @@ import { Choice } from '@/components/Choice.tsx';
 import { isHere, type Review } from '../api.ts';
 import { count, timeOf } from '../words.ts';
 import { Changes } from './Changes.tsx';
-import { linesIn } from './files.ts';
+import { linesIn, sizeOf } from './files.ts';
 
 /** From here on a review is harder than it has to be. */
 const MANY_LINES = 400;
@@ -14,10 +14,9 @@ export function Code({ review, open = false }: { review: Review; open?: boolean 
   const { files, site, overlaps, since } = review;
   const [shows, setShows] = useState<'new' | 'all'>('new');
   const isNew = !!since?.files.length && shows === 'new';
-  const lines = linesIn(files);
   return (
     <div className="space-y-3">
-      {lines >= MANY_LINES && <p className="text-soft">{lines} lines in {count(files.length, 'file')}. A smaller task is easier to check.</p>}
+      {linesIn(files) >= MANY_LINES && <p className="text-soft">{sizeOf(files)}. A smaller task is easier to check.</p>}
       {overlaps.map(({ task, files: same }) => <p key={task} className="break-words text-soft">Task {task} changes the same lines in {same.join(', ')}.</p>)}
       {site && <Site review={review} site={site} />}
       {since && since.files.length > 0 && (

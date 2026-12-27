@@ -6,6 +6,7 @@ import { readPatch, sameLines } from '../core/changes.ts';
 import { type Loop, withMerge } from '../core/loop.ts';
 import type { Difference, Evidence } from '../core/proof.ts';
 import { READY_MADE } from '../core/ready-made.ts';
+import type { RiskyRule } from '../core/risky.ts';
 import type { Part } from '../core/task.ts';
 import type { TestList } from '../core/test-list.ts';
 import type { MergeTrouble } from '../folders/merge.ts';
@@ -33,6 +34,9 @@ let sinceCommit: Record<string, ReturnType<typeof patch>>;
 let lists: Record<string, TestList>;
 let woken: string[];
 let terminalOpen: boolean;
+let risky: RiskyRule[];
+/** The changes up to a commit. */
+let committed: Record<string, ReturnType<typeof patch>>;
 
 beforeEach(() => {
   store = openStore(join(mkdtempSync(join(tmpdir(), 'lgtm-review-')), 'lgtm.db'), { limits, secretsOf: () => ['s3cret'] });
@@ -46,16 +50,19 @@ beforeEach(() => {
   lists = {};
   woken = [];
   terminalOpen = true;
+  risky = [];
+  committed = {};
   proofFolder = mkdtempSync(join(tmpdir(), 'lgtm-proof-'));
   reviews = createReviews({
     proofFolder, store, limits, silentAfterMs: 60_000,
-    projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave', merge: 'hand' }),
+    projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave', merge: 'hand', risky }),
     teamOf: () => 'Build',
-    versionOf: async () => version,
     mergeStateOf: async () => ({ state: merge, into: 'main' }),
     newestCommit: async () => commit,
     leftOut: async () => leftOut,
     mergeTrouble: async () => trouble,
+    versionOf: async () => version,
+    changesBetween: async (_folder, _from, to) => committed[to] ?? [],
     changesSince: async (folder, from) => ({ version, files: sinceCommit[from] ?? files[folder] ?? [] }),
     versionsUpTo: async () => ['newest', 'older', 'oldest'],
     testsIn: (_project, name) => lists[name] ?? null,
@@ -131,6 +138,74 @@ test('an approval without proof is recorded as approved without evidence', async
   const id = toYourTurn([], false);
   await reviews.approve(id, [], { version: 'v1', commit });
   expect(store.history(id).at(-1)).toMatchObject({ what: 'You approved the result, without evidence', why: 'Nothing showed: in the link' });
+});
+
+test('a risky change that nobody planned needs a yes of its own, and the last yes waits for it', async () => {
+  risky = [{ name: 'Changes the database', files: ['src/store.ts'], database: true }];
+  committed.c1 = [...patch('src/store.ts', 3), ...patch('src/button.ts', 3)];
+  const id = toYourTurn([LOW]);
+  const [found] = (await reviews.read(id)).found;
+  expect(found).toMatchObject({ name: 'Changes the database', risk: 'high', files: [{ path: 'src/store.ts' }], approved: false });
+
+  const seen = { version: 'v1', commit };
+  await expect(reviews.approve(id, ['p1', found!.id], seen)).rejects.toThrow('Approve each high-risk part on its own');
+  await reviews.approve(id, ['p1'], seen);
+  expect(store.task(id).step).toBe('you');
+  await reviews.approve(id, [found!.id], seen);
+  expect(store.task(id).step).toBe('review');
+  expect(store.history(id).at(-1)).toMatchObject({ what: 'You approved Changes the database' });
+});
+
+test('a task without parts can not be approved past a risky change, and one yes to that is enough', async () => {
+  risky = [{ name: 'Sign-in', files: ['src/access.ts'], database: false }];
+  committed.c1 = patch('src/access.ts', 3);
+  const id = toYourTurn();
+  await expect(reviews.approve(id, [], { version: 'v1', commit })).rejects.toThrow('Say which parts you approve');
+  const [found] = (await reviews.read(id)).found;
+  await reviews.approve(id, [found!.id], { version: 'v1', commit });
+  expect(store.task(id).step).toBe('review');
+});
+
+test('after a new commit the yes to a risky change counts no longer', async () => {
+  risky = [{ name: 'Sign-in', files: ['src/access.ts'], database: false }];
+  committed.c1 = patch('src/access.ts', 3);
+  const id = toYourTurn([LOW]);
+  await reviews.approve(id, ['found: Sign-in in src/access.ts'], { version: 'v1', commit });
+  expect((await reviews.read(id)).found).toMatchObject([{ approved: true }]);
+  commit = 'c2';
+  committed.c2 = committed.c1!;
+  expect((await reviews.read(id)).found).toMatchObject([{ approved: false }]);
+});
+
+test('a risky commit needs its yes also when the folder shows something else, and a wider rule needs a new one', async () => {
+  risky = [{ name: 'Sign-in', files: ['src/access.ts'], database: false }];
+  committed.c1 = [...patch('src/access.ts', 3), ...patch('src/token.ts', 3)];
+  files['C:/shop'] = [];
+  const id = toYourTurn([LOW]);
+  await reviews.approve(id, ['p1'], { version: 'v1', commit });
+  expect(store.task(id).step).toBe('you');
+  await expect(reviews.approve(id, [], { version: 'v1', commit })).rejects.toThrow('Say which parts you approve');
+
+  const [narrow] = (await reviews.read(id)).found;
+  risky = [{ name: 'Sign-in', files: ['src/*.ts'], database: false }];
+  await expect(reviews.approve(id, [narrow!.id], { version: 'v1', commit })).rejects.toThrow('has no part');
+});
+
+test('a task without a branch is judged by its folder', async () => {
+  risky = [{ name: 'Sign-in', files: ['src/access.ts'], database: false }];
+  commit = null;
+  files['C:/shop'] = patch('src/access.ts', 3);
+  expect((await reviews.read(toYourTurn())).found).toHaveLength(1);
+});
+
+test('when the rule goes away after you approved the rest, one more yes sends the task on', async () => {
+  risky = [{ name: 'Sign-in', files: ['src/access.ts'], database: false }];
+  committed.c1 = patch('src/access.ts', 3);
+  const id = toYourTurn([LOW]);
+  await reviews.approve(id, ['p1'], { version: 'v1', commit });
+  risky = [];
+  await reviews.approve(id, [], { version: 'v1', commit });
+  expect(store.task(id).step).toBe('review');
 });
 
 test('an approval of an older version is refused', async () => {
