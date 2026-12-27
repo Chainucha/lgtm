@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openDemo, openElsewhere, openPage } from './demo/browser.mjs';
 
-/** Opens a running demo in Chrome and checks what the specification asks of a slice: `node scripts/check-ui.mjs 5 [port]`, or `5,12` for two. Without a number it runs all of them. */
+/** Opens a running demo in Chrome and checks what the specification asks of a slice: `node scripts/check-ui.mjs 5 [port]`, or `5,12` for two. Without a number it runs all of them, and `pages` opens every page. */
 const WEB = join(import.meta.dirname, '../src/web');
 const PHONE = { width: 390, height: 844 };
 const SHORT = { width: 390, height: 660 };
@@ -31,7 +31,7 @@ const smallTargets = (page) =>
       return inSentence || Math.min(width, height) >= finger - 0.5 ? [] : [`${element.getAttribute('aria-label') ?? element.textContent.trim().slice(0, 40)} ${Math.round(width)}x${Math.round(height)}`];
     }), FINGER);
 
-/** Asked on every page and size, whatever the slice. */
+/** Asked on every page and size. */
 async function everyPage(demo) {
   await Promise.all([PHONE, MIDDLE, DESK, WIDE].map(async (size) => {
     const page = await openPage(demo, size);
@@ -948,12 +948,11 @@ async function parts(demo) {
   await desk.context().close();
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts };
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, pages: everyPage };
 
 const [slice, port = '4543'] = process.argv.slice(2);
 const demo = await openDemo(Number(port));
 for (const one of slice?.split(',') ?? Object.keys(SLICES)) await SLICES[one](demo);
-await everyPage(demo);
 await demo.close();
 for (const failure of failures) console.log(`FAILED ${failure}`);
 console.log(failures.length ? `${failures.length} checks failed` : 'All checks passed');
