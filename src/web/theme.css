@@ -1,93 +1,98 @@
 @import 'tailwindcss';
 @import '@xyflow/react/dist/base.css';
 
-/* Anakotmai is by Cadson Demak. Settle its licence before sharing lgtm, see README.md. */
+/* Geist is the font of Orca, and it has no Thai. Those letters come from Anakotmai, by Cadson Demak. Settle its licence before sharing lgtm, see README.md. */
 @font-face {
-  font-family: 'Anakotmai';
-  src: url('./fonts/anakotmai-light.woff2') format('woff2');
-  font-weight: 300 400;
+  font-family: 'Geist';
+  src: url('./fonts/geist-variable.woff2') format('woff2');
+  font-weight: 100 900;
 }
+/* Anakotmai has no Regular, and its Light breaks up on a dark page, so normal text is Medium. */
 @font-face {
   font-family: 'Anakotmai';
   src: url('./fonts/anakotmai-medium.woff2') format('woff2');
-  font-weight: 500 600;
+  font-weight: 400 500;
+  unicode-range: U+0E00-0E7F;
 }
 @font-face {
   font-family: 'Anakotmai';
   src: url('./fonts/anakotmai-bold.woff2') format('woff2');
-  font-weight: 700;
+  font-weight: 600 700;
+  unicode-range: U+0E00-0E7F;
 }
 
+/* The greys, the type and the frame are those of Orca, because lgtm stands beside it all day. */
 @theme {
   --color-*: initial;
-  --color-page: #22242a;
-  --color-header: #1a1c21;
-  --color-panel: #2a2d34;
-  --color-added: #2c3a2e;
-  --color-removed: #40302f;
+  /* Around the page lies the frame with your work in it, as the sidebar of Orca does. */
+  --color-frame: #2a2a2a;
+  --color-frame-lift: #353535;
+  --color-page: #161616;
+  --color-header: #1b1b1b;
+  --color-panel: #1e1e1e;
+  --color-added: #1f2b22;
+  --color-removed: #352222;
   /* Depth, from low to high: a lane lies under the page, a card rises from it. */
-  --color-well: #1c1e23;
-  --color-quiet: #282b32;
-  --color-raised: #2e3139;
-  --color-lift: #343842;
-  --color-note: #3b3c2c;
+  --color-well: #0f0f0f;
+  --color-quiet: #1b1b1b;
+  --color-raised: #222222;
+  --color-lift: #2b2b2b;
+  --color-note: #35342a;
   --shadow-float: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 8px 16px rgb(0 0 0 / 0.3), 0 20px 48px rgb(0 0 0 / 0.4);
   /* The line around what changed. It is dark on both sides, so it shows on a page of any colour. */
   --shadow-mark: inset 0 0 0 1px var(--color-header), inset 0 0 0 3px var(--color-amber), inset 0 0 0 4px var(--color-header);
   --ease-settle: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --color-line: #454955;
-  --color-faint: #363943;
-  --color-text: #f3f4f6;
-  --color-soft: #c3c7d0;
+  --color-line: #333333;
+  --color-faint: #292929;
+  --color-text: #f0f0f0;
+  --color-soft: #b0b0b0;
   /* Times, places and counts. */
-  --color-dim: #a9aebb;
-  --color-wordmark: #eef25e;
+  --color-dim: #979797;
 
   /* Colour is only for what needs you. */
-  --color-amber: #ffb454;
-  --color-red: #ff7b7b;
+  --color-amber: #ffb86a;
+  --color-red: #ff7272;
 
   /* The names that shadcn/ui components use. */
-  --color-background: #22242a;
-  --color-foreground: #f3f4f6;
-  --color-popover: #2e3139;
-  --color-popover-foreground: #f3f4f6;
-  --color-primary: #d2e4d2;
-  --color-primary-foreground: #012205;
-  --color-secondary: #3a3e48;
-  --color-secondary-foreground: #f3f4f6;
-  --color-muted: #2a2d34;
-  --color-muted-foreground: #c3c7d0;
-  --color-accent: #3a3e48;
-  --color-accent-foreground: #f3f4f6;
-  --color-destructive: #ff7b7b;
-  --color-border: #454955;
-  --color-input: #7b8190;
-  --color-ring: #d2e4d2;
+  --color-background: #161616;
+  --color-foreground: #f0f0f0;
+  --color-popover: #222222;
+  --color-popover-foreground: #f0f0f0;
+  --color-primary: #e5e5e5;
+  --color-primary-foreground: #171717;
+  --color-secondary: #333333;
+  --color-secondary-foreground: #f0f0f0;
+  --color-muted: #1e1e1e;
+  --color-muted-foreground: #b0b0b0;
+  --color-accent: #333333;
+  --color-accent-foreground: #f0f0f0;
+  --color-destructive: #ff7272;
+  --color-border: #333333;
+  --color-input: #666666;
+  --color-ring: #d4d4d4;
 
-  /* There is no Regular, so the page has Light and Medium. Light breaks up on a dark page below 16 px, so smaller text is Medium. */
   --text-*: initial;
-  --text-headline: 1.5rem;
-  --text-headline--line-height: 2rem;
-  --text-headline--font-weight: 700;
-  --text-title: 1.25rem;
-  --text-title--line-height: 1.75rem;
-  --text-title--font-weight: 700;
-  --text-lead: 1.125rem;
-  --text-lead--line-height: 1.75rem;
+  --text-headline: 1.25rem;
+  --text-headline--line-height: 1.75rem;
+  --text-headline--font-weight: 600;
+  --text-title: 1rem;
+  --text-title--line-height: 1.5rem;
+  --text-title--font-weight: 600;
+  --text-lead: 0.9375rem;
+  --text-lead--line-height: 1.375rem;
   --text-lead--font-weight: 500;
-  --text-body: 1rem;
-  --text-body--line-height: 1.5rem;
-  --text-body--font-weight: 300;
-  --text-label: 0.875rem;
-  --text-label--line-height: 1.25rem;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.375rem;
+  --text-body--font-weight: 400;
+  --text-label: 0.8125rem;
+  --text-label--line-height: 1.125rem;
   --text-label--font-weight: 500;
-  --text-small: 0.8125rem;
-  --text-small--line-height: 1.25rem;
-  --text-small--font-weight: 500;
+  --text-small: 0.75rem;
+  --text-small--line-height: 1.125rem;
+  --text-small--font-weight: 400;
 
-  --font-sans: 'Anakotmai', 'Segoe UI', sans-serif;
-  --font-mono: Consolas, monospace;
+  --font-sans: 'Geist', 'Anakotmai', 'Segoe UI', sans-serif;
+  --font-mono: 'Cascadia Mono', Consolas, monospace;
 }
 
 /* lgtm has one look, so the dark styles of shadcn/ui always apply. */
@@ -109,18 +114,21 @@
     /* The bar at the bottom, with its line. */
     --bar: calc(4rem + 1px + env(safe-area-inset-bottom));
   }
-  /* A phone is held closer, and is read in one column. */
-  @media (width < 40rem) {
+  /* A phone is read in one column. An iPhone or iPad zooms into fields below 16 px. */
+  @media (width < 40rem), (pointer: coarse) {
     :root {
-      --text-headline: 1.75rem;
-      --text-headline--line-height: 2.25rem;
-      --text-title: 1.375rem;
-      --text-title--line-height: 2rem;
-      --text-lead: 1.1875rem;
-      --text-body: 1.0625rem;
-      --text-body--line-height: 1.625rem;
+      --text-headline: 1.625rem;
+      --text-headline--line-height: 2.125rem;
+      --text-title: 1.3125rem;
+      --text-title--line-height: 1.75rem;
+      --text-lead: 1.125rem;
+      --text-lead--line-height: 1.625rem;
+      --text-body: 1rem;
+      --text-body--line-height: 1.5rem;
       --text-label: 0.9375rem;
       --text-label--line-height: 1.375rem;
+      --text-small: 0.8125rem;
+      --text-small--line-height: 1.25rem;
     }
   }
   html {
@@ -140,7 +148,7 @@
     @apply cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-ring;
   }
   body {
-    @apply bg-page text-body text-text font-sans;
+    @apply bg-page text-body text-text font-sans antialiased;
     padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   }
 }
@@ -175,9 +183,6 @@
 @keyframes slide {
   from { opacity: 0; transform: translateX(12px); }
 }
-@keyframes found {
-  50% { outline-color: rgb(210 228 210 / 0.4); }
-}
 @keyframes count {
   from { opacity: 0; transform: translateY(6px); }
 }
@@ -208,9 +213,6 @@
   }
   .sheet {
     animation: up var(--move) var(--ease-settle);
-  }
-  .found {
-    animation: found 400ms ease-in-out 320ms;
   }
   .way-in {
     animation: appear 150ms ease-out 150ms backwards;

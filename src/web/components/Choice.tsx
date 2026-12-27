@@ -30,7 +30,7 @@ export function Choice<T extends string | number>({ label, value, options, onCha
             tabIndex={picked ? 0 : -1}
             onClick={() => onChange(option.value)}
             // The colour stops short of the edge, and the target doesn't.
-            className={`relative h-10 min-w-10 cursor-pointer px-4 text-label before:absolute before:inset-1 before:rounded-sm pointer-coarse:h-11 pointer-coarse:min-w-11 ${picked ? 'text-text before:bg-secondary' : 'text-soft hover:text-text'} focus-visible:outline-none focus-visible:before:outline-2 focus-visible:before:outline-ring`}
+            className={`relative h-8 min-w-8 cursor-pointer px-3 text-label before:absolute before:inset-0.5 before:rounded-sm pointer-coarse:h-11 pointer-coarse:min-w-11 ${picked ? 'text-text before:bg-secondary' : 'text-soft hover:text-text'} focus-visible:outline-none focus-visible:before:outline-2 focus-visible:before:outline-ring`}
           >
             <span className="relative">{option.text}</span>
           </button>

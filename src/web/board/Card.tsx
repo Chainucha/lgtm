@@ -11,7 +11,7 @@ import { Actions } from './Actions.tsx';
 import { AtLevel, useLevel } from './AtLevel.tsx';
 import { CARD, type Card, isPrivate, type Level, shortOf, sizeOf, ZOOM } from './cards.ts';
 
-export type CardData = { card: Card; now: number; found: boolean; opened: boolean; stop: boolean; inProject: boolean; onOpen: (key: string) => void };
+export type CardData = { card: Card; now: number; opened: boolean; stop: boolean; inProject: boolean; onOpen: (key: string) => void };
 export type CardNode = Node<CardData, 'card'>;
 
 /** The space above the letters is for Thai vowels, which the cut-off would remove. */
@@ -126,12 +126,12 @@ export const frameOf = ({ alert, small }: Card) => (alert === 'red' ? 'border-2 
 
 export const CardView = memo(function CardView({ data, dragging }: NodeProps<CardNode>) {
   const level = useLevel();
-  const { card, found, opened } = data;
+  const { card, opened } = data;
   const Inside = card.small ? Older : Live;
   return (
     <AtLevel {...sizeOf(card)}>
       <article
-        className={`card-in relative size-full overflow-hidden rounded-lg transition-[background-color,box-shadow,scale] duration-120 hover:bg-lift has-[[data-title]:focus-visible]:outline-2 has-[[data-title]:focus-visible]:outline-offset-2 has-[[data-title]:focus-visible]:outline-ring ${frameOf(card)} ${opened ? 'bg-lift' : ''} ${found ? 'found outline-4 outline-ring' : ''} ${dragging ? 'scale-102 bg-lift shadow-float' : ''}`}
+        className={`card-in relative size-full overflow-hidden rounded-lg transition-[background-color,box-shadow,scale] duration-120 hover:bg-lift has-[[data-title]:focus-visible]:outline-2 has-[[data-title]:focus-visible]:outline-offset-2 has-[[data-title]:focus-visible]:outline-ring ${frameOf(card)} ${opened ? 'bg-lift' : ''} ${dragging ? 'scale-102 bg-lift shadow-float' : ''}`}
       >
         <Inside data={data} level={level} />
       </article>

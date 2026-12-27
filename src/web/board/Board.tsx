@@ -1,11 +1,10 @@
 import { type OnNodesChange, ReactFlow, ReactFlowProvider } from '@xyflow/react';
-import { PanelLeftOpen, StickyNote, Undo2 } from 'lucide-react';
+import { StickyNote, Undo2 } from 'lucide-react';
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu.tsx';
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BoardView } from '../../store/board.ts';
 import { type Loaded, type SessionLine, type TaskLine, useKept, useOffline } from '../api.ts';
 import { Button } from '@/components/ui/button.tsx';
-import { Count } from '../shell/Count.tsx';
 import { EmptyState, GhostCards } from '../shell/EmptyState.tsx';
 import { HeaderTools, ToolButton } from '../shell/HeaderTools.tsx';
 import { Notice } from '../shell/Notice.tsx';
@@ -17,7 +16,6 @@ import { type CardNode, CardView } from './Card.tsx';
 import { type Card, cardsOf, keepLanes, type Lane, lanesOf, layOut, type Level, NOTE, type Shape, shapeFor, sizeOf, startZoom, ZOOM } from './cards.ts';
 import { Details } from './Details.tsx';
 import { type LaneNode, LaneView } from './Lane.tsx';
-import { Queue } from './Queue.tsx';
 import { EDGE, FLY_MS, glide, MAX_ZOOM, MIN_ZOOM, useCanvas } from './useCanvas.ts';
 import { type NoteActions, type NoteNode, NoteView } from './Note.tsx';
 import { type Moves, noteCard, type Spot, useBoard } from './useBoard.ts';
@@ -27,7 +25,6 @@ import { SizeItems } from './SizeItems.tsx';
 type BoardNode = CardNode | NoteNode | LaneNode;
 
 const VIEWS: { value: BoardView; text: string }[] = [{ value: 'project', text: 'Project' }, { value: 'team', text: 'Team' }, { value: 'overall', text: 'Overall' }];
-const FOUND_FOR_MS = 4_000;
 /** Dropped this close to its own place, a card goes back into it. */
 const NEAR = 24;
 const UNDO_STEPS = 20;
@@ -36,13 +33,13 @@ const isNote = (id: string) => id.startsWith(noteCard(''));
 
 const nodeTypes = { card: CardView, note: NoteView, lane: LaneView };
 
-type Work = { tasks: TaskLine[]; sessions: SessionLine[] };
+/** `listed`: what needs you stands in the list beside the board, so the board leaves it out. */
+type Work = { tasks: TaskLine[]; sessions: SessionLine[]; listed: boolean };
 type CanvasProps = Work & { view: BoardView; setView: (view: BoardView) => void; board: ReturnType<typeof useBoard> };
 
-function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
+function Canvas({ tasks, sessions, listed, view, setView, board }: CanvasProps) {
   const [now, setNow] = useState(Date.now);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
-  const [found, setFound] = useState<string | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [stop, setStop] = useState<string | null>(null);
@@ -53,7 +50,6 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
   const [moving, setMoving] = useState(false);
   const [ready, setReady] = useState(false);
   const [told, setTold] = useState('');
-  const [panel, setPanel] = useKept('board.panel', true);
 
   const toast = useToast();
   const offline = useOffline();
@@ -64,13 +60,9 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(timer);
   }, []);
-  useEffect(() => {
-    if (!found) return;
-    const timer = setTimeout(() => setFound(null), FOUND_FOR_MS);
-    return () => clearTimeout(timer);
-  }, [found]);
 
-  const cards = useMemo(() => cardsOf(groupWork(tasks, sessions, now)), [tasks, sessions, now]);
+  const all = useMemo(() => cardsOf(groupWork(tasks, sessions, now)), [tasks, sessions, now]);
+  const cards = useMemo(() => (listed ? all.filter(({ group }) => group !== 'needsYou') : all), [all, listed]);
   const movedKeys = Object.keys(board.places).filter((id) => !isNote(id));
   const next = useMemo(() => lanesOf(cards, view, unfolded, new Set(movedKeys)), [cards, view, unfolded, movedKeys.join()]);
   const shown = useRef<{ view: BoardView; lanes: Lane[]; needs: Card[]; shape: Shape | null; room: typeof room }>({ view, lanes: next, needs: [], shape: null, room });
@@ -83,9 +75,6 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
   const onBoard = lanes.flatMap((lane) => lane.cards);
   const nextNeeds = cards.filter(({ group }) => group === 'needsYou');
   const needs = held ? keepOrder(shown.current.needs, nextNeeds) : nextNeeds;
-  // The panel comes and goes only while you point somewhere else, or the board would slide under your click.
-  const [asks, setAsks] = useState(needs.length > 0);
-  if (!held && asks !== needs.length > 0) setAsks(needs.length > 0);
   const tabStop = onBoard.some(({ key }) => key === stop) || board.notes.some(({ id }) => noteCard(id) === stop) ? stop : (onBoard[0]?.key ?? null);
 
   const setUndos = (next: (() => void)[]) => {
@@ -131,7 +120,7 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
       const head: LaneNode = { id: `lane ${view} ${lane.key}`, type: 'lane', position: { x, y }, width, height, data: { lane, box: layout.lanes.get(lane.key)!, toggle }, draggable: false, zIndex: 0 };
       return [head, ...lane.cards.map((card): CardNode => ({
         id: card.key, type: 'card', ...sizeOf(card), position: board.places[card.key] ?? layout.cards.get(card.key)!, zIndex: board.places[card.key] ? 2 : 1,
-        data: { card, now, found: found === card.key, opened: opened === card.key, stop: tabStop === card.key, inProject: view === 'project', onOpen: setOpened },
+        data: { card, now, opened: opened === card.key, stop: tabStop === card.key, inProject: view === 'project', onOpen: setOpened },
       }))];
     }),
     ...board.notes.map(({ id, text }, i): NoteNode => ({
@@ -190,14 +179,6 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
   }, [view, flow]);
   const keepViewport = () => sessionStorage.setItem(viewportKey(view), JSON.stringify(flow.getViewport()));
 
-  const find = (id: string) => {
-    const lane = next.find((one) => one.cards.some(({ key }) => key === id));
-    if (!lane) return;
-    setFound(id);
-    setTold(`Found: ${cards.find(({ key }) => key === id)?.title}`);
-    goTo(id, Math.max(ZOOM.middle, flow.getZoom()));
-    focus(id);
-  };
   // The inside of a card is drawn again at another level. The focus must survive that.
   const hadFocus = useRef(false);
   useEffect(() => {
@@ -205,7 +186,7 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
   }, [level]);
 
   const zoomTo = (to: Level) => {
-    const about = opened ?? found ?? (hadFocus.current ? tabStop : null);
+    const about = opened ?? (hadFocus.current ? tabStop : null);
     if (about) goTo(about, ZOOM[to]);
     else void flow.zoomTo(ZOOM[to], glide());
   };
@@ -263,20 +244,10 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
   const openedCard = onBoard.find(({ key }) => key === opened);
   const anchor = useRef({ getBoundingClientRect: () => new DOMRect() });
   anchor.current.getBoundingClientRect = () => element(opened ?? '')?.getBoundingClientRect() ?? new DOMRect();
-  const panelShown = asks && panel;
-  const showPanel = (shown: boolean) => (event: MouseEvent) => {
-    setPanel(shown);
-    // The button you pressed is gone now, so the keyboard goes on at the one that takes it back.
-    if (event.detail === 0) setTimeout(() => document.querySelector<HTMLElement>(shown ? '[data-hide-panel]' : '#tools-first button')?.focus());
-  };
-  const loudest = needs.some(({ alert }) => alert === 'red') ? 'red' : 'amber';
 
   return (
     <>
       {board.problem && <Notice tone="red">{board.problem}</Notice>}
-      <HeaderTools first>
-        {needs.length > 0 && !panelShown && <ToolButton name="Needs you" Icon={PanelLeftOpen} variant="outline" onClick={showPanel(true)}><Count n={needs.length} alert={loudest} /></ToolButton>}
-      </HeaderTools>
       <HeaderTools>
         {undoable && <ToolButton name="Undo" Icon={Undo2} title="Ctrl+Z" onClick={undo} />}
         <ViewMenu>
@@ -290,10 +261,6 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
         <ToolButton name="Note" aria-label="Add note" Icon={StickyNote} disabled={offline} onClick={addNote} />
       </HeaderTools>
       <div className="relative flex min-h-0 flex-1" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}>
-        {!needs.length && <p className="sr-only">Nothing needs you</p>}
-        {panelShown && (
-          <Queue needs={needs} tasks={tasks} now={now} loud={!opened} onFind={find} onHide={showPanel(false)} />
-        )}
         <main className="flex min-w-0 flex-1 flex-col">
           <h1 className="sr-only">Board</h1>
           <div
@@ -337,7 +304,7 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
             />
             {!cards.length && !board.notes.length && (
               <div className="absolute inset-0 flex bg-page">
-                <EmptyState title="No work yet">{START}</EmptyState>
+                {all.length ? <EmptyState title="Nothing is at work">All your work waits for you, in the list at the left.</EmptyState> : <EmptyState title="No work yet">{START}</EmptyState>}
               </div>
             )}
             {picked && (
@@ -375,15 +342,15 @@ function Arranged(work: Work) {
   return <Canvas {...work} view={view} setView={setView} board={board} />;
 }
 
-type Props = { tasks: Loaded<TaskLine[]>; sessions: Loaded<SessionLine[]> };
+type Props = { tasks: Loaded<TaskLine[]>; sessions: Loaded<SessionLine[]>; listed: boolean };
 
-export function BoardPage({ tasks, sessions }: Props) {
+export function BoardPage({ tasks, sessions, listed }: Props) {
   // Late chats would push the lanes around, so the first picture waits for Orca, unless Orca does not answer.
   if (!tasks.value && tasks.problem) return <EmptyState title="Nothing to show">{tasks.problem.message}</EmptyState>;
   if (!tasks.value || (!sessions.value && !sessions.problem)) return <GhostCards />;
   return (
     <ReactFlowProvider>
-      <Arranged tasks={tasks.value} sessions={sessions.value ?? []} />
+      <Arranged tasks={tasks.value} sessions={sessions.value ?? []} listed={listed} />
     </ReactFlowProvider>
   );
 }
