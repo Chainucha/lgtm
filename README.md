@@ -211,7 +211,7 @@ risky:
     files: [src/proxy.ts]
 ```
 
-`files` takes `*`, `**`, `{a,b}` and `!(…)`. `lines` is a pattern that an added or removed line must match, in small or capital letters. Without `risky` lgtm asks only for the parts that the plan calls high risk. The file is outside your project, so a task can't change it, and a change of the file counts at once.
+`files` counts from the top of the project and takes `*`, `**`, `{a,b}` and `!(…)`. Write `db/**` for all of a folder, because `db` alone matches only a file of that name. A `*` skips names that start with a dot, so name those yourself: `.github/**`. Square brackets have a meaning of their own, so write `app/*/page.ts` for `app/[id]/page.ts`. `lines` is a pattern that an added or removed line must match, in small or capital letters. A file that Git shows as binary counts as a match. Without `risky` lgtm asks only for the parts that the plan calls high risk. The file is outside your project, so a task can't change it, and a change of the file counts at once. lgtm reads the commit that your yes is for, and not what lies in the folder.
 
 Your teams, projects and settings are YAML files in `.lgtm` in your user folder.
 

@@ -175,6 +175,10 @@ test('the risky changes of a project are read, and a mistake in them names the l
   ]);
   write('  - name: Database', '    files: [db/**]', '    lines: "create (table"');
   expect(() => readProjects(home)).toThrow('line 7: lines: is not a pattern');
+  for (const wrong of ['db/', './db/**', '/db/**', String.raw`db\\a.sql`]) {
+    write('  - name: Database', `    files: ['${wrong}']`);
+    expect(() => readProjects(home), wrong).toThrow('write it from the top of the project');
+  }
   write('  - name: Database', '    files: []');
   expect(() => readProjects(home)).toThrow('needs at least one file');
   write('  - name: Database', '    files: [a]', '  - name: Database', '    files: [b]');

@@ -47,7 +47,7 @@ export function StopView({ stop, ...props }: StopProps & { stop: Stop }) {
     <section data-stop={stop.key} aria-label="This stop" className="row-in space-y-4">
       {stop.shows === 'decision' && <Decision {...props} judged={judgedOf(stop.decision)} />}
       {stop.shows === 'together' && <Together {...props} all={stop.decisions.map(judgedOf)} same={stop.same} />}
-      {found && <FoundRisk review={review} walk={walk} found={found} />}
+      {found && <FoundRisk walk={walk} found={found} />}
       {stop.shows === 'part' && !found && <HighRisk {...props} part={review.parts.find(({ id }) => id === stop.part)!} />}
       {stop.shows === 'all' && <><Heading ref={walk.heading} text={props.changes.length ? `${count(props.changes.length, 'change')} to send` : 'Your yes'} /><Yes {...props} stop={stop} /></>}
       {last}
@@ -165,16 +165,16 @@ function HighRisk({ part, ...props }: StopProps & { part: Review['parts'][number
   );
 }
 
-/** Nobody planned this one. No decision belongs to it, so its proof is the code itself. */
-function FoundRisk({ review, walk, found }: Pick<StopProps, 'review' | 'walk'> & { found: Review['found'][number] }) {
+/** No decision belongs to it, so its proof is the code itself. */
+function FoundRisk({ walk, found }: Pick<StopProps, 'walk'> & { found: Review['found'][number] }) {
   return (
     <>
       <div>
         <p className="text-label font-bold text-amber">High risk, found in the code</p>
         <Heading ref={walk.heading} text={found.name} />
-        <p className="text-small text-soft">The plan did not say this. Your project file calls it risky, so it needs a yes of its own.</p>
+        <p className="text-small text-soft">Your project file calls this risky, so it needs a yes of its own, whatever the plan says.</p>
       </div>
-      <div data-proof><Changes files={review.files.filter(({ path }) => found.files.includes(path))} open /></div>
+      <div data-proof><Changes files={found.files} open /></div>
     </>
   );
 }

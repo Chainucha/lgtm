@@ -325,7 +325,7 @@ async function theYes(demo) {
     ...review,
     decisions: review.decisions.map((one) => ({ ...one, looked: true })),
     parts: review.parts.map((part) => ({ ...part, approved: part.risk === 'high' })),
-    found: [{ id: 'found: Sign-in', name: 'Sign-in', risk: 'high', changesDatabase: false, files: ['src/history.js'], approved: false }],
+    found: [{ id: 'found: Sign-in', name: 'Sign-in', risk: 'high', changesDatabase: false, files: review.files.filter(({ path }) => path === 'src/history.js'), approved: false }],
   }));
   await risky.go('#/task/5');
   check((await risky.locator('[data-stop]').getAttribute('data-stop')) === 'part found: Sign-in', 'A risky change that nobody planned has no stop of its own');

@@ -253,9 +253,10 @@ function approve(task: Task, already: string[], { parts: ids, commit, found = []
   if (chosen.length > 1 && chosen.some((part) => part.risk === 'high')) {
     throw new NotAllowed('Approve each high-risk part on its own');
   }
-  if (parts.length > 0 && chosen.length === 0) throw new NotAllowed('Say which parts you approve');
   const approved = [...new Set([...already, ...ids])];
   const all = parts.every((part) => approved.includes(part.id));
+  // Nothing may be left to choose, when a risky change went away after you approved the rest.
+  if (!all && chosen.length === 0) throw new NotAllowed('Say which parts you approve');
   const { approvedCommit: _, ...rest } = task;
   return all ? finishStep({ ...rest, ...(commit && { approvedCommit: commit }) }) : { ...task, state: { kind: 'your-turn', approved, ...(commit && { commit }) } };
 }

@@ -8,12 +8,15 @@ import type { Part } from './task.ts';
  */
 export type RiskyRule = { name: string; files: string[]; lines?: string | undefined; database: boolean };
 
-/** A part that nobody planned. lgtm found it in the changed files, and it needs a yes of its own. */
-export type Found = Part & { risk: 'high'; files: string[] };
+/** Like a part, but lgtm found it in the changed files itself. It needs a yes of its own. */
+export type Found = Part & { risk: 'high'; files: FileChange[] };
+
+/** Git shows no lines of such a file. A task can cause that itself, in .gitattributes. */
+const isUnreadable = (patch: string) => /^Binary files /m.test(patch) && !/^@@/m.test(patch);
 
 function hits({ files, lines }: RiskyRule, change: FileChange): boolean {
   if (!files.some((pattern) => posix.matchesGlob(change.path, pattern))) return false;
-  if (lines === undefined) return true;
+  if (lines === undefined || isUnreadable(change.patch)) return true;
   const wanted = new RegExp(lines, 'i');
   return changedLines(change.patch).some((line) => wanted.test(line));
 }
@@ -22,7 +25,8 @@ function hits({ files, lines }: RiskyRule, change: FileChange): boolean {
 export function findRisky(rules: RiskyRule[], changes: FileChange[], parts: Part[]): Found[] {
   const isPlanned = parts.some(({ changesDatabase }) => changesDatabase);
   return rules.filter(({ database }) => !(database && isPlanned)).flatMap((rule) => {
-    const files = changes.filter((change) => hits(rule, change)).map(({ path }) => path);
-    return files.length ? [{ id: `found: ${rule.name}`, name: rule.name, risk: 'high' as const, changesDatabase: rule.database, files }] : [];
+    const files = changes.filter((change) => hits(rule, change));
+    // The files are in the id, so a yes never counts for a file that a wider rule adds later.
+    return files.length ? [{ id: `found: ${rule.name} in ${files.map(({ path }) => path).join(', ')}`, name: rule.name, risk: 'high' as const, changesDatabase: rule.database, files }] : [];
   });
 }

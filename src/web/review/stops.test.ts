@@ -35,6 +35,11 @@ test('a part keeps its stop after its yes, so the numbers stay', () => {
   expect(way([P], [['high', true], ['low']])).toBe('decision d1, part p1 yes(p1), yes yes(p2)');
 });
 
+test('when all parts have their yes and the task still waits, there is one last yes', () => {
+  expect(way([P], [['high', true]])).toBe('decision d1, part p1 yes(p1), yes yes()');
+  expect(acts([P], [['high', true]], ['d1'])).toEqual(['next yes', 'next yes', 'approve , the last']);
+});
+
 test('while it is not your turn there is no yes', () => {
   expect(way([P, P, J], [['high'], ['low']], false)).toBe('decision d3, together');
 });

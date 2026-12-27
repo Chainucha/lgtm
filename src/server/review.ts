@@ -125,6 +125,7 @@ type Options = {
   projectOf: (id: string) => Project;
   /** The name of the team a project uses now, for a task that did not keep its own. */
   teamOf: (project: string) => string;
+  versionOf: (folder: string) => Promise<string>;
   /** Asked only for a task that is done. */
   mergeStateOf: (project: string, branch: string) => Promise<MergeState>;
   /** The newest commit on the task's branch, or null without a branch. */
@@ -132,6 +133,7 @@ type Options = {
   leftOut: (task: Task) => Promise<string[]>;
   mergeTrouble: (task: Task) => Promise<MergeTrouble | null>;
   changesSince: (folder: string, commit: string) => Promise<{ version: string; files: FileChange[] }>;
+  changesBetween: (folder: string, from: string, to: string) => Promise<FileChange[]>;
   versionsUpTo: (folder: string, commit: string) => Promise<string[]>;
   testsIn: (project: string, version: string) => TestList | null;
   wake: Host['wake'];
@@ -145,7 +147,7 @@ const shorten = (file: FileChange): FileChange =>
 
 export type Reviews = ReturnType<typeof createReviews>;
 
-export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, changesSince, versionsUpTo, testsIn, mergeStateOf, newestCommit, leftOut, mergeTrouble, wake }: Options) {
+export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, changesBetween, versionsUpTo, testsIn, mergeStateOf, newestCommit, leftOut, mergeTrouble, wake }: Options) {
   const merges = new Map<number, { at: number; state: Promise<MergeState | null> }>();
   /** Null when git can't tell, for example because the project folder is gone. */
   function mergeOf(task: Task): Promise<MergeState | null> {
@@ -218,8 +220,16 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
   const changesOf = async (task: Task) =>
     task.base && task.placeReady ? changesSince(task.place.folder, task.base) : { version: '', files: [] };
 
-  /** Worked out from the code each time, so it is about what you see and no worker can leave it out. */
-  const foundIn = (task: Task, files: FileChange[]): Found[] => findRisky(projectOf(task.project).risky ?? [], files, task.parts);
+  /**
+   * Worked out from the code each time, so no worker can leave it out.
+   * It reads the commit that your yes is for, because the folder can hold something else by then. Without a branch there is only the folder.
+   */
+  async function foundIn(task: Task, commit: string | null): Promise<Found[]> {
+    const { risky = [] } = projectOf(task.project);
+    if (!risky.length || !task.base) return [];
+    const files = commit ? await changesBetween(task.place.folder, task.base, commit) : (await changesOf(task)).files;
+    return findRisky(risky, files, task.parts);
+  }
 
   async function overlapsOf(task: Task, code: Promise<{ files: FileChange[] }>): Promise<Review['overlaps']> {
     const others = store.openTasks().filter((other) => other.id !== task.id && other.project === task.project);
@@ -332,7 +342,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const willMerge = mergedByLgtm && isYours;
       // Each of these asks Git several things, which is slow on Windows. So none waits for another.
       const code = changesOf(task);
-      const [{ version, files }, overlaps, site, left, trouble, since, tests] = await Promise.all([
+      const [{ version, files }, overlaps, site, left, trouble, since, tests, found] = await Promise.all([
         code,
         overlapsOf(task, code),
         siteOf(task),
@@ -340,6 +350,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         willMerge ? mergeTrouble(task).catch(() => null) : null,
         isYours ? sinceOf(task, answers, code, comments) : null,
         isYours ? testsOf(task, evidence) : null,
+        isYours ? foundIn(task, commit) : [],
       ]);
       const waits = isWaiting(task) && waitsFor(task, store.tasksInPlay(), limits, Date.now()) !== null;
       return {
@@ -369,7 +380,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         }),
         checks: evidence?.checks ?? [],
         parts: task.parts.map((part) => ({ ...part, ...task.partWork?.[part.id], approved: approved.includes(part.id) })),
-        found: isYours ? foundIn(task, files).map((one) => ({ ...one, approved: approved.includes(one.id) })) : [],
+        found: found.map((one) => ({ ...one, files: one.files.map(shorten), approved: approved.includes(one.id) })),
         comments,
         files: files.map(shorten),
         since,
@@ -421,12 +432,12 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       // A yes sends the work on, and a change you wrote on another device would never be sent.
       if (store.comments(id).some(({ sent }) => !sent)) throw new NotAllowed('You wrote a change that is not sent yet. Load the page again');
       const commit = await newestCommit(task);
-      const { version, files } = await changesOf(task);
+      const version = await versionOf(task.place.folder);
       if (version !== seen.version || commit !== seen.commit) throw new NotAllowed('The code changed after this page was loaded. Look at the new version first');
       const unproven = judge(task.decisions, store.evidence(id), version)
         .filter(({ verdict, outOfDate }) => outOfDate || verdict === 'claim only' || verdict === 'check failed')
         .map(({ decision }) => decision.text);
-      store.record(id, { kind: 'approved', parts, unproven, found: foundIn(task, files), ...(commit && { commit }) });
+      store.record(id, { kind: 'approved', parts, unproven, found: await foundIn(task, commit), ...(commit && { commit }) });
     },
 
     /** Sends every comment that was not sent yet, as one request. */

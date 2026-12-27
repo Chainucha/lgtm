@@ -33,7 +33,7 @@ const isPattern = (value: string) => {
 };
 const riskyFile = z.strictObject({
   name: text,
-  files: z.array(text, 'needs at least one file').min(1, 'needs at least one file'),
+  files: z.array(text.regex(/^(?!\.?\/)[^\\]*[^\\/]$/, 'write it from the top of the project, like db/** or src/proxy.ts'), 'needs at least one file').min(1, 'needs at least one file'),
   lines: text.refine(isPattern, 'is not a pattern that lgtm can read').optional(),
   database: z.boolean().default(false),
 });
