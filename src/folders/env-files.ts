@@ -1,6 +1,6 @@
-import { existsSync, globSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { globSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
 
 const SKIPPED_FOLDERS = ['node_modules', '.git', 'dist', 'build', '.next'];
 const EXAMPLE = /\.(example|sample|template)$/;
@@ -15,12 +15,12 @@ export function findEnvFiles(folder: string): string[] {
     .map((entry) => join(entry.parentPath, entry.name));
 }
 
-/** Whether two folders have the same .env files with the same content. False when one of them can't be read. */
-export function sameEnvFiles(one: string, other: string): boolean {
-  const read = (folder: string) => findEnvFiles(folder).map((file) => [relative(folder, file), readFileSync(file, 'base64')]).sort();
+/** Stands for the names and the content of all .env files, so that a change shows without keeping a secret. Null when one can't be read. */
+export function envVersionOf(folder: string): string | null {
   try {
-    return existsSync(one) && existsSync(other) && isDeepStrictEqual(read(one), read(other));
+    const all = findEnvFiles(folder).map((file) => [relative(folder, file).replaceAll('\\', '/'), createHash('sha256').update(readFileSync(file)).digest('hex')]);
+    return createHash('sha256').update(JSON.stringify(all.sort())).digest('hex');
   } catch {
-    return false;
+    return null;
   }
 }

@@ -20,15 +20,17 @@ export const NOTHING_KNOWN: Known = { lessons: [], pages: [], scripts: [], once:
  */
 export type OnceCheck = { name: string; command: string; last?: { ok: boolean; steady: boolean; version: string; commit?: string; at: number; task: number | null; log?: string } };
 
+/** A moment on your own clock, like 2026-12-28 21:03. */
+export const minuteOf = (at: number) => new Date(at).toLocaleString('sv').slice(0, 16);
+
 function onceText({ name, command, last }: OnceCheck): string {
   const head = `- ${name}: ${command}`;
   if (!last) return `${head}\n  No result yet.`;
   const { ok, steady, version, commit, at, task, log } = last;
   const code = commit ? `commit ${commit.slice(0, 7)}` : `version ${version.slice(0, 7)}`;
-  const when = `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
   return [
     head,
-    `  Last result: ${ok ? 'passed' : 'FAILED'}, at ${code}, ${when}, ${task === null ? 'in this task' : `in task ${task}, not in this one`}.`,
+    `  Last result: ${ok ? 'passed' : 'FAILED'}, at ${code}, ${minuteOf(at)}, ${task === null ? 'in this task' : `in task ${task}, not in this one`}.`,
     !ok && '  It FAILED the last time it ran. Find out whether that still holds for your work.',
     !steady && '  Files changed while it ran, so the result may not fit that code.',
     log && `  Log: ${log}`,

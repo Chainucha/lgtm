@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -169,7 +169,7 @@ test('Test together keeps a once check when the merged files are the same, and r
   git('switch', '-qc', 'work');
   commit('work.txt');
   const seen = await check(project, 1);
-  const approved = { evidence: seen, folder: join(proof, '1'), sameEnvFiles: true };
+  const approved = { evidence: seen, folder: join(proof, '1') };
   const approvedCommit = git('rev-parse', 'HEAD').trim();
   git('switch', '-q', main);
   writeFileSync(count, '');
@@ -193,6 +193,16 @@ test('Test together keeps a once check when the merged files are the same, and r
   expect(readFileSync(count, 'utf8')).toBe('fast browser ');
   expect(gone.checks[1]).not.toHaveProperty('kept');
   expect(kept).toHaveLength(1);
+
+  // You change a value after the Check step, and both folders have it now. The check never ran with it.
+  const merged = await together();
+  writeFileSync(join(project, '.git/info/exclude'), '.env\n');
+  for (const where of [project, merged]) writeFileSync(join(where, '.env'), 'X=2');
+  writeFileSync(count, '');
+  const otherEnv = await check(merged, 5, approved);
+  expect(readFileSync(count, 'utf8')).toBe('fast browser ');
+  expect(otherEnv.checks[1]).not.toHaveProperty('kept');
+  for (const where of [project, merged]) rmSync(join(where, '.env'));
 
   commit('other.txt');
   writeFileSync(count, '');

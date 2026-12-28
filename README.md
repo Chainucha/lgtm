@@ -312,5 +312,5 @@ node scripts/demo/demo.ts start 4600                     # starts a demo and com
 node scripts/demo/shots.mjs 4600 <folder> home           # takes pictures of pages of that demo
 node scripts/compare-pictures.ts <before> <now>          # says what is different between two pictures, or two folders of them
 node scripts/read-db.ts "SELECT id, open FROM tasks"      # reads lgtm's own database, and can't change it
-node scripts/where-time-goes.ts 11 12 --chats ba138213   # what the time inside the steps of ended tasks went to
+node scripts/where-time-goes.ts 11 --chats a1b2,c3d4     # what the time inside the steps of a task went to. Name every chat that worked on it
 ```

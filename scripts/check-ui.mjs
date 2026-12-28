@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { freePort } from '../src/checks/pictures.ts';
 import { openDemo, openElsewhere, openPage } from './demo/browser.mjs';
-import { startDemo, stopDemo } from './demo/demo.ts';
+import { clearLeftDemos, startDemo, stopDemo } from './demo/demo.ts';
 
 /**
  * Opens a demo in Chrome and checks what the specification asks of a slice: `node scripts/check-ui.mjs 5`, or `5,12` for two.
@@ -43,10 +43,15 @@ const smallTargets = (page) =>
 async function everyPage(demo) {
   // The server works long on the answer about a task, and it is the same at every size.
   const tasks = new Map();
+  const ask = async (path) => {
+    // Only Chrome knows the name of the page.
+    const got = await fetch(`http://127.0.0.1:${new URL(demo.base).port}${path}`, { headers: { authorization: `Bearer ${demo.token}` } });
+    return { status: got.status, contentType: got.headers.get('content-type') ?? 'text/plain', body: await got.text() };
+  };
   const taskOnce = async (route) => {
-    const url = route.request().url();
-    if (!tasks.has(url)) tasks.set(url, route.fetch().then(async (got) => ({ status: got.status(), headers: got.headers(), body: await got.body() })));
-    await route.fulfill(await tasks.get(url));
+    const path = new URL(route.request().url()).pathname;
+    if (!tasks.has(path)) tasks.set(path, ask(path));
+    await tasks.get(path).then((answer) => route.fulfill(answer), () => route.abort());
   };
   await Promise.all([PHONE, MIDDLE, NARROW, DESK, WIDE].map(async (size) => {
     const page = await openPage(demo, size);
@@ -1259,7 +1264,10 @@ if (unknown.length) {
   process.exit(1);
 }
 const port = given ? Number(given) : await freePort();
-if (!given) await startDemo(port);
+if (!given) {
+  await clearLeftDemos();
+  await startDemo(port);
+}
 try {
   const demo = await openDemo(port);
   for (const one of wanted) {
@@ -1270,9 +1278,9 @@ try {
     console.log(`Slice ${one}: ${failures.length === before ? 'passed' : `${failures.length - before} failed`}, ${Math.round((performance.now() - start) / 1000)} s`);
   }
   await demo.close();
+  for (const failure of failures) console.log(`FAILED ${failure}`);
+  console.log(failures.length ? `${failures.length} checks failed` : 'All checks passed');
+  process.exitCode = failures.length ? 1 : 0;
 } finally {
   if (!given) await stopDemo(port);
 }
-for (const failure of failures) console.log(`FAILED ${failure}`);
-console.log(failures.length ? `${failures.length} checks failed` : 'All checks passed');
-process.exitCode = failures.length ? 1 : 0;

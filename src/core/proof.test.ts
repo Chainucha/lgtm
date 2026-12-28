@@ -41,23 +41,26 @@ test('the last try is the one you answered, and not one that you never saw', () 
 });
 
 const browser: CheckResult = { name: 'Browser', command: 'npm run e2e', ok: true, seconds: 90, log: '2-browser.log', end: '', isNew: true };
-const approved = (change: Partial<Evidence> = {}, sameEnvFiles = true) => ({ evidence: { ...evidence(), at: 7, checks: [browser], ...change }, sameEnvFiles });
+const approved = (change: Partial<Evidence> = {}): Evidence => ({ ...evidence(), at: 7, envVersion: 'e1', checks: [browser], ...change });
+const here = { version: 'v1', envVersion: 'e1' };
 const onceCheck = { name: 'Browser tests', run: 'npm run e2e', once: true };
 
 test('a once check keeps its result when the files, the command and the .env files are the same', () => {
   const { isNew: _, ...result } = browser;
-  expect(keptResult(onceCheck, approved(), 'v1')).toEqual({ ...result, name: 'Browser tests', kept: { at: 7 } });
+  expect(keptResult(onceCheck, approved(), here)).toEqual({ ...result, name: 'Browser tests', kept: { at: 7 } });
 });
 
 test.each([
-  ['a check without "once"', { ...onceCheck, once: false }, approved(), 'v1'],
-  ['no evidence of what you said yes to', onceCheck, null, 'v1'],
-  ['a check that was not in that run', onceCheck, approved({ checks: [] }), 'v1'],
-  ['a check that failed there', onceCheck, approved({ checks: [{ ...browser, ok: false }] }), 'v1'],
-  ['a run during which files changed', onceCheck, approved({ steady: false }), 'v1'],
-  ['another command', { ...onceCheck, run: 'npm run e2e -- --all' }, approved(), 'v1'],
-  ['other files', onceCheck, approved(), 'v2'],
-  ['other .env files', onceCheck, approved({}, false), 'v1'],
+  ['a check without "once"', { ...onceCheck, once: false }, approved(), here],
+  ['no evidence of what you said yes to', onceCheck, null, here],
+  ['a check that was not in that run', onceCheck, approved({ checks: [] }), here],
+  ['a check that failed there', onceCheck, approved({ checks: [{ ...browser, ok: false }] }), here],
+  ['a run during which files changed', onceCheck, approved({ steady: false }), here],
+  ['another command', { ...onceCheck, run: 'npm run e2e -- --all' }, approved(), here],
+  ['other files', onceCheck, approved(), { ...here, version: 'v2' }],
+  ['other .env files', onceCheck, approved(), { ...here, envVersion: 'e2' }],
+  ['.env files that nobody could read here', onceCheck, approved(), { version: 'v1' }],
+  ['a run from before lgtm looked at .env files', onceCheck, (({ envVersion: _, ...old }) => old)(approved()), { version: 'v1' }],
 ])('with %s the check runs again', (_case, check, seen, version) => {
   expect(keptResult(check, seen, version)).toBeNull();
 });

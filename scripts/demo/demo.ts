@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process';
-import { closeSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { closeSync, openSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { closeTree } from '../../src/checks/run-command.ts';
 
 /** Starts a demo that goes on after this command, or stops one: `node scripts/demo/demo.ts start|stop 4543`. */
 const LIVE_PORT = 4517;
@@ -27,10 +28,27 @@ function clear(port: number): void {
 
 const answers = (port: number) => fetch(`http://127.0.0.1:${port}/`).then(() => true, () => false);
 
+/** Another start writes this file before its port answers. */
+const isStarting = (port: number) => Date.now() - (statSync(`${demoFolder(port)}.log`, { throwIfNoEntry: false })?.mtimeMs ?? 0) < START_MS;
+
+/** From here on Windows and other systems choose a free port, so a demo there belonged to a check. */
+const FIRST_FREE_PORT = 32_768;
+const LEFT_AFTER_MS = 3_600_000;
+/** A check that was cut off could not clear its own demo. */
+export async function clearLeftDemos(): Promise<void> {
+  const ports = new Set(readdirSync(tmpdir()).flatMap((name) => /^lgtm-demo-(\d+)(?:\.log)?$/.exec(name)?.[1] ?? []).map(Number));
+  for (const port of ports) {
+    if (port < FIRST_FREE_PORT) continue;
+    const newest = Math.max(...[demoFolder(port), `${demoFolder(port)}.log`].map((left) => statSync(left, { throwIfNoEntry: false })?.mtimeMs ?? 0));
+    if (Date.now() - newest > LEFT_AFTER_MS && !(await answers(port))) clear(port);
+  }
+}
+
 /** Gives the address to open. The demo ends with this program, unless it `stays`. */
 export async function startDemo(port: number, { stays = false } = {}): Promise<string> {
   demoPort(port);
   if (await answers(port)) throw new Error(`Port ${port} is in use. Stop what runs there, or choose another port`);
+  if (isStarting(port)) throw new Error(`Another demo is starting on port ${port}, or was cut off just now. Choose another port, or wait 3 minutes`);
   const log = `${demoFolder(port)}.log`;
   const file = openSync(log, 'w');
   const args = [join(import.meta.dirname, 'serve.ts'), String(port)];
@@ -53,7 +71,8 @@ export async function startDemo(port: number, { stays = false } = {}): Promise<s
       throw new Error(`The demo did not start:\n${said.trim()}`);
     }
   }
-  demo.kill();
+  // Behind a shell, ending only the first program would leave the demo running.
+  await closeTree(demo);
   throw new Error(`The demo did not start in ${START_MS / 1000} s. See ${log}`);
 }
 

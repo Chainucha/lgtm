@@ -64,7 +64,7 @@ function StepTimes({ review: { times, loop } }: { review: Review }) {
                 {parts.map(([what, ms]) => (
                   <span key={what} className="flex items-center gap-1.5">
                     {(what === 'agent' || what === 'checks') && <span aria-hidden className={`size-2 shrink-0 rounded-xs ${WORK[what]}`} />}
-                    <span>{what} {lasted(ms)}</span>
+                    <span>{what === 'checks' && loop.find(({ id }) => id === step)?.does === 'merge' ? 'lgtm' : what} {lasted(ms)}</span>
                     <span className="sr-only">,</span>
                   </span>
                 ))}

@@ -17,11 +17,14 @@ async function unsettled() {
   const frames = async (count) => {
     for (let i = 0; i < count; i++) await new Promise(requestAnimationFrame);
   };
-  const boxes = () =>
-    [...document.body.querySelectorAll('*')].filter((element) => !element.closest('svg')).map((element) => {
+  const isEndless = (one) => one.effect.getComputedTiming().endTime === Infinity;
+  const boxes = () => {
+    const endless = document.getAnimations().filter(isEndless).map((one) => one.effect.target);
+    return [...document.body.querySelectorAll('*')].filter((element) => !element.closest('svg') && !endless.some((moving) => moving?.contains(element))).map((element) => {
       const { x, y, width, height } = element.getBoundingClientRect();
       return [x, y, width, height].join();
     }).join(' ');
+  };
   if (!document.querySelector('main')) return 'there is no main part';
   await frames(2);
   if ([...document.querySelectorAll('[role=status], .sr-only')].some((element) => element.textContent.trim() === 'Loading')) return 'it says Loading';
@@ -29,7 +32,7 @@ async function unsettled() {
   // Chrome loads a lazy picture only when it comes near the window.
   const isNear = (image) => image.loading !== 'lazy' || (image.getBoundingClientRect().top < innerHeight && image.getBoundingClientRect().bottom > 0);
   if ([...document.images].some((image) => !image.complete && isNear(image))) return 'a picture is loading';
-  if (document.getAnimations().some((one) => one.playState === 'running' && Number.isFinite(one.effect.getComputedTiming().endTime))) return 'something is still moving';
+  if (document.getAnimations().some((one) => one.playState === 'running' && !isEndless(one))) return 'something is still moving';
   const before = boxes();
   await frames(3);
   return boxes() === before ? '' : 'something changed its place';

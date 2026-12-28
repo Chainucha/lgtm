@@ -36,18 +36,18 @@ export type ShowsResult = Shows & { result: 'passed' | 'failed' | 'missing'; not
 
 /**
  * What lgtm saw. `version` names the exact content of the folder, so a later change makes the proof out of date.
- * `commit` is the newest commit in the folder then, and `base` is where the task's own changes began then. Older evidence has neither.
+ * Git ignores .env files, so `envVersion` stands for those. It is missing when they changed meanwhile or can't be read.
+ * `commit` is the newest commit in the folder then, and `base` is where the task's own changes began then. Older evidence has none of the three.
  */
-export type Evidence = { run: number; at: number; version: string; steady: boolean; checks: CheckResult[]; shows: ShowsResult[]; commit?: string; base?: string };
+export type Evidence = { run: number; at: number; version: string; envVersion?: string; steady: boolean; checks: CheckResult[]; shows: ShowsResult[]; commit?: string; base?: string };
 
-/** What the Check step saw of the work you said yes to. .env files have no part in `version`, so they are compared on their own. */
-export type Approved = { evidence: Evidence; sameEnvFiles: boolean };
-
-/** The result that counts for a `once` check instead of a new run on the content `version`, or null when it must run. Any doubt means null. */
-export function keptResult(check: { name: string; run: string; once?: boolean | undefined }, approved: Approved | null, version: string): CheckResult | null {
-  if (!check.once || !approved?.sameEnvFiles) return null;
-  const { evidence } = approved;
-  if (!evidence.steady || evidence.version !== version) return null;
+/**
+ * The result that counts for a `once` check instead of a new run, or null when it must run. Any doubt means null.
+ * `evidence` is what the Check step saw of the work you said yes to, and `now` is the folder where the check would run.
+ */
+export function keptResult(check: { name: string; run: string; once?: boolean | undefined }, evidence: Evidence | null, now: Pick<Evidence, 'version' | 'envVersion'>): CheckResult | null {
+  if (!check.once || !evidence?.steady || evidence.version !== now.version) return null;
+  if (evidence.envVersion === undefined || evidence.envVersion !== now.envVersion) return null;
   const before = evidence.checks.filter(({ command }) => command === check.run);
   if (!before.length || !before.every(({ ok }) => ok)) return null;
   const { isNew: _, ...result } = before[0]!;

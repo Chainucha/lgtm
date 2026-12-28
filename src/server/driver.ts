@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { readResult } from '../core/answer.ts';
-import { brief, type Known } from '../core/brief.ts';
+import { brief, type Known, minuteOf } from '../core/brief.ts';
 import { isBeforeYou, isCheckedNext, LGTM, looksAfterYou, MAIN, workStep, YOU } from '../core/loop.ts';
 import { readNotDone } from '../core/not-done.ts';
 import { type Evidence, whatFailed } from '../core/proof.ts';
@@ -45,8 +45,7 @@ const checkLines = ({ checks, shows }: Evidence) => [
   ...checks.map(({ name, ok, seconds, tests, end, kept }) => {
     const count = tests ? `, ${tests.passed} tests passed and ${tests.failed} failed` : '';
     if (kept) {
-      const when = `${new Date(kept.at).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
-      return `${name} was not run again, because the files are the same as in the Check step. Kept from ${when}: it passed in ${Math.round(seconds)} s${count}`;
+      return `${name} was not run again, because the files are the same as in the Check step. Kept from ${minuteOf(kept.at)}: it passed in ${Math.round(seconds)} s${count}`;
     }
     return `${name} ${ok ? 'passed' : 'failed'} in ${Math.round(seconds)} s${count}${ok ? '' : `:\n${end}`}`;
   }),

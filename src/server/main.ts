@@ -8,7 +8,6 @@ import { branchOf } from '../core/place.ts';
 import { choosePlace } from '../folders/place.ts';
 import { backToMain, baseOf, mergeTrouble, moveMain, putTogether, tipOf } from '../folders/merge.ts';
 import { changesBetween, changesSince, commitOf, versionOf, versionsUpTo } from '../folders/snapshot.ts';
-import { sameEnvFiles } from '../folders/env-files.ts';
 import { claudeChats } from '../host/claude.ts';
 import { orcaHost } from '../host/orca.ts';
 import { claudeFolder } from '../host/roles.ts';
@@ -111,7 +110,7 @@ function start(): Service {
         folder: together.folder,
         checks,
         shows: [],
-        ...(seen && { approved: { evidence: seen, folder: proofOf(task, seen.run), sameEnvFiles: sameEnvFiles(task.place.folder, together.folder) } }),
+        ...(seen && { approved: { evidence: seen, folder: proofOf(task, seen.run) } }),
         proofFolder: proofOf(task, run),
         clean: cleanFor(task),
         signal,
