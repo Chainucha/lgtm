@@ -898,6 +898,22 @@ test('after your yes lgtm tests the work with the newest main branch and merges 
   expect(store.history(1).at(-1)!.why).toBe('The work is in main on this computer. lgtm did not push it');
 });
 
+test('the history says that a result was kept from the Check step, so it never looks like a new run', async () => {
+  testTogether = async (_task, commit, run) => {
+    const evidence = seen(run);
+    const browser = { ...evidence.checks[0]!, name: 'Browser', seconds: 90, kept: { at: new Date(2026, 11, 28, 14, 3).getTime() } };
+    return { state: 'tested', into: 'main', commit, evidence: { ...evidence, checks: [...evidence.checks, browser] } };
+  };
+  await approveQuick();
+  await round();
+  const line = store.history(1).find(({ what }) => what === 'Test together passed')!;
+  expect(line.why).toBe('All checks passed, together with the newest main. Not run again, because the files are the same as in the Check step: Browser');
+  expect(line.proof).toEqual([
+    'Tests passed in 1 s',
+    'Browser was not run again, because the files are the same as in the Check step. Kept from 2026-12-28 14:03: it passed in 90 s',
+  ]);
+});
+
 test('a project with "merge: hand" ends with your yes, and lgtm tests and merges nothing more', async () => {
   testTogether = async () => expect.fail('lgtm must not do this');
   merge = async () => expect.fail('lgtm must not do this');

@@ -9,7 +9,7 @@ import { BLOCK } from '../shell/Blocks.tsx';
 import { iconOf, LoopRow, LoopShape } from '../shell/LoopShape.tsx';
 import { Sheet } from '../shell/Sheet.tsx';
 import { useWidth } from '../shell/useWidth.ts';
-import { timeOf, whoIs } from '../words.ts';
+import { lasted, timeOf, whoIs } from '../words.ts';
 import { Marked } from './Advice.tsx';
 import { TimesLine } from './Since.tsx';
 import { WaitHint } from './WaitHint.tsx';
@@ -29,12 +29,56 @@ export function StepsSheet({ review, onClose }: { review: Review; onClose: () =>
           <TimesLine times={review.times} open={review.open} />
           {review.couldWaitFor !== null && <WaitHint command={`lgtm link ${review.id} --after ${review.couldWaitFor}`} />}
         </div>
+        <StepTimes review={review} />
         <section className="space-y-2">
           <h3 className="text-label font-bold">What happened</h3>
           <Happened review={review} />
         </section>
       </div>
     </Sheet>
+  );
+}
+
+/** Waiting that is shorter than this is only lgtm going from one step to the next. */
+const WAIT_SHOWN = 60_000;
+/** The two kinds of work differ by fill and outline, not by colour. */
+const WORK = { agent: 'bg-soft', checks: 'border border-soft' };
+
+/** One row for each step. The bars compare the work only, because a night of yours would flatten them. */
+function StepTimes({ review: { times, loop } }: { review: Review }) {
+  const rows = times.steps.flatMap(({ step, agent, checks, you, waits }) => {
+    const parts = ([['agent', agent], ['checks', checks], ['you', you], ['waiting', waits < WAIT_SHOWN ? 0 : waits]] as const).filter(([, ms]) => ms > 0);
+    return parts.length ? [{ step, parts, work: { agent, checks } }] : [];
+  });
+  const longest = Math.max(...rows.map(({ work }) => work.agent + work.checks), 1);
+  if (!rows.length) return null;
+  return (
+    <section className="space-y-2">
+      <h3 className="text-label font-bold">Time per step</h3>
+      <ul className="grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-4 gap-y-3">
+        {rows.map(({ step, parts, work }) => (
+          <li key={step} className="col-span-2 grid grid-cols-subgrid">
+            <span className="break-words">{loop.find(({ id }) => id === step)?.name}</span>
+            <div className="min-w-0 space-y-1">
+              <p className="flex flex-wrap gap-x-3 text-small text-soft">
+                {parts.map(([what, ms]) => (
+                  <span key={what} className="flex items-center gap-1.5">
+                    {(what === 'agent' || what === 'checks') && <span aria-hidden className={`size-2 shrink-0 rounded-xs ${WORK[what]}`} />}
+                    <span>{what === 'checks' && loop.find(({ id }) => id === step)?.does === 'merge' ? 'lgtm' : what} {lasted(ms)}</span>
+                    <span className="sr-only">,</span>
+                  </span>
+                ))}
+              </p>
+              {work.agent + work.checks > 0 && (
+                <div aria-hidden className="flex h-2 max-w-md gap-0.5">
+                  {(['agent', 'checks'] as const).map((what) => work[what] > 0 && <span key={what} className={`min-w-1 rounded-xs ${WORK[what]}`} style={{ width: `${(work[what] / longest) * 100}%` }} />)}
+                </div>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

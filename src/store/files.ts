@@ -23,7 +23,11 @@ export const teamFile = z.strictObject({
   adviser: z.boolean().default(true),
   steps: z.array(stepFile, 'needs at least one step').min(1, 'needs at least one step'),
 });
-const checkFile = z.strictObject({ name: text, run: text, minutes: z.number().positive().default(10) });
+/** `once` means that only lgtm runs all of it, in the Check step. */
+const checkFile = z.strictObject({ name: text, run: text, minutes: z.number().positive().default(10), once: z.boolean().optional() });
+/** A small program of the project that agents use before they write their own. */
+const scriptFile = z.strictObject({ name: text, run: text, for: text });
+const namedOnce = (all: { name: string }[]) => new Set(all.map(({ name }) => name)).size === all.length;
 const isPattern = (value: string) => {
   try {
     return !!new RegExp(value);
@@ -44,8 +48,9 @@ const projectFile = z.strictObject({
   team: id,
   checks: z.array(checkFile).default([]),
   site: siteFile.optional(),
+  scripts: z.array(scriptFile).refine(namedOnce, 'two of them have the same name').optional(),
   /** Changes that need a yes of their own, whatever the plan says. This file is outside the project, so no task can change it. */
-  risky: z.array(riskyFile).refine((rules) => new Set(rules.map(({ name }) => name)).size === rules.length, 'two of them have the same name').optional(),
+  risky: z.array(riskyFile).refine(namedOnce, 'two of them have the same name').optional(),
   /** "leave" is the safe choice, because .env files often hold the keys of the real site. */
   env_files: z.enum(['leave', 'copy']).default('leave'),
   /** "lgtm": your yes also merges the work into the main branch on this computer. "hand": you merge it yourself. lgtm never pushes. */

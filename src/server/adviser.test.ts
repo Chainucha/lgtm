@@ -47,7 +47,7 @@ function connect() {
     return run?.kind === 'running' && run.agent ? 1 : 0;
   } };
   store = openStore(join(home, 'lgtm.db'), { limits, secretsOf: () => ['s3cret'] });
-  const knowledge = createKnowledge({ store, wiki });
+  const knowledge = createKnowledge({ store, wiki, projects: () => ({}), proofFolder: () => '' });
   adviser = createAdviser({ store, host: orca.host, limits, knowledge, wiki, lessonsAfter, folderOf: () => 'C:/shop' });
   const check = async (_: unknown, run: number): Promise<Evidence> => ({
     run, at: 0, version: 'v1', steady: true, shows: [],

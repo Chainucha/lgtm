@@ -1,4 +1,5 @@
 import { ChevronRight } from 'lucide-react';
+import { sumOf } from '../../core/times.ts';
 import type { Review } from '../api.ts';
 import { count, lasted, splitDecision, timeOf } from '../words.ts';
 
@@ -51,12 +52,14 @@ export function LostTests({ tests: { gone, skipped } }: { tests: NonNullable<Rev
   );
 }
 
-export function TimesLine({ times: { all, you, lgtm, looks }, open }: { times: Review['times']; open: boolean }) {
+export function TimesLine({ times, open }: { times: Review['times']; open: boolean }) {
+  const { all, looks } = times;
+  const [you, checks] = [sumOf(times, 'you'), sumOf(times, 'checks')];
   const parts = [
     `${open ? 'Started' : 'Took'} ${lasted(all)}${open ? ' ago' : ''}`,
     you > 0 && `waited ${lasted(you)} for you`,
     looks > 0 && `came to you ${looks === 1 ? 'once' : `${looks} times`}`,
-    lgtm > 0 && `checks took ${lasted(lgtm)}`,
+    checks > 0 && `checks took ${lasted(checks)}`,
   ];
   return <p className="text-small text-soft">{parts.filter(Boolean).join(', ')}.</p>;
 }

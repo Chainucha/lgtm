@@ -192,7 +192,7 @@ While a step is your terminal's turn, lgtm looks at its chat. When the chat does
 
 Every task ends with two steps that lgtm does itself.
 
-**Test together** puts the work on top of your newest main branch, in a folder of its own beside the project, and runs all checks there. Your own folder and your main branch stay as they are. One task goes after the other, so each is tested with the ones merged before it. When the work clashes or a check fails, it goes back to Do, and you check the solution again. The second failure stops the task.
+**Test together** puts the work on top of your newest main branch, in a folder of its own beside the project, and runs all checks there. A check with `once: true` is not run again when it passed in the Check step you said yes to, and the files, the command and the `.env` files are the same. Its line then says that the result was kept. Files that Git ignores, other than `.env` files, are not compared. Your own folder and your main branch stay as they are. One task goes after the other, so each is tested with the ones merged before it. When the work clashes or a check fails, it goes back to Do, and you check the solution again. The second failure stops the task.
 
 **Merge** moves your main branch to exactly what was tested, on this computer only. lgtm never pushes and never fetches, so get the newest work from your server yourself. When the main branch has other commits by then, lgtm tests again first. When you have unsaved work that the merge would overwrite, lgtm leaves everything as it is, stops and tells you which files. Commit or undo them and press **Try again**. lgtm then merges what it already tested, without new checks.
 
@@ -218,6 +218,21 @@ checks:
 site:
   run: npm run dev -- --port {port}
   address: http://localhost:3000
+```
+
+A check that takes long, like a browser test, can have `once: true`. lgtm runs all of it in the Check step, and agents are told to run only the piece that they doubt or changed. Their instructions, and `lgtm history`, show what it said the last time and where its log is. After your yes, **Test together** keeps that result when the files are exactly the same.
+
+`scripts` lists the small programs of your project that agents use before they write their own. They fix a broken one in the same task, and propose a new one only when a second task needs it.
+
+```yaml
+checks:
+  - name: Browser tests
+    run: npm run e2e
+    once: true
+scripts:
+  - name: seed
+    run: npm run seed
+    for: made-up data in a local database
 ```
 
 lgtm needs `site` to take pictures of pages. It starts the site on a free port in the folder for pictures and closes it again, so `run` must have `{port}`. `address` is where you open the site yourself. The site also gets the time to show in `SITE_TIME`, if it wants to use it.
@@ -288,9 +303,14 @@ npm test -- walk     # proves on every path that only what you approved is merge
 npm run check-orca   # tries each Orca feature lgtm needs, with one short agent
 ```
 
-`npm run demo` serves the pages with made-up work in every state, on port 4543. It has its own folder, its own Orca and its own chats, so it never touches yours. It runs only in a worktree, because building in the main folder would replace the page your real lgtm serves. While it runs:
+`npm run demo` serves the pages with made-up work in every state, on port 4543. It has its own folder, its own Orca and its own chats, so it never touches yours. It runs only in a worktree, because building in the main folder would replace the page your real lgtm serves.
 
 ```
-npm run check-ui                                  # opens every page in Chrome at several sizes
-node scripts/demo/shots.mjs 4543 <folder> home    # takes pictures of pages
+npm run check-ui                                         # starts a demo, checks every page in Chrome at several sizes, and stops it
+node scripts/check-ui.mjs 5,12                           # only two of its slices. Add a port to use a demo that runs already
+node scripts/demo/demo.ts start 4600                     # starts a demo and comes back when it is ready. `stop 4600` ends it
+node scripts/demo/shots.mjs 4600 <folder> home           # takes pictures of pages of that demo
+node scripts/compare-pictures.ts <before> <now>          # says what is different between two pictures, or two folders of them
+node scripts/read-db.ts "SELECT id, open FROM tasks"      # reads lgtm's own database, and can't change it
+node scripts/where-time-goes.ts 11 --chats a1b2,c3d4     # what the time inside the steps of a task went to. Name every chat that worked on it
 ```

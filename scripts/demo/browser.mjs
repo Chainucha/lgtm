@@ -1,14 +1,71 @@
-import { readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { chromium } from 'playwright-core';
+import { demoPort, demoToken } from './demo.ts';
 
-/** What a check may open. Port 4517 is the real lgtm. */
+/** What a check may open. */
 export async function openDemo(port) {
-  if (!Number.isInteger(port) || port === 4517) throw new Error('Say the port of a demo, for example 4543');
-  const token = readFileSync(join(tmpdir(), `lgtm-demo-${port}`, 'home', 'token'), 'utf8').trim();
+  const token = demoToken(demoPort(port));
   const browser = await chromium.launch({ channel: 'chrome' });
   return { base: `http://lgtm.localhost:${port}`, token, browser, close: () => browser.close() };
+}
+
+const READY_WITHIN_MS = 30_000;
+/** A page that is not ready yet is asked again after this long. */
+const ASK_AGAIN_MS = 25;
+
+/** What the page itself still has to do, or '' when nothing moves any more. Runs inside the page. */
+async function unsettled() {
+  const frames = async (count) => {
+    for (let i = 0; i < count; i++) await new Promise(requestAnimationFrame);
+  };
+  const isEndless = (one) => one.effect.getComputedTiming().endTime === Infinity;
+  const boxes = () => {
+    const endless = document.getAnimations().filter(isEndless).map((one) => one.effect.target);
+    return [...document.body.querySelectorAll('*')].filter((element) => !element.closest('svg') && !endless.some((moving) => moving?.contains(element))).map((element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return [x, y, width, height].join();
+    }).join(' ');
+  };
+  if (!document.querySelector('main')) return 'there is no main part';
+  await frames(2);
+  if ([...document.querySelectorAll('[role=status], .sr-only')].some((element) => element.textContent.trim() === 'Loading')) return 'it says Loading';
+  if (document.fonts.status !== 'loaded') return 'a font is loading';
+  // Chrome loads a lazy picture only when it comes near the window.
+  const isNear = (image) => image.loading !== 'lazy' || (image.getBoundingClientRect().top < innerHeight && image.getBoundingClientRect().bottom > 0);
+  if ([...document.images].some((image) => !image.complete && isNear(image))) return 'a picture is loading';
+  if (document.getAnimations().some((one) => one.playState === 'running' && !isEndless(one))) return 'something is still moving';
+  const before = boxes();
+  await frames(3);
+  return boxes() === before ? '' : 'something changed its place';
+}
+
+/** Loads pages anew and waits until each one is ready: everything has arrived and nothing moves. A fixed wait is too long for most pages and too short for a slow one. */
+function openerOf(page) {
+  const open = new Set();
+  let begun = 0;
+  page.on('request', (request) => {
+    begun++;
+    open.add(request);
+  });
+  for (const end of ['requestfinished', 'requestfailed']) page.on(end, (request) => open.delete(request));
+
+  async function ready() {
+    const until = Date.now() + READY_WITHIN_MS;
+    let why = '';
+    while (Date.now() < until) {
+      const before = begun;
+      why = open.size ? `it waits for ${[...open].map((request) => request.url()).join(', ')}` : await page.evaluate(unsettled);
+      if (!why && !open.size && begun === before) return;
+      await page.waitForTimeout(ASK_AGAIN_MS);
+    }
+    throw new Error(`${page.url()} was not ready after ${READY_WITHIN_MS / 1000} s: ${why || 'it keeps asking for more'}`);
+  }
+  return async (url) => {
+    // Nothing of the last page is left, also not a request that never got its answer.
+    await page.goto('about:blank');
+    open.clear();
+    await page.goto(url);
+    await ready();
+  };
 }
 
 /** The name under which a phone finds the computer. Nothing on the network answers to it, so the demo does. */
@@ -30,14 +87,8 @@ export async function openPage({ base: here, token, browser }, viewport, { away 
       await route.fulfill({ response: answer });
     });
   } else await page.goto(`${base}/?token=${token}`);
-  /** Loads the page anew, so nothing of the last one is left. */
-  const go = async (hash) => {
-    await page.goto('about:blank');
-    await page.goto(`${base}/${hash}`);
-    await page.locator('main').first().waitFor();
-    await page.waitForLoadState('networkidle');
-    await page.waitForTimeout(500);
-  };
+  const load = openerOf(page);
+  const go = (hash) => load(`${base}/${hash}`);
   /** Answers a path of the server with something made from its real answer. `change` can be called with another function later. */
   const answer = async (path, change) => {
     const real = await page.evaluate((from) => fetch(from).then((got) => got.json()), path);
@@ -57,13 +108,8 @@ export async function openElsewhere(demo, viewport) {
     const got = await fetch(`http://127.0.0.1:${new URL(demo.base).port}${path}`, { headers: { authorization: `Bearer ${demo.token}` } });
     await route.fulfill({ status: got.status, contentType: got.headers.get('content-type') ?? 'text/plain', body: Buffer.from(await got.arrayBuffer()) });
   });
-  const go = async (hash) => {
-    await page.goto('about:blank');
-    await page.goto(`${away}/${hash}`);
-    await page.locator('main').first().waitFor();
-    await page.waitForLoadState('networkidle');
-    await page.waitForTimeout(500);
-  };
+  const load = openerOf(page);
+  const go = (hash) => load(`${away}/${hash}`);
   return Object.assign(page, { go });
 }
 

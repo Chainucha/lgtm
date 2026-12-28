@@ -1,8 +1,14 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { freePort } from '../src/checks/pictures.ts';
 import { openDemo, openElsewhere, openPage } from './demo/browser.mjs';
+import { clearLeftDemos, startDemo, stopDemo } from './demo/demo.ts';
 
-/** Opens a running demo in Chrome and checks what the specification asks of a slice: `node scripts/check-ui.mjs 5 [port]`, or `5,12` for two. Without a number it runs all of them, and `pages` opens every page. */
+/**
+ * Opens a demo in Chrome and checks what the specification asks of a slice: `node scripts/check-ui.mjs 5`, or `5,12` for two.
+ * Without a number it runs all of them, and `pages` opens every page. It starts a demo of its own and stops it again.
+ * Name the port of one that runs already to use that: `node scripts/check-ui.mjs 5 4543`.
+ */
 const WEB = join(import.meta.dirname, '../src/web');
 const PHONE = { width: 390, height: 844 };
 const SHORT = { width: 390, height: 660 };
@@ -35,8 +41,21 @@ const smallTargets = (page) =>
 
 /** Asked on every page and size. */
 async function everyPage(demo) {
+  // The server works long on the answer about a task, and it is the same at every size.
+  const tasks = new Map();
+  const ask = async (path) => {
+    // Only Chrome knows the name of the page.
+    const got = await fetch(`http://127.0.0.1:${new URL(demo.base).port}${path}`, { headers: { authorization: `Bearer ${demo.token}` } });
+    return { status: got.status, contentType: got.headers.get('content-type') ?? 'text/plain', body: await got.text() };
+  };
+  const taskOnce = async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (!tasks.has(path)) tasks.set(path, ask(path));
+    await tasks.get(path).then((answer) => route.fulfill(answer), () => route.abort());
+  };
   await Promise.all([PHONE, MIDDLE, NARROW, DESK, WIDE].map(async (size) => {
     const page = await openPage(demo, size);
+    await page.route(/\/api\/tasks\/\d+$/, taskOnce);
     for (const hash of EVERY_PAGE) {
       await page.go(hash);
       const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -366,8 +385,29 @@ async function theYes(demo) {
   await small.context().close();
 }
 
+/** The time of each step, in the sheet that shows all steps. */
+async function stepTimes(demo) {
+  for (const size of [PHONE, WIDE]) {
+    const page = await openPage(demo, size);
+    const name = sizeName(size);
+    for (const [hash, rows, yours] of [['#/task/1', ['Plan', 'Do', 'Check', 'You check', 'Code review', 'Test together'], 'You check'], ['#/task/6', ['Plan', 'Do', 'Check'], 'Check']]) {
+      await page.go(hash);
+      await page.getByRole('button', { name: /Show all steps$/ }).filter({ visible: true }).first().click();
+      const part = page.getByRole('dialog').locator('section', { has: page.getByRole('heading', { name: 'Time per step' }) });
+      await part.scrollIntoViewIfNeeded();
+      const shown = await part.getByRole('listitem').evaluateAll((all) => all.map((row) => ({ step: row.firstElementChild.textContent, says: row.querySelector('p').textContent, out: row.scrollWidth > row.clientWidth })));
+      check(shown.map(({ step }) => step).join() === rows.join(), `${name} ${hash} has the times of other steps: ${JSON.stringify(shown)}`);
+      check(/you \d/.test(shown.find(({ step }) => step === yours)?.says ?? ''), `${name} ${hash} does not say how long ${yours} waited for you`);
+      check(/agent \d/.test(shown.find(({ step }) => step === 'Do')?.says ?? '') && /checks \d/.test(shown.find(({ step }) => step === 'Check')?.says ?? ''), `${name} ${hash} does not tell the agent from the checks`);
+      check(!shown.some(({ out }) => out), `${name} ${hash} has a time that is cut off`);
+    }
+    await page.context().close();
+  }
+}
+
 // Slice 7: a question, a task that stopped, and how the others stand.
 async function states(demo) {
+  await stepTimes(demo);
   const page = await openPage(demo, PHONE);
   const sent = [];
   let told = true;
@@ -1216,10 +1256,31 @@ async function parts(demo) {
 
 const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, pages: everyPage };
 
-const [slice, port = '4543'] = process.argv.slice(2);
-const demo = await openDemo(Number(port));
-for (const one of slice?.split(',') ?? Object.keys(SLICES)) await SLICES[one](demo);
-await demo.close();
-for (const failure of failures) console.log(`FAILED ${failure}`);
-console.log(failures.length ? `${failures.length} checks failed` : 'All checks passed');
-process.exitCode = failures.length ? 1 : 0;
+const [slice, given] = process.argv.slice(2);
+const wanted = slice ? slice.split(',') : Object.keys(SLICES);
+const unknown = wanted.filter((one) => !Object.hasOwn(SLICES, one));
+if (unknown.length) {
+  console.error(`There is no slice ${unknown.join(', ')}. Choose from ${Object.keys(SLICES).join(', ')}`);
+  process.exit(1);
+}
+const port = given ? Number(given) : await freePort();
+if (!given) {
+  await clearLeftDemos();
+  await startDemo(port);
+}
+try {
+  const demo = await openDemo(port);
+  for (const one of wanted) {
+    const start = performance.now();
+    const before = failures.length;
+    // One slice that breaks off says nothing about the others.
+    await SLICES[one](demo).catch((error) => check(false, `Slice ${one} broke off: ${error.stack}`));
+    console.log(`Slice ${one}: ${failures.length === before ? 'passed' : `${failures.length - before} failed`}, ${Math.round((performance.now() - start) / 1000)} s`);
+  }
+  await demo.close();
+  for (const failure of failures) console.log(`FAILED ${failure}`);
+  console.log(failures.length ? `${failures.length} checks failed` : 'All checks passed');
+  process.exitCode = failures.length ? 1 : 0;
+} finally {
+  if (!given) await stopDemo(port);
+}

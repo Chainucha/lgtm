@@ -11,11 +11,36 @@ const LONGEST_HANDOVER = 20_000;
 const LARGE_TASK = 1_000;
 
 /** What earlier work says about this task. lgtm looks it up itself, so it costs no agent. */
-export type Known = { lessons: Lesson[]; pages: { file: string; about: string }[] };
-export const NOTHING_KNOWN: Known = { lessons: [], pages: [] };
+export type Known = { lessons: Lesson[]; pages: { file: string; about: string }[]; scripts: { name: string; run: string; for: string }[]; once: OnceCheck[] };
+export const NOTHING_KNOWN: Known = { lessons: [], pages: [], scripts: [], once: [] };
 
-export function knownText({ lessons, pages }: Known): string {
+/**
+ * A check that only lgtm runs in full, and what it said the last time. `task` is the earlier task that ran it, or null for this one.
+ * `log` is missing when the file is gone.
+ */
+export type OnceCheck = { name: string; command: string; last?: { ok: boolean; steady: boolean; version: string; commit?: string; at: number; task: number | null; log?: string } };
+
+/** A moment on your own clock, like 2026-12-28 21:03. */
+export const minuteOf = (at: number) => new Date(at).toLocaleString('sv').slice(0, 16);
+
+function onceText({ name, command, last }: OnceCheck): string {
+  const head = `- ${name}: ${command}`;
+  if (!last) return `${head}\n  No result yet.`;
+  const { ok, steady, version, commit, at, task, log } = last;
+  const code = commit ? `commit ${commit.slice(0, 7)}` : `version ${version.slice(0, 7)}`;
   return [
+    head,
+    `  Last result: ${ok ? 'passed' : 'FAILED'}, at ${code}, ${minuteOf(at)}, ${task === null ? 'in this task' : `in task ${task}, not in this one`}.`,
+    !ok && '  It FAILED the last time it ran. Find out whether that still holds for your work.',
+    !steady && '  Files changed while it ran, so the result may not fit that code.',
+    log && `  Log: ${log}`,
+  ].filter(Boolean).join('\n');
+}
+
+export function knownText({ lessons, pages, scripts, once }: Known): string {
+  return [
+    once.length ? `\nChecks that lgtm runs in full, in the Check step. Don't run all of one yourself. Run only the piece that you doubt or that you changed:\n${once.map(onceText).join('\n')}\n` : '',
+    scripts.length ? `\nScripts of this project. Use them before you write your own. When one is broken, fix it in this task. Propose a new one only when a second task needs it:\n${scripts.map((script) => `- ${script.name}: ${script.run} (${script.for})`).join('\n')}\n` : '',
     lessons.length ? `\nLessons from earlier tasks:\n${lessons.map((lesson) => `- ${lessonText(lesson)}`).join('\n')}\n` : '',
     pages.length ? `\nPages in the user's wiki that may matter. Open one only when it bears on this step:\n${pages.map(({ file, about }) => `- ${file}: ${about}`).join('\n')}\n` : '',
   ].join('');

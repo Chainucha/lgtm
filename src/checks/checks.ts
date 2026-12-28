@@ -5,8 +5,9 @@ import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { closestNames } from '../core/match.ts';
-import type { Against, CheckResult, Difference, Evidence, Shows, ShowsResult } from '../core/proof.ts';
+import { type Against, type CheckResult, type Difference, type Evidence, keptResult, type Shows, type ShowsResult } from '../core/proof.ts';
 import type { TestList } from '../core/test-list.ts';
+import { envVersionOf } from '../folders/merge.ts';
 import { versionOf, versionsUpTo } from '../folders/snapshot.ts';
 import type { Check } from '../store/files.ts';
 import { beforeAndNow } from './before-and-now.ts';
@@ -25,6 +26,8 @@ type Work = {
   folder: string;
   checks: Check[];
   site?: SiteWork;
+  /** Only for Test together: what you said yes to, and the folder with its logs. */
+  approved?: { evidence: Evidence; folder: string };
   /** What lgtm showed when the user last answered, and the folder with its pictures. */
   lastTry?: { folder: string; shows: ShowsResult[] };
   shows: Shows[];
@@ -38,6 +41,17 @@ type Work = {
 };
 
 const fileName = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+const logName = (check: Check, i: number) => `${i + 1}-${fileName(check.name)}.log`;
+
+/** The earlier result of a check that doesn't have to run again. Its log comes along, so without the log it runs. */
+function keep(check: Check, i: number, now: Pick<Evidence, 'version' | 'envVersion'>, { approved, proofFolder }: Work): CheckResult | null {
+  const result = keptResult(check, approved?.evidence ?? null, now);
+  const from = result && join(approved!.folder, result.log);
+  if (!from || !existsSync(from)) return null;
+  const log = logName(check, i);
+  copyFileSync(from, join(proofFolder, log));
+  return { ...result!, log };
+}
 
 async function runOne(check: Check, i: number, { folder, proofFolder, clean, signal }: Work): Promise<{ result: CheckResult; tests: TestResult[] }> {
   const temp = mkdtempSync(join(tmpdir(), 'lgtm-results-'));
@@ -46,7 +60,7 @@ async function runOne(check: Check, i: number, { folder, proofFolder, clean, sig
     const { ok, output, seconds } = await runCommand(check.run.replaceAll('{results}', `"${list}"`), folder, { minutes: check.minutes, signal });
     const tests = existsSync(list) ? readJunit(readFileSync(list, 'utf8')) : [];
     const text = clean(output);
-    const log = `${i + 1}-${fileName(check.name)}.log`;
+    const log = logName(check, i);
     writeFileSync(join(proofFolder, log), text);
     const count = (result: TestResult['result']) => tests.filter((test) => test.result === result).length;
     return {
@@ -172,9 +186,16 @@ async function lookAtFiles(items: Shows[], { folder, proofFolder, clean, signal 
 export async function runChecks(work: Work): Promise<Evidence> {
   mkdirSync(work.proofFolder, { recursive: true });
   const version = await versionOf(work.folder);
+  const envVersion = await envVersionOf(work.folder);
+  const content = { version, ...(envVersion && { envVersion }) };
   const checks: CheckResult[] = [];
   const tests: TestResult[] = [];
   for (const [i, check] of work.checks.entries()) {
+    const kept = keep(check, i, content, work);
+    if (kept) {
+      checks.push(kept);
+      continue;
+    }
     const one = await runOne(check, i, work);
     checks.push(one.result);
     tests.push(...one.tests);
@@ -185,9 +206,12 @@ export async function runChecks(work: Work): Promise<Evidence> {
   const designs = await lookAtFiles(files.filter(({ kind }) => kind === 'design'), work);
   const shows = work.shows.map((item) => (item.kind === 'test' ? lookUp(item, tests, work.clean) : (isOnSite(item) ? onSite : item.kind === 'step' ? steps : designs).shift()!));
   const steady = version === (await versionOf(work.folder));
-  if (steady && tests.length && checks.every(({ ok }) => ok)) {
+  // A check that was kept names no tests, and a list without them would call them gone.
+  if (steady && tests.length && checks.every(({ ok, kept }) => ok && !kept)) {
     const named = (skipped: boolean) => tests.filter(({ result }) => (result === 'skipped') === skipped).map(({ name }) => work.clean(name));
     work.keepTests?.(version, { ran: named(false), skipped: named(true) });
   }
-  return { run: work.run, at: Date.now(), version, steady, checks, shows };
+  // Git ignores .env files, so a change of one is not in `version`.
+  const sameEnv = envVersion !== null && envVersion === (await envVersionOf(work.folder));
+  return { run: work.run, at: Date.now(), version, ...(sameEnv && { envVersion }), steady, checks, shows };
 }

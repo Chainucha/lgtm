@@ -184,6 +184,26 @@ test('the risky changes of a project are read, and a mistake in them names the l
   expect(() => readProjects(home)).toThrow('two of them have the same name');
 });
 
+test('a check can be for lgtm only, and a project can list its scripts', () => {
+  readProjects(home);
+  const write = (...lines: string[]) => writeFileSync(join(home, 'projects/shop.yaml'), ['name: Shop', 'folder: C:/shop', 'team: build', ...lines].join('\n'));
+  write('checks:', '  - name: Tests', '    run: npm test');
+  expect(readProjects(home).shop).toEqual({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [{ name: 'Tests', run: 'npm test', minutes: 10 }], env_files: 'leave', merge: 'lgtm' });
+  write('checks:', '  - name: Browser', '    run: npm run e2e', '    once: true', 'scripts:', '  - name: seed', '    run: npm run seed', '    for: made-up data');
+  expect(readProjects(home).shop).toMatchObject({ checks: [{ once: true }], scripts: [{ name: 'seed', run: 'npm run seed', for: 'made-up data' }] });
+  for (const [lines, message] of [
+    [['checks:', '  - name: Browser', '    run: x', '    once: sometimes'], 'once:'],
+    [['checks:', '  - name: Browser', '    run: x', '    twice: true'], 'twice'],
+    [['scripts:', '  - name: seed', '    run: x'], 'for: must be text'],
+    [['scripts:', '  - name: seed', "    run: ' '", '    for: y'], 'run: must not be empty'],
+    [['scripts:', '  - name: seed', '    run: x', '    for: y', '    when: z'], 'when'],
+    [['scripts:', '  - name: seed', '    run: x', '    for: y', '  - name: seed', '    run: z', '    for: y'], 'two of them have the same name'],
+  ] as const) {
+    write(...lines);
+    expect(() => readProjects(home), message).toThrow(message);
+  }
+});
+
 test('a full database of version 4 opens, keeps every line and goes on', () => {
   const { id } = store.create({ ...input, decisions: [{ id: 'd1', text: 'in the link' }] });
   store.record(id, { kind: 'started' });

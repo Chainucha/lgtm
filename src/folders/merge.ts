@@ -1,6 +1,10 @@
-import { existsSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { promisify } from 'node:util';
 import { addEnvFiles, git, gitSays, installPackages, isCopy, mainBranch } from './copy.ts';
+import { findEnvFiles } from './env-files.ts';
 
 /** `commit` is the main branch with the work in it. No branch points to it yet. */
 export type Together =
@@ -32,10 +36,29 @@ async function emptyCopy(project: string, folder: string, at: string): Promise<s
   return folder;
 }
 
-/** Deletes every .env file that Git does not track. Git also lists links to a file elsewhere, which findEnvFiles leaves out. */
+/** Every .env file that Git does not track. Git also lists links to a file elsewhere and files in every folder, which findEnvFiles leaves out. */
+const LOOSE_ENV_FILES = ['ls-files', '--others', '-z', '--', ':(glob,icase)**/.env*', ':(exclude,glob)**/node_modules/**'];
+const namesIn = (list: string) => list.split('\0').filter(Boolean);
+
 export async function removeEnvFiles(copy: string): Promise<void> {
-  const left = await git(copy, 'ls-files', '--others', '-z', '--', ':(glob,icase)**/.env*', ':(exclude,glob)**/node_modules/**');
-  for (const file of left.split('\0').filter(Boolean)) rmSync(join(copy, file));
+  for (const file of namesIn(await git(copy, ...LOOSE_ENV_FILES))) rmSync(join(copy, file));
+}
+
+/**
+ * Stands for the names and the content of all .env files, so that a change shows without keeping a secret. Null when one can't be read.
+ * Git does not look into another repository inside the project, and findEnvFiles does. A folder that is named .env itself is left out.
+ */
+export async function envVersionOf(folder: string): Promise<string | null> {
+  const hash = (content: string | Buffer) => createHash('sha256').update(content).digest('hex');
+  try {
+    const { stdout, stderr } = await promisify(execFile)('git', ['-C', folder, ...LOOSE_ENV_FILES], { windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+    // Git leaves out what it can't read, says so, and still ends well.
+    if (stderr) return null;
+    const files = new Set([...namesIn(stdout), ...findEnvFiles(folder).map((file) => relative(folder, file).replaceAll('\\', '/'))]);
+    return hash(JSON.stringify([...files].sort().map((file) => [file, hash(readFileSync(join(folder, file)))])));
+  } catch {
+    return null;
+  }
 }
 
 /**
