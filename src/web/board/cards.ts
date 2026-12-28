@@ -256,6 +256,37 @@ export function layOut(lanes: Lane[], { row, most } = SHAPES[0]!): Layout {
   return layout;
 }
 
+/** What stands on the board. `loose` came while you pointed at it, and has no place in a lane yet. */
+export type Drawn = { lanes: Lane[]; loose: Card[]; layout: Layout };
+
+/**
+ * While you point at the board nothing on it moves. A click must hit what you see.
+ * Every card stays in its lane and only gets its new words. What is new stands below all lanes until you leave.
+ */
+export function holdStill(shown: Drawn, next: Lane[], all: Card[]): Drawn {
+  const newest = new Map(all.map((card) => [card.key, card]));
+  const stay = (cards: Card[]) => cards.flatMap(({ key, small }) => (newest.has(key) ? [{ ...newest.get(key)!, small }] : []));
+  const layout: Layout = { ...shown.layout, lanes: new Map(shown.layout.lanes), cards: new Map(shown.layout.cards) };
+  const lanes = shown.lanes.map((lane) => {
+    const box = layout.lanes.get(lane.key)!;
+    layout.lanes.set(lane.key, { ...box, slots: box.slots.filter((_, i) => newest.has(lane.cards[i]!.key)) });
+    return { ...lane, note: next.find(({ key }) => key === lane.key)?.note ?? lane.note, cards: stay(lane.cards) };
+  });
+  const loose = stay(shown.loose);
+  const there = new Set([...lanes.flatMap(({ cards }) => cards), ...loose].map(({ key }) => key));
+  const columns = Math.max(1, Math.floor((layout.right + GAP) / (CARD.width + GAP)));
+  const spotAt = (i: number) => ({ x: (i % columns) * (CARD.width + GAP), y: layout.bottom + LANE_GAP + Math.floor(i / columns) * (CARD.height + GAP) });
+  const isTaken = ({ x, y }: Spot) => loose.some(({ key }) => layout.cards.get(key)!.x === x && layout.cards.get(key)!.y === y);
+  // An older card is no news. It only got its turn because another one left.
+  for (const card of next.flatMap(({ cards }) => cards).filter(({ key, small }) => !small && !there.has(key))) {
+    let i = 0;
+    while (isTaken(spotAt(i))) i++;
+    layout.cards.set(card.key, spotAt(i));
+    loose.push(card);
+  }
+  return { lanes, loose, layout };
+}
+
 export type Level = 'far' | 'middle' | 'close';
 export const ZOOM: Record<Level, number> = { far: 0.5, middle: 1, close: 1.6 };
 /** A card shows more when you come closer. Its size stays the same, so nothing moves. */

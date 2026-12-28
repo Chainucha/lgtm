@@ -78,7 +78,7 @@ function YourWork({ tasks, sessions, task, onWork, byKey }: Pick<Props, 'tasks' 
     const rows = [...(list.current?.querySelectorAll<HTMLElement>('[data-needs] :is(a, button)') ?? [])];
     rows[(rows.indexOf(document.activeElement as HTMLElement) + 1) % rows.length]?.focus();
   });
-  const { cards, hold } = useHeld(cardsOf(groupWork(tasks, sessions, now)), ({ group }) => group === 'needsYou' || (group === 'working' && !onWork));
+  const cards = useHeld(cardsOf(groupWork(tasks, sessions, now)), ({ group }) => group === 'needsYou' || (group === 'working' && !onWork), list);
   const needs = cards.filter(({ group }) => group === 'needsYou');
   const working = onWork ? [] : cards.filter(({ group }) => group === 'working');
   const graph = graphOf(tasks);
@@ -87,7 +87,7 @@ function YourWork({ tasks, sessions, task, onWork, byKey }: Pick<Props, 'tasks' 
     return <Row key={card.key} card={card} now={now} held={held} isOpen={card.key === `task ${task}`} />;
   };
   return (
-    <nav ref={list} aria-label="Your work" className="mt-3 min-h-0 flex-1 overflow-y-auto border-t border-line px-2 pb-4" {...hold}>
+    <nav ref={list} aria-label="Your work" className="mt-3 min-h-0 flex-1 overflow-y-auto border-t border-line px-2 pb-4">
       <h2 className="flex h-10 items-center gap-1 px-2 text-small font-medium"><HowMany needs={needs} /></h2>
       <ul data-needs className="space-y-px">{needs.map(row)}</ul>
       {working.length > 0 && <h2 className="mt-2 flex h-10 items-center px-2 text-small font-medium text-soft">{working.length} at work</h2>}
@@ -96,11 +96,14 @@ function YourWork({ tasks, sessions, task, onWork, byKey }: Pick<Props, 'tasks' 
   );
 }
 
+/** Moves the keyboard to a card in the list. */
+export const focusRow = (key: string) => document.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"] :is(a, button)`)?.focus();
+
 function Row({ card, now, held, isOpen }: { card: Card; now: number; held: string; isOpen: boolean }) {
   const { item, title, alert, mark, status } = card;
   const Icon = ICON[mark];
   return (
-    <li aria-current={isOpen ? 'true' : undefined} className={`relative flex gap-2 rounded-md px-2 py-1.5 ${isOpen ? 'bg-frame-lift' : 'hover:bg-frame-lift/60'}`}>
+    <li data-row={card.key} aria-current={isOpen ? 'true' : undefined} className={`relative flex gap-2 rounded-md px-2 py-1.5 ${isOpen ? 'bg-frame-lift' : 'hover:bg-frame-lift/60'}`}>
       <span className={`flex h-4.5 w-4 shrink-0 items-center ${ALERT_TEXT[alert]}`}>{Icon && <Icon aria-hidden className="size-3.5" />}</span>
       <div className="min-w-0 flex-1">
         <div className="flex gap-2">

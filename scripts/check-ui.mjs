@@ -737,6 +737,109 @@ async function board(demo) {
 
 /** More tasks that wait for each other than the demo has. */
 const AFTER = { 8: [10], 9: [5], 10: [4, 5], 11: [6], 13: [6, 11] };
+/** What changes while a page is open. Nothing may move under the mouse, and each open task has a place. */
+async function changes(demo) {
+  const page = await openPage(demo, WIDE);
+  await sentBy(page);
+  const tasks = await page.answer('/api/tasks', (all) => all);
+  const chats = await page.answer('/api/sessions', (all) => all);
+  const set = (id, to) => tasks((all) => all.map((task) => (task.id === id ? { ...task, ...to } : task)));
+  const NEEDS = { alert: 'amber', state: 'your-turn' };
+  const WORKS = { alert: 'grey', state: 'running', asks: null };
+  const list = page.getByRole('navigation', { name: 'Your work' });
+  const card = (id) => page.locator(`.react-flow__node-card[data-id="task ${id}"]`);
+  const row = (id) => list.locator(`[data-needs] a[href="#/task/${id}"]`);
+  const places = () => page.locator('.react-flow__node-card, .react-flow__node-lane').evaluateAll((all) => Object.fromEntries(all.map((one) => [one.dataset.id, one.style.transform])));
+  const still = async (what, change, done) => {
+    const before = await places();
+    change();
+    await done().waitFor({ timeout: 10_000 });
+    await page.waitForTimeout(600);
+    const after = await places();
+    const moved = Object.keys(before).filter((id) => before[id] !== after[id]);
+    check(!moved.length, `${what}: these move under the mouse: ${moved.join(', ')}`);
+    const spots = Object.values(after);
+    check(new Set(spots).size === spots.length, `${what}: two cards are in one place`);
+  };
+  const settles = async (what) => {
+    await page.getByRole('link', { name: 'Teams' }).hover();
+    await page.waitForTimeout(600);
+    const twice = await page.evaluate(() => {
+      const listed = [...document.querySelectorAll('nav[aria-label="Your work"] a')].map((one) => one.hash.replace('#/task/', 'task '));
+      return [...document.querySelectorAll('.react-flow__node-card')].map((one) => one.dataset.id).filter((id) => listed.includes(id));
+    });
+    check(!twice.length, `${what}: also after the mouse left these are in both places: ${twice.join(', ')}`);
+  };
+  const fresh = async () => {
+    tasks((all) => all);
+    chats((all) => all);
+    await page.mouse.move(5, 5);
+    await page.go('');
+    await page.keyboard.press('0');
+    await page.waitForTimeout(500);
+  };
+
+  await fresh();
+  await card(8).getByRole('button').first().click();
+  await page.getByRole('dialog').getByRole('link').first().click();
+  await page.waitForURL(/#\/agents/);
+  await page.waitForTimeout(500);
+  await page.goBack();
+  await card(8).waitFor();
+  await page.waitForTimeout(800);
+  await still('After the way back', () => set(9, NEEDS), () => row(9));
+  await settles('After the way back');
+
+  await fresh();
+  await card(11).hover();
+  await still('A task goes on working', () => set(15, WORKS), () => card(15));
+  await still('A second task goes on working', () => tasks((all) => all.map((task) => ([14, 15].includes(task.id) ? { ...task, ...WORKS } : task))), () => card(14));
+  await settles('A task goes on working');
+
+  await fresh();
+  await page.getByRole('button', { name: 'View' }).click();
+  await page.getByRole('menuitemradio', { name: 'Overall' }).click();
+  await page.waitForTimeout(800);
+  await card(11).hover();
+  await still('Overall', () => set(9, NEEDS), () => row(9));
+  await settles('Overall');
+  await page.getByRole('button', { name: 'View' }).click();
+  await page.getByRole('menuitemradio', { name: 'Project' }).click();
+
+  // A sheet that opened from the list closes, and the mouse is somewhere else then.
+  await fresh();
+  await list.getByRole('button').first().click();
+  const sheet = page.getByRole('dialog');
+  await sheet.hover();
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'detached' });
+  await card(11).hover();
+  set(7, WORKS);
+  await row(7).waitFor({ state: 'detached', timeout: 10_000 }).catch(() => check(false, 'The list still waits for a mouse that left it with a sheet'));
+
+  // You read a chat, and it finishes.
+  await fresh();
+  const chat = list.getByRole('button').first();
+  await chat.focus();
+  await page.keyboard.press('Enter');
+  await sheet.waitFor();
+  chats((all) => ({ ...all, sessions: all.sessions.map((one) => (one.state === 'waiting' ? { ...one, state: 'idle' } : one)) }));
+  await page.waitForTimeout(5_000);
+  check(await sheet.isVisible(), 'A chat closes while you read it');
+
+  await fresh();
+  await card(9).getByRole('button').first().focus();
+  await page.keyboard.press('Enter');
+  await sheet.waitFor();
+  set(9, NEEDS);
+  await row(9).waitFor({ timeout: 10_000 });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+  check(await row(9).evaluate((one) => one === document.activeElement), 'The keyboard loses its place when the card that you read went to the list');
+  check(!page.errors.length, `Changes errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
 async function order(demo) {
   // Without arrows there is no drawing, but what is at work has no other place here.
   const loose = await openPage(demo, WIDE);
@@ -752,6 +855,11 @@ async function order(demo) {
   change((all) => all.map((task) => (task.id === 17 ? { ...task, alert: 'amber', state: 'your-turn' } : task)));
   await loose.getByRole('navigation', { name: 'Your work' }).getByRole('link', { name: /^Guests can share/ }).waitFor({ timeout: 10_000 });
   check((await row.boundingBox()).y === before.y, 'On Order the rows at work move under the mouse');
+  change((all) => all);
+  await loose.go('');
+  await loose.getByRole('button', { name: 'Hide the list' }).click();
+  await loose.go('#/graph');
+  check((await loose.getByRole('main').getByRole('link', { name: /^Search that forgives/ }).count()) === 1, 'Order without arrows and without the list does not show what is at work');
   await loose.context().close();
   for (const more of [false, true]) {
     const page = await openPage(demo, WIDE);
@@ -1086,7 +1194,7 @@ async function parts(demo) {
   await desk.context().close();
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, pages: everyPage };
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, pages: everyPage };
 
 const [slice, port = '4543'] = process.argv.slice(2);
 const demo = await openDemo(Number(port));

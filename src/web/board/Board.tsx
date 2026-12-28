@@ -8,12 +8,14 @@ import { Button } from '@/components/ui/button.tsx';
 import { EmptyState, GhostCards } from '../shell/EmptyState.tsx';
 import { HeaderTools, ToolButton } from '../shell/HeaderTools.tsx';
 import { Notice } from '../shell/Notice.tsx';
+import { focusRow } from '../shell/Sidebar.tsx';
 import { useToast } from '../shell/Toasts.tsx';
+import { usePointing } from '../shell/usePointing.ts';
 import { OneOf, ShowAsList, ViewMenu } from '../shell/ViewMenu.tsx';
 import { groupWork, keepOrder, START } from '../work.ts';
 import { useLevel } from './AtLevel.tsx';
 import { type CardNode, CardView } from './Card.tsx';
-import { type Card, cardsOf, keepLanes, type Lane, lanesOf, layOut, type Level, NOTE, type Shape, shapeFor, sizeOf, startZoom, ZOOM } from './cards.ts';
+import { type Card, cardsOf, type Drawn, holdStill, keepLanes, lanesOf, layOut, type Level, NOTE, type Shape, shapeFor, sizeOf, startZoom, ZOOM } from './cards.ts';
 import { Details } from './Details.tsx';
 import { type LaneNode, LaneView } from './Lane.tsx';
 import { EDGE, FLY_MS, glide, MAX_ZOOM, MIN_ZOOM, useCanvas } from './useCanvas.ts';
@@ -46,7 +48,8 @@ function Canvas({ tasks, sessions, listed, view, setView, board }: CanvasProps) 
   const [fresh, setFresh] = useState<string | null>(null);
   const undos = useRef<(() => void)[]>([]);
   const [undoable, setUndoable] = useState(false);
-  const [held, setHeld] = useState(false);
+  const area = useRef<HTMLDivElement>(null);
+  const held = usePointing(area);
   const [moving, setMoving] = useState(false);
   const [ready, setReady] = useState(false);
   const [told, setTold] = useState('');
@@ -62,25 +65,28 @@ function Canvas({ tasks, sessions, listed, view, setView, board }: CanvasProps) 
   }, []);
 
   const all = useMemo(() => cardsOf(groupWork(tasks, sessions, now)), [tasks, sessions, now]);
-  const shown = useRef<{ view: BoardView; lanes: Lane[]; needs: Card[]; shape: Shape | null; room: typeof room }>({ view, lanes: [], needs: [], shape: null, room });
+  const shown = useRef<(Drawn & { view: BoardView; needs: Card[]; shape: Shape; room: typeof room; unfolded: typeof unfolded }) | null>(null);
   const movedKeys = Object.keys(board.places).filter((id) => !isNote(id));
-  // A card that begins to need you stays while you read in it or point at the board. Without it the others would move.
-  const cards = useMemo(() => {
-    if (!listed) return all;
-    const staying = new Set(held ? shown.current.lanes.flatMap((lane) => lane.cards.map(({ key }) => key)) : []);
-    return all.filter(({ group, key }) => group !== 'needsYou' || key === opened || staying.has(key));
-  }, [all, listed, opened, held]);
+  // A card that you read in stays, also when it begins to need you.
+  const cards = useMemo(() => (listed ? all.filter(({ group, key }) => group !== 'needsYou' || key === opened) : all), [all, listed, opened]);
   const next = useMemo(() => lanesOf(cards, view, unfolded, new Set(movedKeys)), [cards, view, unfolded, movedKeys.join()]);
-  const lanes = held && shown.current.view === view ? keepLanes(shown.current.lanes, next) : next;
-  const shape = shapeFor(lanes, room, shown.current.view === view && shown.current.room === room ? shown.current.shape : null);
+  const before = shown.current?.view === view ? shown.current : null;
+  const sameRoom = before?.room === room;
+  const arrange = (): Drawn & { shape: Shape } => {
+    // Only you can change the board while you point at it: another window size, or more cards of a lane.
+    if (held && before?.lanes.length && sameRoom && before.unfolded === unfolded) return { ...holdStill(before, next, all), shape: before.shape };
+    const lanes = held && before ? keepLanes(before.lanes, next) : next;
+    const shape = shapeFor(lanes, room, before && sameRoom ? before.shape : null);
+    return { lanes, loose: [], layout: layOut(lanes, shape), shape };
+  };
+  const { lanes, loose, layout, shape } = arrange();
   useEffect(() => {
-    shown.current = { view, lanes, needs, shape, room };
+    shown.current = { view, lanes, loose, layout, needs, shape, room, unfolded };
   });
-  const layout = layOut(lanes, shape);
-  const onBoard = lanes.flatMap((lane) => lane.cards);
+  const onBoard = [...lanes.flatMap((lane) => lane.cards), ...loose];
   // With the list beside the board, N goes through the list.
   const nextNeeds = listed ? [] : cards.filter(({ group }) => group === 'needsYou');
-  const needs = held ? keepOrder(shown.current.needs, nextNeeds) : nextNeeds;
+  const needs = held ? keepOrder(shown.current?.needs ?? [], nextNeeds) : nextNeeds;
   const tabStop = onBoard.some(({ key }) => key === stop) || board.notes.some(({ id }) => noteCard(id) === stop) ? stop : (onBoard[0]?.key ?? null);
 
   const setUndos = (next: (() => void)[]) => {
@@ -120,15 +126,17 @@ function Canvas({ tasks, sessions, listed, view, setView, board }: CanvasProps) 
   const stable = useRef<NoteActions>({ write: (...all) => actions.current.write(...all), flush: (id) => actions.current.flush(id), drop: (id) => actions.current.drop(id), pick: (id) => actions.current.pick(id) });
   const toggle = useCallback((name: string) => setUnfolded((last) => (last.has(name) ? new Set([...last].filter((one) => one !== name)) : new Set([...last, name]))), []);
 
+  const nodeOf = (card: Card): CardNode => ({
+    id: card.key, type: 'card', ...sizeOf(card), position: board.places[card.key] ?? layout.cards.get(card.key)!, zIndex: board.places[card.key] ? 2 : 1,
+    data: { card, now, opened: opened === card.key, stop: tabStop === card.key, inProject: view === 'project', onOpen: setOpened },
+  });
   const wanted: BoardNode[] = [
     ...lanes.flatMap((lane): BoardNode[] => {
       const { x, y, width, height } = layout.lanes.get(lane.key)!;
       const head: LaneNode = { id: `lane ${view} ${lane.key}`, type: 'lane', position: { x, y }, width, height, data: { lane, box: layout.lanes.get(lane.key)!, toggle }, draggable: false, zIndex: 0 };
-      return [head, ...lane.cards.map((card): CardNode => ({
-        id: card.key, type: 'card', ...sizeOf(card), position: board.places[card.key] ?? layout.cards.get(card.key)!, zIndex: board.places[card.key] ? 2 : 1,
-        data: { card, now, opened: opened === card.key, stop: tabStop === card.key, inProject: view === 'project', onOpen: setOpened },
-      }))];
+      return [head, ...lane.cards.map(nodeOf)];
     }),
+    ...loose.map(nodeOf),
     ...board.notes.map(({ id, text }, i): NoteNode => ({
       id: noteCard(id), type: 'note', ...NOTE, position: board.places[noteCard(id)] ?? { x: layout.right + 40, y: i * (NOTE.height + 16) }, zIndex: 3,
       data: { id, text, actions: stable.current, fresh: fresh === id, stop: tabStop === noteCard(id) },
@@ -266,7 +274,7 @@ function Canvas({ tasks, sessions, listed, view, setView, board }: CanvasProps) 
         </ViewMenu>
         <ToolButton name="Note" aria-label="Add note" Icon={StickyNote} disabled={offline} onClick={addNote} />
       </HeaderTools>
-      <div className="relative flex min-h-0 flex-1" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}>
+      <div ref={area} className="relative flex min-h-0 flex-1">
         <main className="flex min-w-0 flex-1 flex-col">
           <h1 className="sr-only">Board</h1>
           <div
@@ -308,7 +316,7 @@ function Canvas({ tasks, sessions, listed, view, setView, board }: CanvasProps) 
               disableKeyboardA11y
               proOptions={{ hideAttribution: true }}
             />
-            {!cards.length && !board.notes.length && (
+            {!onBoard.length && !board.notes.length && (
               <div className="absolute inset-0 flex bg-page">
                 {all.length ? <EmptyState title="Nothing is at work">All your work waits for you, in the list at the left.</EmptyState> : <EmptyState title="No work yet">{START}</EmptyState>}
               </div>
@@ -330,7 +338,7 @@ function Canvas({ tasks, sessions, listed, view, setView, board }: CanvasProps) 
             anchor={anchor}
             height={element(openedCard.key)?.getBoundingClientRect().height ?? 0}
             onClose={() => setOpened(null)}
-            onClosed={() => focusOn(openedCard.key)}
+            onClosed={() => (listed && !held && openedCard.group === 'needsYou' ? focusRow : focusOn)(openedCard.key)}
             onMove={() => (setPicked(openedCard.key), setOpened(null))}
           />
         )}

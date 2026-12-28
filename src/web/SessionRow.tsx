@@ -38,7 +38,7 @@ export function Opens({ card, className, label, children }: OpensProps) {
   if (item.kind === 'task') return <a href={`#/task/${item.task.id}`} aria-label={label} className={className}>{children}</a>;
   return (
     <>
-      <button type="button" aria-haspopup="dialog" aria-label={label} onClick={() => setOpen(true)} className={`cursor-pointer text-left ${className}`}>{children}</button>
+      <button type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={label} onClick={() => setOpen(true)} className={`cursor-pointer text-left ${className}`}>{children}</button>
       {open && <ChatSheet card={card} session={item.session} onClose={() => setOpen(false)} />}
     </>
   );

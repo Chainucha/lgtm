@@ -77,7 +77,7 @@ function Loaded({ tasks, sessions, listed }: { tasks: TaskLine[]; sessions: Sess
           {first && second ? <>To let one wait, tell Claude in its terminal, or type:<LinkCommand first={first.id} second={second.id} /></> : 'One can wait for another once two tasks are open.'}
         </EmptyState>
         {/* The list at the left leaves it to this page. */}
-        {listed && <section aria-label="At work" className="mx-auto max-w-md px-4 pt-10 pb-8"><AlsoAtWork title="At work" graph={graph} cards={all} now={Date.now()} /></section>}
+        <section aria-label="At work" className="mx-auto max-w-md px-4 pt-10 pb-8"><AlsoAtWork title="At work" graph={graph} cards={all} now={Date.now()} /></section>
       </main>
     );
   }

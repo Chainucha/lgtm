@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { type Card, doingOf, shortOf } from '../board/cards.ts';
 import { useHeld } from '../board/useHeld.ts';
 import { NowCard } from '../NowCard.tsx';
@@ -36,10 +37,10 @@ export function Overview({ graph, cards, now, onFind }: Props) {
 /** What goes on beside the tasks in the drawing. What needs you stands in the list at the left. */
 export function AlsoAtWork({ title = 'Also at work', graph, cards, now }: { title?: string; graph: Graph; cards: Card[]; now: number }) {
   const hasRow = ({ group, item }: Card) => group === 'working' && !(item.kind === 'task' && graph.byId.has(item.task.id));
-  const { cards: steady, hold } = useHeld(cards, hasRow);
-  const working = steady.filter(hasRow);
+  const list = useRef<HTMLDivElement>(null);
+  const working = useHeld(cards, hasRow, list).filter(hasRow);
   return (
-    <div {...hold}>
+    <div ref={list}>
       <h2 className="text-title">{title}</h2>
       {working.length
         ? <ul className="mt-2">{working.map((card) => <WorkRow key={card.key} card={card} now={now} rest={doingOf(card) || shortOf(card)} />)}</ul>

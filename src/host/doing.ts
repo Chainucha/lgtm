@@ -13,14 +13,15 @@ const WITH_SECOND = new Set(['npm', 'npx', 'pnpm', 'yarn', 'bun', 'git', 'gh', '
 const KNOWN = new Set([...WITH_SECOND, 'vitest', 'tsc', 'python', 'pytest', 'pip', 'uv', 'ls', 'cat', 'grep', 'rg', 'find', 'sed', 'awk', 'head', 'tail', 'curl', 'mkdir', 'cp', 'mv', 'rm', 'bash', 'sh', 'make', 'psql', 'sleep']);
 const LONGEST_NAME = 40;
 
-/** Whether a separator after this part can stand inside a value, so that the next part is not a command but more of the value. */
-const goesOn = (part: string) => /\$\(|`|\\$/.test(part) || ['"', "'"].some((quote) => part.split(quote).length % 2 === 0);
+/** Parts that surely end where they seem to end. After any other one the next part may not be a command, but more of a value. */
+const FOLDER = /^(cd|Set-Location)\s+("[^"$`]*[^"$`\\]"|'[^']*'|[^\s"'$`()<#]*[^\s"'$`()<#\\])$/;
+const PLAIN = /^[\w\s=.:/,@%+-]*$/;
 
 /** The first command that does something, without folders and settings before it. */
 function commandOf(input: string): string[] {
   const parts = input.split(/&&|\|\||[;|\n]/).map((part) => part.trim()).filter(Boolean);
   const at = parts.findIndex((part) => !/^(cd|export|set|Set-Location|source|echo)\b/.test(part));
-  if (at < 0 || parts.slice(0, at).some(goesOn)) return [];
+  if (at < 0 || !parts.slice(0, at).every((part) => FOLDER.test(part) || PLAIN.test(part))) return [];
   const first = parts[at]!;
   const words = first.split(/\s+/);
   while (/^\w+=/.test(words[0] ?? '')) {
