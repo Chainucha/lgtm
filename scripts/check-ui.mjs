@@ -1257,8 +1257,8 @@ async function parts(demo) {
 }
 
 // Slice 15: the board by importance.
-/** Opens the board as it was before Importance came first. */
-const byProject = (page) => page.addInitScript(() => localStorage.getItem('lgtm.board.view') ?? localStorage.setItem('lgtm.board.view', '"project"'));
+/** The canvas, where the board opens by importance until you choose. */
+const byProject = (page) => page.evaluate(() => localStorage.setItem('lgtm.board.view', '"project"'));
 const TIGHT = { width: 1024, height: 700 };
 
 async function importance(demo) {
@@ -1405,7 +1405,7 @@ async function importance(demo) {
   // It goes to a line that is closed.
   set(8, { open: false, state: 'done' });
   await area('needs').locator('[data-row="task 8"]').waitFor({ state: 'detached', timeout: 10_000 });
-  check(/older/.test(await page.evaluate(() => document.activeElement.textContent)), 'The keyboard loses a task that went behind a closed line');
+  check(/^\d+ older$/.test(await page.evaluate(() => document.activeElement.textContent)), 'The keyboard loses a task that went behind a closed line');
   // What you left with a click must not get the keyboard back.
   await fresh();
   await row(8).getByRole('link').focus();
