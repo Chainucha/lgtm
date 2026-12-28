@@ -65,6 +65,13 @@ test.each([
   expect(await host({ 'terminal wait': answer }).orca.isReady(agent)).toBe(expected);
 });
 
+test('an agent that takes long to start is still starting, and that is no failure', async () => {
+  const slow = JSON.stringify({ id: 'x', ok: false, error: { code: 'timeout', message: 'timeout' } });
+  expect(await host({ 'terminal wait': slow }).orca.isReady(agent)).toBe('starting');
+  const gone = JSON.stringify({ id: 'x', ok: false, error: { code: 'terminal_gone', message: 'gone' } });
+  await expect(host({ 'terminal wait': gone }).orca.isReady(agent)).rejects.toThrow('gone');
+});
+
 test('a role or folder that would change the command never reaches Orca', async () => {
   const { orca, calls } = host({});
   await expect(orca.startAgent({ role: 'boss && del x', folder: 'C:/a', title: 't' })).rejects.toThrow(HostError);

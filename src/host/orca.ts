@@ -28,6 +28,14 @@ const envelope = z.union([
   z.object({ ok: z.literal(false), error: z.object({ code: z.string(), message: z.string() }) }),
 ]);
 const anything = z.unknown();
+
+class Refused extends HostError {
+  constructor(command: string, { code, message }: { code: string; message: string }) {
+    super(`Orca refused "orca ${command}": ${message}`);
+    this.code = code;
+  }
+  readonly code: string;
+}
 const createdTerminal = z.object({ terminal: z.object({ handle: z.string(), paneKey: z.string() }) });
 const waited = z.object({ wait: z.object({ satisfied: z.boolean(), blockedReason: z.string().nullish() }) });
 const sent = z.object({ send: z.object({ accepted: z.boolean(), prompt: z.object({ stages: z.array(z.string()) }) }) });
@@ -101,7 +109,7 @@ export function orcaHost(run: RunOrca = runOrca): Host {
     } catch {
       throw unknown();
     }
-    if (!answer.ok) throw new HostError(`Orca refused "orca ${command}": ${answer.error.message}`);
+    if (!answer.ok) throw new Refused(command, answer.error);
     const result = schema.safeParse(answer.result);
     if (!result.success) throw unknown();
     return result.data;
@@ -176,7 +184,11 @@ export function orcaHost(run: RunOrca = runOrca): Host {
         'terminal wait',
         [`--terminal=${agent.terminal}`, '--for=tui-idle', `--timeout-ms=${READY_WAIT_MS}`],
         waited,
-      );
+      ).catch((error: unknown) => {
+        if (error instanceof Refused && error.code === 'timeout') return { wait: null };
+        throw error;
+      });
+      if (!wait) return 'starting';
       if (wait.satisfied) return 'ready';
       return wait.blockedReason ? 'waiting' : 'starting';
     },
