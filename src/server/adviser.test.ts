@@ -289,6 +289,17 @@ test('a lesson that does not match the task is not given, also in the same proje
   expect(await lgtm('start', 'Count the rows on the page')).toContain('Avoid: Count rows before the filter runs');
 });
 
+test('the words that lgtm puts around a lesson do not make it match a task', async () => {
+  testsPass = true;
+  await lgtm('start', 'Easy', '--quick');
+  store.lessons.learned([store.task(1)], { lessons: [
+    { kind: 'keep', text: 'Write the price test first', cause: 'it found the mistake', task: 1, line: null },
+    { kind: 'avoid', text: 'Count rows before the filter runs', cause: null, task: 1, line: null },
+  ], changes: [] });
+  expect(await lgtm('start', 'Keep the task list open, avoid a jump, and say why')).not.toContain('Lessons from earlier tasks');
+  expect(await lgtm('start', 'Find the mistake in the price')).toContain('Keep: Write the price test first Why: it found the mistake (task 1)');
+});
+
 test('lgtm keeps which lessons the step of an agent received, and none for a task that got none', async () => {
   await teach();
   await lgtm('start', 'Count the rows on the page');

@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Known } from '../core/brief.ts';
-import { lessonText } from '../core/lesson.ts';
 import { matches } from '../core/match.ts';
 import type { Task } from '../core/task.ts';
 import type { Project } from '../store/files.ts';
@@ -64,7 +63,8 @@ export function createKnowledge({ store, wiki, projects, proofFolder }: Options)
     for({ id, title, decisions, project }: Pick<Task, 'id' | 'title' | 'decisions' | 'project'>): Known {
       const about = [title, ...decisions.map(({ text }) => text)].join('\n');
       const lessons = store.lessons.all().filter((lesson) => lesson.state === 'in use' && lesson.task !== id);
-      const found = matches(about, lessons, lessonText).map(({ item }) => item);
+      // Only its own words count. Those that lgtm puts around it, such as "Keep" and "task", say nothing about the work.
+      const found = matches(about, lessons, ({ text, cause }) => `${text} ${cause ?? ''}`).map(({ item }) => item);
       const folder = wiki();
       const pages = folder ? matches(about, readIndex(folder), ({ file, about: text }) => `${file.slice(folder.length)} ${text}`) : [];
       return { lessons: found.slice(0, MOST_LESSONS), pages: pages.slice(0, MOST_PAGES).map(({ item }) => item), ...fromProject({ id, project }) };
