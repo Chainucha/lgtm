@@ -26,8 +26,8 @@ export function Time({ at, now, className = 'text-soft' }: { at: number; now: nu
 
 /** Rare things in a row wait until you point at it, or until the keyboard gets there. They keep their place. On a narrow page they always show. */
 export const WAITS = 'opacity-0 max-sm:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100';
-/** Makes a link or a button as big as the row or card it stands in. Trim its words in a span inside it: a trimmed link has its own edge, and then only the words can be pressed. */
-export const WHOLE = 'outline-none after:absolute after:inset-0 after:z-1 after:rounded-[inherit] focus-visible:after:outline-2 focus-visible:after:outline-ring';
+/** Makes a link or a button as big as the row or card it stands in. Trim its words in a span inside it: a trimmed link has its own edge, and then only the words can be pressed. The ring lies inside, because a card or a list cuts off what stands out. */
+export const WHOLE = 'outline-none after:absolute after:inset-0 after:z-1 after:rounded-[inherit] after:-outline-offset-2 focus-visible:after:outline-2 focus-visible:after:outline-ring';
 
 type OpensProps = { card: Card; className: string; label: string; children: ReactNode };
 

@@ -33,7 +33,7 @@ export function Tile({ card, now, held, className }: Props) {
         <div className="flex min-w-0 flex-1 flex-col gap-1 overflow-hidden p-3 *:shrink-0 [@container(min-height:13.75rem)]:p-4 [@container(min-height:21rem)]:flex-none">
           <StatusMark mark={mark} alert={alert} text={status} />
           <h3 className="text-lead">
-            <Opens card={card} label={[needs ? `${button}: ${title}` : title, item.project, status, held, `${ago(item.at, now)} ago`].filter(Boolean).join(', ')} className={`${WHOLE} after:-outline-offset-2`}>
+            <Opens card={card} label={[needs ? `${button}: ${title}` : title, item.project, status, held, `${ago(item.at, now)} ago`].filter(Boolean).join(', ')} className={WHOLE}>
               <span className="-mt-1 line-clamp-2 pt-1 break-words">{isPrivate(item) && <Lock aria-hidden className="mr-1.5 inline size-3.5 align-[-2px]" />}{title}</span>
             </Opens>
           </h3>

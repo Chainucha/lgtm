@@ -1256,16 +1256,24 @@ async function parts(demo) {
   await desk.context().close();
 }
 
-/** Every place of a card must open it, also its button and its picture. Gives the cards where the mouse meets something else. */
-const deaf = (page, cards) => page.locator(cards).evaluateAll((all) => all.flatMap((card) => {
-  card.scrollIntoView({ block: 'nearest' });
-  const { left, top, width, height } = card.getBoundingClientRect();
-  const link = card.querySelector('a, button');
-  const spots = [0.1, 0.3, 0.5, 0.7, 0.9].flatMap((x) => [0.1, 0.3, 0.5, 0.7, 0.9].map((y) => document.elementFromPoint(left + width * x, top + height * y)));
-  // A button of its own, such as Show terminal, and a time may lie above it. A part that is scrolled away meets something outside the card.
-  const missed = spots.filter((at) => at && card.contains(at) && !link.contains(at) && at.closest('a, button') === null).length;
-  return missed ? [`${card.textContent.slice(0, 30)} (${missed} of 25)`] : [];
-}));
+/** Every place of a card must open it, also its button and its picture. Gives the cards where the mouse meets something else, and says it when a page has no card at all. */
+const deaf = (page, within = 'main') => page.locator(within).first().evaluate((part) => {
+  const isWhole = (link) => {
+    const after = getComputedStyle(link, '::after');
+    return after.position === 'absolute' && after.content !== 'none' && after.inset === '0px';
+  };
+  const links = [...part.querySelectorAll('a, button')].filter((link) => link.checkVisibility() && isWhole(link));
+  if (!links.length) return ['there is no card'];
+  return links.flatMap((link) => {
+    const card = link.offsetParent;
+    card.scrollIntoView({ block: 'nearest' });
+    const { left, top, width, height } = card.getBoundingClientRect();
+    const spots = [0.1, 0.3, 0.5, 0.7, 0.9].flatMap((x) => [0.1, 0.3, 0.5, 0.7, 0.9].map((y) => document.elementFromPoint(left + width * x, top + height * y)));
+    // Some things lie above it on purpose: a button of its own, and words that you may want to copy. A part that is scrolled away meets something outside the card.
+    const missed = spots.filter((at) => at && card.contains(at) && !link.contains(at) && !at.closest('a, button, .z-10')).length;
+    return missed ? [`${card.textContent.slice(0, 30)} (${missed} of 25)`] : [];
+  });
+});
 
 // Slice 15: the board by importance.
 /** The canvas, where the board opens by importance until you choose. */
@@ -1364,7 +1372,7 @@ async function importance(demo) {
     check(n === 0 ? found.tiles > 3 : found.tiles === n, `${what}: there are ${found.tiles} tiles`);
     check(!found.cut.length, `${what}: the words of a tile are cut off: ${found.cut.join(' | ')}`);
     check(!found.aside, `${what}: something is wider than its area`);
-    const missed = await deaf(on, '[data-row] article, [data-area=working] li[data-row]');
+    const missed = await deaf(on);
     check(!missed.length, `${what}: parts of these can't be pressed: ${missed.join(' | ')}`);
     check(!found.faceless, `${what}: ${found.faceless} tasks have no picture and no steps`);
   }
@@ -1380,9 +1388,9 @@ async function importance(demo) {
   const { x, y, width, height } = await area('needs').getByText('Review', { exact: true }).boundingBox();
   await page.mouse.click(x + width / 2, y + height / 2);
   await page.waitForURL(/#\/task\/\d+$/, { timeout: 3_000 }).catch(() => check(false, 'A click on Review opens nothing'));
-  for (const [hash, cards] of [['#/agents', 'main article'], ['#/list', 'main article, main li'], ['#/graph', 'main li']]) {
+  for (const hash of ['#/agents', '#/list', '#/graph']) {
     await page.go(hash);
-    const missed = await deaf(page, cards);
+    const missed = await deaf(page, 'body');
     check(!missed.length, `${hash}: parts of these can't be pressed: ${missed.join(' | ')}`);
   }
 
