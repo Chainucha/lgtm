@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "lgtm",
   "name": "lgtm",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Starts your lgtm with Orca, without a terminal, and shows in the status bar that it is live. A press opens its board in your default browser.",
   "author": { "name": "Chainucha" },
   "repository": "https://github.com/Chainucha/lgtm",

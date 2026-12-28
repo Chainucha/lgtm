@@ -1,10 +1,10 @@
-import { execFile, spawn } from 'node:child_process';
-import { existsSync, openSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { execFile } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { lgtmIsRunning, pageUrl } from '../address.ts';
 import { HOME, PORT } from '../config.ts';
+import { startServer } from '../start-server.ts';
 
 // Orca installs this folder without packages, so this file and what it imports use only Node.
 
@@ -35,22 +35,6 @@ export async function openPage({ home, port, open }: Place): Promise<boolean> {
     // The error holds the address with the token, so it goes nowhere.
     return false;
   }
-}
-
-/** Orca starts a plugin as Node with its own program, which has the name of the orca command too. */
-export function serverEnvironment(env: NodeJS.ProcessEnv, orca = process.execPath): NodeJS.ProcessEnv {
-  const { ELECTRON_RUN_AS_NODE: _, ...rest } = env;
-  const command = join(dirname(orca), 'resources', 'bin');
-  return existsSync(command) ? { ...rest, PATH: `${command}${delimiter}${env.PATH ?? ''}` } : rest;
-}
-
-/** Starts lgtm with the command that `npm run setup` added. It goes on when Orca closes or the plugin is renewed, so a task is not cut off. */
-function startServer(home: string): void {
-  const log = openSync(join(home, 'server.log'), 'w');
-  // The command is a script on Windows, which only a shell can start. With detached, every program that lgtm starts would open a window there.
-  const server = spawn('lgtm serve', { shell: true, windowsHide: true, detached: process.platform !== 'win32', cwd: homedir(), stdio: ['ignore', log, log], env: serverEnvironment(process.env) });
-  server.on('error', () => {});
-  server.unref();
 }
 
 /** Says whether it started lgtm. Without its folder lgtm was never set up here. */

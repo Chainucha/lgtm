@@ -16,7 +16,7 @@ export const isHere = () => /(^|\.)localhost$/.test(globalThis.location?.hostnam
 /** lgtm itself does not answer, so nothing can be sent. */
 export class Offline extends Error {
   constructor() {
-    super(`${isHere() ? 'lgtm is not running. Start it with "npm start" in the lgtm folder.' : 'Your computer does not answer. Is it on, and is Tailscale on here?'} This page connects again by itself.`);
+    super(`${isHere() ? 'lgtm is not running. Start it with "lgtm restart" in a terminal.' : 'Your computer does not answer. Is it on, and is Tailscale on here?'} This page connects again by itself.`);
   }
 }
 

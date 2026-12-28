@@ -91,5 +91,6 @@ Limits: no push. The user approves gamerank parts on the page, nobody else. Game
 
 - The user chose Anuphan for Thai, because the licence of Anakotmai forbids sharing it. Geist still draws all other letters. The old commits still hold the files of Anakotmai.
 - The repository is an Orca plugin too. While lgtm is live, "senior dev: lgtm" stands at the bottom right of Orca and opens it in the default browser. The user wants the plugin silent, so it shows no messages, and nothing at all while lgtm is off.
-- Since 0.2.0 the plugin starts lgtm with Orca, through `lgtm serve`. Orca gives a plugin few variables, and `orca` is the app there and not the command, so the plugin and `src/cli/environment.ts` put back what lgtm needs.
+- Since 0.2.0 the plugin starts lgtm with Orca, through `lgtm serve`. Orca gives a plugin few variables, and `orca` is the app there and not the command, so `src/start-server.ts` and `src/cli/environment.ts` put back what lgtm needs.
+- `orca plugin restart` leaves a plugin idle, and turning it off takes away its approval. So `lgtm restart` starts lgtm again by itself.
 - Orca installs the newest tag named `vX.Y.Z`. Raise the version in `package.json` and `orca-plugin.json` together, and a test compares them.

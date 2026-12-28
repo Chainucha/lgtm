@@ -26,7 +26,7 @@ orca plugin install Chainucha/lgtm
 
 Orca shows what the plugin may do and asks for your yes, because a press runs code on your computer. The plugin starts the lgtm of the `lgtm` command, so run `npm install` and `npm run setup` as above first.
 
-lgtm goes on when Orca closes. `lgtm stop` stops it, and it stays off until Orca opens again. To start it before that, run `orca plugin restart chainucha.lgtm`. Do both after you changed the code of lgtm.
+lgtm goes on when Orca closes. `lgtm stop` stops it, and it stays off until Orca opens again. `lgtm restart` starts it again right away. Run that after you changed the code of lgtm.
 
 This was tried on Windows only.
 

@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { APP_HEADER } from '../address.ts';
-import { openPage, serverEnvironment, startLgtm, watchLgtm } from './worker.ts';
+import { serverEnvironment } from '../start-server.ts';
+import { openPage, startLgtm, watchLgtm } from './worker.ts';
 
 const undo: (() => unknown)[] = [];
 afterEach(async () => {
