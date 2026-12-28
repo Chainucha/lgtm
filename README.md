@@ -268,6 +268,7 @@ To show chats outside Orca and the helpers inside a chat, lgtm reads three kinds
 npm test
 npm run typecheck
 npm run paths        # every move a loop can make
+npm test -- walk     # proves on every path that only what you approved is merged
 npm run check-orca   # tries each Orca feature lgtm needs, with one short agent
 ```
 

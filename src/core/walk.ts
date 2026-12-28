@@ -1,37 +1,84 @@
-import { LGTM, looksAfterYou, type Loop } from './loop.ts';
-import { apply, createTask, isOpen, mayAskForNames, stepOf, type Task, type TaskEvent } from './task.ts';
+import { isBeforeYou, LGTM, looksAfterYou, type Loop } from './loop.ts';
+import { apply, createTask, isOpen, mayAskForNames, NotAllowed, type Part, stepOf, type Task, type TaskEvent } from './task.ts';
 
-export type Move = { from: Task; event: TaskEvent; to: Task };
+/** One yes of yours. `part` is the name of what you approved, because another plan uses the same ids for other work. */
+export type Yes = { part?: string; commit?: string; alone: boolean };
+/** What can turn up on the way: the plans an agent can write, and the commits you can approve with the risky changes lgtm finds in each. */
+export type Scene = { plans: Part[][]; commits: { commit?: string; found: Part[] }[] };
+/** `said` holds every yes of yours that still counts after the move. */
+export type Move = { from: Task; event: TaskEvent; to: Task; said: Yes[] };
 
 const AT = 0;
+const PLAIN: Scene = { plans: [], commits: [{ found: [] }] };
 
-function choices(task: Task): TaskEvent[] {
-  const { state, runs: run } = task;
-  switch (state.kind) {
-    case 'ready':
-    case 'paused':
-      return [{ kind: 'started' }];
-    case 'running':
-      return [
-        // Only a merge can meet something that you have to solve first.
-        ...(stepOf(task).does === 'merge' ? [{ kind: 'broke' as const, run, why: '', proof: [], stop: true as const }] : []),
-        { kind: 'passed', run, why: '', proof: [] },
-        ...(looksAfterYou(task.loop, task.step) ? [{ kind: 'remarked' as const, run, why: '', proof: [], list: [''] }] : []),
-        { kind: 'failed', run, why: '', proof: [] },
-        { kind: 'broke', run, why: '', proof: [] },
-        ...(stepOf(task).who === LGTM && mayAskForNames(task) ? [{ kind: 'misnamed' as const, run, why: '', proof: [] }] : []),
-        { kind: 'limit-hit', run, until: AT },
-      ];
-    case 'your-turn':
-      return [{ kind: 'approved', parts: [] }, { kind: 'changes-requested', why: '' }];
-    case 'remarks':
-      return [{ kind: 'changes-requested', why: '' }, { kind: 'went-on' }, { kind: 'abandoned', why: '' }];
-    case 'needs-you':
-      return [{ kind: 'retried', why: '' }, { kind: 'retried', why: '', change: true }, { kind: 'abandoned', why: '' }];
-    case 'done':
-    case 'abandoned':
-      return [];
-  }
+type Answer = Extract<TaskEvent, { run: number; why: string } | { kind: 'limit-hit' }>;
+
+const answers = (run: number): Answer[] => [
+  { kind: 'broke', run, why: '', proof: [], stop: true },
+  { kind: 'passed', run, why: '', proof: [] },
+  { kind: 'remarked', run, why: '', proof: [], list: [''] },
+  { kind: 'failed', run, why: '', proof: [] },
+  { kind: 'broke', run, why: '', proof: [] },
+  { kind: 'misnamed', run, why: '', proof: [] },
+  { kind: 'limit-hit', run, until: AT },
+];
+
+function canAnswer(task: Task, answer: Answer): boolean {
+  const step = stepOf(task);
+  // Only a merge can meet something that you have to solve first.
+  if (answer.kind === 'broke' && answer.stop) return step.does === 'merge';
+  if (answer.kind === 'remarked') return looksAfterYou(task.loop, task.step);
+  return answer.kind !== 'misnamed' || (step.who === LGTM && mayAskForNames(task));
+}
+
+function nextAnswers(task: Task): TaskEvent[] {
+  const { state, approvedCommit } = task;
+  if (state.kind !== 'running') return [];
+  const own = answers(state.run).filter((answer) => canAnswer(task, answer));
+  if (stepOf(task).does !== 'test-together' || !approvedCommit) return own;
+  return [...own, { kind: 'passed', run: state.run, why: '', proof: [], testedCommit: `tested ${approvedCommit}` }];
+}
+
+function lateAnswers({ state, runs }: Task): TaskEvent[] {
+  const run = state.kind === 'running' ? runs - 1 : runs;
+  return run > 0 ? answers(run) : [];
+}
+
+/** A yes to nothing, to each part on its own, and to all of them at once. */
+function yeses({ parts }: Task, { commits }: Scene): TaskEvent[] {
+  return commits.flatMap(({ commit, found }) => {
+    const ids = [...parts, ...found].map(({ id }) => id);
+    return [[], ...ids.map((id) => [id]), ...(ids.length > 1 ? [ids] : [])].map((chosen): TaskEvent => ({ kind: 'approved', parts: chosen, found, ...(commit && { commit }) }));
+  });
+}
+
+/** What the walk tries. Most of it makes no sense in most states, and the rules must refuse it there. If the walk left it out, it would hide a missing rule. */
+function events(task: Task, scene: Scene): TaskEvent[] {
+  return [
+    ...lateAnswers(task),
+    ...scene.plans.map((parts): TaskEvent => ({ kind: 'parts-set', parts })),
+    ...yeses(task, scene),
+    { kind: 'started' },
+    { kind: 'changes-requested', why: '' },
+    { kind: 'went-on' },
+    { kind: 'retried', why: '' },
+    { kind: 'retried', why: '', change: true },
+    // You can abandon a task in any state, but that always ends it, so these two are enough.
+    ...(task.state.kind === 'remarks' || task.state.kind === 'needs-you' ? [{ kind: 'abandoned' as const, why: '' }] : []),
+    ...nextAnswers(task),
+  ];
+}
+
+/** Your yeses, counted here and never read from `state.approved`. Otherwise the check would only agree with itself. */
+function heard(said: Yes[], { parts }: Task, event: TaskEvent, to: Task): Yes[] {
+  if (isBeforeYou(to.loop, to.step)) return [];
+  if (event.kind !== 'approved') return said;
+  const { parts: ids, commit, found = [] } = event;
+  const at = { ...(commit && { commit }), alone: ids.length < 2 };
+  const now: Yes[] = ids.length ? ids.map((id) => ({ part: [...parts, ...found].find((part) => part.id === id)!.name, ...at })) : [at];
+  const all = [...said.filter((yes) => yes.commit === commit), ...now];
+  // The order you said them in changes nothing, so it must not make another state.
+  return [...new Map(all.map((yes) => [JSON.stringify(yes), yes]))].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, yes]) => yes);
 }
 
 function stateName({ state }: Task): string {
@@ -41,25 +88,46 @@ function stateName({ state }: Task): string {
 }
 
 export function label(task: Task): string {
-  const where = isOpen(task) ? `${stepOf(task).name} ${stateName(task)}` : task.state.kind;
-  const failed = Object.entries(task.fails).map(([id, n]) => `${id} failed ${n}`);
-  if (task.namesAsked && isOpen(task)) failed.push('asked for test names');
-  return failed.length ? `${where} (${failed.join(', ')})` : where;
+  const { state, parts, approvedCommit, testedCommit } = task;
+  const where = isOpen(task) ? `${stepOf(task).name} ${stateName(task)}` : state.kind;
+  const more = Object.entries(task.fails).map(([id, n]) => `${id} failed ${n}`);
+  if (task.namesAsked && isOpen(task)) more.push('asked for test names');
+  if (parts.length) more.push(`parts: ${parts.map(({ name }) => name).join(' and ')}`);
+  if (state.kind === 'your-turn' && state.approved.length) more.push(`approved so far: ${[...state.approved].sort().join(' and ')} at ${state.commit ?? 'no commit'}`);
+  if (approvedCommit) more.push(`approved commit: ${approvedCommit}`);
+  if (testedCommit) more.push(`tested commit: ${testedCommit}`);
+  return more.length ? `${where} (${more.join(', ')})` : where;
 }
 
-/** Every move a task can make in a loop, each once. */
-export function walk(loop: Loop): Move[] {
+/** Never true with rules that work. Without one guard a task can fail for ever, and the walk would then have no end. */
+const hasFailedTooOften = (task: Task) => Object.entries(task.fails).some(([id, count]) => count > stepOf(task, id).tries);
+
+/** Null when the rules refuse it. */
+function tryMove(rules: typeof apply, task: Task, event: TaskEvent): Task | null {
+  try {
+    return rules(task, event, task.state.kind === 'paused' ? task.state.until : AT);
+  } catch (error) {
+    if (error instanceof NotAllowed) return null;
+    throw error;
+  }
+}
+
+/** Every move a task can make in a loop, each once. A move with the same task on both sides changed nothing. */
+export function walk(loop: Loop, scene: Scene = PLAIN, rules: typeof apply = apply): Move[] {
   const start = createTask(1, { project: 'p', title: 't', decisions: [], parts: [], loop, terminal: 't', place: { kind: 'normal', folder: 'f' } }, AT);
-  const seen = new Set([label(start)]);
-  const queue = [start];
+  const seen = new Set([label(start) + JSON.stringify([])]);
+  const queue: { from: Task; before: Yes[] }[] = [{ from: start, before: [] }];
   const moves: Move[] = [];
-  for (const from of queue) {
-    for (const event of choices(from)) {
-      const to = apply(from, event, from.state.kind === 'paused' ? from.state.until : AT);
-      moves.push({ from, event, to });
-      if (seen.has(label(to))) continue;
-      seen.add(label(to));
-      queue.push(to);
+  for (const { from, before } of queue) {
+    for (const event of events(from, scene)) {
+      const to = tryMove(rules, from, event);
+      if (!to) continue;
+      const said = heard(before, from, event, to);
+      moves.push({ from, event, to, said });
+      const key = label(to) + JSON.stringify(said);
+      if (seen.has(key) || hasFailedTooOften(to)) continue;
+      seen.add(key);
+      queue.push({ from: to, before: said });
     }
   }
   return moves;

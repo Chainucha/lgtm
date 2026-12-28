@@ -1,0 +1,54 @@
+import { expect, test } from 'vitest';
+import { type Loop, loopProblems, quick, withMerge } from './loop.ts';
+import { READY_MADE } from './ready-made.ts';
+import { type Part, stepOf } from './task.ts';
+import { type Move, type Scene, walk } from './walk.ts';
+
+const part = (id: string, name: string, more: Partial<Part> = {}): Part => ({ id, name, risk: 'low', changesDatabase: false, ...more });
+
+// Both plans use the ids p1 and p2 for other work, and each has a part that needs a yes of its own. One of them is only marked by its change to the database.
+const scene: Scene = {
+  plans: [
+    [part('p1', 'text'), part('p2', 'login', { risk: 'high' })],
+    [part('p1', 'payment', { changesDatabase: true }), part('p2', 'text')],
+  ],
+  commits: [{ commit: 'a', found: [] }, { commit: 'b', found: [part('found', 'keys', { risk: 'high' })] }, { found: [] }],
+};
+
+const build = READY_MADE.build!;
+const [plan, work, check, yours, review] = build.steps;
+// Counting failed tries makes the walk many times larger, and another try reaches the same ways back.
+const once = (loop: Loop): Loop => ({ ...loop, steps: loop.steps.map((step) => ({ ...step, tries: 1 })) });
+const loops = {
+  quick: once(withMerge(quick(build))),
+  standard: once(withMerge(build)),
+  'code review before your check': once(withMerge({ ...build, steps: [plan!, work!, review!, check!, yours!] })),
+};
+
+const needsItsOwnYes = ({ risk, changesDatabase }: Part) => risk === 'high' || changesDatabase;
+
+/** The names of the rules that a move broke, each once. */
+function broken({ steps }: Loop, { commits }: Scene, moves: Move[]): string[] {
+  const order = steps.map(({ id }) => id);
+  const yourStep = steps.findIndex(({ who }) => who === 'you');
+  const rules: Record<string, (move: Move) => boolean> = {
+    'a late answer changes nothing': ({ from, event, to }) =>
+      !('run' in event) || (from.state.kind === 'running' && from.state.run === event.run) || to === from,
+    'only the commit of your last yes is approved': ({ to, said }) => !isPast(to) || (said.length > 0 && to.approvedCommit === said[0]!.commit),
+    'every part has a yes, a high one its own': ({ to, said }) => {
+      const found = commits.find(({ commit }) => commit === to.approvedCommit)?.found ?? [];
+      return !isPast(to) || [...to.parts, ...found].every((one) =>
+        said.some((yes) => yes.part === one.name && yes.commit === to.approvedCommit && (yes.alone || !needsItsOwnYes(one))));
+    },
+    'only what was tested from your yes is merged': ({ to }) =>
+      stepOf(to).does !== 'merge' || !to.testedCommit || to.testedCommit === `tested ${to.approvedCommit}`,
+  };
+  const isPast = ({ step, state }: Move['to']) => state.kind === 'done' || order.indexOf(step) > yourStep;
+  return Object.keys(rules).filter((name) => !moves.every(rules[name]!));
+}
+
+test('only what you approved is merged, on every path', () => {
+  expect(Object.values(loops).flatMap(loopProblems)).toEqual([]);
+  const found = Object.entries(loops).map(([name, loop]) => [name, broken(loop, scene, walk(loop, scene))]);
+  expect(Object.fromEntries(found)).toEqual({ quick: [], standard: [], 'code review before your check': [] });
+});

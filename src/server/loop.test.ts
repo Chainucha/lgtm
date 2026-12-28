@@ -1308,6 +1308,15 @@ test('you can go on without fixing what a review found, and exactly what you app
   expect(store.task(1)).toMatchObject({ state: { kind: 'done' }, testedCommit: 'c7 on main 1' });
 });
 
+test('a part that a review names after your yes sets nothing, and the task ends with only what you approved', async () => {
+  await reviewSays('PART: high | Payment\nLGTM: passed - ok');
+  await round();
+  await round();
+  expect(store.task(1)).toMatchObject({ state: { kind: 'done' }, parts: [], testedCommit: 'c7 on main 1' });
+  expect(went(1)).toContain('Merge passed');
+  expect(store.history(1).find(({ what }) => what === 'Code review passed')!.proof).toEqual([expect.stringContaining('PART: high | Payment')]);
+});
+
 test.each(['LGTM: passed - ok\nThe name could be shorter.', 'LGTM: passed - ok\nFIX FIRST: nothing', 'LGTM: passed - ok\nFIX FIRST: None found.'])('a review that would fix nothing first stops nothing: %j', async (text) => {
   await reviewSays(text);
   expect(store.task(1).step).not.toBe('review');

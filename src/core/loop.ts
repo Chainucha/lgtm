@@ -33,6 +33,9 @@ export function isCheckedNext({ steps }: Loop, id: string): boolean {
 /** The step whose result you look at: the last one before your check that makes something, so no check and no code review. */
 export const workStep = ({ steps }: Loop): Step | undefined => steps.slice(0, steps.findIndex(({ who }) => who === YOU)).findLast(({ who }) => who !== LGTM && who !== REVIEWER);
 
+/** Nobody approved anything yet in these steps, so what you will look at can still change. */
+export const isBeforeYou = ({ steps }: Loop, id: string): boolean => steps.findIndex((step) => step.id === id) < steps.findIndex(({ who }) => who === YOU);
+
 /** An agent that looks at the work after your yes. What it finds would reach you too late, so it can hold the task. */
 export function looksAfterYou({ steps }: Loop, id: string): boolean {
   const at = steps.findIndex((step) => step.id === id);

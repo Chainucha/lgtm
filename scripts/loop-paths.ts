@@ -27,7 +27,8 @@ const words: Partial<Record<TaskEvent['kind'], string>> = {
 };
 
 for (const [title, loop] of Object.entries(loops)) {
-  const moves = walk(loop);
+  // The walk also tries what changes nothing, such as a late answer.
+  const moves = walk(loop).filter(({ from, to }) => to !== from);
   console.log(`\n${title}: ${moves.length} moves\n`);
   for (const { from, event, to } of moves) {
     console.log(`  ${label(from).padEnd(64)} ${(words[event.kind] ?? event.kind).padEnd(38)} ${label(to)}`);

@@ -1,4 +1,4 @@
-import { isAgent, type Loop, MAIN, type Step, workStep, YOU } from './loop.ts';
+import { isAgent, isBeforeYou, type Loop, MAIN, type Step, workStep, YOU } from './loop.ts';
 import type { Place } from './place.ts';
 import type { Shows } from './proof.ts';
 
@@ -238,9 +238,7 @@ const triesFromZero = ({ namesAsked: _, ...task }: Task): Task => ({ ...task, fa
 
 /** Never after your yes, because the way back would cost you a second one. */
 export function mayAskForNames(task: Task): boolean {
-  const { steps } = task.loop;
-  const step = stepOf(task);
-  return !task.namesAsked && step.if_fails !== undefined && steps.indexOf(step) < steps.findIndex(({ who }) => who === YOU);
+  return !task.namesAsked && stepOf(task).if_fails !== undefined && isBeforeYou(task.loop, task.step);
 }
 
 /** The step where another try of a stopped task begins. A step that nobody judged is only repeated, unless you ask for a change. */
@@ -363,7 +361,8 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       }
       return { ...task, state: { kind: 'paused', until: event.until } };
     case 'parts-set':
-      if (!isOpen(task) || state.kind === 'your-turn') return refuse();
+      // Your yes covers the parts you saw, so none may come after it.
+      if (!isOpen(task) || !isBeforeYou(task.loop, task.step)) return refuse();
       return withParts(withoutPartWork(task), event.parts, at);
     case 'part-worked':
       return workOnPart(task, event, at);

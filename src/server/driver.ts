@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { readResult } from '../core/answer.ts';
 import { brief, type Known } from '../core/brief.ts';
-import { isCheckedNext, LGTM, looksAfterYou, MAIN, workStep, YOU } from '../core/loop.ts';
+import { isBeforeYou, isCheckedNext, LGTM, looksAfterYou, MAIN, workStep, YOU } from '../core/loop.ts';
 import { readNotDone } from '../core/not-done.ts';
 import { type Evidence, whatFailed } from '../core/proof.ts';
 import { readShows } from '../core/shows.ts';
@@ -215,7 +215,7 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
     if (until !== null) store.record(task.id, { kind: 'limit-hit', run, until });
     else if (!result) store.record(task.id, { kind: 'broke', run, why: `${stepOf(task).who} gave no result`, proof: [text] });
     else {
-      if (result.passed && result.parts.length && !task.parts.length) {
+      if (result.passed && result.parts.length && !task.parts.length && isBeforeYou(task.loop, task.step)) {
         store.record(task.id, { kind: 'parts-set', parts: result.parts });
       }
       if (checked) store.record(task.id, { kind: 'shows-set', shows });
