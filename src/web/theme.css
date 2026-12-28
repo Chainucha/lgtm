@@ -1,24 +1,17 @@
 @import 'tailwindcss';
 @import '@xyflow/react/dist/base.css';
 
-/* Geist is the font of Orca, and it has no Thai. Those letters come from Anakotmai, by Cadson Demak. Settle its licence before sharing lgtm, see README.md. */
+/* Geist is the font of Orca, and it has no Thai. Those letters come from Anuphan, by Cadson Demak. */
 @font-face {
   font-family: 'Geist';
   src: url('./fonts/geist-variable.woff2') format('woff2');
   font-weight: 100 900;
 }
-/* Anakotmai has no Regular, and its Light breaks up on a dark page, so normal text is Medium. */
 @font-face {
-  font-family: 'Anakotmai';
-  src: url('./fonts/anakotmai-medium.woff2') format('woff2');
-  font-weight: 400 500;
-  unicode-range: U+0E00-0E7F;
-}
-@font-face {
-  font-family: 'Anakotmai';
-  src: url('./fonts/anakotmai-bold.woff2') format('woff2');
-  font-weight: 600 700;
-  unicode-range: U+0E00-0E7F;
+  font-family: 'Anuphan';
+  src: url('./fonts/anuphan-thai.woff2') format('woff2');
+  font-weight: 100 700;
+  unicode-range: U+0E00-0E7F, U+25CC;
 }
 
 /* The greys, the type and the frame are those of Orca, because lgtm stands beside it all day. */
@@ -91,7 +84,7 @@
   --text-small--line-height: 1.125rem;
   --text-small--font-weight: 400;
 
-  --font-sans: 'Geist', 'Anakotmai', 'Segoe UI', sans-serif;
+  --font-sans: 'Geist', 'Anuphan', 'Segoe UI', sans-serif;
   --font-mono: 'Cascadia Mono', Consolas, monospace;
 }
 

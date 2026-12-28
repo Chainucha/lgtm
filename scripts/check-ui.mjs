@@ -74,8 +74,6 @@ async function theme(demo) {
     for (const ground of grounds) check(contrast(colour(name), colour(ground)) >= 4.5, `${name} on ${ground} has too little contrast`);
   }
   for (const ground of ['primary', 'amber', 'red']) check(contrast(colour('primary-foreground'), colour(ground)) >= 4.5, `dark text on ${ground} has too little contrast`);
-  // The Light of Anakotmai breaks up when it is small, so Thai is never drawn with it.
-  check(!/anakotmai-light/.test(css), 'Thai can be drawn in the thin font');
   const page = await openPage(demo, PHONE);
   for (const hash of ['#/task/7', '#/task/6', '#/teams']) {
     await page.go(hash);

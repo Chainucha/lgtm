@@ -35,7 +35,7 @@
   --color-amber: var(--p-needs-text);
   --color-red: var(--p-needs-text);
   --text-label--font-weight: 400;
-  --font-sans: 'Geist', 'Anakotmai', 'Segoe UI', sans-serif;
+  --font-sans: 'Geist', 'Anuphan', 'Segoe UI', sans-serif;
 
   display: flex;
   flex: 1;

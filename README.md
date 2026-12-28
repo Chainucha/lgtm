@@ -242,9 +242,7 @@ The Board and Order are drawn with [React Flow](https://reactflow.dev), which is
 
 The page uses [Geist](https://github.com/vercel/geist-font), under the SIL Open Font License 1.1, see `src/web/fonts/geist-licence.txt`. It is the font of Orca.
 
-Geist has no Thai, so Thai is in [Anakotmai](https://peoplesparty.or.th/font-anakotmai/) by Cadson Demak. Both are included in `src/web/fonts`.
-
-Settle the licence of Anakotmai before you share lgtm. The download page offers the font free for any use, but the licence text inside the font file forbids embedding it and giving it away.
+Geist has no Thai, so Thai is in [Anuphan](https://github.com/cadsondemak/Anuphan) by Cadson Demak, under the same licence, see `src/web/fonts/anuphan-licence.txt`. Both are included in `src/web/fonts`.
 
 ## Access
 
