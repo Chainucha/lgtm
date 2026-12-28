@@ -380,8 +380,29 @@ async function theYes(demo) {
   await small.context().close();
 }
 
+/** The time of each step, in the sheet that shows all steps. */
+async function stepTimes(demo) {
+  for (const size of [PHONE, WIDE]) {
+    const page = await openPage(demo, size);
+    const name = sizeName(size);
+    for (const [hash, rows, yours] of [['#/task/1', ['Plan', 'Do', 'Check', 'You check', 'Code review', 'Test together'], 'You check'], ['#/task/6', ['Plan', 'Do', 'Check'], 'Check']]) {
+      await page.go(hash);
+      await page.getByRole('button', { name: /Show all steps$/ }).filter({ visible: true }).first().click();
+      const part = page.getByRole('dialog').locator('section', { has: page.getByRole('heading', { name: 'Time per step' }) });
+      await part.scrollIntoViewIfNeeded();
+      const shown = await part.getByRole('listitem').evaluateAll((all) => all.map((row) => ({ step: row.firstElementChild.textContent, says: row.querySelector('p').textContent, out: row.scrollWidth > row.clientWidth })));
+      check(shown.map(({ step }) => step).join() === rows.join(), `${name} ${hash} has the times of other steps: ${JSON.stringify(shown)}`);
+      check(/you \d/.test(shown.find(({ step }) => step === yours)?.says ?? ''), `${name} ${hash} does not say how long ${yours} waited for you`);
+      check(/agent \d/.test(shown.find(({ step }) => step === 'Do')?.says ?? '') && /checks \d/.test(shown.find(({ step }) => step === 'Check')?.says ?? ''), `${name} ${hash} does not tell the agent from the checks`);
+      check(!shown.some(({ out }) => out), `${name} ${hash} has a time that is cut off`);
+    }
+    await page.context().close();
+  }
+}
+
 // Slice 7: a question, a task that stopped, and how the others stand.
 async function states(demo) {
+  await stepTimes(demo);
   const page = await openPage(demo, PHONE);
   const sent = [];
   let told = true;

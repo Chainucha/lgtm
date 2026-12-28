@@ -51,14 +51,14 @@ export function timesOf({ steps }: Loop, history: HistoryRow[], path: PathLine[]
 
   const checks: Span[] = path.flatMap(({ go }) => (go && stepAt(go.step)?.who === YOU && (go.went !== 'now' || open) ? [[go.from, go.went === 'now' ? end : go.to]] : []));
   const questions = between(lines, end, ({ kind }) => kind === 'asked', 'decided');
-  // A stop has no line of its own. It is a failure after which nothing started until you asked for another try.
+  // A stop has no line of its own. It is a failure after which nothing started until you asked for another try, or gave the task up.
   const isStop = ({ kind }: HistoryRow, i: number) => {
     if (kind !== 'failed' && kind !== 'broke' && kind !== 'place-failed') return false;
-    const next = lines.slice(i + 1).find((later) => later.kind === 'started' || later.kind === 'retried' || later.kind === 'place-ready');
-    return next ? next.kind === 'retried' : stopped;
+    const next = lines.slice(i + 1).find((later) => later.kind === 'started' || later.kind === 'retried' || later.kind === 'abandoned' || later.kind === 'place-ready');
+    return next ? next.kind === 'retried' || next.kind === 'abandoned' : stopped;
   };
   const choices = between(lines, end, ({ kind }) => kind === 'remarked', 'changes-requested', 'went-on');
-  const stops = between(lines, end, isStop, 'retried');
+  const stops = between(lines, end, isStop, 'retried', 'abandoned');
   // Each of these begins and ends at a line, so a piece is in one of them as a whole or not at all.
   const yours = [...checks, ...questions, ...choices, ...stops];
 

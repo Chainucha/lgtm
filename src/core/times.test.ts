@@ -97,6 +97,10 @@ test('a task you leave at your check counted your time there', () => {
   expect(timesAt([[0, start], [1, 'passed'], [1, start], [2, 'passed'], [12, { kind: 'abandoned', why: '' }]], 99).steps).toMatchObject({ you: { you: 10 } });
 });
 
+test('a stopped task that you give up counted its stop as yours', () => {
+  expect(timesAt([[0, start], [1, 'broke'], [2, start], [3, 'broke'], [23, { kind: 'abandoned', why: '' }]], 99).steps).toEqual({ do: { agent: 2, waits: 1, you: 20 } });
+});
+
 test('nobody works while the task waits for another task, or for a second try', () => {
   const events: Events = [[0, { kind: 'linked', after: [2] }], [20, start], [25, 'broke'], [26, start], [30, 'passed'], [37, start]];
   expect(timesAt(events, 40).steps).toEqual({ do: { agent: 9, waits: 21 }, check: { checks: 3, waits: 7 } });
