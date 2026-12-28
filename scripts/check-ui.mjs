@@ -703,6 +703,33 @@ async function board(demo) {
   await list.getByRole('link', { name: /^Search that forgives.*Ready for you/ }).waitFor({ timeout: 10_000 });
   const after = await own.boundingBox();
   check(before.y === after.y, `The row under the mouse went from ${before.y} to ${after.y}`);
+  // On the board the list has no rows for what is at work, so the task gets one at once, below the others.
+  const needsYou = (id) => change((all) => all.map((task) => (task.id === id ? { ...task, alert: 'amber', state: 'your-turn' } : task)));
+  const counted = (n) => page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: new RegExp(`^Work\\s*${n}`) }).waitFor({ timeout: 10_000 });
+  const rows = () => list.locator('[data-needs] a').evaluateAll((all) => all.map((one) => one.hash.replace('#/task/', 'task ')));
+  change((all) => all);
+  await page.go('');
+  await list.getByRole('link').first().hover();
+  const rowsBefore = await rows();
+  needsYou(8);
+  await counted(waiting + 1);
+  check((await rows()).join() === [...rowsBefore, 'task 8'].join(), `With the mouse on the list, a task that begins to need you is not at its end: ${(await rows()).join(', ')}`);
+  // While you point at the board no card moves, and it lets the task go when you leave.
+  change((all) => all);
+  await page.go('');
+  const places = () => page.locator('.react-flow__node-card').evaluateAll((all) => all.map((one) => `${one.dataset.id} ${one.style.transform}`).sort());
+  await page.keyboard.press('0');
+  await page.waitForTimeout(600);
+  await page.locator('[data-id="task 11"]').hover();
+  const placesBefore = await places();
+  needsYou(9);
+  await counted(waiting + 1);
+  await page.waitForTimeout(600);
+  const moved = (await places()).filter((one, i) => one !== placesBefore[i]);
+  check(!moved.length, `Cards move under the mouse when a task begins to need you: ${moved.join(', ')}`);
+  await page.getByRole('link', { name: 'Teams' }).hover();
+  await page.locator('[data-id="task 9"]').waitFor({ state: 'detached', timeout: 3_000 }).catch(() => check(false, 'The board keeps a task that is in the list, also after the mouse left'));
+  change((all) => all);
   await page.go('#/list');
   check(!(await list.count()), 'The page List has its tasks also at the left');
   await page.context().close();
@@ -711,6 +738,21 @@ async function board(demo) {
 /** More tasks that wait for each other than the demo has. */
 const AFTER = { 8: [10], 9: [5], 10: [4, 5], 11: [6], 13: [6, 11] };
 async function order(demo) {
+  // Without arrows there is no drawing, but what is at work has no other place here.
+  const loose = await openPage(demo, WIDE);
+  await loose.answer('/api/tasks', (all) => all.map((task) => ({ ...task, after: [] })));
+  await loose.go('#/graph');
+  check((await loose.getByText('No task waits for another').isVisible()) && (await loose.getByRole('main').getByRole('link', { name: /^Search that forgives/ }).count()) === 1, 'Order without arrows does not show what is at work');
+  // Its rows stay under the mouse as well.
+  const change = await loose.answer('/api/tasks', (all) => all);
+  await loose.go('#/graph');
+  const row = loose.getByRole('main').getByRole('listitem').filter({ hasText: 'Search that forgives' });
+  await row.hover();
+  const before = await row.boundingBox();
+  change((all) => all.map((task) => (task.id === 17 ? { ...task, alert: 'amber', state: 'your-turn' } : task)));
+  await loose.getByRole('navigation', { name: 'Your work' }).getByRole('link', { name: /^Guests can share/ }).waitFor({ timeout: 10_000 });
+  check((await row.boundingBox()).y === before.y, 'On Order the rows at work move under the mouse');
+  await loose.context().close();
   for (const more of [false, true]) {
     const page = await openPage(demo, WIDE);
     if (more) await page.answer('/api/tasks', (all) => all.map((task) => ({ ...task, after: AFTER[task.id] ?? [] })));

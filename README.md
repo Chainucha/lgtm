@@ -39,7 +39,7 @@ On a computer lgtm looks like Orca. The sidebar at the left has the four pages, 
 
 **List** is the page from the phone. **Show as list** under **View** switches to it and back. It has all your work, so the sidebar then only has the pages.
 
-**Order** shows which task waits for which, and at the right what else is at work, or the task you chose. With the sidebar closed it says there what to do first. **Show as text** under **View** draws the same without a canvas. You see it only while a task waits for another. **Show its parts** opens the parts of the task you chose.
+**Order** shows which task waits for which, and at the right what else is at work, or the task you chose. With the sidebar closed it says there what to do first. When no task waits for another there is no drawing, only what is at work. **Show as text** under **View** draws the same without a canvas. You see it only while a task waits for another. **Show its parts** opens the parts of the task you chose.
 
 **Agents** shows who works right now: each chat, the helpers it started, and the helpers those started. Those that wait for you come first, with what they ask. You answer in the terminal on your computer. Finished helpers are one line, which you can open. While your mouse or the keyboard is in the list, nothing in it moves. It catches up a few seconds after you leave. Of a chat outside your projects you only see how many helpers it has.
 

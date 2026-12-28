@@ -13,9 +13,15 @@ const WITH_SECOND = new Set(['npm', 'npx', 'pnpm', 'yarn', 'bun', 'git', 'gh', '
 const KNOWN = new Set([...WITH_SECOND, 'vitest', 'tsc', 'python', 'pytest', 'pip', 'uv', 'ls', 'cat', 'grep', 'rg', 'find', 'sed', 'awk', 'head', 'tail', 'curl', 'mkdir', 'cp', 'mv', 'rm', 'bash', 'sh', 'make', 'psql', 'sleep']);
 const LONGEST_NAME = 40;
 
+/** Whether a separator after this part can stand inside a value, so that the next part is not a command but more of the value. */
+const goesOn = (part: string) => /\$\(|`|\\$/.test(part) || ['"', "'"].some((quote) => part.split(quote).length % 2 === 0);
+
 /** The first command that does something, without folders and settings before it. */
 function commandOf(input: string): string[] {
-  const first = input.split(/&&|\|\||[;|\n]/).map((part) => part.trim()).find((part) => part && !/^(cd|export|set|Set-Location|source|echo)\b/.test(part)) ?? '';
+  const parts = input.split(/&&|\|\||[;|\n]/).map((part) => part.trim()).filter(Boolean);
+  const at = parts.findIndex((part) => !/^(cd|export|set|Set-Location|source|echo)\b/.test(part));
+  if (at < 0 || parts.slice(0, at).some(goesOn)) return [];
+  const first = parts[at]!;
   const words = first.split(/\s+/);
   while (/^\w+=/.test(words[0] ?? '')) {
     // With a quote or a backslash the value goes on in the next words, and nobody knows how far.

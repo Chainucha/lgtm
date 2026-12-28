@@ -3,12 +3,13 @@ import { useEffect, useRef, useState } from 'react';
 import type { Alert } from '../../core/alert.ts';
 import type { SessionLine, TaskLine } from '../api.ts';
 import { type Card, cardsOf } from '../board/cards.ts';
+import { useHeld } from '../board/useHeld.ts';
 import { usePageKeys } from '../board/useKeys.ts';
 import { graphOf, heldBy } from '../graph/links.ts';
 import { heldWords, HowMany } from '../Needs.tsx';
 import { Opens, Time, WHOLE } from '../SessionRow.tsx';
 import { ago, ALERT_TEXT } from '../words.ts';
-import { groupWork, keepOrder } from '../work.ts';
+import { groupWork } from '../work.ts';
 import { Count } from './Count.tsx';
 import { IconButton } from './IconButton.tsx';
 import { currentOf, type Page, TABS } from './pages.ts';
@@ -62,16 +63,6 @@ export function Sidebar({ page, work, needs, alert, atWork, tasks, sessions, tas
   );
 }
 
-/** While you point at the list its rows keep their place, also one that begins to need you, because a click must hit what you see. */
-function useHeld(next: Card[]) {
-  const [held, setHeld] = useState(false);
-  const last = useRef(next);
-  const groups = new Map(last.current.map(({ key, group }) => [key, group]));
-  const cards = held ? keepOrder(last.current, next).map((card) => ({ ...card, group: groups.get(card.key) ?? card.group })) : next;
-  useEffect(() => void (last.current = cards));
-  return { cards, hold: { onPointerEnter: () => setHeld(true), onPointerLeave: () => setHeld(false) } };
-}
-
 /** `onWork`: the page itself shows what is at work. `byKey`: N goes to the next one that needs you. */
 function YourWork({ tasks, sessions, task, onWork, byKey }: Pick<Props, 'tasks' | 'sessions' | 'task'> & { onWork: boolean; byKey: boolean }) {
   const [now, setNow] = useState(Date.now);
@@ -87,7 +78,7 @@ function YourWork({ tasks, sessions, task, onWork, byKey }: Pick<Props, 'tasks' 
     const rows = [...(list.current?.querySelectorAll<HTMLElement>('[data-needs] :is(a, button)') ?? [])];
     rows[(rows.indexOf(document.activeElement as HTMLElement) + 1) % rows.length]?.focus();
   });
-  const { cards, hold } = useHeld(cardsOf(groupWork(tasks, sessions, now)));
+  const { cards, hold } = useHeld(cardsOf(groupWork(tasks, sessions, now)), ({ group }) => group === 'needsYou' || (group === 'working' && !onWork));
   const needs = cards.filter(({ group }) => group === 'needsYou');
   const working = onWork ? [] : cards.filter(({ group }) => group === 'working');
   const graph = graphOf(tasks);

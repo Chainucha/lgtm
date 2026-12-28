@@ -1,4 +1,5 @@
 import { type Card, doingOf, shortOf } from '../board/cards.ts';
+import { useHeld } from '../board/useHeld.ts';
 import { NowCard } from '../NowCard.tsx';
 import { heldWords } from '../Needs.tsx';
 import { WorkRow } from '../SessionRow.tsx';
@@ -33,14 +34,16 @@ export function Overview({ graph, cards, now, onFind }: Props) {
 }
 
 /** What goes on beside the tasks in the drawing. What needs you stands in the list at the left. */
-export function AlsoAtWork({ graph, cards, now }: { graph: Graph; cards: Card[]; now: number }) {
-  const working = cards.filter(({ group, item }) => group === 'working' && !(item.kind === 'task' && graph.byId.has(item.task.id)));
+export function AlsoAtWork({ title = 'Also at work', graph, cards, now }: { title?: string; graph: Graph; cards: Card[]; now: number }) {
+  const hasRow = ({ group, item }: Card) => group === 'working' && !(item.kind === 'task' && graph.byId.has(item.task.id));
+  const { cards: steady, hold } = useHeld(cards, hasRow);
+  const working = steady.filter(hasRow);
   return (
-    <>
-      <h2 className="text-title">Also at work</h2>
+    <div {...hold}>
+      <h2 className="text-title">{title}</h2>
       {working.length
         ? <ul className="mt-2">{working.map((card) => <WorkRow key={card.key} card={card} now={now} rest={doingOf(card) || shortOf(card)} />)}</ul>
         : <p className="mt-1 text-soft">Nothing else is at work.</p>}
-    </>
+    </div>
   );
 }
