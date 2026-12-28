@@ -210,7 +210,7 @@ async function home(demo) {
 
 // Slice 5: the walk through a review. No press reaches the demo, so its work stays as it is.
 const STOPS = { 4: 3, 5: 5, 12: 1, 13: 5 };
-/** Tests and "No proof" begin here or higher. Above a picture stand what you asked and what the worker says, so there it counts how much of the picture you see. */
+/** Tests and "No proof" begin here or higher. Above a picture stand what you asked and what lgtm says about it, so there it counts how much of the picture you see. */
 const HIGHEST = 364;
 const IN_SIGHT = 200;
 /** With the bars of Safari, when all the words above a picture take two lines. */
@@ -1187,7 +1187,62 @@ const marksIn = (page) =>
   });
 const cropAt = (page) => page.locator('[data-crop]').first().evaluate((crop) => crop.scrollTop);
 
+/** From this width the frames of the board stand side by side. */
+const SIDE_BY_SIDE = { width: 1024, height: 768 };
+const FRAMES = ['You asked', 'lgtm saw', 'Worker says', 'Not done and risks'];
+/** The frames of the board in the order of the page. `text` leaves out the name of the frame and the mark of a claim. */
+const framesIn = (page) =>
+  page.locator('[data-board] [data-frame]').evaluateAll((all) => all.map((frame) => {
+    const { left, top, right, bottom } = frame.getBoundingClientRect();
+    const seen = [...frame.children].slice(1).map((part) => part.innerText).join('\n').trim();
+    const pictures = [...frame.querySelectorAll('img')];
+    return { name: frame.dataset.frame, text: seen, pictures: pictures.map((one) => new URL(one.src).pathname + new URL(one.src).search), hasTests: !!frame.querySelector('ul[data-proof]'), left, top, right, bottom };
+  }));
+/** Four frames, none of them empty. */
+function checkFrames(frames, where) {
+  check(frames.map(({ name }) => name).join() === FRAMES.join(), `${where}: the frames are ${frames.map(({ name }) => name).join()}`);
+  check(frames.every(({ text, pictures }) => text || pictures.length), `${where}: a frame is empty: ${frames.filter(({ text, pictures }) => !text && !pictures.length).map(({ name }) => name).join()}`);
+  const saw = frames.find(({ name }) => name === 'lgtm saw');
+  check(saw && (saw.pictures.length || saw.hasTests || saw.text.startsWith('No proof.')), `${where}: under "lgtm saw" stands no proof, and it does not say so: ${saw?.text}`);
+}
+
+async function boards(demo) {
+  // A page is loaded once and then gets its other widths, because loading it is slow.
+  for (const sizes of [[PHONE], [MIDDLE, SIDE_BY_SIDE, DESK, WIDE]]) {
+    const page = await openPage(demo, sizes[0]);
+    const all = [[14, 'lgtm saw'], [4, 'Worker says'], [15, 'Worker says']].flatMap(([task, whose]) => sizes.map((size) => ({ task, whose, size })));
+    for (const { task, whose, size } of all) {
+      const where = `${sizeName(size)} task ${task}`;
+      await page.setViewportSize(size);
+      if (size === sizes[0]) await page.go(`#/task/${task}`);
+      await page.waitForTimeout(200);
+      const frames = await framesIn(page);
+      checkFrames(frames, where);
+      const overlap = frames.some((one, i) => frames.slice(i + 1).some((other) => one.left < other.right - 1 && other.left < one.right - 1 && one.top < other.bottom - 1 && other.top < one.bottom - 1));
+      check(!overlap, `${where}: two frames lie over each other`);
+      const large = frames.find(({ name }) => name === whose);
+      if (size.width < SIDE_BY_SIDE.width) check(frames.every(({ left, top }, i) => !i || (left === frames[0].left && top >= frames[i - 1].bottom)), `${where}: the frames are not stacked`);
+      else check(large.left >= frames[0].right && large.top === frames[0].top, `${where}: the frames are not side by side`);
+      // What the worker made is told by the evidence itself, not by where the page put it.
+      const { decisions: [first] } = await page.evaluate((id) => fetch(`/api/tasks/${id}`).then((got) => got.json()), task);
+      const theirs = first.shows.filter(({ kind, what }) => kind !== 'test' && !what.startsWith('/')).flatMap(({ pictures }) => pictures.map(({ src }) => src));
+      const under = (name) => frames.find((frame) => frame.name === name).pictures;
+      check(theirs.length > 0 === (whose === 'Worker says') && !under('lgtm saw').some((src) => theirs.includes(src)), `${where}: a picture of the worker stands under "lgtm saw"`);
+      check(under(whose).length > 0 && (whose === 'lgtm saw' || under(whose).every((src) => theirs.includes(src))), `${where}: the pictures do not stand under "${whose}"`);
+    }
+    // The same flow, when lgtm opened each step on the site itself. The names are still the worker's.
+    await page.answer('/api/tasks/15', (review) => ({ ...review, decisions: review.decisions.map((one, i) => (i ? one : { ...one, shows: one.shows.map((shows, at) => ({ ...shows, what: `/pay/${at}`, name: `${at + 1}: Proven by lgtm` })) })) }));
+    await page.go('#/task/15');
+    const [, saw, says] = await framesIn(page);
+    const spoken = await page.locator('[data-frame="lgtm saw"]').innerHTML();
+    check(saw.pictures.length > 0 && !says.pictures.length && saw.text.includes('Step 1') && !spoken.includes('Proven by lgtm') && says.text.includes('Step 1, Proven by lgtm'), `${sizeName(sizes[0])}: a name that the worker chose stands under "lgtm saw"`);
+    check(!page.errors.length, `${sizeName(sizes[0])} errors: ${page.errors.join(' | ')}`);
+    await page.context().close();
+  }
+}
+
 async function whatChanged(demo) {
+  await boards(demo);
   await Promise.all([PHONE, DESK].map(async (size) => {
     const page = await openPage(demo, size);
     const sent = await sentBy(page);
@@ -1203,16 +1258,22 @@ async function whatChanged(demo) {
     for (const { asked, saw, doubt = false, marks = false, flips = false, silent = false } of CASES) {
       const where = `${name}, "${asked}"`;
       await jump(asked);
-      // Top to bottom: your words, the claim, what lgtm saw, the picture.
-      const says = stop.locator('[data-says]');
+      const says = stop.locator('[data-frame="Worker says"]');
       const line = stop.locator('p, button').filter({ hasText: saw }).last();
-      const parts = [stop.getByText('You asked', { exact: true }), stop.getByRole('heading', { name: asked }), silent ? stop.getByText('The worker did not say what changed.') : says.getByText('Worker says'), line, stop.locator('[data-proof]')];
-      const tops = [];
-      for (const part of parts) tops.push((await part.boundingBox({ timeout: 2_000 }).catch(() => null))?.y ?? NaN);
-      check(tops.every((top, i) => !i || top > tops[i - 1]), `${where}: the parts stand at ${tops.join(', ')}`);
+      const yours = [stop.getByText('You asked', { exact: true }), stop.getByRole('heading', { name: asked })];
+      const lgtms = [stop.getByText('lgtm saw', { exact: true }), line, stop.locator('[data-proof]')];
+      const claim = silent ? says.getByText('The worker did not say what changed.') : says.getByText('Worker says');
+      const left = stop.getByText('Not done and risks', { exact: true });
+      // What lgtm saw comes before the claim. A computer has it beside the words, so each column has an order of its own.
+      for (const parts of size === PHONE ? [[...yours, ...lgtms, claim, left]] : [[...yours, claim, left], lgtms]) {
+        const tops = [];
+        for (const part of parts) tops.push((await part.boundingBox({ timeout: 2_000 }).catch(() => null))?.y ?? NaN);
+        check(tops.every((top, i) => !i || top > tops[i - 1]), `${where}: the parts stand at ${tops.join(', ')}`);
+      }
+      checkFrames(await framesIn(page), where);
       check((await says.getByText('Claim, not proof').count()) === (silent ? 0 : 1), `${where}: a claim is not marked as one`);
       check((await colourOf(line)) === AMBER === doubt, `${where}: "${await line.textContent()}" is ${doubt ? 'not ' : ''}amber`);
-      if (silent) check((await colourOf(parts[2])) === AMBER, `${where}: a worker that says nothing is no warning`);
+      if (silent) check((await colourOf(claim)) === AMBER, `${where}: a worker that says nothing is no warning`);
       check((await firstProof(page)).shown >= IN_SIGHT, `${where}: you see ${(await firstProof(page)).shown} px of the picture`);
       const seen = await marksIn(page);
       check(seen.count > 0 === marks && !seen.outside, `${where}: the marks are ${JSON.stringify(seen)}`);
@@ -1261,7 +1322,8 @@ async function whatChanged(demo) {
     const steps = stop.getByRole('list', { name: 'Steps' });
     check((await steps.getByRole('button').count()) === 3 && (await steps.locator('svg').count()) === 2, `${name}: a flow is not three steps with arrows`);
     await steps.getByRole('button', { name: 'Step 2, Type the code' }).click();
-    check((await stop.locator('[data-says]').textContent()).includes('a wrong code says so at once') && (await stop.getByText('Picture made by the worker.').filter({ visible: true }).count()) === 1, `${name}: a step does not say what the worker says about it`);
+    const claimOf = (look) => stop.locator('[data-says] li').filter({ hasText: look }).textContent();
+    check((await claimOf('Step 2, Type the code')).includes('a wrong code says so at once') && (await stop.getByText('Picture made by the worker.').filter({ visible: true }).count()) === 1, `${name}: a step does not say what the worker says about it`);
     const flowPicture = () => stop.locator('[data-crop]').boundingBox();
     const { y } = await flowPicture();
     await page.keyboard.press('ArrowRight');
@@ -1271,7 +1333,7 @@ async function whatChanged(demo) {
     if (size === PHONE) check(!(await smallTargets(page)).length, `A flow has small targets: ${(await smallTargets(page)).join(' | ')}`);
     await page.go('#/task/4');
     await stop.getByRole('button', { name: 'B, dark list' }).click();
-    check((await stop.locator('[data-says]').textContent()).includes('A dark page with amber buttons') && (await bar(page).getByRole('button', { name: 'Use B' }).count()) === 1, `${name}: a version has not its own words or no button`);
+    check((await claimOf('Version B, dark list')).includes('A dark page with amber buttons') && (await bar(page).getByRole('button', { name: 'Use B' }).count()) === 1, `${name}: a version has not its own words or no button`);
 
     // After the end nothing is an alarm.
     await page.answer('/api/tasks/14', (review) => ({ ...review, yourTurn: false, open: false, state: 'done', alert: 'grey' }));

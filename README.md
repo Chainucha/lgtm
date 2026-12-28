@@ -158,7 +158,14 @@ lessons_after: 5   # leave this out to read only when you ask
 
 ### What changed in a picture
 
-Above each picture stands **You asked**, in your own words, with your last comment when you sent the work back. Below it **Worker says** has one sentence on what is different and where to look. That is a claim, not proof. `lgtm done` refuses a picture without that sentence.
+A decision with a picture shows its evidence in four frames, always in this order. lgtm draws them itself from what the worker handed over, so no worker can draw its own green tick.
+
+- **You asked** has your own words, with your last comment when you sent the work back.
+- **lgtm saw** has only what lgtm opened or ran itself: pages of the site, and tests.
+- **Worker says** has one sentence for each picture on what is different and where to look, marked "Claim, not proof". `lgtm done` refuses a picture without that sentence. Every picture file that the worker made stands here too. A flow or a choice with one such file in it stands here as a whole.
+- **Not done and risks** has what the worker says it left out, and what lgtm found: code that changed since, trouble before the merge, and high-risk parts.
+
+A frame without proof says "No proof" and why. The names that a worker gave to steps and versions stand only under **Worker says**. On a phone the frames stand under each other. On a computer the pictures stand beside the words. You only read them, and your yes stays at the bottom. A decision that only tests prove shows its tests as before.
 
 lgtm opens the page itself, once from the code the task started with and once from its newest commit, and compares the two. It marks what is different on **Now**. When the content only moved, it says so and marks the rest. When the worker claims a change and both pictures are the same, you read that in amber. After you sent work back, **Last try** shows what you saw then. When there is no picture from before, the page says why, and that never fails the task.
 

@@ -373,7 +373,7 @@ export async function seed(demo: string) {
     async then(go) {
       go.pass(9);
       go.write();
-      go.pass(31);
+      go.pass(31, 'Three versions, each in a file of its own', [{ text: 'The pages behind the home page keep their old look' }]);
       await go.check();
     },
   });
@@ -529,7 +529,7 @@ export async function seed(demo: string) {
     tests: ['shows the price'], noBefore: { '/orders': `The site stopped while starting:\nError: connect ECONNREFUSED 127.0.0.1:5432\n${'    at the database, one more line that a program prints when it stops\n'.repeat(12)}` },
     async then(go) {
       go.write();
-      go.pass(14);
+      go.pass(14, 'It follows the plan', []);
       await go.check(1);
     },
   });
