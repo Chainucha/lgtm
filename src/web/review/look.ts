@@ -4,7 +4,7 @@ import type { Picture, Shown } from '../api.ts';
 import { count } from '../words.ts';
 
 /** One look of a thing: a version of a design, a step of a flow, or a page at one time. */
-export type Look = { key: string; name: string; note: string; pictures: Picture[]; says: Says | null; /** The worker made this picture, so lgtm did not see the real page. */ byWorker: boolean };
+export type Look = { key: string; name: string; note: string; pictures: Picture[]; says: Says | null; /** The worker made this picture, so lgtm did not see the real page. */ byWorker: boolean; failed: boolean };
 
 /** `page` holds the older looks that have a picture first, and "Now" as the last. Only `versions` are for choosing. `steps` stand in the order they happen. */
 export type Comparison = { id: string; title: string; looks: Look[] } & ({ kind: 'versions' } | { kind: 'steps' } | { kind: 'page'; shown: Shown });
@@ -15,7 +15,7 @@ const PICK = /^Use version \S+, "/;
 export const BEFORE = 'Before';
 export const NOW = 'Now';
 
-const lookOf = (key: string, name: string, shown: Shown): Look => ({ key, name, note: shown.note, pictures: shown.pictures, says: shown.says ?? null, byWorker: isWorkersFile(shown) });
+const lookOf = (key: string, name: string, shown: Shown): Look => ({ key, name, note: shown.note, pictures: shown.pictures, says: shown.says ?? null, byWorker: isWorkersFile(shown), failed: shown.result === 'failed' });
 
 /** What can be compared for one decision. Older evidence named a single picture, or one from before, a design too. Those are steps. */
 export function comparisons(shows: Shown[]): Comparison[] {
@@ -25,7 +25,7 @@ export function comparisons(shows: Shown[]): Comparison[] {
   const all = shows.filter(({ kind }) => kind === 'page').map((shown): Comparison => ({
     id: `page ${shown.what}`, kind: 'page', title: shown.what, shown,
     looks: [
-      ...shown.against.filter(({ looks }) => looks.length > 0).map(({ label, note, looks }): Look => ({ key: label, name: '', note, pictures: looks.map(({ picture }) => picture), says: null, byWorker: false })),
+      ...shown.against.filter(({ looks }) => looks.length > 0).map(({ label, note, looks }): Look => ({ key: label, name: '', note, pictures: looks.map(({ picture }) => picture), says: null, byWorker: false, failed: false })),
       lookOf(NOW, '', shown),
     ],
   }));

@@ -22,8 +22,8 @@ type Judged = Review['decisions'][number];
 
 const NO_PROOF = 'No proof.';
 const isTheirs = ({ looks }: Comparison) => looks.some(({ byWorker }) => byWorker);
-/** The worker only says something about how a page is now, and about every step and version. */
-const claimed = ({ kind, looks }: Comparison) => (kind === 'page' ? looks.slice(-1) : looks);
+/** An older look of a page is only there to compare with. */
+export const looksOfNow = ({ kind, looks }: Comparison) => (kind === 'page' ? looks.slice(-1) : looks);
 
 /** "Step 2" or "Version B". A page is called by its address. */
 export const placeOf = ({ kind, title }: Pick<Comparison, 'kind' | 'title'>, { key }: Look) => ({ page: `Page ${title}`, steps: `Step ${key}`, versions: `Version ${key}` })[kind];
@@ -79,8 +79,8 @@ export function boardOf(review: Facts, judged: Judged, known: Known[]): Evidence
   if (!all.length) return null;
   const tests = judged.shows.filter(({ kind }) => kind === 'test');
   const [own, theirs] = [all.filter((one) => !isTheirs(one)), all.filter(isTheirs)];
-  const hasProof = tests.some(({ result }) => result !== 'missing') || own.some((one) => claimed(one).some(({ pictures }) => pictures.length > 0));
-  const claims = all.flatMap((one) => claimed(one).map((look): Claim => ({ key: all.length === 1 && one.kind === 'page' ? '' : placeOf(one, look), name: look.name, says: look.says })));
+  const hasProof = tests.some(({ result }) => result !== 'missing') || own.some((one) => looksOfNow(one).some(({ pictures }) => pictures.length > 0));
+  const claims = all.flatMap((one) => looksOfNow(one).map((look): Claim => ({ key: all.length === 1 && one.kind === 'page' ? '' : placeOf(one, look), name: look.name, says: look.says })));
   return {
     kind: all.some(({ kind }) => kind === 'versions') ? 'design comparison' : 'ui change',
     saw: { comparisons: own.map(withoutNames), tests, none: hasProof ? null : whyNone(theirs) },

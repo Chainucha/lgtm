@@ -1,5 +1,5 @@
 import { CircleCheck, CircleDashed, Eye, GitMerge, OctagonAlert } from 'lucide-react';
-import { type ReactNode, type Ref, useLayoutEffect, useRef, useState } from 'react';
+import { type Ref, useLayoutEffect, useRef, useState } from 'react';
 import { wordsFor } from '../../core/landing.ts';
 import type { Verdict } from '../../core/proof.ts';
 import { Button } from '@/components/ui/button.tsx';
@@ -10,10 +10,12 @@ import { AskedLabel, AskedMore, lastSaid } from './Asked.tsx';
 import { Chain } from './Chain.tsx';
 import { Changes } from './Changes.tsx';
 import { type Asking, type Change, ChangeList, Comments } from './Comments.tsx';
+import { boardOf } from './evidence.ts';
+import { EvidenceBoard } from './EvidenceBoard.tsx';
 import { sizeOf } from './files.ts';
 import { HeadsUp } from './HeadsUp.tsx';
 import { type Known, troubleIn } from './know.ts';
-import { type Judged, Proof, savePick, versionsOf } from './Proof.tsx';
+import { type Judged, LiveLinks, Proof, type ProofProps, savePick, versionsOf } from './Proof.tsx';
 import type { Stop } from './stops.ts';
 import type { Sending } from './useSending.ts';
 import type { Walk } from './useWalk.ts';
@@ -70,31 +72,38 @@ function Heading({ text, ref }: { text: string; ref: Ref<HTMLHeadingElement> }) 
   );
 }
 
-type OneProof = Pick<StopProps, 'review' | 'sending' | 'looks' | 'onLook' | 'onAsk'> & { judged: Judged; aside?: ReactNode; within?: boolean };
-/** The proof of one decision, with a way to choose between its versions. */
-const ProofOf = ({ review, sending, looks, onLook, onAsk, judged, ...rest }: OneProof) => (
-  <Proof
-    {...rest} review={review} judged={judged} sending={sending}
-    at={lookAt(review, judged, looks)} onLook={(index) => onLook(judged.decision.id, index)}
-    onPick={(pick, label) => void sending.run(() => savePick(review, judged, pick)).then((went) => went && label && onAsk({ about: [judged.decision.id], label }))}
-  />
-);
+/** What the proof of one decision needs, with a way to choose between its versions. */
+const proofOf = ({ review, sending, looks, onLook, onAsk }: StopProps, judged: Judged): ProofProps => ({
+  review, judged, sending,
+  at: lookAt(review, judged, looks), onLook: (index) => onLook(judged.decision.id, index),
+  onPick: (pick, label) => void sending.run(() => savePick(review, judged, pick)).then((went) => went && label && onAsk({ about: [judged.decision.id], label })),
+});
 
 function Decision({ judged, ...props }: StopProps & { judged: Judged }) {
-  const { review, walk, sending, onAsk } = props;
+  const { review, walk, sending, known, onAsk } = props;
   const { id, text, at } = judged.decision;
   const { title, details } = splitDecision(text);
   const when = at === undefined ? '' : timeOf(at);
+  const board = boardOf(review, judged, known);
+  const heading = <Heading ref={walk.heading} text={title} />;
+  const more = <AskedMore review={review} judged={judged} details={details} />;
   return (
     <>
-      <div className="space-y-1">
-        <div><AskedLabel /><Heading ref={walk.heading} text={title} /></div>
-        <AskedMore review={review} judged={judged} details={details} />
-      </div>
-      <ProofOf
-        {...props} judged={judged}
-        aside={review.yourTurn && <Button variant="ghost" className="-mr-2 px-2 text-soft" onClick={() => onAsk({ about: [id] })}>Ask for a change</Button>}
-      />
+      {board ? (
+        <>
+          <EvidenceBoard {...proofOf(props, judged)} board={board} asked={<>{heading}{more}</>} />
+          <div className="flex flex-wrap gap-x-6 empty:hidden">
+            {/* The button at the thumb picks a version here, so asking stands on the page. */}
+            {review.yourTurn && board.kind === 'design comparison' && <Button variant="ghost" className="-ml-4 text-soft" onClick={() => onAsk({ about: [id] })}>Ask for a change</Button>}
+            <LiveLinks review={review} judged={judged} />
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="space-y-1"><div><AskedLabel />{heading}</div>{more}</div>
+          <Proof {...proofOf(props, judged)} />
+        </>
+      )}
       <Comments review={review} about={id} sending={sending} without={lastSaid(review, judged)?.id} />
       {when && <p className="text-small text-dim">Decided {when.includes(',') ? 'on' : 'at'} {when}</p>}
     </>
@@ -124,7 +133,7 @@ function Together({ all, same, ...props }: StopProps & { all: Judged[]; same: bo
                   <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-soft" />
                   <span className="min-w-0 flex-1"><span className="hidden text-small text-soft group-open:block">You asked</span><span className="line-clamp-2 break-words group-open:line-clamp-none">{title}</span><span className="block text-small text-soft">{isProven(judged) ? `${count(tests, 'test')} passed` : <VerdictText {...judged} calm={!lacksProof(judged)} />}</span></span>
                 </summary>
-                <div className="space-y-3 px-4 pb-4"><AskedMore review={review} judged={judged} details={details} /><ProofOf {...props} judged={judged} within /></div>
+                <div className="space-y-3 px-4 pb-4"><AskedMore review={review} judged={judged} details={details} /><Proof {...proofOf(props, judged)} within /></div>
               </details>
               <div className="px-4 pb-3 empty:hidden"><Comments review={review} about={id} sending={sending} without={lastSaid(review, judged)?.id} /></div>
             </li>
@@ -156,7 +165,7 @@ function HighRisk({ part, ...props }: StopProps & { part: Review['parts'][number
                 <div><AskedLabel /><h3 className="font-medium break-words">{splitDecision(judged.decision.text).title}</h3></div>
                 <AskedMore review={review} judged={judged} details={splitDecision(judged.decision.text).details} />
               </div>
-              <ProofOf {...props} judged={judged} within />
+              <Proof {...proofOf(props, judged)} within />
               <Comments review={review} about={judged.decision.id} sending={sending} without={lastSaid(review, judged)?.id} />
             </li>
           ))}

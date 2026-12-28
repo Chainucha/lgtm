@@ -1,10 +1,11 @@
 import { CircleCheck, CircleDashed, OctagonAlert } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { ActButton } from '@/components/ActButton.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { isHere, type Review, send, type Shown } from '../api.ts';
 import { splitDecision } from '../words.ts';
 import { Compare, type Start } from './Compare.tsx';
+import { looksOfNow, placeOf } from './evidence.ts';
 import { type Comparison, comparisons, isPick, pickedIn } from './look.ts';
 import { Page, Steps, Versions } from './Pictures.tsx';
 import type { Sending } from './useSending.ts';
@@ -30,7 +31,7 @@ export async function savePick(review: Review, judged: Judged, text: string): Pr
   await send('POST', `/api/tasks/${review.id}/comments`, { decision: judged.decision.id, text });
 }
 
-type Props = {
+export type ProofProps = {
   review: Review;
   judged: Judged;
   /** The version that shows. It stands outside, because the button at the bottom names it. */
@@ -38,28 +39,46 @@ type Props = {
   onLook: (at: number) => void;
   onPick: (text: string, label: string) => void;
   sending: Sending;
-  /** Stands beside the name of a version. */
-  aside?: ReactNode;
-  /** It stands in a block already. */
-  within?: boolean;
 };
 
-/** What lgtm saw for one decision: pictures first, because they say the most. */
-export function Proof({ review, judged, at, onLook, onPick, sending, aside, within = false }: Props) {
-  const [open, setOpen] = useState<(Start & { comparison: Comparison }) | null>(null);
-  const calm = !review.yourTurn && !review.canRetry;
+/** The task does not need you now, so nothing about it is an alarm. */
+export const isCalm = ({ yourTurn, canRetry }: Review) => !yourTurn && !canRetry;
+
+/** What lgtm saw for one decision: pictures first, because they say the most. `within`: it stands in a block already. */
+export function Proof({ within = false, ...props }: ProofProps & { within?: boolean }) {
+  const { review, judged, sending } = props;
+  const calm = isCalm(review);
   if (!judged.shows.length) return <NoProof review={review} judged={judged} calm={calm} sending={sending} />;
 
   const tests = judged.shows.filter(({ kind }) => kind === 'test');
-  const pages = judged.shows.filter(({ kind }) => kind !== 'test');
-  const all = comparisons(judged.shows);
-  const pick = pickOf(review, judged);
-  const pickedOf = (comparison: Comparison) => (pick ? pickedIn(comparison, pick.text) : null);
   return (
     <div className="space-y-6">
       {judged.outOfDate && <p className={calm ? 'text-soft' : 'text-amber'}>The code changed after lgtm looked at this.</p>}
-      {all.map((comparison) => {
-        const common = { calm, keys: !within, titled: all.length > 1, picked: pickedOf(comparison), onOpen: (start: Start) => setOpen({ comparison, ...start }) };
+      <Comparisons {...props} shown={comparisons(judged.shows)} />
+      {tests.length > 0 && <Tests tests={tests} calm={calm} within={within} />}
+      <LiveLinks review={review} judged={judged} />
+    </div>
+  );
+}
+
+/** On another device this address opens nothing. */
+export const LiveLinks = ({ review: { site }, judged }: Pick<ProofProps, 'review' | 'judged'>) =>
+  isHere() && site && judged.shows.filter(({ kind }) => kind === 'page').map(({ what }) => (
+    <Button key={what} asChild variant="link" className="-ml-4"><a href={new URL(what, site.address).href} target="_blank" rel="noreferrer">Open {what} on the live site</a></Button>
+  ));
+
+/** Some or all pictures of a decision, each with its large view. The large view has the names, also where `shown` has none. */
+export function Comparisons({ review, judged, at, onLook, onPick, sending, shown, onBoard = false }: ProofProps & { shown: Comparison[]; onBoard?: boolean }) {
+  const [open, setOpen] = useState<(Start & { id: string }) | null>(null);
+  const calm = isCalm(review);
+  const all = comparisons(judged.shows);
+  const large = open && all.find(({ id }) => id === open.id);
+  const pick = pickOf(review, judged);
+  const pickedOf = (comparison: Comparison) => (pick ? pickedIn(comparison, pick.text) : null);
+  return (
+    <>
+      {shown.map((comparison) => {
+        const common = { calm, onBoard, titled: all.length > 1, picked: pickedOf(comparison), onOpen: (start: Start) => setOpen({ id: comparison.id, ...start }) };
         // Newer work can have other pictures, so it begins anew.
         const key = `${review.run} ${comparison.id}`;
         switch (comparison.kind) {
@@ -68,25 +87,21 @@ export function Proof({ review, judged, at, onLook, onPick, sending, aside, with
           case 'steps':
             return <Steps key={key} {...common} comparison={comparison} />;
           case 'versions':
-            return <Versions key={key} {...common} comparison={comparison} at={at} onLook={onLook} aside={aside} />;
+            return <Versions key={key} {...common} comparison={comparison} at={at} onLook={onLook} />;
         }
       })}
-      {pages.filter(({ note, pictures }) => note && pictures.length > 0).map(({ what, name, note, result }) => (
-        <p key={what} className={`break-words ${calm ? 'text-soft' : result === 'failed' ? 'text-red' : 'text-amber'}`}>{name ?? what}: {note}</p>
-      ))}
-      {tests.length > 0 && <Tests tests={tests} calm={calm} within={within} />}
-      {/* On another device this address opens nothing. */}
-      {isHere() && review.site && pages.filter(({ kind }) => kind === 'page').map(({ what }) => (
-        <Button key={what} asChild variant="link" className="-ml-4"><a href={new URL(what, review.site!.address).href} target="_blank" rel="noreferrer">Open {what} on the live site</a></Button>
-      ))}
-      {open && (
+      {shown.flatMap((comparison) => looksOfNow(comparison).filter(({ note, pictures }) => note && pictures.length > 0).map((look) => {
+        const name = [placeOf(comparison, look), look.name].filter(Boolean).join(', ');
+        return <p key={name} className={`break-words ${calm ? 'text-soft' : look.failed ? 'text-red' : 'text-amber'}`}>{name}: {look.note}</p>;
+      }))}
+      {open && large && (
         <Compare
-          comparison={open.comparison}
+          comparison={large}
           title={splitDecision(judged.decision.text).title}
           start={open}
           outOfDate={judged.outOfDate}
           mayPick={review.yourTurn}
-          picked={pickedOf(open.comparison)}
+          picked={pickedOf(large)}
           busy={sending.busy}
           onPick={(text, label) => {
             setOpen(null);
@@ -95,7 +110,7 @@ export function Proof({ review, judged, at, onLook, onPick, sending, aside, with
           onClose={() => setOpen(null)}
         />
       )}
-    </div>
+    </>
   );
 }
 
@@ -133,7 +148,7 @@ export function Tests({ tests, calm, within = false }: { tests: Shown[]; calm: b
   );
 }
 
-function NoProof({ review, judged: { decision }, calm, sending: { busy, run } }: Pick<Props, 'review' | 'judged' | 'sending'> & { calm: boolean }) {
+function NoProof({ review, judged: { decision }, calm, sending: { busy, run } }: Pick<ProofProps, 'review' | 'judged' | 'sending'> & { calm: boolean }) {
   const asked = review.comments.some((comment) => comment.decision === decision.id && !comment.sent && comment.text === ASK);
   return (
     <div className="space-y-4">
