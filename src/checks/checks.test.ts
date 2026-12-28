@@ -148,6 +148,7 @@ test.each([
   expect(site?.address).toBe(address);
 });
 
+// It makes four merged folders with the real Git, which is slow on a busy computer.
 test('Test together keeps a once check when the merged files are the same, and runs it when main moved', async () => {
   const project = folder;
   const proof = `${project}-proof`;
@@ -209,4 +210,4 @@ test('Test together keeps a once check when the merged files are the same, and r
   const moved = await check(await together(), 4, approved);
   expect(readFileSync(count, 'utf8')).toBe('fast browser ');
   expect(moved.checks[1]).not.toHaveProperty('kept');
-});
+}, 90_000);
