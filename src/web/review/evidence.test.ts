@@ -63,6 +63,13 @@ test('A flow with one file of the worker in it stands under "Worker says" as a w
   expect(board.says.comparisons[0]!.looks).toHaveLength(3);
 });
 
+test('A step on the site that lgtm got no picture of does not count as opened', () => {
+  const missing = { ...step('1: Pay', '/pay'), result: 'missing' as const, note: 'The project file has no site', pictures: [] };
+  const none = (...first: Shown[]) => boardFor([...first, step('3: Code', 'flow/code.html'), step('4: Paid', 'flow/paid.html')])!.saw.none;
+  expect(none(missing)).toBe('No proof. lgtm opened none of these 3 steps itself.');
+  expect(none(missing, step('2: Card', '/card'))).toBe('No proof. lgtm opened only 1 of 4 steps itself.');
+});
+
 test('Designs in files of the worker are a design comparison without proof', () => {
   const board = boardFor([design('A: calm', 'a.html'), design('B: dark', 'b.html')])!;
   expect([board.kind, board.saw.comparisons, board.saw.none]).toEqual(['design comparison', [], 'No proof. These versions are files the worker made.']);

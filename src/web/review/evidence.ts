@@ -41,8 +41,11 @@ function whyNone(theirs: Comparison[]): string {
   if (!first) return `${NO_PROOF} lgtm has no picture of it.`;
   const looks = theirs.flatMap((one) => one.looks);
   const what = theirs.length > 1 ? 'picture' : first.kind === 'versions' ? 'version' : 'step';
-  const opened = looks.filter(({ byWorker }) => !byWorker).length;
+  const onSite = looks.filter(({ byWorker }) => !byWorker);
+  // The site can fail to start, and then lgtm has no picture of a page it should open.
+  const opened = onSite.filter(({ pictures }) => pictures.length > 0).length;
   if (opened) return `${NO_PROOF} lgtm opened only ${opened} of ${count(looks.length, what)} itself.`;
+  if (onSite.length) return `${NO_PROOF} lgtm opened none of these ${count(looks.length, what)} itself.`;
   return `${NO_PROOF} ${looks.length > 1 ? `These ${what}s are files` : `This ${what} is a file`} the worker made.`;
 }
 

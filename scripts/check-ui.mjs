@@ -1241,8 +1241,27 @@ async function boards(demo) {
   }
 }
 
+/** The last step is open in the large view when newer work with fewer steps comes in. */
+async function fewerSteps(demo) {
+  const page = await openPage(demo, PHONE);
+  const next = await page.answer('/api/tasks/15', (review) => review);
+  await page.go('#/task/15');
+  await page.getByRole('button', { name: 'Step 3, Paid' }).click();
+  await page.locator('button:has([data-crop])').first().click();
+  await page.locator('dialog[open]').waitFor();
+  next((review) => ({ ...review, run: review.run + 1, decisions: review.decisions.map((one, i) => (i ? one : { ...one, shows: one.shows.slice(0, 2) })) }));
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  // The newer work is there when the page behind the large view has two steps. A broken page has no main.
+  const came = await page.waitForFunction(() => !document.querySelector('main') || document.querySelectorAll('ol[aria-label="Steps"] button').length === 2, null, { timeout: 15_000 }).catch(() => null);
+  check(came && (await page.locator('main').count()) === 1 && !page.errors.length, `The page breaks when newer work has fewer steps than the large view shows: ${page.errors.join(' | ')}`);
+  if (await page.locator('dialog[open]').count()) await page.keyboard.press('Escape');
+  check((await page.locator('[data-board]').count()) === 1 && !(await page.locator('dialog[open]').count()), 'The large view does not close after newer work came in');
+  await page.context().close();
+}
+
 async function whatChanged(demo) {
   await boards(demo);
+  await fewerSteps(demo);
   await Promise.all([PHONE, DESK].map(async (size) => {
     const page = await openPage(demo, size);
     const sent = await sentBy(page);

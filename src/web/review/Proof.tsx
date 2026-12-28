@@ -69,16 +69,16 @@ export const LiveLinks = ({ review: { site }, judged }: Pick<ProofProps, 'review
 
 /** Some or all pictures of a decision, each with its large view. The large view has the names, also where `shown` has none. */
 export function Comparisons({ review, judged, at, onLook, onPick, sending, shown, onBoard = false }: ProofProps & { shown: Comparison[]; onBoard?: boolean }) {
-  const [open, setOpen] = useState<(Start & { id: string }) | null>(null);
+  // It keeps the pictures it was opened with, because newer work can have fewer.
+  const [open, setOpen] = useState<(Start & { comparison: Comparison }) | null>(null);
   const calm = isCalm(review);
   const all = comparisons(judged.shows);
-  const large = open && all.find(({ id }) => id === open.id);
   const pick = pickOf(review, judged);
   const pickedOf = (comparison: Comparison) => (pick ? pickedIn(comparison, pick.text) : null);
   return (
     <>
       {shown.map((comparison) => {
-        const common = { calm, onBoard, titled: all.length > 1, picked: pickedOf(comparison), onOpen: (start: Start) => setOpen({ id: comparison.id, ...start }) };
+        const common = { calm, onBoard, titled: all.length > 1, picked: pickedOf(comparison), onOpen: (start: Start) => setOpen({ comparison: all.find(({ id }) => id === comparison.id)!, ...start }) };
         // Newer work can have other pictures, so it begins anew.
         const key = `${review.run} ${comparison.id}`;
         switch (comparison.kind) {
@@ -94,14 +94,14 @@ export function Comparisons({ review, judged, at, onLook, onPick, sending, shown
         const name = [placeOf(comparison, look), look.name].filter(Boolean).join(', ');
         return <p key={name} className={`break-words ${calm ? 'text-soft' : look.failed ? 'text-red' : 'text-amber'}`}>{name}: {look.note}</p>;
       }))}
-      {open && large && (
+      {open && (
         <Compare
-          comparison={large}
+          comparison={open.comparison}
           title={splitDecision(judged.decision.text).title}
           start={open}
           outOfDate={judged.outOfDate}
           mayPick={review.yourTurn}
-          picked={pickedOf(large)}
+          picked={pickedOf(open.comparison)}
           busy={sending.busy}
           onPick={(text, label) => {
             setOpen(null);
