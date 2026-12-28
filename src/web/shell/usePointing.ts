@@ -10,7 +10,11 @@ const ABOVE = '[role=dialog], [role=menu]';
 export function usePointing(area: RefObject<HTMLElement | null>): boolean {
   const [inside, setInside] = useState(false);
   useEffect(() => {
-    const look = ({ target, pointerType }: PointerEvent) => {
+    let away = false;
+    const look = ({ type, target, pointerType }: PointerEvent) => {
+      // What moves under a mouse that rests is no sign of you, when you went to another window.
+      if (away && type === 'pointerover') return;
+      away = false;
       // A finger leaves no mark on the page when it goes away.
       if (pointerType === 'touch') return setInside(false);
       const at = target instanceof Element ? target : null;
@@ -18,16 +22,20 @@ export function usePointing(area: RefObject<HTMLElement | null>): boolean {
       setInside(!!at && !!area.current?.contains(at));
     };
     const leave = () => setInside(false);
+    // With another window in front the mouse is not yours any more.
+    const goAway = () => {
+      away = true;
+      leave();
+    };
     const root = document.documentElement;
     window.addEventListener('pointermove', look);
     window.addEventListener('pointerover', look);
-    // With another window in front the mouse is not yours any more.
-    window.addEventListener('blur', leave);
+    window.addEventListener('blur', goAway);
     root.addEventListener('pointerleave', leave);
     return () => {
       window.removeEventListener('pointermove', look);
       window.removeEventListener('pointerover', look);
-      window.removeEventListener('blur', leave);
+      window.removeEventListener('blur', goAway);
       root.removeEventListener('pointerleave', leave);
     };
   }, [area]);

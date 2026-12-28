@@ -74,7 +74,12 @@ function Canvas({ tasks, sessions, listed, view, setView, board }: CanvasProps) 
   const sameRoom = before?.room === room;
   const arrange = (): Drawn & { shape: Shape } => {
     // Only you can change the board while you point at it: another window size, or more cards of a lane.
-    if (held && before?.lanes.length && sameRoom && before.unfolded === unfolded) return { ...holdStill(before, next, all), shape: before.shape };
+    // A notice above the board takes some of its height, and that is no reason to move the cards.
+    if (held && before?.lanes.length && before.room.width === room.width && before.unfolded === unfolded) {
+      const sizes = new Map(all.map((card) => [card.key, sizeOf(card)]));
+      const placed = Object.entries(board.places).flatMap(([id, spot]) => (isNote(id) || sizes.has(id) ? [{ ...spot, ...(sizes.get(id) ?? NOTE) }] : []));
+      return { ...holdStill(before, next, all, placed), shape: before.shape };
+    }
     const lanes = held && before ? keepLanes(before.lanes, next) : next;
     const shape = shapeFor(lanes, room, before && sameRoom ? before.shape : null);
     return { lanes, loose: [], layout: layOut(lanes, shape), shape };
@@ -320,6 +325,12 @@ function Canvas({ tasks, sessions, listed, view, setView, board }: CanvasProps) 
               <div className="absolute inset-0 flex bg-page">
                 {all.length ? <EmptyState title="Nothing is at work">All your work waits for you, in the list at the left.</EmptyState> : <EmptyState title="No work yet">{START}</EmptyState>}
               </div>
+            )}
+            {/* Often out of sight. You can't press it, because what stands under it must still get your click. */}
+            {loose.length > 0 && (
+              <p role="status" className="pointer-events-none absolute inset-x-0 bottom-4 z-10 mx-auto w-fit rounded-lg border border-line bg-header px-4 py-1.5 text-label shadow-float">
+                {loose.length === 1 ? '1 new card' : `${loose.length} new cards`} below. {loose.length === 1 ? 'It gets its' : 'They get their'} place when the mouse leaves the board.
+              </p>
             )}
             {picked && (
               <div data-tools className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center">

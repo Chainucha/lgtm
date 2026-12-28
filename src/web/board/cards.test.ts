@@ -123,7 +123,7 @@ test('while you point at the board nothing moves, and what is new stands below i
 
   // 2 begins to need you, 3 is gone, and 4 and 5 are new.
   const next = now(task(1), task(2, { alert: 'amber', state: 'your-turn' }), task(4), task(5, { project: 'other' }));
-  const held = holdStill({ lanes, loose: [], layout }, next, cardsIn(next));
+  const held = holdStill({ lanes, loose: [], layout }, next, cardsIn(next), []);
   expect(held.lanes[0]!.cards.map(({ key, alert }) => `${key} ${alert}`)).toEqual(['task 1 grey', 'task 2 amber']);
   expect(held.lanes[0]!.cards).toHaveLength(held.layout.lanes.get(held.lanes[0]!.key)!.slots.length);
   expect([spots(held)['task 1'], spots(held)['task 2']]).toEqual([layout.cards.get('task 1'), layout.cards.get('task 2')]);
@@ -132,9 +132,14 @@ test('while you point at the board nothing moves, and what is new stands below i
 
   // 4 goes, 6 may take its place, and 5 stays where it is.
   const later = now(task(1), task(2), task(5, { project: 'other' }), task(6));
-  const again = holdStill(held, later, cardsIn(later));
+  const again = holdStill(held, later, cardsIn(later), []);
   expect(spots(again)['task 5']).toEqual(spots(held)['task 5']);
   expect(new Set(Object.values(spots(again)).map(({ x, y }) => `${x} ${y}`)).size).toBe(4);
+
+  // A card that you put there yourself keeps its place for itself.
+  const mine = { ...spots(held)['task 5']!, width: 320, height: 156 };
+  const beside = holdStill({ lanes, loose: [], layout }, next, cardsIn(next), [mine]);
+  expect(beside.loose.map(({ key }) => spots(beside)[key])).not.toContainEqual(spots(held)['task 5']);
 });
 
 test('a normal day fits on one screen in readable size, in a high and in a low window', () => {

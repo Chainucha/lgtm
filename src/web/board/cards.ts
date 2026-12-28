@@ -199,7 +199,7 @@ const FEW = 16;
 const BETTER = 1.15;
 
 type Spot = { x: number; y: number };
-type Box = Spot & Size;
+export type Box = Spot & Size;
 /** `slots` are the places of the cards inside the lane, `foldAt` is the line above the older ones. */
 export type LaneBox = Box & { slots: Box[]; foldAt: number | null };
 export type Layout = { lanes: Map<string, LaneBox>; cards: Map<string, Spot>; right: number; bottom: number };
@@ -261,9 +261,9 @@ export type Drawn = { lanes: Lane[]; loose: Card[]; layout: Layout };
 
 /**
  * While you point at the board nothing on it moves. A click must hit what you see.
- * Every card stays in its lane and only gets its new words. What is new stands below all lanes until you leave.
+ * Every card stays in its lane and only gets its new words. What is new stands below all lanes until you leave, and beside what you `placed` there.
  */
-export function holdStill(shown: Drawn, next: Lane[], all: Card[]): Drawn {
+export function holdStill(shown: Drawn, next: Lane[], all: Card[], placed: Box[]): Drawn {
   const newest = new Map(all.map((card) => [card.key, card]));
   const stay = (cards: Card[]) => cards.flatMap(({ key, small }) => (newest.has(key) ? [{ ...newest.get(key)!, small }] : []));
   const layout: Layout = { ...shown.layout, lanes: new Map(shown.layout.lanes), cards: new Map(shown.layout.cards) };
@@ -276,12 +276,14 @@ export function holdStill(shown: Drawn, next: Lane[], all: Card[]): Drawn {
   const there = new Set([...lanes.flatMap(({ cards }) => cards), ...loose].map(({ key }) => key));
   const columns = Math.max(1, Math.floor((layout.right + GAP) / (CARD.width + GAP)));
   const spotAt = (i: number) => ({ x: (i % columns) * (CARD.width + GAP), y: layout.bottom + LANE_GAP + Math.floor(i / columns) * (CARD.height + GAP) });
-  const isTaken = ({ x, y }: Spot) => loose.some(({ key }) => layout.cards.get(key)!.x === x && layout.cards.get(key)!.y === y);
+  const taken = [...placed, ...loose.map(({ key }) => ({ ...layout.cards.get(key)!, ...CARD }))];
+  const isTaken = ({ x, y }: Spot) => taken.some((one) => one.x < x + CARD.width && x < one.x + one.width && one.y < y + CARD.height && y < one.y + one.height);
   // An older card is no news. It only got its turn because another one left.
   for (const card of next.flatMap(({ cards }) => cards).filter(({ key, small }) => !small && !there.has(key))) {
     let i = 0;
     while (isTaken(spotAt(i))) i++;
     layout.cards.set(card.key, spotAt(i));
+    taken.push({ ...spotAt(i), ...CARD });
     loose.push(card);
   }
   return { lanes, loose, layout };

@@ -794,7 +794,29 @@ async function changes(demo) {
   await card(11).hover();
   await still('A task goes on working', () => set(15, WORKS), () => card(15));
   await still('A second task goes on working', () => tasks((all) => all.map((task) => ([14, 15].includes(task.id) ? { ...task, ...WORKS } : task))), () => card(14));
+  check(await page.getByText('2 new cards below.').isVisible(), 'Nothing says that new cards stand below');
   await settles('A task goes on working');
+  check(!(await page.getByText(/new cards? below/).count()), 'The board still says that new cards stand below');
+
+  // Orca goes silent, and its notice makes the board lower.
+  await fresh();
+  await card(11).hover();
+  set(9, NEEDS);
+  await row(9).waitFor({ timeout: 10_000 });
+  await still('A notice', () => chats((all) => ({ ...all, orcaProblem: { why: 'silent', seenAt: Date.now() - 3_600_000 } })), () => page.getByText(/^Orca does not answer/).first());
+
+  // Another window is in front, and the mouse still rests here.
+  await fresh();
+  await card(11).hover();
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  set(9, NEEDS);
+  await card(9).waitFor({ state: 'detached', timeout: 10_000 }).catch(() => check(false, 'The board waits for a mouse that is in another window'));
+  // Now other cards stand under the mouse.
+  await page.waitForTimeout(800);
+  tasks((all) => all.map((task) => ([9, 16, 17].includes(task.id) ? { ...task, ...NEEDS } : task)));
+  await row(16).waitFor({ timeout: 10_000 });
+  await page.waitForTimeout(600);
+  check(!(await card(16).count()), 'The board waits again for a mouse that is in another window');
 
   await fresh();
   await page.getByRole('button', { name: 'View' }).click();
