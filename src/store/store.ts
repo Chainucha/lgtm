@@ -9,7 +9,7 @@ import type { Words } from '../core/message.ts';
 import type { HistoryRow, LineKind } from '../core/path.ts';
 import type { Evidence } from '../core/proof.ts';
 import { BOARD_SCHEMA, createBoardStore } from './board.ts';
-import { createLessonStore, LESSON_SCHEMA } from './lessons.ts';
+import { createLessonStore, GIVEN_SCHEMA, LESSON_SCHEMA } from './lessons.ts';
 import { createLookStore, LOOK_AGAIN, LOOK_SCHEMA } from './looks.ts';
 import { createPhoneStore, PHONE_SCHEMA } from './phones.ts';
 import { blankOut } from './secrets.ts';
@@ -60,6 +60,7 @@ const SCHEMA = [
   LOOK_AGAIN,
   // Nothing changes in the tables. An older lgtm would merge the work of a pull request here, so it must not open this.
   'SELECT 1;',
+  GIVEN_SCHEMA,
 ];
 
 // An open task, or one that an open task comes after.

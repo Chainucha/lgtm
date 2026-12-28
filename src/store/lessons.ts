@@ -25,6 +25,20 @@ export const LESSON_SCHEMA = `CREATE TABLE lessons (
    CREATE TABLE tasks_read (task_id INTEGER PRIMARY KEY REFERENCES tasks (id), at INTEGER NOT NULL) STRICT;
    CREATE TABLE learning (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT NOT NULL) STRICT;`;
 
+/** One row for each lesson that a run of a step received. The counts on the Lessons page come from these rows and the history. */
+export const GIVEN_SCHEMA = `CREATE TABLE lessons_given (
+     task_id INTEGER NOT NULL REFERENCES tasks (id),
+     run INTEGER NOT NULL,
+     lesson_id INTEGER NOT NULL REFERENCES lessons (id),
+     step TEXT NOT NULL,
+     at INTEGER NOT NULL,
+     PRIMARY KEY (task_id, run, lesson_id)
+   ) STRICT, WITHOUT ROWID;
+   CREATE INDEX lessons_given_by_lesson ON lessons_given (lesson_id, task_id);`;
+
+/** How many tasks got a lesson, and how many of them needed rework after that. */
+export type Uses = { tasks: number; reworked: number };
+
 type Options = {
   inOneGo: <T>(work: () => T) => T;
   parse: (row: Record<string, unknown>) => Task;
@@ -53,6 +67,20 @@ export function createLessonStore(db: DatabaseSync, { inOneGo, parse, clean }: O
   const readLearning = db.prepare('SELECT body FROM learning WHERE id = 1');
   const saveLearning = db.prepare('INSERT INTO learning (id, body) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET body = excluded.body');
   const dropLearning = db.prepare('DELETE FROM learning');
+  const give = db.prepare('INSERT OR IGNORE INTO lessons_given (task_id, run, lesson_id, step, at) VALUES (?, ?, ?, ?, ?)');
+  // A corrected lesson has new words, so what came before them doesn't count. A merge only fails when the main branch moved.
+  const countUses = db.prepare(
+    `WITH first AS (
+       SELECT g.lesson_id, g.task_id, min(g.at) AS at FROM lessons_given g JOIN lessons l ON l.id = g.lesson_id
+       WHERE g.at >= l.at GROUP BY g.lesson_id, g.task_id
+     )
+     SELECT lesson_id AS lesson, count(*) AS tasks, count(*) FILTER (WHERE EXISTS (
+       SELECT 1 FROM history h JOIN tasks t ON t.id = h.task_id
+       WHERE h.task_id = first.task_id AND h.at > first.at AND h.kind IN ('failed', 'changes-requested') AND NOT EXISTS (
+         SELECT 1 FROM json_each(t.body, '$.loop.steps') s
+         WHERE json_extract(s.value, '$.id') = h.step AND json_extract(s.value, '$.does') = 'merge')
+     )) AS reworked FROM first GROUP BY lesson_id`,
+  );
 
   return {
     all: () => all.all() as Lesson[],
@@ -72,6 +100,14 @@ export function createLessonStore(db: DatabaseSync, { inOneGo, parse, clean }: O
         for (const { id } of tasks) markRead.run(id, at);
       });
     },
+
+    /** Keeps which lessons a step received. Its work can be read many times in one run, and that stays one. */
+    given({ task, run, step }: { task: number; run: number; step: string }, lessons: Lesson[], at = Date.now()): void {
+      inOneGo(() => lessons.forEach(({ id }) => give.run(task, run, id, step, at)));
+    },
+
+    /** By the id of the lesson. This is only for you to read, and nothing that an agent gets depends on it. */
+    uses: () => new Map(countUses.all().map(({ lesson, tasks, reworked }) => [lesson as number, { tasks, reworked } as Uses])),
 
     /** You can reject a lesson, and take that back. */
     choose(id: number, state: 'in use' | 'rejected'): void {
