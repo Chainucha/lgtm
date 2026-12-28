@@ -193,7 +193,6 @@ Run `loopProblems()` from `src/core/loop.ts` on every change, in the browser. It
 |---|---|---|
 | `if_fails` is not earlier, or gone | `Choose where it goes back to` | `Do now comes after this step. Choose an earlier one.` / `That step is gone. Choose another one.` |
 | Your step has no `if_fails` | `Choose who makes the changes` | `Choose which step makes the changes you ask for.` (new rule) |
-| `code-reviewer` before your step | `Must come after your step` | `Code review starts after your yes. Move this step down.` with `Move after You check` |
 | Your step is first | `Needs work before it` | `There is nothing to check yet. Move a step in front of it.` |
 | Name or handover empty | `Needs a name` / `Say what it hands over` | `Write a name.` / `Write what the next step gets.` |
 | Agent has no file | in `text-amber`: `No agent called "docs"` | `lgtm finds no file for this agent. The step will stop.` Saving is allowed, because a file may be on its way |
@@ -201,7 +200,6 @@ Run `loopProblems()` from `src/core/loop.ts` on every change, in the browser. It
 - The step's border is `border-red` (or `border-amber`), also when chosen. Red text is readable on `raised` and `lift`, not on `secondary`. The words are there too, so colour is never alone.
 - Field: `aria-invalid`, and `aria-describedby` on the text. `Save team` puts focus in the first wrong field.
 - An empty field of a new step is not wrong until you leave the field or press `Save team`. The other problems show at once.
-- `Move after You check` is one click and one `Undo`.
 
 ## 7. States
 | State | Show |

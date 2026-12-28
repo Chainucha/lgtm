@@ -1,6 +1,8 @@
 export const MAIN = 'main';
 export const LGTM = 'lgtm';
 export const YOU = 'you';
+/** Judges the work of another step, before or after your check. */
+const REVIEWER = 'code-reviewer';
 
 export type Step = {
   id: string;
@@ -28,8 +30,11 @@ export function isCheckedNext({ steps }: Loop, id: string): boolean {
   return next?.who === LGTM && !next.does;
 }
 
-/** The step whose result you look at: the last one before your check that lgtm does not do itself. */
-export const workStep = ({ steps }: Loop): Step | undefined => steps.slice(0, steps.findIndex(({ who }) => who === YOU)).findLast(({ who }) => who !== LGTM);
+/** The step whose result you look at: the last one before your check that makes something, so no check and no code review. */
+export const workStep = ({ steps }: Loop): Step | undefined => steps.slice(0, steps.findIndex(({ who }) => who === YOU)).findLast(({ who }) => who !== LGTM && who !== REVIEWER);
+
+/** Nobody approved anything yet in these steps, so what you will look at can still change. */
+export const isBeforeYou = ({ steps }: Loop, id: string): boolean => steps.findIndex((step) => step.id === id) < steps.findIndex(({ who }) => who === YOU);
 
 /** An agent that looks at the work after your yes. What it finds would reach you too late, so it can hold the task. */
 export function looksAfterYou({ steps }: Loop, id: string): boolean {
@@ -51,10 +56,10 @@ export function withMerge(loop: Loop): Loop {
   return { ...loop, steps: [...loop.steps, together, merge] };
 }
 
-/** Quick skips the plan, the adviser and everything after your review. */
+/** Quick skips the plan, the adviser, code review and everything after your check. */
 export function quick(team: Loop): Loop {
   const yours = team.steps.findIndex((step) => step.who === YOU);
-  const kept = team.steps.filter((step, i) => i <= yours && step.id !== 'plan');
+  const kept = team.steps.filter((step, i) => i <= yours && step.id !== 'plan' && step.who !== REVIEWER);
   const ids = new Set(kept.map((step) => step.id));
   return {
     adviser: false,
@@ -81,9 +86,6 @@ export function loopProblems({ steps }: Loop): Problem[] {
     const earlier = steps.slice(0, i).map((other) => other.id);
     if (earlier.includes(step.id)) {
       problems.push({ path: ['steps', i, 'id'], message: `another step already has the id "${step.id}"` });
-    }
-    if (step.who === 'code-reviewer' && i < (yours[0] ?? 0)) {
-      problems.push({ path: ['steps', i], message: 'code review must come after your step' });
     }
     if (step.if_fails !== undefined && !earlier.includes(step.if_fails)) {
       problems.push({ path: ['steps', i, 'if_fails'], message: `"${step.if_fails}" is not an earlier step` });

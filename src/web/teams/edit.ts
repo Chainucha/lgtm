@@ -64,7 +64,6 @@ export function problemsOf(team: Team, roles: Role[]): StepProblem[] {
       const target = team.steps.find(({ id }) => id === step.if_fails);
       add(i, field, 'Choose where it goes back to', target ? `${target.name} now comes after this step. Choose an earlier one.` : 'That step is gone. Choose another one.');
     } else if (step.who === YOU) add(i, null, 'Needs work before it', 'There is nothing to check yet. Move a step in front of it.');
-    else if (step.who === 'code-reviewer') add(i, 'who', 'Must come after your step', 'Code review starts after your yes. Move this step down.');
     else add(i, field ?? null, message, message);
   }
   return problems.sort((a, b) => a.step - b.step);

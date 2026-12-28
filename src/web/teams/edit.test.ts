@@ -28,9 +28,9 @@ test('a way back that a move or a removal breaks is kept and named', () => {
   expect(problemsOf(removeStep(build, 'do'), roles)[0]!.text).toBe('That step is gone. Choose another one.');
 });
 
-test('your own step, code review and unknown agents have their own words', () => {
+test('your own step and unknown agents have their own words, and code review may come before your step', () => {
   expect(told(changeStep(build, 'you', { if_fails: undefined }))).toEqual([[3, 'if_fails', 'Choose who makes the changes']]);
-  expect(told(moveStep(build, 4, 3))).toEqual([[3, 'who', 'Must come after your step']]);
+  expect(told(moveStep(build, 4, 3))).toEqual([]);
   expect(told(moveStep(build, 3, 0)).map(([, , short]) => short)).toContain('Needs work before it');
   expect(problemsOf(changeStep(build, 'plan', { who: 'docs' }), roles)).toMatchObject([{ short: 'No agent called "docs"', tone: 'amber' }]);
 });

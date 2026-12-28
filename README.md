@@ -22,7 +22,7 @@ lgtm opens in a tab in Orca. Run `npm start` again to open another tab. Press Ct
 2. Type `/lgtm`. Add `quick` for a small change without a plan.
 3. lgtm starts the agents and wakes the terminal when it is Claude's turn to code.
 4. lgtm runs your project's checks. Then the task waits for you on the lgtm page, with the proof for each decision.
-5. Comment and ask for changes, or press **Approve and merge**. Code review starts after your yes, when the team has one.
+5. Comment and ask for changes, or press **Approve and merge**. Code review starts after your yes, or before your check when the team has it there.
 6. lgtm tests the work together with your newest main branch, and merges it when that passes. It never pushes.
 
 A Claude window where you never type `/lgtm` works as before.
@@ -97,12 +97,14 @@ A task also says how long it took, how long it waited for you and how often it c
 
 ### What a review finds after your yes
 
-Code review comes after your yes. When it fails, the work goes back to Do. When it passes but would still fix something before the merge, the task stops and shows you what it found.
+In the ready-made teams code review comes after your yes. When it fails, the work goes back to Do. When it passes but would still fix something before the merge, the task stops and shows you what it found.
 
 - **Fix these first** sends the work back to Do with the whole review. You check the result once more.
 - **Merge anyway** goes on with exactly what you approved. In a project you merge by hand the button says **Go on anyway**.
 
 Small remarks stop nothing. Press the row of steps at the top to read all that it wrote. This works for every agent that has a step after yours, also in a team you made.
+
+You can move code review before **You check** on the Teams page. Then a fault it finds goes back to Do without you, and you look at work that is already reviewed. It costs a review of work that you may still send back, and after your changes it runs again. `quick` leaves code review out in both orders.
 
 ### Messages on your phone
 
@@ -266,6 +268,7 @@ To show chats outside Orca and the helpers inside a chat, lgtm reads three kinds
 npm test
 npm run typecheck
 npm run paths        # every move a loop can make
+npm test -- walk     # proves on every path that only what you approved is merged
 npm run check-orca   # tries each Orca feature lgtm needs, with one short agent
 ```
 

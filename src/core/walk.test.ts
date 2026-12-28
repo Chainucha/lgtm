@@ -1,0 +1,99 @@
+import { expect, test } from 'vitest';
+import { type Loop, loopProblems, quick, withMerge } from './loop.ts';
+import { READY_MADE } from './ready-made.ts';
+import { apply, isOpen, type Part, stepOf, type Task, type TaskEvent } from './task.ts';
+import { type Move, type Scene, walk } from './walk.ts';
+
+const part = (id: string, name: string, more: Partial<Part> = {}): Part => ({ id, name, risk: 'low', changesDatabase: false, ...more });
+
+// Both plans use the ids p1 and p2 for other work, and each has a part that needs a yes of its own. One of them is only marked by its change to the database.
+const scene: Scene = {
+  plans: [
+    [part('p1', 'text'), part('p2', 'login', { risk: 'high' })],
+    [part('p1', 'payment', { changesDatabase: true }), part('p2', 'text')],
+  ],
+  commits: [{ commit: 'a', found: [] }, { commit: 'b', found: [part('found', 'keys', { risk: 'high' })] }, { found: [] }],
+};
+
+const build = READY_MADE.build!;
+const [plan, work, check, yours, review] = build.steps;
+// Counting failed tries makes the walk many times larger, and another try reaches the same ways back.
+const once = (loop: Loop): Loop => ({ ...loop, steps: loop.steps.map((step) => ({ ...step, tries: 1 })) });
+const loops = {
+  quick: once(withMerge(quick(build))),
+  standard: once(withMerge(build)),
+  'code review before your check': once(withMerge({ ...build, steps: [plan!, work!, review!, check!, yours!] })),
+};
+
+const needsItsOwnYes = ({ risk, changesDatabase }: Part) => risk === 'high' || changesDatabase;
+
+/** The names of the rules that a move broke, each once. */
+function broken({ steps }: Loop, { commits }: Scene, moves: Move[]): string[] {
+  const order = steps.map(({ id }) => id);
+  const yourStep = steps.findIndex(({ who }) => who === 'you');
+  const rules: Record<string, (move: Move) => boolean> = {
+    'a late answer changes nothing': ({ from, event, to }) =>
+      !('run' in event) || (from.state.kind === 'running' && from.state.run === event.run) || to === from,
+    'only the commit of your last yes is approved': ({ to, said }) => !isPast(to) || (said.length > 0 && to.approvedCommit === said[0]!.commit),
+    'every part has a yes, a high one its own': ({ to, said }) => {
+      const found = commits.find(({ commit }) => commit === to.approvedCommit)?.found ?? [];
+      return !isPast(to) || [...to.parts, ...found].every((one) =>
+        said.some((yes) => yes.part === one.name && yes.commit === to.approvedCommit && (yes.alone || !needsItsOwnYes(one))));
+    },
+    'only what was tested from your yes is merged': ({ to }) =>
+      stepOf(to).does !== 'merge' || !to.testedCommit || to.testedCommit === `tested ${to.approvedCommit}`,
+  };
+  const isPast = ({ step, state }: Move['to']) => state.kind === 'done' || order.indexOf(step) > yourStep;
+  return Object.keys(rules).filter((name) => !moves.every(rules[name]!));
+}
+
+test('only what you approved is merged, on every path', () => {
+  expect(Object.values(loops).flatMap(loopProblems)).toEqual([]);
+  const found = Object.entries(loops).map(([name, loop]) => [name, broken(loop, scene, walk(loop, scene))]);
+  expect(Object.fromEntries(found)).toEqual({ quick: [], standard: [], 'code review before your check': [] });
+});
+
+const EXPECTED: Record<Task['state']['kind'], TaskEvent['kind'][]> = {
+  ready: ['started'], paused: ['started'],
+  running: ['passed', 'failed', 'broke', 'limit-hit'],
+  'your-turn': ['approved', 'changes-requested'],
+  remarks: ['changes-requested', 'went-on', 'abandoned'],
+  'needs-you': ['retried', 'abandoned'],
+  done: [], abandoned: [],
+};
+
+// The walk leaves out what the rules refuse, so a rule that refuses too much would otherwise go unseen.
+test('the rules never refuse what must be possible in a state', () => {
+  const possible = new Map<Task, Set<string>>();
+  for (const { from, event, to } of walk(loops.standard, scene)) {
+    if (!possible.has(from)) possible.set(from, new Set());
+    if (to !== from) possible.get(from)!.add(event.kind);
+  }
+  const missing = [...possible].flatMap(([{ step, state }, kinds]) => EXPECTED[state.kind].filter((kind) => !kinds.has(kind)).map((kind) => `${step} ${state.kind}: ${kind}`));
+  expect([...new Set(missing)]).toEqual([]);
+});
+
+const OWN_YES = 'every part has a yes, a high one its own';
+const guards: [string, typeof apply, string][] = [
+  ['a late answer counts', (task, event, at) =>
+    apply(task, 'run' in event && task.state.kind === 'running' ? { ...event, run: task.state.run } : event, at), 'a late answer changes nothing'],
+  ['parts change after your yes', (task, event, at) =>
+    event.kind === 'parts-set' && isOpen(task) ? { ...task, parts: event.parts } : apply(task, event, at), OWN_YES],
+  ['a yes for an older commit counts', (task, event, at) =>
+    apply(event.kind === 'approved' && task.state.kind === 'your-turn' ? { ...task, state: { ...task.state, commit: event.commit } } : task, event, at), OWN_YES],
+  ['a high part is approved with others', (task, event, at) =>
+    event.kind === 'approved' && event.parts.length > 1 ? event.parts.reduce((next, id) => apply(next, { ...event, parts: [id] }, at), task) : apply(task, event, at), OWN_YES],
+  ['an older test result is merged', (task, event, at) => {
+    const next = apply(task, event, at);
+    return next !== task && task.testedCommit && !next.testedCommit ? { ...next, testedCommit: task.testedCommit } : next;
+  }, 'only what was tested from your yes is merged'],
+  ['an older yes names the commit', (task, event, at) => {
+    const next = apply(task, event, at);
+    return event.kind === 'approved' && task.approvedCommit ? { ...next, approvedCommit: task.approvedCommit } : next;
+  }, 'only the commit of your last yes is approved'],
+];
+
+// A later change could make the walk blind, and then the test above would pass whatever the rules do.
+test.each(guards)('the walk notices when a guard is missing', (without, rules, rule) => {
+  expect(broken(loops.standard, scene, walk(loops.standard, scene, rules)), without).toContain(rule);
+});
