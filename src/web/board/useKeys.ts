@@ -45,7 +45,7 @@ export function usePageKeys(onKey: (event: KeyboardEvent) => void) {
 export function useNeedsKey(area: RefObject<HTMLElement | null>, on = true) {
   usePageKeys((event) => {
     if (!on || event.key.toLowerCase() !== 'n' || event.ctrlKey || event.metaKey || event.altKey || (event.target as HTMLElement).closest?.('textarea, input, select')) return;
-    const rows = [...(area.current?.querySelectorAll<HTMLElement>('[data-needs] :is(a, button)') ?? [])];
+    const rows = [...(area.current?.querySelectorAll<HTMLElement>('[data-needs] :is(a, button)') ?? [])].filter((one) => one.checkVisibility());
     rows[(rows.indexOf(document.activeElement as HTMLElement) + 1) % rows.length]?.focus();
   });
 }

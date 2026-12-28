@@ -96,8 +96,8 @@ function ChatHead({ block, now, loud }: Omit<BlockProps, 'gone'>) {
         </div>
         <span className={`self-center ${canShow ? '' : 'sm:col-span-2'}`}><Time at={at} now={now} /></span>
         <h2 className="col-span-full text-lead">
-          <Opens card={card} label={[title, place, status].filter(Boolean).join(', ')} className={`line-clamp-2 break-words ${WHOLE}`}>
-            {secret && <Lock aria-hidden className="mr-1.5 inline size-4 align-[-2px]" />}{title}
+          <Opens card={card} label={[title, place, status].filter(Boolean).join(', ')} className={WHOLE}>
+            <span className="line-clamp-2 break-words">{secret && <Lock aria-hidden className="mr-1.5 inline size-4 align-[-2px]" />}{title}</span>
           </Opens>
         </h2>
         <p className="col-span-full mt-0.5 text-small break-words text-soft">{secret ? PRIVATE : place}</p>

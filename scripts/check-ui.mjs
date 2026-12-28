@@ -1256,6 +1256,17 @@ async function parts(demo) {
   await desk.context().close();
 }
 
+/** Every place of a card must open it, also its button and its picture. Gives the cards where the mouse meets something else. */
+const deaf = (page, cards) => page.locator(cards).evaluateAll((all) => all.flatMap((card) => {
+  card.scrollIntoView({ block: 'nearest' });
+  const { left, top, width, height } = card.getBoundingClientRect();
+  const link = card.querySelector('a, button');
+  const spots = [0.1, 0.3, 0.5, 0.7, 0.9].flatMap((x) => [0.1, 0.3, 0.5, 0.7, 0.9].map((y) => document.elementFromPoint(left + width * x, top + height * y)));
+  // A button of its own, such as Show terminal, and a time may lie above it. A part that is scrolled away meets something outside the card.
+  const missed = spots.filter((at) => at && card.contains(at) && !link.contains(at) && at.closest('a, button') === null).length;
+  return missed ? [`${card.textContent.slice(0, 30)} (${missed} of 25)`] : [];
+}));
+
 // Slice 15: the board by importance.
 /** The canvas, where the board opens by importance until you choose. */
 const byProject = (page) => page.evaluate(() => localStorage.setItem('lgtm.board.view', '"project"'));
@@ -1290,7 +1301,8 @@ async function importance(demo) {
     tasks((all) => all);
     chats((all) => all);
     await page.mouse.move(5, 5);
-    await page.go('');
+    // Without a name lgtm opens the form you used last.
+    await page.go('#/');
     await main.waitFor();
   };
   const leaves = () => page.getByRole('link', { name: 'Teams' }).hover();
@@ -1352,10 +1364,27 @@ async function importance(demo) {
     check(n === 0 ? found.tiles > 3 : found.tiles === n, `${what}: there are ${found.tiles} tiles`);
     check(!found.cut.length, `${what}: the words of a tile are cut off: ${found.cut.join(' | ')}`);
     check(!found.aside, `${what}: something is wider than its area`);
+    const missed = await deaf(on, '[data-row] article, [data-area=working] li[data-row]');
+    check(!missed.length, `${what}: parts of these can't be pressed: ${missed.join(' | ')}`);
     check(!found.faceless, `${what}: ${found.faceless} tasks have no picture and no steps`);
   }
   check(!narrow.page.errors.length, `Importance errors in a narrow window: ${narrow.page.errors.join(' | ')}`);
   await narrow.page.context().close();
+
+  // With a real mouse, on the button itself.
+  await fresh();
+  await area('needs').locator('article').filter({ hasText: 'Moderators can fix' }).click({ position: { x: 200, y: 100 } });
+  await page.waitForURL(/#\/task\/\d+$/, { timeout: 3_000 }).catch(() => check(false, 'A click on a tile opens nothing'));
+  only(1);
+  await page.go('');
+  const { x, y, width, height } = await area('needs').getByText('Review', { exact: true }).boundingBox();
+  await page.mouse.click(x + width / 2, y + height / 2);
+  await page.waitForURL(/#\/task\/\d+$/, { timeout: 3_000 }).catch(() => check(false, 'A click on Review opens nothing'));
+  for (const [hash, cards] of [['#/agents', 'main article'], ['#/list', 'main article, main li'], ['#/graph', 'main li']]) {
+    await page.go(hash);
+    const missed = await deaf(page, cards);
+    check(!missed.length, `${hash}: parts of these can't be pressed: ${missed.join(' | ')}`);
+  }
 
   // Nothing moves under the mouse, whatever happens to the work.
   const places = () => page.locator('[data-row], [data-area]').evaluateAll((all) => Object.fromEntries(all.map((one) => [one.dataset.row ?? one.dataset.area, one]).map(([key, one]) => {
@@ -1376,6 +1405,13 @@ async function importance(demo) {
   await row(8).hover();
   await still('One more needs you', () => set(8, NEEDS), says('1 more needs you.'));
   check(await area('working').locator('[data-row="task 8"]').getByText('Ready for you').isVisible(), 'A row that stands still does not get its new words');
+  const waiting = await page.locator('main[data-large] [data-needs]').count();
+  const reached = new Set();
+  for (let i = 0; i < waiting; i++) {
+    await page.keyboard.press('n');
+    reached.add(await page.evaluate(() => document.activeElement.closest('[data-row]')?.dataset.row));
+  }
+  check(reached.has('task 8') && reached.size === waiting, `N does not come to a task that needs you and still stands under At work, only to ${[...reached].join(', ')}`);
   await still('One that needed you works again, and one is gone', () => tasks((all) => all.filter(({ id }) => id !== 9).map((task) => (task.id === 8 ? { ...task, ...NEEDS } : task.id === 5 ? { ...task, ...WORKS } : task))), () => row(5).getByText('Working'));
   await leaves();
   await area('needs').locator('[data-row="task 8"]').waitFor({ timeout: 3_000 }).catch(() => check(false, 'After the mouse left, a task that needs you is not in the large area'));

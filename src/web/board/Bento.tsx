@@ -49,7 +49,7 @@ export function Bento({ tasks, sessions, setLook, chosen }: Props) {
   const atWork = of(({ group, mark }) => group === 'working' && mark !== 'waiting').length;
   const held = ({ item }: Card) => (item.kind === 'task' ? heldWords(heldBy(graph, item.task.id).length) : '');
   const tiles = (slots: Slot[]) => (
-    <ul data-needs={slots === areas.needs || undefined} className={`grid min-h-0 flex-1 auto-rows-[minmax(9.25rem,1fr)] gap-2 overflow-y-auto ${slots.length > 2 ? 'grid-cols-2' : ''}`}>
+    <ul className={`grid min-h-0 flex-1 auto-rows-[minmax(9.25rem,1fr)] gap-2 overflow-y-auto ${slots.length > 2 ? 'grid-cols-2' : ''}`}>
       {slots.map(({ key, card }, i) => {
         const wide = i === 0 && slots.length > 2 && slots.length % 2 ? 'col-span-2' : '';
         return card ? <Tile key={key} card={card} now={now} held={held(card)} className={wide} /> : <li key={key} aria-hidden className={wide} />;
@@ -69,7 +69,7 @@ export function Bento({ tasks, sessions, setLook, chosen }: Props) {
       </ViewMenu>
     </HeaderTools>
   );
-  if (!cards.length) return <>{tools}<EmptyState title="No work yet">{START}</EmptyState></>;
+  if (!cards.length) return <>{tools}<main className="flex min-h-0 flex-1"><h1 className="sr-only">Board</h1><EmptyState title="No work yet">{START}</EmptyState></main></>;
   // The order in the page stays the same, so the keyboard comes to what needs you first.
   const beside = large === 'needs' ? 'grid-rows-[minmax(8rem,1fr)_minmax(0,auto)]' : 'grid-rows-[auto_minmax(0,1fr)]';
   const LARGE = 'col-start-1 row-span-full';
@@ -81,6 +81,8 @@ export function Bento({ tasks, sessions, setLook, chosen }: Props) {
         ref={area}
         data-large={large}
         className={`relative grid min-h-0 flex-1 grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-3 p-3 ${quiet.length ? beside : 'grid-rows-1'}`}
+        // A press says where you are now. What gets the keyboard from it is known right after.
+        onPointerDownCapture={() => void (focused.current = null)}
         onFocus={(event) => void (focused.current = event.target.closest<HTMLElement>('[data-row]')?.dataset.row ?? null)}
         // With another window in front the page keeps its focus. A row that is drawn again tells nothing.
         onBlur={() => document.hasFocus() && (focused.current = null)}
@@ -88,7 +90,7 @@ export function Bento({ tasks, sessions, setLook, chosen }: Props) {
         <h1 className="sr-only">Board</h1>
         <Part name="needs" title={<HowMany needs={needs} />} className={large === 'needs' ? LARGE : SMALL}>{large === 'needs' && tiles(areas.needs)}</Part>
         <Part name="working" title={atWork ? `${atWork} at work` : 'Nothing is at work'} className={large === 'working' ? LARGE : SMALL}>
-          {large === 'working' ? tiles(areas.working) : <ul className="min-h-0 flex-1 overflow-y-auto px-2">{rows(areas.working, (card) => doingOf(card) || card.about)}</ul>}
+          {large === 'working' ? (areas.working.length ? tiles(areas.working) : <p className="m-auto max-w-80 p-4 text-center text-soft">{START}</p>) : <ul className="min-h-0 flex-1 overflow-y-auto px-2">{rows(areas.working, (card) => doingOf(card) || card.about)}</ul>}
         </Part>
         {quiet.length > 0 && (
           <Part name="quiet" title="Quiet" className="col-start-2 row-start-2">
