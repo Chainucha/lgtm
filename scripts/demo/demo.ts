@@ -26,8 +26,10 @@ function clear(port: number, maxRetries = 20): void {
   for (const left of [demoFolder(port), `${demoFolder(port)}.log`]) rmSync(left, { recursive: true, force: true, maxRetries, retryDelay: 100 });
 }
 
+const ask = (port: number) => fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(5_000) });
+const answers = (port: number) => ask(port).then(() => true, () => false);
 /** A program that takes the call and never answers uses the port too. */
-const answers = (port: number) => fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(5_000) }).then(() => true, (error: Error) => error.name === 'TimeoutError');
+const isInUse = (port: number) => ask(port).then(() => true, (error: Error) => error.name === 'TimeoutError');
 
 /** Another start writes this file before its port answers. */
 const isStarting = (port: number) => Date.now() - (statSync(`${demoFolder(port)}.log`, { throwIfNoEntry: false })?.mtimeMs ?? 0) < START_MS;
@@ -41,7 +43,7 @@ export async function clearLeftDemos(): Promise<void> {
   for (const port of ports) {
     if (port < FIRST_FREE_PORT) continue;
     const newest = Math.max(...[demoFolder(port), `${demoFolder(port)}.log`].map((left) => statSync(left, { throwIfNoEntry: false })?.mtimeMs ?? 0));
-    if (Date.now() - newest < LEFT_AFTER_MS || (await answers(port))) continue;
+    if (Date.now() - newest < LEFT_AFTER_MS || (await isInUse(port))) continue;
     try {
       clear(port, 0);
     } catch {
@@ -53,7 +55,7 @@ export async function clearLeftDemos(): Promise<void> {
 /** Gives the address to open. The demo ends with this program, unless it `stays`. */
 export async function startDemo(port: number, { stays = false } = {}): Promise<string> {
   demoPort(port);
-  if (await answers(port)) throw new Error(`Port ${port} is in use. Stop what runs there, or choose another port`);
+  if (await isInUse(port)) throw new Error(`Port ${port} is in use. Stop what runs there, or choose another port`);
   if (isStarting(port)) throw new Error(`Another demo is starting on port ${port}, or was cut off just now. Choose another port, or wait 3 minutes`);
   const log = `${demoFolder(port)}.log`;
   const file = openSync(log, 'w');
@@ -93,7 +95,7 @@ export async function stopDemo(port: number): Promise<void> {
     body: JSON.stringify({ args: ['stop'], cwd: process.cwd(), terminal: null }),
   });
   if (!asked.ok) throw new Error(`The demo on port ${port} did not take the command to stop: ${await asked.text()}`);
-  for (const until = Date.now() + STOP_MS; await answers(port); await sleep(100)) {
+  for (const until = Date.now() + STOP_MS; await isInUse(port); await sleep(100)) {
     if (Date.now() > until) throw new Error(`The demo on port ${port} still runs`);
   }
   clear(port);

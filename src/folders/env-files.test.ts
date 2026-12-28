@@ -45,6 +45,16 @@ test('a link to a file elsewhere counts by what is in that file', async () => {
   expect(await envVersionOf(folder)).not.toBe(before);
 });
 
+test('a value in another repository inside the project counts too', async () => {
+  const versions = await Promise.all(['A=1', 'A=2'].map((text) => {
+    const folder = folderWith({ 'nested/.env': text });
+    execFileSync('git', ['init', '-q', join(folder, 'nested')]);
+    return envVersionOf(folder);
+  }));
+  expect(versions[0]).toMatch(/^[0-9a-f]{64}$/);
+  expect(versions[0]).not.toBe(versions[1]);
+});
+
 test('there is no version for a folder that nobody can read', async () => {
   expect(await envVersionOf(join(tmpdir(), 'lgtm-not-there'))).toBeNull();
 });
