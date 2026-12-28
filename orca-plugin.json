@@ -1,0 +1,21 @@
+{
+  "manifestVersion": 2,
+  "id": "lgtm",
+  "name": "lgtm",
+  "version": "0.1.0",
+  "description": "A button in the status bar that opens your running lgtm board in your default browser.",
+  "author": { "name": "Chainucha" },
+  "repository": "https://github.com/Chainucha/lgtm",
+  "license": "MIT",
+  "icon": "src/web/public/icon-192.png",
+  "engines": { "orca": ">=1.4.248" },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/orca-plugin/worker.ts",
+  "contributes": {
+    "commands": [{ "id": "open-in-browser", "title": "Open lgtm in your browser" }],
+    "statusBarItems": [
+      { "id": "open", "text": "lgtm", "icon": "open-external", "tooltip": "Open lgtm in your browser", "command": "open-in-browser" }
+    ]
+  }
+}

@@ -86,3 +86,9 @@ Limits: no push. The user approves gamerank parts on the page, nobody else. Game
 - One sidebar replaces the header, the list beside the board and the list beside a review.
 - `orca worktree ps` names the tool that an agent uses and what it gave it, cut after 160 characters. A cut secret would slip past the filter, so `src/host/doing.ts` lets only known words through.
 - The Parts drawing keeps its own colours, because the user chose them in task 10.
+
+## Anuphan and the Orca plugin, 28 December 2026
+
+- The user chose Anuphan for Thai, because the licence of Anakotmai forbids sharing it. Geist still draws all other letters. The old commits still hold the files of Anakotmai.
+- The repository is an Orca plugin too. Its button at the bottom right of Orca opens the running lgtm in the default browser. The plugin does not start lgtm.
+- Orca installs the newest tag named `vX.Y.Z`. Raise the version in `package.json` and `orca-plugin.json` together, and a test compares them.

@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { serve } from '@hono/node-server';
+import { lgtmIsRunning, pageHost, pageUrl } from '../address.ts';
 import { runChecks } from '../checks/checks.ts';
 import { HOME, PORT } from '../config.ts';
 import { makeCopy, mergeStateOf, removeCopy } from '../folders/copy.ts';
@@ -14,7 +15,6 @@ import { addReadyMadeTeams, readSettings, readTeam } from '../store/files.ts';
 import { blankOut } from '../store/secrets.ts';
 import { openStore } from '../store/store.ts';
 import { createTestLists } from '../store/test-lists.ts';
-import { APP_HEADER, cliHost, pageHost } from './access.ts';
 import { lastSeen } from '../core/proof.ts';
 import type { Limits } from '../core/schedule.ts';
 import type { Task } from '../core/task.ts';
@@ -208,18 +208,9 @@ server.on('error', async (error: NodeJS.ErrnoException) => {
   }
 });
 
-async function lgtmIsRunning(): Promise<boolean> {
-  try {
-    const res = await fetch(`http://${cliHost(PORT)}/`, { signal: AbortSignal.timeout(2_000) });
-    return res.headers.has(APP_HEADER);
-  } catch {
-    return false;
-  }
-}
-
 async function showPage(): Promise<void> {
   try {
-    await host.openTab(`http://${pageHost(PORT)}/?token=${token}`);
+    await host.openTab(pageUrl(token));
   } catch (error) {
     console.error(`The page did not open in Orca. ${(error as Error).message.replaceAll(token, '[token]')}`);
     console.error('Run npm start again to retry.');

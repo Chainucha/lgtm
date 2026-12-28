@@ -16,6 +16,16 @@ npm start
 
 lgtm opens in a tab in Orca. Run `npm start` again to open another tab. Press Ctrl+C in the first terminal to stop it.
 
+### A button in Orca
+
+lgtm is also an Orca plugin. It puts **lgtm** at the bottom right of Orca, and a press opens the page in your default browser.
+
+```
+orca plugin install Chainucha/lgtm
+```
+
+Orca shows what the plugin may do and asks for your yes, because a press runs code on your computer. The button opens the lgtm that is running, so install and start lgtm as above too.
+
 ## Run a task
 
 1. Talk the work through with Claude in an Orca terminal, inside the project.

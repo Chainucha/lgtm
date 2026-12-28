@@ -1,13 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { getCookie, setCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
-
-// Browsers share cookies between every port of one host name. The page has its own
-// name so that the dev servers on localhost never receive the lgtm cookie.
-export const pageHost = (port: number) => `lgtm.localhost:${port}`;
-export const cliHost = (port: number) => `127.0.0.1:${port}`;
-
-export const APP_HEADER = 'x-lgtm';
+import { APP_HEADER, cliHost, pageHost } from '../address.ts';
 
 /** This computer's name in your Tailscale network, and the account it is signed in with. */
 export type Tailscale = { host: string; login: string };
