@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { type Loop, loopProblems, quick, withMerge } from './loop.ts';
 import { READY_MADE } from './ready-made.ts';
-import { type Part, stepOf } from './task.ts';
+import { apply, isOpen, type Part, stepOf } from './task.ts';
 import { type Move, type Scene, walk } from './walk.ts';
 
 const part = (id: string, name: string, more: Partial<Part> = {}): Part => ({ id, name, risk: 'low', changesDatabase: false, ...more });
@@ -51,4 +51,25 @@ test('only what you approved is merged, on every path', () => {
   expect(Object.values(loops).flatMap(loopProblems)).toEqual([]);
   const found = Object.entries(loops).map(([name, loop]) => [name, broken(loop, scene, walk(loop, scene))]);
   expect(Object.fromEntries(found)).toEqual({ quick: [], standard: [], 'code review before your check': [] });
+});
+
+const OWN_YES = 'every part has a yes, a high one its own';
+const guards: [string, typeof apply, string][] = [
+  ['a late answer counts', (task, event, at) =>
+    apply(task, 'run' in event && task.state.kind === 'running' ? { ...event, run: task.state.run } : event, at), 'a late answer changes nothing'],
+  ['parts change after your yes', (task, event, at) =>
+    event.kind === 'parts-set' && isOpen(task) ? { ...task, parts: event.parts } : apply(task, event, at), OWN_YES],
+  ['a yes for an older commit counts', (task, event, at) =>
+    apply(event.kind === 'approved' && task.state.kind === 'your-turn' ? { ...task, state: { ...task.state, commit: event.commit } } : task, event, at), OWN_YES],
+  ['a high part is approved with others', (task, event, at) =>
+    event.kind === 'approved' && event.parts.length > 1 ? event.parts.reduce((next, id) => apply(next, { ...event, parts: [id] }, at), task) : apply(task, event, at), OWN_YES],
+  ['an older test result is merged', (task, event, at) => {
+    const next = apply(task, event, at);
+    return next !== task && task.testedCommit && !next.testedCommit ? { ...next, testedCommit: task.testedCommit } : next;
+  }, 'only what was tested from your yes is merged'],
+];
+
+// A later change could make the walk blind, and then the test above would pass whatever the rules do.
+test.each(guards)('the walk notices when a guard is missing', (without, rules, rule) => {
+  expect(broken(loops.standard, scene, walk(loops.standard, scene, rules)), without).toContain(rule);
 });
