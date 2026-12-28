@@ -232,6 +232,10 @@ risky:
 
 Your teams, projects and settings are YAML files in `.lgtm` in your user folder.
 
+## Licence
+
+The code is under the MIT licence, see `LICENSE`. The fonts in `src/web/fonts` are not part of it and keep their own licences, see below.
+
 ## Thanks
 
 The Board and Order are drawn with [React Flow](https://reactflow.dev), which is free under the MIT licence.
