@@ -17,8 +17,8 @@ export type Go = { step: string; from: number } & (
 /** A line of the story. A start and its result are one line with a `go`. What you decided and the like has none. */
 export type PathLine = Omit<HistoryLine, 'step' | 'went'> & { at: number; go: Go | null };
 
-/** The only place that reads the words of a line, and only of lines without a kind. These words never change again. */
-function oldKind({ what, went }: HistoryRow, step: Step | undefined, started: boolean): LineKind | null {
+/** The only place that reads the words of a line, and only of lines without a kind. These words never change again. `started` says that a start has no result yet. */
+export function oldKind({ what, went }: HistoryRow, step: Step | undefined, started: boolean): LineKind | null {
   if (went === 'well') return step?.who === YOU ? 'approved' : 'passed';
   if (went === 'badly') return step?.who === YOU ? 'changes-requested' : started ? 'failed' : 'place-failed';
   if (step && what === `${step.name} started, done by ${step.who}`) return 'started';

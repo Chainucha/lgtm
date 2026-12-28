@@ -3,7 +3,7 @@ import { quick } from './loop.ts';
 import { type HistoryRow, pathOf } from './path.ts';
 import { READY_MADE } from './ready-made.ts';
 import { apply, createTask, describe, isOpen, type TaskEvent } from './task.ts';
-import { timesOf } from './times.ts';
+import { sumOf, type Times, timesOf } from './times.ts';
 
 const MINUTE = 60_000;
 const start: TaskEvent = { kind: 'started' };
@@ -13,8 +13,18 @@ const retry: TaskEvent = { kind: 'retried', why: '' };
 const ask: TaskEvent = { kind: 'asked', question: 'Which date?' };
 const answer: TaskEvent = { kind: 'decided', text: 'Today' };
 
-/** Plays a task, each event at its minute, and tells the times in minutes. */
-function timesAt(events: [minute: number, TaskEvent | 'passed' | 'failed' | 'broke'][], now: number) {
+type Events = [minute: number, TaskEvent | 'passed' | 'failed' | 'broke'][];
+type Row = Partial<Record<'agent' | 'checks' | 'you' | 'waits', number>>;
+
+/** Each row in minutes, without the parts that took nothing. The parts of all rows are the whole time, to the ms. */
+function inMinutes(times: Times) {
+  expect(times.steps.reduce((sum, { agent, checks, you, waits }) => sum + agent + checks + you + waits, 0)).toBe(times.all);
+  const steps = Object.fromEntries(times.steps.map(({ step, ...parts }): [string, Row] => [step, Object.fromEntries(Object.entries(parts).flatMap(([part, ms]) => (ms ? [[part, ms / MINUTE]] : [])))]));
+  return { all: times.all / MINUTE, you: sumOf(times, 'you') / MINUTE, lgtm: sumOf(times, 'checks') / MINUTE, looks: times.looks, steps };
+}
+
+/** Plays a task, each event at its minute, and tells the times in minutes. An `old` history has lines without a kind. */
+function timesAt(events: Events, now: number, { old = false } = {}) {
   let task = createTask(1, { project: 'shop', title: 'Filter', decisions: [], parts: [], loop: quick(READY_MADE.build!), terminal: 't', place: { kind: 'normal', folder: 'C:/shop' } }, 0);
   const history: HistoryRow[] = [{ at: 0, kind: 'created', step: task.step, what: 'Task created: Filter', went: null, why: '', proof: [] }];
   for (const [minute, one] of events) {
@@ -24,17 +34,25 @@ function timesAt(events: [minute: number, TaskEvent | 'passed' | 'failed' | 'bro
     if (line) history.push({ ...line, at: minute * MINUTE, kind: event.kind });
     task = after;
   }
-  const times = timesOf(task.loop, history, pathOf(task, history, 'now'), { open: isOpen(task), stopped: task.state.kind === 'needs-you' }, now * MINUTE);
-  return { all: times.all / MINUTE, you: times.you / MINUTE, lgtm: times.lgtm / MINUTE, looks: times.looks };
+  const lines = old ? history.map((line) => ({ ...line, kind: null })) : history;
+  return inMinutes(timesOf(task.loop, lines, pathOf(task, lines, 'now'), { open: isOpen(task), stopped: task.state.kind === 'needs-you' }, now * MINUTE));
 }
 
+/** A quick loop has no plan, so this task is at Do, then Check, then your check. */
+const done: Events = [[0, start], [10, 'passed'], [10, start], [12, 'passed'], [42, again], [42, start], [50, 'passed'], [50, start], [53, 'passed'], [60, yes]];
+
 test('a finished task stops counting, and each look counts', () => {
-  const events: Parameters<typeof timesAt>[0] = [[0, start], [10, 'passed'], [10, start], [12, 'passed'], [42, again], [42, start], [50, 'passed'], [50, start], [53, 'passed'], [60, yes]];
-  expect(timesAt(events, 999)).toEqual({ all: 60, you: 37, lgtm: 5, looks: 2 });
+  expect(timesAt(done, 999)).toMatchObject({ all: 60, you: 37, lgtm: 5, looks: 2 });
+});
+
+test('a step done twice is one row, in the order of the loop', () => {
+  const { steps } = timesAt(done, 999);
+  expect(Object.keys(steps)).toEqual(['do', 'check', 'you']);
+  expect(steps).toEqual({ do: { agent: 18 }, check: { checks: 5 }, you: { you: 37 } });
 });
 
 test('a task that is ready for you counts until now', () => {
-  expect(timesAt([[0, start], [10, 'passed'], [10, start], [12, 'passed']], 30)).toEqual({ all: 30, you: 18, lgtm: 2, looks: 1 });
+  expect(timesAt([[0, start], [10, 'passed'], [10, start], [12, 'passed']], 30)).toMatchObject({ all: 30, you: 18, lgtm: 2, looks: 1 });
 });
 
 test('a question counts until its answer, also when two were asked', () => {
@@ -56,8 +74,41 @@ test('a choice about what a review found counts until you make it', () => {
     { at: 1 * MINUTE, kind: 'started', step: 'review', what: '', went: null, why: '', proof: [] },
     { at: 5 * MINUTE, kind: 'remarked', step: 'review', what: '', went: 'well', why: '', proof: [] },
   ];
-  const timesOn = (more: HistoryRow[]) => timesOf(READY_MADE.build!, [...history, ...more], [], { open: true, stopped: false }, 40 * MINUTE).you / MINUTE;
+  const timesOn = (more: HistoryRow[]) => inMinutes(timesOf(READY_MADE.build!, [...history, ...more], [], { open: true, stopped: false }, 40 * MINUTE)).you;
   expect(timesOn([])).toBe(35);
   expect(timesOn([{ at: 9 * MINUTE, kind: 'went-on', step: 'review', what: '', went: null, why: '', proof: [] }])).toBe(4);
   expect(timesOn([{ at: 8 * MINUTE, kind: 'changes-requested', step: 'review', what: '', went: 'badly', why: '', proof: [] }])).toBe(3);
+});
+
+test('a question during Do is your time on Do', () => {
+  expect(timesAt([[0, start], [5, ask], [15, answer], [20, 'passed']], 20).steps).toEqual({ do: { agent: 10, you: 10 } });
+});
+
+test('a night in your check is all yours', () => {
+  expect(timesAt([[0, start], [10, 'passed'], [10, start], [12, 'passed'], [732, yes]], 999).steps).toEqual({ do: { agent: 10 }, check: { checks: 2 }, you: { you: 720 } });
+});
+
+test('a stop is your time on the step that stopped, and the new try goes on', () => {
+  const events: Events = [[0, start], [1, 'passed'], [1, start], [2, 'failed'], [2, start], [3, 'passed'], [3, start], [4, 'failed'], [24, retry], [25, start]];
+  expect(timesAt(events, 30).steps).toEqual({ do: { agent: 7, waits: 1 }, check: { checks: 2, you: 20 } });
+});
+
+test('a task you leave at your check counted your time there', () => {
+  expect(timesAt([[0, start], [1, 'passed'], [1, start], [2, 'passed'], [12, { kind: 'abandoned', why: '' }]], 99).steps).toMatchObject({ you: { you: 10 } });
+});
+
+test('nobody works while the task waits for another task, or for a second try', () => {
+  const events: Events = [[0, { kind: 'linked', after: [2] }], [20, start], [25, 'broke'], [26, start], [30, 'passed'], [37, start]];
+  expect(timesAt(events, 40).steps).toEqual({ do: { agent: 9, waits: 21 }, check: { checks: 3, waits: 7 } });
+});
+
+test('a task that still runs counts its step until now', () => {
+  expect(timesAt([[0, start]], 8).steps).toEqual({ do: { agent: 8 } });
+  expect(timesAt([[0, start], [3, 'passed']], 8).steps).toEqual({ do: { agent: 3 }, check: { waits: 5 } });
+});
+
+test('old lines without a kind give the same times', () => {
+  expect(timesAt(done, 999, { old: true })).toEqual(timesAt(done, 999));
+  const stopped: Events = [[0, start], [1, 'passed'], [1, start], [2, 'failed'], [2, start], [3, 'passed'], [5, start], [6, 'failed'], [26, retry], [26, start]];
+  expect(timesAt(stopped, 30, { old: true })).toEqual(timesAt(stopped, 30));
 });
