@@ -65,10 +65,9 @@ export function createKnowledge({ store, wiki, projects, proofFolder }: Options)
       const about = [title, ...decisions.map(({ text }) => text)].join('\n');
       const lessons = store.lessons.all().filter((lesson) => lesson.state === 'in use' && lesson.task !== id);
       const found = matches(about, lessons, lessonText).map(({ item }) => item);
-      const near = lessons.filter((lesson) => lesson.project === project && !found.includes(lesson));
       const folder = wiki();
       const pages = folder ? matches(about, readIndex(folder), ({ file, about: text }) => `${file.slice(folder.length)} ${text}`) : [];
-      return { lessons: [...found, ...near].slice(0, MOST_LESSONS), pages: pages.slice(0, MOST_PAGES).map(({ item }) => item), ...fromProject({ id, project }) };
+      return { lessons: found.slice(0, MOST_LESSONS), pages: pages.slice(0, MOST_PAGES).map(({ item }) => item), ...fromProject({ id, project }) };
     },
   };
 }

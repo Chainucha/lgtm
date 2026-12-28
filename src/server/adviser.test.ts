@@ -251,17 +251,25 @@ test('ended tasks become lessons that the next task gets, and only the adviser w
   expect(running()).toEqual([]);
   expect(files()).toEqual(before);
 
-  expect(await lgtm('start', 'Sort the list')).toContain('Avoid: Trust a count without a test Why: the test counted one too many (task 1)');
+  expect(await lgtm('start', 'Count the rows with a test')).toContain('Avoid: Trust a count without a test Why: the test counted one too many (task 1)');
   await driver.round();
   await driver.round();
   expect(orca.newest().told[0]).toContain('Lessons from earlier tasks:');
 
   adviser.choose(1, 'rejected');
-  expect(await lgtm('start', 'Page the list')).not.toContain('Trust a count');
+  expect(await lgtm('start', 'Count the pages with a test')).not.toContain('Trust a count');
   await lgtm('learn');
   await adviser.round();
   await adviser.round();
   expect(orca.newest().told[0]).toMatch(/Take out, because the user rejected it:\n- L1/);
+});
+
+test('a lesson that does not match the task is not given, also in the same project', async () => {
+  testsPass = true;
+  await lgtm('start', 'Easy', '--quick');
+  store.lessons.learned([store.task(1)], { lessons: [{ kind: 'avoid', text: 'Count rows before the filter runs', cause: null, task: 1, line: null }], changes: [] });
+  expect(await lgtm('start', 'Rename a button')).not.toContain('Lessons from earlier tasks');
+  expect(await lgtm('start', 'Count the rows on the page')).toContain('Avoid: Count rows before the filter runs');
 });
 
 test('a later task can correct a lesson or end it', async () => {
