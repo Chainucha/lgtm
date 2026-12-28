@@ -4,6 +4,7 @@ import type { Known } from '../core/brief.ts';
 import { lessonText } from '../core/lesson.ts';
 import { matches } from '../core/match.ts';
 import type { Task } from '../core/task.ts';
+import type { Project } from '../store/files.ts';
 import type { Store } from '../store/store.ts';
 
 const MOST_LESSONS = 5;
@@ -30,8 +31,35 @@ function readIndex(wiki: string): Known['pages'] {
 
 export type Knowledge = ReturnType<typeof createKnowledge>;
 
+type Options = {
+  store: Store;
+  wiki: string | null;
+  /** Leaves out a project whose file has a mistake, so that the brief still comes. */
+  projects: () => Record<string, Project>;
+  proofFolder: (task: number, run: number) => string;
+};
+
 /** Looks up what earlier work says about a task. lgtm only reads the wiki, and no agent runs for this. */
-export function createKnowledge({ store, wiki }: { store: Store; wiki: string | null }) {
+export function createKnowledge({ store, wiki, projects, proofFolder }: Options) {
+  /** The last result of this task, or else the last one in the project. It counts only for the command that the file has now. */
+  function fromProject({ id, project }: Pick<Task, 'id' | 'project'>): Pick<Known, 'scripts' | 'once'> {
+    const file = projects()[project];
+    const once = file?.checks.filter((check) => check.once) ?? [];
+    const own = once.length ? store.evidence(id) : null;
+    const seen = own ? { ...own, task: id } : once.length ? store.lastEvidenceIn(project) : null;
+    return {
+      scripts: file?.scripts ?? [],
+      once: once.map(({ name, run: command }) => {
+        const result = seen?.checks.find((one) => one.command === command);
+        if (!seen || !result) return { name, command };
+        const log = join(proofFolder(seen.task, seen.run), result.log);
+        const { steady, version, commit, at, task } = seen;
+        const last = { ok: result.ok, steady, version, at, task: task === id ? null : task, ...(commit && { commit }), ...(existsSync(log) && { log }) };
+        return { name, command, last };
+      }),
+    };
+  }
+
   return {
     for({ id, title, decisions, project }: Pick<Task, 'id' | 'title' | 'decisions' | 'project'>): Known {
       const about = [title, ...decisions.map(({ text }) => text)].join('\n');
@@ -39,7 +67,7 @@ export function createKnowledge({ store, wiki }: { store: Store; wiki: string | 
       const found = matches(about, lessons, lessonText).map(({ item }) => item);
       const near = lessons.filter((lesson) => lesson.project === project && !found.includes(lesson));
       const pages = wiki ? matches(about, readIndex(wiki), ({ file, about: text }) => `${file.slice(wiki.length)} ${text}`) : [];
-      return { lessons: [...found, ...near].slice(0, MOST_LESSONS), pages: pages.slice(0, MOST_PAGES).map(({ item }) => item) };
+      return { lessons: [...found, ...near].slice(0, MOST_LESSONS), pages: pages.slice(0, MOST_PAGES).map(({ item }) => item), ...fromProject({ id, project }) };
     },
   };
 }

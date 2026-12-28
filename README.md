@@ -220,6 +220,21 @@ site:
   address: http://localhost:3000
 ```
 
+A check that takes long, like a browser test, can have `once: true`. lgtm runs all of it in the Check step, and agents are told to run only the piece that they doubt or changed. Their instructions, and `lgtm history`, show what it said the last time and where its log is.
+
+`scripts` lists the small programs of your project that agents use before they write their own. They fix a broken one in the same task, and propose a new one only when a second task needs it.
+
+```yaml
+checks:
+  - name: Browser tests
+    run: npm run e2e
+    once: true
+scripts:
+  - name: seed
+    run: npm run seed
+    for: made-up data in a local database
+```
+
 lgtm needs `site` to take pictures of pages. It starts the site on a free port in the folder for pictures and closes it again, so `run` must have `{port}`. `address` is where you open the site yourself. The site also gets the time to show in `SITE_TIME`, if it wants to use it.
 
 A site that needs a database or a login needs a small program that starts it with made-up data. `scripts/sites` has two examples: `lgtm.ts` for lgtm itself, and `ranking-site.ts` for a Next.js site with a Postgres database in memory. That one refuses to start beside an `.env` file that Git does not track.

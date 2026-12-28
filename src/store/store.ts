@@ -164,7 +164,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
   const lastEvidence = db.prepare('SELECT body FROM evidence WHERE task_id = ? ORDER BY run DESC LIMIT 1');
 
   const projectEvidence = db.prepare(
-    'SELECT e.body FROM evidence e JOIN tasks t ON t.id = e.task_id WHERE t.project = ? ORDER BY e.rowid DESC LIMIT 1',
+    'SELECT e.task_id, e.body FROM evidence e JOIN tasks t ON t.id = e.task_id WHERE t.project = ? ORDER BY e.rowid DESC LIMIT 1',
   );
   const allTasks = db.prepare(`SELECT body, changed_at FROM tasks WHERE ${IN_PLAY} OR id IN (SELECT id FROM tasks ORDER BY changed_at DESC LIMIT ?) ORDER BY id DESC`);
   const addComment = db.prepare('INSERT INTO comments (task_id, at, decision, text) VALUES (?, ?, ?, ?)');
@@ -256,10 +256,10 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     /** What was seen in each run of the checks, oldest first. */
     allEvidence: (id: number): Evidence[] => taskEvidence.all(id).map((row) => JSON.parse(row.body as string) as Evidence),
 
-    /** The last checks of any task in the project, to notice a command that was not there before. */
-    lastEvidenceIn(project: string): Evidence | null {
+    /** The last checks of any task in the project, with the number of that task. */
+    lastEvidenceIn(project: string): (Evidence & { task: number }) | null {
       const row = projectEvidence.get(project);
-      return row ? (JSON.parse(row.body as string) as Evidence) : null;
+      return row ? { ...(JSON.parse(row.body as string) as Evidence), task: row.task_id as number } : null;
     },
 
     /** Open tasks with the ones they come after, and the ones that ended lately. */

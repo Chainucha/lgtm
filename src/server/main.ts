@@ -34,6 +34,7 @@ import { loadToken } from './token.ts';
 
 const ROUND_MS = 3_000;
 const PROOF = join(HOME, 'proof');
+const proofFolder = (task: number, run: number) => join(PROOF, String(task), String(run));
 
 const token = loadToken(HOME);
 const host = orcaHost();
@@ -53,7 +54,7 @@ function start(): Service {
   const store = openStore(join(HOME, 'lgtm.db'), { limits, secretsOf: projects.secretsOf });
   const wiki = settings.wiki ?? null;
   const model = process.env.LGTM_MODEL;
-  const knowledge = createKnowledge({ store, wiki });
+  const knowledge = createKnowledge({ store, wiki, projects: projects.all, proofFolder });
   const adviser = createAdviser({
     store, host, limits, knowledge, wiki,
     lessonsAfter: settings.lessons_after ?? null,
@@ -63,7 +64,7 @@ function start(): Service {
   const cleanFor = (task: Task) => (text: string) => blankOut(text, projects.secretsOf(task.project));
   const lists = createTestLists(HOME);
   const keepTestsOf = (task: Task) => (version: string, list: TestList) => lists.save(task.project, version, list);
-  const proofOf = (task: Task, run: number) => join(PROOF, String(task.id), String(run));
+  const proofOf = (task: Task, run: number) => proofFolder(task.id, run);
   const newestCommit = (task: Task) => tipOf(projects.get(task.project).folder, branchOf(task.id));
   /** The files that a merge of the task's branch would leave out. */
   async function leftOut(task: Task): Promise<string[]> {
