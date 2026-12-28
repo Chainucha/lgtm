@@ -288,9 +288,14 @@ npm test -- walk     # proves on every path that only what you approved is merge
 npm run check-orca   # tries each Orca feature lgtm needs, with one short agent
 ```
 
-`npm run demo` serves the pages with made-up work in every state, on port 4543. It has its own folder, its own Orca and its own chats, so it never touches yours. It runs only in a worktree, because building in the main folder would replace the page your real lgtm serves. While it runs:
+`npm run demo` serves the pages with made-up work in every state, on port 4543. It has its own folder, its own Orca and its own chats, so it never touches yours. It runs only in a worktree, because building in the main folder would replace the page your real lgtm serves.
 
 ```
-npm run check-ui                                  # opens every page in Chrome at several sizes
-node scripts/demo/shots.mjs 4543 <folder> home    # takes pictures of pages
+npm run check-ui                                         # starts a demo, checks every page in Chrome at several sizes, and stops it
+node scripts/check-ui.mjs 5,12                           # only two of its slices. Add a port to use a demo that runs already
+node scripts/demo/demo.ts start 4600                     # starts a demo and comes back when it is ready. `stop 4600` ends it
+node scripts/demo/shots.mjs 4600 <folder> home           # takes pictures of pages of that demo
+node scripts/compare-pictures.ts <before> <now>          # says what is different between two pictures, or two folders of them
+node scripts/read-db.ts "SELECT id, open FROM tasks"      # reads lgtm's own database, and can't change it
+node scripts/where-time-goes.ts 11 12 --chats ba138213   # what the time inside the steps of ended tasks went to
 ```
