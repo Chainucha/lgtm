@@ -22,9 +22,12 @@ async function run(): Promise<{ ok: boolean; text: string }> {
   }
 }
 
-const { ok, text } = await run();
-if (ok) console.log(text);
+if (process.argv[2] === 'serve') await (await import('./serve.ts')).serve();
 else {
-  console.error(text);
-  process.exitCode = 1;
+  const { ok, text } = await run();
+  if (ok) console.log(text);
+  else {
+    console.error(text);
+    process.exitCode = 1;
+  }
 }

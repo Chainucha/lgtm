@@ -1,11 +1,11 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { APP_HEADER } from '../address.ts';
-import { openPage, watchLgtm } from './worker.ts';
+import { openPage, serverEnvironment, startLgtm, watchLgtm } from './worker.ts';
 
 const undo: (() => unknown)[] = [];
 afterEach(async () => {
@@ -70,6 +70,26 @@ test('the status is tried again when Orca refuses it', async () => {
   };
   undo.push(watchLgtm(await serverWith({ [APP_HEADER]: '1' }), show, 20));
   await expect.poll(() => calls).toBe(2);
+});
+
+test('Orca starts lgtm only when it is set up and off', async () => {
+  const started: string[] = [];
+  const start = (home: string) => void started.push(home);
+  const home = homeWithToken();
+  const off = await serverWith({});
+  const live = await serverWith({ [APP_HEADER]: '1' });
+  expect(await startLgtm({ home, port: live, start })).toBe(false);
+  expect(await startLgtm({ home: join(home, 'none'), port: off, start })).toBe(false);
+  expect(started).toEqual([]);
+  expect(await startLgtm({ home, port: off, start })).toBe(true);
+  expect(started).toEqual([home]);
+});
+
+test('lgtm finds the orca command and not the program of Orca', () => {
+  const app = homeWithToken();
+  const bin = join(app, 'resources', 'bin');
+  mkdirSync(bin, { recursive: true });
+  expect(serverEnvironment({ PATH: 'a', ELECTRON_RUN_AS_NODE: '1', HOME: 'h' }, join(app, 'Orca.exe'))).toEqual({ PATH: `${bin}${delimiter}a`, HOME: 'h' });
 });
 
 test('the plugin has the version of lgtm', () => {

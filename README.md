@@ -14,17 +14,21 @@ npm start
 
 `npm run setup` adds the `/lgtm` instruction to Claude and the `lgtm` command to your terminals. It also lets Claude run `lgtm` commands and `orca orchestration check` without asking, because a task would otherwise stop at every wake-up. It prints how to undo all of this.
 
-lgtm opens in a tab in Orca. Run `npm start` again to open another tab. Press Ctrl+C in the first terminal to stop it.
+lgtm opens in a tab in Orca. Run `npm start` again to open another tab. Press Ctrl+C in the first terminal to stop it, or run `lgtm stop` in any terminal.
 
 ### A button in Orca
 
-lgtm is also an Orca plugin. While lgtm runs, **senior dev: lgtm** stands at the bottom right of Orca, and a press opens the page in your default browser. When lgtm stops, it goes away. The plugin never sends messages.
+lgtm is also an Orca plugin. It starts lgtm when Orca opens, without a terminal or a tab. While lgtm runs, **senior dev: lgtm** stands at the bottom right of Orca, and a press opens the page in your default browser. When lgtm stops, it goes away. The plugin never sends messages. What lgtm prints is in `.lgtm/server.log` in your user folder.
 
 ```
 orca plugin install Chainucha/lgtm
 ```
 
-Orca shows what the plugin may do and asks for your yes, because a press runs code on your computer. The plugin does not start lgtm, so install and start it as above too.
+Orca shows what the plugin may do and asks for your yes, because a press runs code on your computer. The plugin starts the lgtm of the `lgtm` command, so run `npm install` and `npm run setup` as above first.
+
+lgtm goes on when Orca closes. `lgtm stop` stops it, and it stays off until Orca opens again. To start it before that, run `orca plugin restart chainucha.lgtm`. Do both after you changed the code of lgtm.
+
+This was tried on Windows only.
 
 ## Run a task
 

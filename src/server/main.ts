@@ -166,6 +166,11 @@ function start(): Service {
   let last: Promise<unknown> = Promise.resolve();
   return {
     command(call) {
+      // Without a terminal there is no Ctrl+C. It must not wait for the commands before it.
+      if (call.args[0] === 'stop') {
+        setTimeout(() => process.exit(), 200);
+        return Promise.resolve('lgtm stops now.');
+      }
       const answer = last.then(() => command(call));
       last = answer.catch(() => {});
       return answer;
@@ -209,6 +214,7 @@ server.on('error', async (error: NodeJS.ErrnoException) => {
 });
 
 async function showPage(): Promise<void> {
+  if (process.argv[2] === 'serve') return;
   try {
     await host.openTab(pageUrl(token));
   } catch (error) {
