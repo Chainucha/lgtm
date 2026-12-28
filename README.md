@@ -192,7 +192,7 @@ While a step is your terminal's turn, lgtm looks at its chat. When the chat does
 
 Every task ends with two steps that lgtm does itself.
 
-**Test together** puts the work on top of your newest main branch, in a folder of its own beside the project, and runs all checks there. Your own folder and your main branch stay as they are. One task goes after the other, so each is tested with the ones merged before it. When the work clashes or a check fails, it goes back to Do, and you check the solution again. The second failure stops the task.
+**Test together** puts the work on top of your newest main branch, in a folder of its own beside the project, and runs all checks there. A check with `once: true` is not run again when it passed in the Check step you said yes to, and the files, the command and the `.env` files are the same. Its line then says that the result was kept. Files that Git ignores, other than `.env` files, are not compared. Your own folder and your main branch stay as they are. One task goes after the other, so each is tested with the ones merged before it. When the work clashes or a check fails, it goes back to Do, and you check the solution again. The second failure stops the task.
 
 **Merge** moves your main branch to exactly what was tested, on this computer only. lgtm never pushes and never fetches, so get the newest work from your server yourself. When the main branch has other commits by then, lgtm tests again first. When you have unsaved work that the merge would overwrite, lgtm leaves everything as it is, stops and tells you which files. Commit or undo them and press **Try again**. lgtm then merges what it already tested, without new checks.
 
@@ -220,7 +220,7 @@ site:
   address: http://localhost:3000
 ```
 
-A check that takes long, like a browser test, can have `once: true`. lgtm runs all of it in the Check step, and agents are told to run only the piece that they doubt or changed. Their instructions, and `lgtm history`, show what it said the last time and where its log is.
+A check that takes long, like a browser test, can have `once: true`. lgtm runs all of it in the Check step, and agents are told to run only the piece that they doubt or changed. Their instructions, and `lgtm history`, show what it said the last time and where its log is. After your yes, **Test together** keeps that result when the files are exactly the same.
 
 `scripts` lists the small programs of your project that agents use before they write their own. They fix a broken one in the same task, and propose a new one only when a second task needs it.
 

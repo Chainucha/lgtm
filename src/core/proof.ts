@@ -26,7 +26,8 @@ export type Difference = { kind: 'same'; faint?: true } | { kind: 'areas' | 'mov
  */
 export type Against = { label: 'Before' | 'Last try'; pictures: (string | null)[]; differences: (Difference | null)[]; note: string };
 
-export type CheckResult = { name: string; command: string; ok: boolean; seconds: number; log: string; end: string; isNew?: boolean; tests?: { passed: number; failed: number } };
+/** `kept` means that lgtm did not run the check this time. The rest is the result of an earlier run, at `at`. */
+export type CheckResult = { name: string; command: string; ok: boolean; seconds: number; log: string; end: string; isNew?: boolean; tests?: { passed: number; failed: number }; kept?: { at: number } };
 /**
  * `misnamed` means the checks listed their tests and none has this name, so the worker can correct it.
  * `cutOff` means that a part of the page scrolls on its own, so a picture does not show all of it.
@@ -38,6 +39,20 @@ export type ShowsResult = Shows & { result: 'passed' | 'failed' | 'missing'; not
  * `commit` is the newest commit in the folder then, and `base` is where the task's own changes began then. Older evidence has neither.
  */
 export type Evidence = { run: number; at: number; version: string; steady: boolean; checks: CheckResult[]; shows: ShowsResult[]; commit?: string; base?: string };
+
+/** What the Check step saw of the work you said yes to. .env files have no part in `version`, so they are compared on their own. */
+export type Approved = { evidence: Evidence; sameEnvFiles: boolean };
+
+/** The result that counts for a `once` check instead of a new run on the content `version`, or null when it must run. Any doubt means null. */
+export function keptResult(check: { name: string; run: string; once?: boolean | undefined }, approved: Approved | null, version: string): CheckResult | null {
+  if (!check.once || !approved?.sameEnvFiles) return null;
+  const { evidence } = approved;
+  if (!evidence.steady || evidence.version !== version) return null;
+  const before = evidence.checks.filter(({ command }) => command === check.run);
+  if (!before.length || !before.every(({ ok }) => ok)) return null;
+  const { isNew: _, ...result } = before[0]!;
+  return { ...result, name: check.name, kept: { at: evidence.at } };
+}
 
 /** What you saw when you last answered. A try that you never saw is nothing to compare with. */
 export function lastSeen(all: Evidence[], history: { kind: string | null; at: number }[]): Evidence | null {

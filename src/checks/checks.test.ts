@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { beforeEach, expect, test } from 'vitest';
 import type { Shows } from '../core/proof.ts';
 import type { TestList } from '../core/test-list.ts';
+import { putTogether } from '../folders/merge.ts';
 import { versionOf, versionsUpTo } from '../folders/snapshot.ts';
 import { runChecks } from './checks.ts';
 import { runCommand } from './run-command.ts';
@@ -145,4 +146,57 @@ test.each([
   const { checks, site } = suggestChecks(folder);
   expect(checks.map(({ name }) => name)).toEqual(names);
   expect(site?.address).toBe(address);
+});
+
+test('Test together keeps a once check when the merged files are the same, and runs it when main moved', async () => {
+  const project = folder;
+  const proof = `${project}-proof`;
+  const count = join(mkdtempSync(join(tmpdir(), 'lgtm-count-')), 'runs.txt').replaceAll('\\', '/');
+  const counted = (name: string) => `node -e "require('fs').appendFileSync('${count}', '${name} ')"`;
+  // The first check also lists a test, so the run has a list of tests to keep.
+  const junit = join(mkdtempSync(join(tmpdir(), 'lgtm-junit-')), 'junit.cjs').replaceAll('\\', '/');
+  writeFileSync(junit, `require('fs').writeFileSync(process.argv[2], '<testsuite><testcase name="a"/></testsuite>')`);
+  const checks = [{ name: 'Fast', run: `${counted('fast')} && node ${junit} {results}`, minutes: 1 }, { name: 'Browser', run: counted('browser'), minutes: 1, once: true }];
+  const check = (where: string, run: number, approved?: Parameters<typeof runChecks>[0]['approved']) =>
+    runChecks({ keepTests: (...list) => void kept.push(list), run, folder: where, checks, shows: [], proofFolder: join(proof, String(run)), clean: (text) => text, signal: new AbortController().signal, ...(approved && { approved }) });
+  const commit = (file: string) => {
+    write(file, file);
+    git('add', '.');
+    git('commit', '-qm', file);
+  };
+
+  const main = git('branch', '--show-current').trim();
+  git('switch', '-qc', 'work');
+  commit('work.txt');
+  const seen = await check(project, 1);
+  const approved = { evidence: seen, folder: join(proof, '1'), sameEnvFiles: true };
+  const approvedCommit = git('rev-parse', 'HEAD').trim();
+  git('switch', '-q', main);
+  writeFileSync(count, '');
+  kept.length = 0;
+
+  const together = async () => {
+    const made = await putTogether(project, approvedCommit, 'merge', 'leave');
+    if (made.state !== 'ready') throw new Error(made.state);
+    return made.folder;
+  };
+  const same = await check(await together(), 2, approved);
+  expect(readFileSync(count, 'utf8')).toBe('fast ');
+  expect(same.checks[1]).toMatchObject({ name: 'Browser', ok: true, kept: { at: seen.at } });
+  expect(existsSync(join(proof, '2', same.checks[1]!.log))).toBe(true);
+  expect(same.checks[0]).not.toHaveProperty('kept');
+  // A kept check names no tests, so no list is saved over the one of the Check step.
+  expect(kept).toEqual([]);
+
+  writeFileSync(count, '');
+  const gone = await check(await together(), 3, { ...approved, folder: join(proof, 'gone') });
+  expect(readFileSync(count, 'utf8')).toBe('fast browser ');
+  expect(gone.checks[1]).not.toHaveProperty('kept');
+  expect(kept).toHaveLength(1);
+
+  commit('other.txt');
+  writeFileSync(count, '');
+  const moved = await check(await together(), 4, approved);
+  expect(readFileSync(count, 'utf8')).toBe('fast browser ');
+  expect(moved.checks[1]).not.toHaveProperty('kept');
 });

@@ -8,6 +8,7 @@ import { branchOf } from '../core/place.ts';
 import { choosePlace } from '../folders/place.ts';
 import { backToMain, baseOf, mergeTrouble, moveMain, putTogether, tipOf } from '../folders/merge.ts';
 import { changesBetween, changesSince, commitOf, versionOf, versionsUpTo } from '../folders/snapshot.ts';
+import { sameEnvFiles } from '../folders/env-files.ts';
 import { claudeChats } from '../host/claude.ts';
 import { orcaHost } from '../host/orca.ts';
 import { claudeFolder } from '../host/roles.ts';
@@ -103,7 +104,19 @@ function start(): Service {
       const { folder, checks, env_files } = projects.get(task.project);
       const together = await putTogether(folder, approved, `Merge lgtm task ${task.id}: ${task.title}`, env_files);
       if (together.state !== 'ready') return together;
-      const evidence = await runChecks({ run, folder: together.folder, checks, shows: [], proofFolder: proofOf(task, run), clean: cleanFor(task), signal, keepTests: keepTestsOf(task) });
+      // The run of the Check step that you saw when you said yes. A `once` check keeps that result when nothing differs.
+      const seen = lastSeen(store.allEvidence(task.id), store.history(task.id));
+      const evidence = await runChecks({
+        run,
+        folder: together.folder,
+        checks,
+        shows: [],
+        ...(seen && { approved: { evidence: seen, folder: proofOf(task, seen.run), sameEnvFiles: sameEnvFiles(task.place.folder, together.folder) } }),
+        proofFolder: proofOf(task, run),
+        clean: cleanFor(task),
+        signal,
+        keepTests: keepTestsOf(task),
+      });
       return { state: 'tested', into: together.into, commit: together.commit, evidence };
     },
     async merge(task, tested) {

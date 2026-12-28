@@ -42,8 +42,12 @@ const AGAIN = 'Send the whole result again. Start with "LGTM: passed - why" or "
 
 /** Short lines for the history. The whole output is in the log. */
 const checkLines = ({ checks, shows }: Evidence) => [
-  ...checks.map(({ name, ok, seconds, tests, end }) => {
+  ...checks.map(({ name, ok, seconds, tests, end, kept }) => {
     const count = tests ? `, ${tests.passed} tests passed and ${tests.failed} failed` : '';
+    if (kept) {
+      const when = `${new Date(kept.at).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+      return `${name} was not run again, because the files are the same as in the Check step. Kept from ${when}: it passed in ${Math.round(seconds)} s${count}`;
+    }
     return `${name} ${ok ? 'passed' : 'failed'} in ${Math.round(seconds)} s${count}${ok ? '' : `:\n${end}`}`;
   }),
   ...shows.filter(({ result }) => result !== 'passed').map(({ what, note }) => `${what}: ${note}`),
@@ -112,8 +116,10 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
     }
     const { kind, why } = resultOf(seen.evidence);
     const proof = checkLines(seen.evidence);
+    const kept = seen.evidence.checks.filter((check) => check.kept).map(({ name }) => name);
+    const notRun = kept.length ? `. Not run again, because the files are the same as in the Check step: ${kept.join(', ')}` : '';
     return kind === 'passed'
-      ? { kind, run, why: `${why}, together with the newest ${into}`, proof, testedCommit: seen.commit }
+      ? { kind, run, why: `${why}, together with the newest ${into}${notRun}`, proof, testedCommit: seen.commit }
       : { kind, run, why: `${why}. It passed alone, and fails together with the newest ${into}. Merge ${into} into ${branch}, solve it there and commit`, proof };
   }
 

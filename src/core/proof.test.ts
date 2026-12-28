@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { type Evidence, judge, lastSeen, type ShowsResult, whatFailed } from './proof.ts';
+import { type CheckResult, type Evidence, judge, keptResult, lastSeen, type ShowsResult, whatFailed } from './proof.ts';
 
 const decisions = [{ id: 'd1', text: 'small letters' }];
 const shows = (kind: ShowsResult['kind'], result: ShowsResult['result']): ShowsResult => ({ decision: 'd1', kind, what: 'x', result, note: '', pictures: [] });
@@ -38,4 +38,26 @@ test('the last try is the one you answered, and not one that you never saw', () 
   const tries = [10, 20, 30].map((at) => ({ ...evidence(), run: at, at }));
   expect(lastSeen(tries, [{ kind: 'passed', at: 22 }])).toBeNull();
   expect(lastSeen(tries, [{ kind: 'changes-requested', at: 25 }, { kind: 'passed', at: 40 }])?.run).toBe(20);
+});
+
+const browser: CheckResult = { name: 'Browser', command: 'npm run e2e', ok: true, seconds: 90, log: '2-browser.log', end: '', isNew: true };
+const approved = (change: Partial<Evidence> = {}, sameEnvFiles = true) => ({ evidence: { ...evidence(), at: 7, checks: [browser], ...change }, sameEnvFiles });
+const onceCheck = { name: 'Browser tests', run: 'npm run e2e', once: true };
+
+test('a once check keeps its result when the files, the command and the .env files are the same', () => {
+  const { isNew: _, ...result } = browser;
+  expect(keptResult(onceCheck, approved(), 'v1')).toEqual({ ...result, name: 'Browser tests', kept: { at: 7 } });
+});
+
+test.each([
+  ['a check without "once"', { ...onceCheck, once: false }, approved(), 'v1'],
+  ['no evidence of what you said yes to', onceCheck, null, 'v1'],
+  ['a check that was not in that run', onceCheck, approved({ checks: [] }), 'v1'],
+  ['a check that failed there', onceCheck, approved({ checks: [{ ...browser, ok: false }] }), 'v1'],
+  ['a run during which files changed', onceCheck, approved({ steady: false }), 'v1'],
+  ['another command', { ...onceCheck, run: 'npm run e2e -- --all' }, approved(), 'v1'],
+  ['other files', onceCheck, approved(), 'v2'],
+  ['other .env files', onceCheck, approved({}, false), 'v1'],
+])('with %s the check runs again', (_case, check, seen, version) => {
+  expect(keptResult(check, seen, version)).toBeNull();
 });
