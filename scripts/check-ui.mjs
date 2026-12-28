@@ -1424,9 +1424,9 @@ async function importance(demo) {
   chats((all) => ({ ...all, sessions: all.sessions.map((one) => (one.state === 'waiting' ? { ...one, state: 'idle' } : one)) }));
   await page.waitForTimeout(5_000);
   check(await sheet.isVisible(), 'A chat closes while you read it');
-  // A private chat has no words here either.
+  // A private chat has no words here either. The server takes them away already, so this is the second lock.
   await page.keyboard.press('Escape');
-  chats((all) => ({ ...all, sessions: all.sessions.map((one) => (one.state === 'waiting' ? { ...one, private: true, title: 'Secret title', asked: 'Secret question', said: 'Secret answer' } : one)) }));
+  chats((all) => ({ ...all, sessions: all.sessions.map((one) => (one.state === 'waiting' && one.task === null ? { ...one, private: true, title: 'Secret title', asked: 'Secret question', said: 'Secret answer' } : one)) }));
   await page.go('');
   await area('needs').getByText('Private chat').first().waitFor();
   check(!(await page.getByText(/Secret/).count()), 'The words of a private chat are on the board');
