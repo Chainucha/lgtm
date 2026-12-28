@@ -5,7 +5,7 @@ import { limitEnds } from '../host/usage-limit.ts';
 /** After this the agent is stopped, so it can't use tokens unseen. */
 export const ERRAND_MOST_MS = 15 * 60_000;
 
-export type ErrandWork = { role: string; folder: string; title: string; text: () => string; model?: string };
+export type ErrandWork = { role: string; folder: string; title: string; text: () => string; model?: string; beside?: string };
 export type ErrandNews =
   | { kind: 'moved'; errand: Errand }
   | { kind: 'answered'; text: string }
@@ -15,12 +15,12 @@ export type ErrandNews =
  * Moves one piece of work for an agent on by one step, or answers null when nothing changed.
  * The caller saves the news, so a new server goes on where the old one stopped.
  */
-export async function moveErrand(host: Host, errand: Errand, { role, folder, title, text, model }: ErrandWork): Promise<ErrandNews | null> {
+export async function moveErrand(host: Host, errand: Errand, { role, folder, title, text, model, beside }: ErrandWork): Promise<ErrandNews | null> {
   const moved = (change: Partial<Errand>): ErrandNews => ({ kind: 'moved', errand: { ...errand, ...change } });
   const waits = (waiting: boolean) => (waiting === !!errand.waiting ? null : moved({ waiting }));
   try {
     if (Date.now() - errand.at > ERRAND_MOST_MS) return { kind: 'failed', why: `No answer in ${ERRAND_MOST_MS / 60_000} minutes` };
-    if (!errand.agent) return moved({ agent: await host.startAgent({ role, folder, title, ...(model && { model }) }) });
+    if (!errand.agent) return moved({ agent: await host.startAgent({ role, folder, title, ...(model && { model }), ...(beside && { beside }) }) });
     if (!errand.given) {
       const ready = await host.isReady(errand.agent);
       if (ready !== 'ready') return waits(ready === 'waiting');

@@ -75,8 +75,8 @@ export type Host = {
   sessions(): Promise<Session[]>;
   /** Brings a terminal to the front. */
   show(terminal: string): Promise<void>;
-  /** Opens the agent. It can take work once `isReady` says so. */
-  startAgent(start: { role: string; folder: string; title: string; model?: string }): Promise<Agent>;
+  /** Opens the agent, in the workspace of the terminal `beside`. It can take work once `isReady` says so. */
+  startAgent(start: { role: string; folder: string; title: string; model?: string; beside?: string }): Promise<Agent>;
   /** `waiting` means Claude asks you something first, for example whether you trust the folder. */
   isReady(agent: Agent): Promise<'starting' | 'waiting' | 'ready'>;
   giveWork(agent: Agent, text: string): Promise<void>;

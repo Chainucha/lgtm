@@ -167,7 +167,7 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
     const { who, name } = stepOf(task);
     const title = `lgtm ${task.id} ${name}`;
     const version = await versionOf(task.place.folder);
-    const agent = await host.startAgent({ role: who, folder: task.place.folder, title, ...(model && { model }) });
+    const agent = await host.startAgent({ role: who, folder: task.place.folder, title, beside: task.terminal, ...(model && { model }) });
     const { state } = store.record(task.id, { kind: 'launched', run, agent, version });
     // The task may have been abandoned while the agent was opening.
     if (state.kind !== 'running' || state.run !== run) await host.stopAgent(agent);

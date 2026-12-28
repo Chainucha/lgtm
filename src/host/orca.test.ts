@@ -24,9 +24,37 @@ const created = { terminal: { processId: 1, handle: agent.terminal, paneKey: age
 const waited = (satisfied: boolean, more = {}) => ({ wait: { handle: agent.terminal, condition: 'tui-idle', satisfied, status: 'running', exitCode: null, ...more } });
 const sent = (...stages: string[]) => ({ send: { handle: agent.terminal, accepted: true, bytesWritten: 9, prompt: { requestId: 'r', stages } } });
 
+const workspace = (worktreeId: string, lastActivityAt: number, more = {}) => ({ worktreeId, hostId: 'local', lastActivityAt, repo: 'shop', path: 'C:/shop', displayName: 'shop', agents: [], ...more });
+const chatAt = (address: string) => ({ paneKey: 'p', address, state: 'done', stateStartedAt: 7 });
+const places = { worktrees: [workspace('w-old', 1, { agents: [chatAt('main-1')] }), workspace('w-new', 3), workspace('w-archived', 9, { isArchived: true }), workspace('w-away', 9, { hostId: 'server' })] };
+
 test('starting an agent gives back where it runs', async () => {
-  const { orca } = host({ 'terminal create': created });
+  const { orca } = host({ 'worktree ps': places, 'terminal create': created });
   expect(await orca.startAgent({ role: 'boss', folder: 'C:/a b', title: 't' })).toEqual(agent);
+});
+
+// lgtm runs without a terminal, so Orca can't guess a workspace and refuses to open one.
+test.each([
+  ['beside the terminal of its task', 'main-1', 'w-old'],
+  ['in the workspace used last, when that terminal is closed', 'closed', 'w-new'],
+  ['in the workspace used last, when there is no terminal', undefined, 'w-new'],
+])('an agent opens %s', async (_name, beside, expected) => {
+  const { orca, calls } = host({ 'worktree ps': places, 'terminal create': created });
+  await orca.startAgent({ role: 'boss', folder: 'C:/a', title: 't', ...(beside && { beside }) });
+  expect(calls.at(-1)).toContain(`--worktree=id:${expected}`);
+});
+
+test('without any workspace it says what to do', async () => {
+  await expect(host({ 'worktree ps': { worktrees: [] } }).orca.startAgent({ role: 'boss', folder: 'C:/a', title: 't' })).rejects.toThrow('Orca has no open workspace');
+});
+
+test('a message to your terminal comes from a terminal of its own, which closes again', async () => {
+  const { orca, calls } = host({ 'worktree ps': places, 'terminal create': created, 'orchestration send': {}, 'terminal close': {} });
+  await orca.wake('main-1', 'lgtm task 3: Do', 'Run: lgtm history 3');
+  expect(calls.map((args) => args.slice(0, 2).join(' '))).toEqual(['worktree ps', 'terminal create', 'orchestration send', 'terminal close']);
+  expect(calls[1]).toContain('--worktree=id:w-old');
+  expect(calls[2]).toEqual(expect.arrayContaining([`--from=${agent.terminal}`, '--to=main-1', '--subject=lgtm task 3: Do']));
+  expect(calls[3]).toContain(`--terminal=${agent.terminal}`);
 });
 
 test.each([
@@ -98,8 +126,10 @@ test.each([
 });
 
 test('says in plain words that the terminal to wake is closed', async () => {
-  const orca = orcaHost(async () => JSON.stringify({ ok: false, error: { code: 'x', message: 'Terminal t1 has no live pane or durable mailbox.' } }));
+  const refused = JSON.stringify({ ok: false, error: { code: 'x', message: 'Terminal t1 has no live pane or durable mailbox.' } });
+  const { orca, calls } = host({ 'worktree ps': places, 'terminal create': created, 'orchestration send': refused, 'terminal close': {} });
   await expect(orca.wake('t1', 'lgtm task 3: Do', '')).rejects.toThrow('The terminal of this task is closed');
+  expect(calls.at(-1)!.slice(0, 2)).toEqual(['terminal', 'close']);
 });
 
 test('lists every chat with what it needs from you', async () => {
@@ -108,7 +138,7 @@ test('lists every chat with what it needs from you', async () => {
     chat('working'), chat('blocked'), chat('waiting'), chat('done'),
     chat('done', { activity: { unread: true } }), chat('done', { interrupted: true, hasLivePty: false }),
   ];
-  const place = { repo: 'shop', path: 'C:/shop', branch: 'refs/heads/filters', displayName: 'filters', agents };
+  const place = workspace('w', 1, { branch: 'refs/heads/filters', displayName: 'filters', agents });
   const { orca } = host({ 'worktree ps': { worktrees: [place, { ...place, isArchived: true }] } });
   const sessions = await orca.sessions();
   expect(sessions.map(({ state }) => state)).toEqual(['working', 'waiting', 'waiting', 'idle', 'finished', 'stopped']);
@@ -119,6 +149,6 @@ test('lists every chat with what it needs from you', async () => {
 test('says what a chat does only while the chat itself works', async () => {
   const chat = (state: string, main: string | null) => ({ paneKey: 'p', state, stateStartedAt: 7, toolName: 'Bash', toolInput: 'npm test', ...(main && { mainAgent: { state: main } }) });
   const agents = [chat('working', 'working'), chat('working', 'done'), chat('done', 'working'), chat('working', null)];
-  const { orca } = host({ 'worktree ps': { worktrees: [{ repo: 'shop', path: 'C:/shop', displayName: 'shop', agents }] } });
+  const { orca } = host({ 'worktree ps': { worktrees: [workspace('w', 1, { agents })] } });
   expect((await orca.sessions()).map(({ doing }) => doing)).toEqual(['Runs npm test', '', '', '']);
 });

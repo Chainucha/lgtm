@@ -58,7 +58,7 @@ export function createAdviser({ store, host, limits, knowledge, wiki, lessonsAft
     const key = `${task.id}/${ask}`;
     if (errand.agent) following.set(key, errand.agent);
     const news = await moveErrand(host, errand, {
-      role: ROLE, folder: task.place.folder, title: `lgtm ${task.id} advice`, ...(model && { model }),
+      role: ROLE, folder: task.place.folder, title: `lgtm ${task.id} advice`, beside: task.terminal, ...(model && { model }),
       text: () => adviceRequest(task, store.history(task.id), knowledge.for(task)),
     });
     if (!news) return;

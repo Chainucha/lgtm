@@ -95,7 +95,7 @@ test('a task takes the team by its file or its name, and a wrong name gets the l
 test('a task goes through Plan and Do, and each worker gets what it needs', async () => {
   expect(await begin()).toContain('Task 1 started in Shop');
   await round();
-  expect(orca.newest()).toMatchObject({ role: 'tech-lead', folder: 'C:/shop' });
+  expect(orca.newest()).toMatchObject({ role: 'tech-lead', folder: 'C:/shop', beside: 'main-1' });
   const told = orca.newest().told[0]!;
   expect(told).toContain('Keep the filter in the link');
   expect(told).toContain('Task created: Filter the list');

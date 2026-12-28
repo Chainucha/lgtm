@@ -2,7 +2,7 @@ import { type Agent, type AgentState, type Answer, type Host, HostError, type Se
 
 /** Stands in for Orca in tests. Each agent stays at work until the test says what happens to it. */
 export function fakeHost() {
-  const agents = new Map<string, { role: string; folder: string; told: string[]; state: AgentState; answer: Answer | null; closed: boolean }>();
+  const agents = new Map<string, { role: string; folder: string; beside: string | undefined; told: string[]; state: AgentState; answer: Answer | null; closed: boolean }>();
   const wakes: { terminal: string; subject: string; body: string }[] = [];
   let broken: string | null = null;
   let sessions: Session[] = [];
@@ -19,10 +19,10 @@ export function fakeHost() {
       return sessions;
     },
     async show() {},
-    async startAgent({ role, folder }) {
+    async startAgent({ role, folder, beside }) {
       works();
       const terminal = `agent-${agents.size + 1}`;
-      agents.set(terminal, { role, folder, told: [], state: 'idle', answer: null, closed: false });
+      agents.set(terminal, { role, folder, beside, told: [], state: 'idle', answer: null, closed: false });
       return { terminal, pane: terminal };
     },
     isReady: async () => start,

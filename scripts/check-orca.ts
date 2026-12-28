@@ -4,6 +4,8 @@ import { orcaHost } from '../src/host/orca.ts';
 
 // Tries every Orca feature lgtm needs with one short agent on the cheapest model, then closes it.
 const [folder = homedir(), role = 'boss'] = process.argv.slice(2);
+// lgtm runs without a terminal. In one, Orca fills in what is missing, and this check would hide a fault.
+for (const name of Object.keys(process.env)) if (name.startsWith('ORCA_') && name !== 'ORCA_USER_DATA_PATH') delete process.env[name];
 const orca = orcaHost();
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let failed = false;
@@ -52,6 +54,7 @@ try {
   });
   await step('give it work', () => orca.giveWork(running, `${quietly}\nWrite the numbers from 1 to 700 separated by spaces, all of them, and then the word MANGO.`));
   await step('read its answer', () => answer(running, 'MANGO'));
+  await step('wake its terminal', () => orca.wake(running.terminal, 'lgtm check', 'Nothing to do.'));
 } catch {
   // The step already said what is broken.
 }

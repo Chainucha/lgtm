@@ -48,6 +48,9 @@ const transcript = z.object({
 const overview = z.object({
   worktrees: z.array(
     z.object({
+      worktreeId: z.string(),
+      hostId: z.string(),
+      lastActivityAt: z.number(),
       repo: z.string(),
       path: z.string(),
       branch: z.string().nullish(),
@@ -107,6 +110,26 @@ export function orcaHost(run: RunOrca = runOrca): Host {
   const find = async (agent: Agent) =>
     (await ask('agent list', [], agentList)).agents.find((row) => row.paneKey === agent.pane);
 
+  /**
+   * lgtm runs without a terminal, so Orca can't tell in which workspace a new one belongs.
+   * It goes beside the terminal `beside`, or into the workspace you used last when that one is closed.
+   */
+  async function openTerminal(title: string, { beside, command }: { beside?: string | undefined; command?: string }) {
+    const { worktrees } = await ask('worktree ps', [], overview);
+    // Orca names a workspace of several folders in another way.
+    const open = worktrees.filter(({ isArchived, hostId, worktreeId }) => !isArchived && hostId === 'local' && !worktreeId.startsWith('folder:'));
+    const place = open.find(({ agents }) => beside !== undefined && agents.some(({ address }) => address === beside)) ?? open.sort((a, b) => b.lastActivityAt - a.lastActivityAt)[0];
+    if (!place) throw new HostError('Orca has no open workspace, so lgtm can\'t open a terminal. Open a project in Orca and try again');
+    const { terminal } = await ask(
+      'terminal create',
+      [`--worktree=id:${place.worktreeId}`, ...(process.platform === 'win32' ? ['--shell=cmd.exe'] : []), `--title=${title}`, ...(command ? [`--command=${command}`] : [])],
+      createdTerminal,
+    );
+    return { terminal: terminal.handle, pane: terminal.paneKey };
+  }
+
+  const closeTerminal = (terminal: string) => ask('terminal close', [`--terminal=${terminal}`, '--tab'], anything);
+
   return {
     async openTab(url) {
       await ask('tab create', [`--url=${url}`, '--focus'], anything);
@@ -137,21 +160,15 @@ export function orcaHost(run: RunOrca = runOrca): Host {
       await ask('terminal switch', [`--terminal=${terminal}`], anything);
     },
 
-    async startAgent({ role, folder, title, model }) {
+    async startAgent({ role, folder, title, model, beside }) {
       for (const word of [role, model ?? '']) {
         if (!fitsCommand(word)) throw new HostError(`"${word}" can't be used in a command`);
       }
       if (/["%\r\n]/.test(folder)) throw new HostError(`The folder name ${folder} can't be used in a command`);
 
       const claude = `claude --agent ${role}${model ? ` --model ${model}` : ''}`;
-      const windows = process.platform === 'win32';
-      const command = windows ? `cd /d "${folder}" && ${claude}` : `cd '${folder.replaceAll("'", `'\\''`)}' && ${claude}`;
-      const { terminal } = await ask(
-        'terminal create',
-        [...(windows ? ['--shell=cmd.exe'] : []), `--title=${title}`, `--command=${command}`],
-        createdTerminal,
-      );
-      return { terminal: terminal.handle, pane: terminal.paneKey };
+      const command = process.platform === 'win32' ? `cd /d "${folder}" && ${claude}` : `cd '${folder.replaceAll("'", `'\\''`)}' && ${claude}`;
+      return openTerminal(title, { beside, command });
     },
 
     async isReady(agent) {
@@ -194,19 +211,24 @@ export function orcaHost(run: RunOrca = runOrca): Host {
     },
 
     async stopAgent(agent) {
-      await ask('terminal close', [`--terminal=${agent.terminal}`, '--tab'], anything);
+      await closeTerminal(agent.terminal);
     },
 
     async wake(terminal, subject, body) {
+      // Orca wants every message to come from the sender's own terminal. A message stays when that one closes.
+      const own = await openTerminal('lgtm', { beside: terminal });
       try {
         await ask(
           'orchestration send',
-          [`--to=${terminal}`, '--type=handoff', `--subject=${subject}`, `--body=${body}`],
+          [`--from=${own.terminal}`, `--to=${terminal}`, '--type=handoff', `--subject=${subject}`, `--body=${body}`],
           anything,
         );
       } catch (error) {
         if (error instanceof HostError && error.message.includes('no live pane')) throw new HostError(TERMINAL_CLOSED);
         throw error;
+      } finally {
+        // The message has gone out, so a tab that stays open is no reason to send it again.
+        await closeTerminal(own.terminal).catch(() => {});
       }
     },
   };
