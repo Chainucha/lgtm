@@ -11,12 +11,12 @@ const helper = (id: string, more: Partial<Helper>): Helper => ({
 const finished = (chat: string, about: string[]) =>
   about.map((text, i) => helper(`${chat}-${i}`, { type: ['Explore', 'researcher', 'code-reviewer'][i % 3]!, about: text, startedAt: start - (60 - i) * MINUTE, heardAt: start - (56 - i) * MINUTE, state: 'finished' }));
 
-type Line = { id: string; project: string; folder?: string; title: string; asked: string; said: string; state: Session['state']; ago: number; terminal: string | null; helpers?: Helper[] };
+type Line = { id: string; project: string; folder?: string; title: string; asked: string; said: string; state: Session['state']; ago: number; terminal: string | null; doing?: string; helpers?: Helper[] };
 
 const inOrca: Line[] = [
   { id: 's-ask', project: 'shop', title: 'Filter the ranking by Genre', asked: 'keep the filter in the link so I can share it', said: 'The filter works and stays in the link.\n\nShould I also delete the old table?', state: 'waiting', ago: 6 * MINUTE, terminal: 'term-x' },
   {
-    id: 's-7', project: 'shop', title: 'Search that forgives typing mistakes', asked: 'go on', said: 'Two helpers read the search code.', state: 'working', ago: 4 * MINUTE, terminal: 'term-8',
+    id: 's-7', project: 'shop', title: 'Search that forgives typing mistakes', asked: 'go on', said: 'Two helpers read the search code.', state: 'working', ago: 4 * MINUTE, terminal: 'term-8', doing: 'Edits search.js',
     helpers: [
       helper('w1', { type: 'poteto-agent', about: 'Build the search with one wrong letter', startedAt: start - 11 * MINUTE }),
       helper('w2', { parent: 'w1', about: 'Find every place that calls the old search', startedAt: start - 2 * MINUTE }),
@@ -24,7 +24,7 @@ const inOrca: Line[] = [
     ],
   },
   {
-    id: 's-16', project: 'shop', title: 'Filter rankings without a reload', asked: 'go on', said: '', state: 'working', ago: 22 * MINUTE, terminal: 'term-16',
+    id: 's-16', project: 'shop', title: 'Filter rankings without a reload', asked: 'go on', said: '', state: 'working', ago: 22 * MINUTE, terminal: 'term-16', doing: 'Runs npm test',
     helpers: [
       helper('f1', { type: 'coder', about: 'Put each filter in the page link', mark: { task: 16, parts: [1] }, startedAt: start - 38 * MINUTE, heardAt: start - 24 * MINUTE, state: 'finished' }),
       helper('f2', { type: 'coder', about: 'Builds the bar and its buttons', mark: { task: 16, parts: [3] } }),
@@ -32,8 +32,9 @@ const inOrca: Line[] = [
       helper('f4', { about: 'Looks for other pages that reload', startedAt: start - 3 * MINUTE }),
     ],
   },
-  { id: 's-17', project: 'reff-menu', title: 'Share a dish', asked: 'go on', said: '', state: 'working', ago: 5 * MINUTE, terminal: 'term-17' },
-  { id: 's-task-9', project: 'gamerank', title: 'lgtm 9 Plan', asked: '', said: '', state: 'working', ago: 12 * MINUTE, terminal: 'a9' },
+  { id: 's-17', project: 'reff-menu', title: 'Share a dish', asked: 'go on', said: '', state: 'working', ago: 5 * MINUTE, terminal: 'term-17', doing: 'Reads share.js' },
+  { id: 's-task-9', project: 'gamerank', title: 'lgtm 9 Plan', asked: '', said: '', state: 'working', ago: 12 * MINUTE, terminal: 'a9', doing: 'Searches the code' },
+  { id: 's-10', project: 'shop', title: 'Pay with PromptPay', asked: 'go on', said: 'The payment works. The review runs now.', state: 'idle', ago: 9 * MINUTE, terminal: 'term-10' },
   { id: 's-task-10', project: 'shop', title: 'lgtm 10 Code review', asked: '', said: 'May I run npm audit?', state: 'waiting', ago: 3 * MINUTE, terminal: 'a10' },
   {
     id: 's-red', project: 'gamerank', title: 'Gamerank redesign, phase 2', asked: 'make the ranking page like version B', said: 'Done. The ranking page has the new look, 41 tests pass.', state: 'finished', ago: 50 * MINUTE, terminal: 'term-y',
@@ -59,7 +60,7 @@ const nothing = async () => {};
 export const orcaHost = (): Host => ({
   openTab: nothing,
   sessions: async () =>
-    inOrca.map(({ ago, helpers = [], project, ...line }) => ({ ...line, project, folder: folderOf(project), workspace: project, branch: 'main', since: start - ago, helperIds: helpers.map(({ id }) => id) })),
+    inOrca.map(({ ago, helpers = [], project, doing = '', ...line }) => ({ ...line, doing, project, folder: folderOf(project), workspace: project, branch: 'main', since: start - ago, helperIds: helpers.map(({ id }) => id) })),
   show: nothing,
   wake: nothing,
   giveWork: nothing,

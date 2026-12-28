@@ -2,11 +2,13 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openDemo, openElsewhere, openPage } from './demo/browser.mjs';
 
-/** Opens a running demo in Chrome and checks what the specification asks of a slice: `node scripts/check-ui.mjs 5 [port]`, or `5,12` for two. Without a number it runs all of them. */
+/** Opens a running demo in Chrome and checks what the specification asks of a slice: `node scripts/check-ui.mjs 5 [port]`, or `5,12` for two. Without a number it runs all of them, and `pages` opens every page. */
 const WEB = join(import.meta.dirname, '../src/web');
 const PHONE = { width: 390, height: 844 };
 const SHORT = { width: 390, height: 660 };
 const MIDDLE = { width: 820, height: 1180 };
+/** Here the sidebar is only icons. */
+const NARROW = { width: 1100, height: 800 };
 const DESK = { width: 1280, height: 800 };
 const WIDE = { width: 1440, height: 900 };
 const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/agents', '#/teams', '#/lessons', ...Array.from({ length: 18 }, (_, i) => `#/task/${i + 1}`), ...[2, 5, 7, 9, 13, 16, 17].map((id) => `#/task/${id}/parts`)];
@@ -31,26 +33,14 @@ const smallTargets = (page) =>
       return inSentence || Math.min(width, height) >= finger - 0.5 ? [] : [`${element.getAttribute('aria-label') ?? element.textContent.trim().slice(0, 40)} ${Math.round(width)}x${Math.round(height)}`];
     }), FINGER);
 
-/** Asked on every page and size, whatever the slice. */
+/** Asked on every page and size. */
 async function everyPage(demo) {
-  await Promise.all([PHONE, MIDDLE, DESK, WIDE].map(async (size) => {
+  await Promise.all([PHONE, MIDDLE, NARROW, DESK, WIDE].map(async (size) => {
     const page = await openPage(demo, size);
     for (const hash of EVERY_PAGE) {
       await page.go(hash);
       const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       check(over <= 0, `${sizeName(size)} ${hash} scrolls sideways by ${over}`);
-      const thin = await page.evaluate(() => {
-        const found = new Set();
-        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-        while (walker.nextNode()) {
-          const parent = walker.currentNode.parentElement;
-          if (!walker.currentNode.data.trim() || parent.closest('option')) continue;
-          const { fontSize, fontWeight, fontFamily } = getComputedStyle(parent);
-          if (fontFamily.includes('Anakotmai') && parseFloat(fontSize) < 16 && Number(fontWeight) < 500) found.add(walker.currentNode.data.trim().slice(0, 40));
-        }
-        return [...found];
-      });
-      check(!thin.length, `${sizeName(size)} ${hash} has thin small text: ${thin.join(' | ')}`);
     }
     check(!page.errors.length, `${sizeName(size)} errors: ${[...new Set(page.errors)].join(' | ')}`);
     await page.context().close();
@@ -68,7 +58,7 @@ function contrast(one, other) {
   const [light, dark] = [luminance(one), luminance(other)].sort((a, b) => b - a);
   return (light + 0.05) / (dark + 0.05);
 }
-const GROUNDS = ['header', 'well', 'page', 'quiet', 'panel', 'raised', 'lift', 'secondary'];
+const GROUNDS = ['header', 'well', 'page', 'quiet', 'panel', 'raised', 'lift', 'frame', 'frame-lift', 'secondary'];
 /** The text colours that each ground may carry. */
 const ALLOWED = { text: GROUNDS, soft: GROUNDS.slice(0, -1), dim: ['header', 'well', 'page'], amber: GROUNDS, red: GROUNDS.slice(0, -1), primary: GROUNDS };
 
@@ -84,6 +74,8 @@ async function theme(demo) {
     for (const ground of grounds) check(contrast(colour(name), colour(ground)) >= 4.5, `${name} on ${ground} has too little contrast`);
   }
   for (const ground of ['primary', 'amber', 'red']) check(contrast(colour('primary-foreground'), colour(ground)) >= 4.5, `dark text on ${ground} has too little contrast`);
+  // The Light of Anakotmai breaks up when it is small, so Thai is never drawn with it.
+  check(!/anakotmai-light/.test(css), 'Thai can be drawn in the thin font');
   const page = await openPage(demo, PHONE);
   for (const hash of ['#/task/7', '#/task/6', '#/teams']) {
     await page.go(hash);
@@ -542,6 +534,11 @@ async function reviewDesk(demo) {
       const where = `${sizeName(size)} task ${task}`;
       const parts = await page.evaluate(() => [...document.querySelectorAll('nav[aria-label="Your work"], main, aside')].filter((part) => part.getBoundingClientRect().width > 200).length);
       check(parts === 3, `${where} has ${parts} parts`);
+      const aside = page.getByRole('complementary', { name: 'This task' });
+      const title = await aside.getByRole('heading', { level: 1 }).textContent();
+      check((await aside.getByText(title, { exact: true }).count()) === 1, `${where} says its title more than once at the right`);
+      const highest = await aside.locator('li button').first().evaluate((one) => one.getBoundingClientRect().top);
+      check(highest < 300, `${where}: the first decision begins at ${highest}`);
       const seen = [];
       for (let i = 0; i < stops + 3; i++) {
         const proof = await firstProof(page);
@@ -602,6 +599,36 @@ async function reviewDesk(demo) {
     await page.context().close();
   }));
 
+  // While the work goes on: who does it, and the steps only once.
+  const busy = await openPage(demo, WIDE);
+  await busy.go('#/task/8');
+  const middle = busy.getByRole('region', { name: 'At work' });
+  check((await middle.getByText('Your terminal, edits search.js').isVisible()) && (await middle.locator('[data-helper]').count()) === 2, 'A task at work does not show who works and what they do');
+  check(!(await busy.getByText('Nothing handed over yet').count()) && (await busy.locator('[data-step-block]').count()) === 7, 'A task at work says that nothing is handed over, or draws its steps twice');
+  await busy.go('#/task/9');
+  check((await busy.getByRole('region', { name: 'At work' }).getByText('tech-lead, searches the code').isVisible()), 'An agent that lgtm started is not named');
+  // The agent asks, and your terminal started it. The question stands there once.
+  await busy.go('#/task/10');
+  const asking = busy.getByRole('region', { name: 'At work' });
+  check((await asking.getByText('Waits for code-reviewer').isVisible()) && (await asking.getByRole('heading').allTextContents()).join() === 'Your terminal' && (await asking.locator('[data-helper]').count()) === 1, 'An agent that asks you seems to have started itself');
+  check((await busy.getByText('May I run npm audit?').count()) === 1, 'What an agent asks you stands there more than once');
+  // Another width is no other page. Nothing is saved, because the other checks need task 5 as it is.
+  await sentBy(busy);
+  await busy.go('#/task/5');
+  await busy.waitForTimeout(AWAKE);
+  await bar(busy).getByRole('button', { name: /^Next/ }).click();
+  const second = await busy.locator('[data-stop]').getAttribute('data-stop');
+  for (const width of [820, 1100, WIDE.width]) {
+    await busy.setViewportSize({ width, height: WIDE.height });
+    await busy.waitForTimeout(200);
+    check((await busy.locator('[data-stop]').getAttribute('data-stop')) === second, `At a width of ${width} px the review starts again`);
+  }
+  await busy.context().close();
+  const small = await openPage(demo, PHONE);
+  await small.go('#/task/8');
+  check((await small.getByRole('region', { name: 'At work' }).getByText('Your terminal, edits search.js').isVisible()) && !(await small.getByText('Nothing handed over yet').count()) && (await small.getByRole('link', { name: /^2 parts/ }).count()) === 1, 'A task at work on a phone does not show who works, or says that nothing is handed over');
+  await small.context().close();
+
   const slow = await openPage(demo, WIDE);
   const sent = await twoRisks(slow, 1200);
   await slow.waitForTimeout(AWAKE);
@@ -615,15 +642,35 @@ async function reviewDesk(demo) {
 
 // Slice 10: the pages beside the review.
 const SPOT = { x: 1210, y: 730 };
+/** The page stands in a frame of 6 px with a line of 1 px. */
+const FRAME = 7;
 async function board(demo) {
   const page = await openPage(demo, WIDE);
   await page.answer('/api/board', () => ({ places: [{ view: 'project', card: 'task 8', ...SPOT }], notes: [] }));
   await page.go('');
-  const queue = page.getByRole('complementary', { name: 'Needs you' });
-  check(/^\d+ needs? you$/.test(await queue.getByRole('heading').first().textContent()) && (await queue.locator(CARD).count()) === 1, 'The board has not the queue of Home beside it');
+  const list = page.getByRole('navigation', { name: 'Your work' });
+  const waiting = await list.locator('[data-needs] li').count();
+  check(waiting > 0 && (await list.getByRole('heading').first().textContent()) === `${waiting} need you`, 'The list beside the board does not say what needs you');
+  const loudCards = () => page.locator('.react-flow__node-card article').evaluateAll((all) => all.filter((card) => /border-(red|amber)/.test(card.className)).length);
+  check((await loudCards()) === 0, 'What needs you is in the list and on the board');
+  await page.keyboard.press('n');
+  await page.keyboard.press('n');
+  check((await list.locator('[data-needs] li').nth(1).locator('a, button').first().evaluate((row) => row === document.activeElement)), 'N does not go from one that needs you to the next');
+  const room = await page.locator('.react-flow').boundingBox();
+  // Everything open stands in one place, either in the list or on the board.
+  const once = async (where) => {
+    const tasks = await page.evaluate(() => [...document.querySelectorAll('nav[aria-label="Your work"] a, .react-flow__node-card')].map((one) => (one.dataset.id ?? one.hash.replace('#/task/', 'task '))));
+    check(new Set(tasks).size === tasks.length && tasks.filter((one) => one.startsWith('task ')).length === 18, `${where} has these tasks, and not each of them once: ${tasks.sort().join(', ')}`);
+  };
+  await once('The board');
+  check(await page.locator('[data-id="task 8"]').getByText('Edits search.js').isVisible(), 'A card at work does not say what is done right now');
   const boxes = await page.locator('.react-flow__node-lane').evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ left, right, top, bottom }) => ({ left, right, top, bottom })));
-  const filled = Math.max((Math.max(...boxes.map(({ right }) => right)) - Math.min(...boxes.map(({ left }) => left))) / (WIDE.width - 360), (Math.max(...boxes.map(({ bottom }) => bottom)) - Math.min(...boxes.map(({ top }) => top))) / (WIDE.height - 96));
+  const filled = Math.max((Math.max(...boxes.map(({ right }) => right)) - Math.min(...boxes.map(({ left }) => left))) / (room.width - 40), (Math.max(...boxes.map(({ bottom }) => bottom)) - Math.min(...boxes.map(({ top }) => top))) / (room.height - 40));
   check(filled > 0.95, `The first look at the board fills only ${Math.round(filled * 100)} % of its room`);
+  // Without the list the board is the only place that has them.
+  await page.getByRole('button', { name: 'Hide the list' }).click();
+  await page.waitForTimeout(500);
+  check((await loudCards()) === waiting, `Without the list the board has ${await loudCards()} of the ${waiting} that need you`);
   for (const [key, level] of [['1', 'far'], ['2', 'middle'], ['3', 'close']]) {
     await page.keyboard.press(key);
     await page.waitForTimeout(500);
@@ -634,18 +681,208 @@ async function board(demo) {
     const drawn = await page.locator('.react-flow__node-card article').evaluateAll((all) => all.filter((card) => /border-(red|amber)/.test(card.className) && !card.querySelector('[data-picture]')).length);
     check(!drawn, `${level}: ${drawn} cards that need you have no picture`);
   }
+  await page.go('');
+  check((await loudCards()) === waiting, 'The page forgets that you hid the list');
+  await page.getByRole('button', { name: 'Show the list' }).click();
+  await list.waitFor();
+  // The task you read begins to need you.
+  const change = await page.answer('/api/tasks', (all) => all);
+  await page.go('');
+  await page.locator('[data-id="task 8"] button').first().click();
+  await page.getByRole('dialog').waitFor();
+  change((all) => all.map((task) => (task.id === 8 ? { ...task, alert: 'amber', state: 'your-turn' } : task)));
+  await list.getByRole('link', { name: /^Search that forgives/ }).waitFor({ timeout: 10_000 });
+  check(await page.getByRole('dialog').isVisible(), 'A card closes while you read it');
+  // While you point at the list, a task that begins to need you stays where it is.
+  change((all) => all);
+  await page.go('#/agents');
+  const own = list.getByRole('link', { name: /^Search that forgives/ });
+  await own.hover();
+  const before = await own.boundingBox();
+  change((all) => all.map((task) => (task.id === 8 ? { ...task, alert: 'amber', state: 'your-turn' } : task)));
+  await list.getByRole('link', { name: /^Search that forgives.*Ready for you/ }).waitFor({ timeout: 10_000 });
+  const after = await own.boundingBox();
+  check(before.y === after.y, `The row under the mouse went from ${before.y} to ${after.y}`);
+  // On the board the list has no rows for what is at work, so the task gets one at once, below the others.
+  const needsYou = (id) => change((all) => all.map((task) => (task.id === id ? { ...task, alert: 'amber', state: 'your-turn' } : task)));
+  const counted = (n) => page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: new RegExp(`^Work\\s*${n}`) }).waitFor({ timeout: 10_000 });
+  const rows = () => list.locator('[data-needs] a').evaluateAll((all) => all.map((one) => one.hash.replace('#/task/', 'task ')));
+  change((all) => all);
+  await page.go('');
+  await list.getByRole('link').first().hover();
+  const rowsBefore = await rows();
+  needsYou(8);
+  await counted(waiting + 1);
+  check((await rows()).join() === [...rowsBefore, 'task 8'].join(), `With the mouse on the list, a task that begins to need you is not at its end: ${(await rows()).join(', ')}`);
+  // While you point at the board no card moves, and it lets the task go when you leave.
+  change((all) => all);
+  await page.go('');
+  const places = () => page.locator('.react-flow__node-card').evaluateAll((all) => all.map((one) => `${one.dataset.id} ${one.style.transform}`).sort());
   await page.keyboard.press('0');
-  const row = queue.getByRole('listitem').filter({ hasText: 'Bigger prices' });
-  await row.hover();
-  await row.getByRole('button', { name: /^Find / }).click();
   await page.waitForTimeout(600);
-  check(await page.locator('[data-id="task 12"] article').evaluate((card) => card.className.includes('found')), 'Find does not show the card');
+  await page.locator('[data-id="task 11"]').hover();
+  const placesBefore = await places();
+  needsYou(9);
+  await counted(waiting + 1);
+  await page.waitForTimeout(600);
+  const moved = (await places()).filter((one, i) => one !== placesBefore[i]);
+  check(!moved.length, `Cards move under the mouse when a task begins to need you: ${moved.join(', ')}`);
+  await page.getByRole('link', { name: 'Teams' }).hover();
+  await page.locator('[data-id="task 9"]').waitFor({ state: 'detached', timeout: 3_000 }).catch(() => check(false, 'The board keeps a task that is in the list, also after the mouse left'));
+  change((all) => all);
+  await page.go('#/list');
+  check(!(await list.count()), 'The page List has its tasks also at the left');
   await page.context().close();
 }
 
 /** More tasks that wait for each other than the demo has. */
 const AFTER = { 8: [10], 9: [5], 10: [4, 5], 11: [6], 13: [6, 11] };
+/** What changes while a page is open. Nothing may move under the mouse, and each open task has a place. */
+async function changes(demo) {
+  const page = await openPage(demo, WIDE);
+  await sentBy(page);
+  const tasks = await page.answer('/api/tasks', (all) => all);
+  const chats = await page.answer('/api/sessions', (all) => all);
+  const set = (id, to) => tasks((all) => all.map((task) => (task.id === id ? { ...task, ...to } : task)));
+  const NEEDS = { alert: 'amber', state: 'your-turn' };
+  const WORKS = { alert: 'grey', state: 'running', asks: null };
+  const list = page.getByRole('navigation', { name: 'Your work' });
+  const card = (id) => page.locator(`.react-flow__node-card[data-id="task ${id}"]`);
+  const row = (id) => list.locator(`[data-needs] a[href="#/task/${id}"]`);
+  const places = () => page.locator('.react-flow__node-card, .react-flow__node-lane').evaluateAll((all) => Object.fromEntries(all.map((one) => [one.dataset.id, one.style.transform])));
+  const still = async (what, change, done) => {
+    const before = await places();
+    change();
+    await done().waitFor({ timeout: 10_000 });
+    await page.waitForTimeout(600);
+    const after = await places();
+    const moved = Object.keys(before).filter((id) => before[id] !== after[id]);
+    check(!moved.length, `${what}: these move under the mouse: ${moved.join(', ')}`);
+    const spots = Object.values(after);
+    check(new Set(spots).size === spots.length, `${what}: two cards are in one place`);
+  };
+  const settles = async (what) => {
+    await page.getByRole('link', { name: 'Teams' }).hover();
+    await page.waitForTimeout(600);
+    const twice = await page.evaluate(() => {
+      const listed = [...document.querySelectorAll('nav[aria-label="Your work"] a')].map((one) => one.hash.replace('#/task/', 'task '));
+      return [...document.querySelectorAll('.react-flow__node-card')].map((one) => one.dataset.id).filter((id) => listed.includes(id));
+    });
+    check(!twice.length, `${what}: also after the mouse left these are in both places: ${twice.join(', ')}`);
+  };
+  const fresh = async () => {
+    tasks((all) => all);
+    chats((all) => all);
+    await page.mouse.move(5, 5);
+    await page.go('');
+    await page.keyboard.press('0');
+    await page.waitForTimeout(500);
+  };
+
+  await fresh();
+  await card(8).getByRole('button').first().click();
+  await page.getByRole('dialog').getByRole('link').first().click();
+  await page.waitForURL(/#\/agents/);
+  await page.waitForTimeout(500);
+  await page.goBack();
+  await card(8).waitFor();
+  await page.waitForTimeout(800);
+  await still('After the way back', () => set(9, NEEDS), () => row(9));
+  await settles('After the way back');
+
+  await fresh();
+  await card(11).hover();
+  await still('A task goes on working', () => set(15, WORKS), () => card(15));
+  await still('A second task goes on working', () => tasks((all) => all.map((task) => ([14, 15].includes(task.id) ? { ...task, ...WORKS } : task))), () => card(14));
+  check(await page.getByText('2 new cards below.').isVisible(), 'Nothing says that new cards stand below');
+  await settles('A task goes on working');
+  check(!(await page.getByText(/new cards? below/).count()), 'The board still says that new cards stand below');
+
+  // Orca goes silent, and its notice makes the board lower.
+  await fresh();
+  await card(11).hover();
+  set(9, NEEDS);
+  await row(9).waitFor({ timeout: 10_000 });
+  await still('A notice', () => chats((all) => ({ ...all, orcaProblem: { why: 'silent', seenAt: Date.now() - 3_600_000 } })), () => page.getByText(/^Orca does not answer/).first());
+
+  // Another window is in front, and the mouse still rests here.
+  await fresh();
+  await card(11).hover();
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  set(9, NEEDS);
+  await card(9).waitFor({ state: 'detached', timeout: 10_000 }).catch(() => check(false, 'The board waits for a mouse that is in another window'));
+  // Now other cards stand under the mouse.
+  await page.waitForTimeout(800);
+  tasks((all) => all.map((task) => ([9, 16, 17].includes(task.id) ? { ...task, ...NEEDS } : task)));
+  await row(16).waitFor({ timeout: 10_000 });
+  await page.waitForTimeout(600);
+  check(!(await card(16).count()), 'The board waits again for a mouse that is in another window');
+
+  await fresh();
+  await page.getByRole('button', { name: 'View' }).click();
+  await page.getByRole('menuitemradio', { name: 'Overall' }).click();
+  await page.waitForTimeout(800);
+  await card(11).hover();
+  await still('Overall', () => set(9, NEEDS), () => row(9));
+  await settles('Overall');
+  await page.getByRole('button', { name: 'View' }).click();
+  await page.getByRole('menuitemradio', { name: 'Project' }).click();
+
+  // A sheet that opened from the list closes, and the mouse is somewhere else then.
+  await fresh();
+  await list.getByRole('button').first().click();
+  const sheet = page.getByRole('dialog');
+  await sheet.hover();
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'detached' });
+  await card(11).hover();
+  set(7, WORKS);
+  await row(7).waitFor({ state: 'detached', timeout: 10_000 }).catch(() => check(false, 'The list still waits for a mouse that left it with a sheet'));
+
+  // You read a chat, and it finishes.
+  await fresh();
+  const chat = list.getByRole('button').first();
+  await chat.focus();
+  await page.keyboard.press('Enter');
+  await sheet.waitFor();
+  chats((all) => ({ ...all, sessions: all.sessions.map((one) => (one.state === 'waiting' ? { ...one, state: 'idle' } : one)) }));
+  await page.waitForTimeout(5_000);
+  check(await sheet.isVisible(), 'A chat closes while you read it');
+
+  await fresh();
+  await card(9).getByRole('button').first().focus();
+  await page.keyboard.press('Enter');
+  await sheet.waitFor();
+  set(9, NEEDS);
+  await row(9).waitFor({ timeout: 10_000 });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+  check(await row(9).evaluate((one) => one === document.activeElement), 'The keyboard loses its place when the card that you read went to the list');
+  check(!page.errors.length, `Changes errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
 async function order(demo) {
+  // Without arrows there is no drawing, but what is at work has no other place here.
+  const loose = await openPage(demo, WIDE);
+  await loose.answer('/api/tasks', (all) => all.map((task) => ({ ...task, after: [] })));
+  await loose.go('#/graph');
+  check((await loose.getByText('No task waits for another').isVisible()) && (await loose.getByRole('main').getByRole('link', { name: /^Search that forgives/ }).count()) === 1, 'Order without arrows does not show what is at work');
+  // Its rows stay under the mouse as well.
+  const change = await loose.answer('/api/tasks', (all) => all);
+  await loose.go('#/graph');
+  const row = loose.getByRole('main').getByRole('listitem').filter({ hasText: 'Search that forgives' });
+  await row.hover();
+  const before = await row.boundingBox();
+  change((all) => all.map((task) => (task.id === 17 ? { ...task, alert: 'amber', state: 'your-turn' } : task)));
+  await loose.getByRole('navigation', { name: 'Your work' }).getByRole('link', { name: /^Guests can share/ }).waitFor({ timeout: 10_000 });
+  check((await row.boundingBox()).y === before.y, 'On Order the rows at work move under the mouse');
+  change((all) => all);
+  await loose.go('');
+  await loose.getByRole('button', { name: 'Hide the list' }).click();
+  await loose.go('#/graph');
+  check((await loose.getByRole('main').getByRole('link', { name: /^Search that forgives/ }).count()) === 1, 'Order without arrows and without the list does not show what is at work');
+  await loose.context().close();
   for (const more of [false, true]) {
     const page = await openPage(demo, WIDE);
     if (more) await page.answer('/api/tasks', (all) => all.map((task) => ({ ...task, after: AFTER[task.id] ?? [] })));
@@ -656,11 +893,13 @@ async function order(demo) {
     check(nodes.every(({ left, right, top, bottom }) => left >= canvas.left && right <= canvas.right && top >= canvas.top && bottom <= canvas.bottom), 'Order does not fit its room');
     const zoom = await page.locator('.react-flow__viewport').evaluate((view) => new DOMMatrix(getComputedStyle(view).transform).a);
     check(zoom <= 1.25, `Order is ${zoom} times its size`);
+    const beside = await page.getByRole('complementary', { name: 'Order of work' }).locator('a').evaluateAll((all) => all.map((one) => one.hash.replace('#/task/', 'task ')));
+    check(!(await page.locator('.react-flow__node-card').evaluateAll((all, ids) => all.some((one) => ids.includes(one.dataset.id)), beside)) && (more || beside.length === 4), `Beside the order stand ${beside.join(', ')}`);
     await page.locator('[data-id="task 6"] button').click();
     const panel = page.getByRole('complementary', { name: 'Order of work' });
     await panel.getByRole('heading', { name: 'Import the scores from the old site' }).waitFor();
     const { x, width } = await panel.boundingBox();
-    check(width === 320 && x + width === WIDE.width, `The chosen task is not at the right: ${x}, ${width}`);
+    check(width === 320 && x + width === WIDE.width - FRAME, `The chosen task is not at the right: ${x}, ${width}`);
     await page.getByRole('button', { name: 'View' }).click();
     await page.getByRole('menuitemcheckbox', { name: 'Show as text' }).click();
     check((await page.locator('main [data-task]').count()) === (more ? 8 : 2), 'Order as text has not each task once');
@@ -775,7 +1014,7 @@ async function bell(demo) {
 }
 
 // Slice 12: what changed, in your words, in the words of the worker, and on the picture.
-const AMBER = 'rgb(255, 180, 84)';
+const AMBER = `rgb(${/--color-amber: #(..)(..)(..)/.exec(readFileSync(join(WEB, 'theme.css'), 'utf8')).slice(1).map((part) => parseInt(part, 16)).join(', ')})`;
 /** Each decision of task 14 is another case: what lgtm says beside the claim, whether that is a warning, how many areas are marked at each width, and whether there is a switch. */
 const CASES = [
   { asked: 'A line at the top tells about the sale', saw: /^1 area changed, and the rest moved up or down\. Compared with before\./, marks: true, flips: true },
@@ -958,7 +1197,9 @@ async function parts(demo) {
   await desk.locator('.p-group').first().waitFor();
   check(desk.url().endsWith('#/task/16/parts') && (await desk.evaluate(() => document.activeElement.id)) === 'tab-parts', 'The arrow keys do not open the parts');
   await desk.keyboard.press('Tab');
-  check((await desk.evaluate(() => document.activeElement.getAttribute('aria-label'))) === 'Back to task 16', 'After the tab the keyboard does not come to the way back');
+  check((await desk.evaluate(() => document.activeElement.textContent)) === 'View', 'After the tabs the keyboard does not come to View');
+  await desk.keyboard.press('Tab');
+  check((await desk.evaluate(() => document.activeElement.getAttribute('aria-label'))) === 'Back to task 16', 'After View the keyboard does not come to the way back');
   await desk.keyboard.press('Tab');
   check((await desk.evaluate(() => document.activeElement.className)) === 'p-canvas', 'The keyboard can not scroll the drawing');
   check(!(await desk.locator('.p-canvas button, .p-canvas input, .p-canvas a').count()), 'The drawing has something to press');
@@ -967,7 +1208,7 @@ async function parts(demo) {
   await desk.emulateMedia({ reducedMotion: 'reduce' });
   check((await runs()) === 'none', 'The dots of a lit arrow move for someone who wants no motion');
   await desk.getByRole('link', { name: 'Back to task 16' }).press('Enter');
-  await desk.getByRole('complementary', { name: 'This task' }).getByText('Decision needed').waitFor();
+  await desk.getByRole('complementary', { name: 'This task' }).getByText('What you decided, not checked yet').waitFor();
   await desk.go('#/graph/6');
   await desk.getByRole('link', { name: 'Show its parts' }).click();
   await desk.getByRole('heading', { name: 'Whole task' }).waitFor();
@@ -975,12 +1216,11 @@ async function parts(demo) {
   await desk.context().close();
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts };
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, pages: everyPage };
 
 const [slice, port = '4543'] = process.argv.slice(2);
 const demo = await openDemo(Number(port));
 for (const one of slice?.split(',') ?? Object.keys(SLICES)) await SLICES[one](demo);
-await everyPage(demo);
 await demo.close();
 for (const failure of failures) console.log(`FAILED ${failure}`);
 console.log(failures.length ? `${failures.length} checks failed` : 'All checks passed');

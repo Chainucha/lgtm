@@ -1,23 +1,23 @@
 import { type OnNodesChange, ReactFlow, ReactFlowProvider } from '@xyflow/react';
-import { PanelLeftOpen, StickyNote, Undo2 } from 'lucide-react';
+import { StickyNote, Undo2 } from 'lucide-react';
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu.tsx';
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BoardView } from '../../store/board.ts';
 import { type Loaded, type SessionLine, type TaskLine, useKept, useOffline } from '../api.ts';
 import { Button } from '@/components/ui/button.tsx';
-import { Count } from '../shell/Count.tsx';
 import { EmptyState, GhostCards } from '../shell/EmptyState.tsx';
 import { HeaderTools, ToolButton } from '../shell/HeaderTools.tsx';
 import { Notice } from '../shell/Notice.tsx';
+import { focusRow } from '../shell/Sidebar.tsx';
 import { useToast } from '../shell/Toasts.tsx';
+import { usePointing } from '../shell/usePointing.ts';
 import { OneOf, ShowAsList, ViewMenu } from '../shell/ViewMenu.tsx';
 import { groupWork, keepOrder, START } from '../work.ts';
 import { useLevel } from './AtLevel.tsx';
 import { type CardNode, CardView } from './Card.tsx';
-import { type Card, cardsOf, keepLanes, type Lane, lanesOf, layOut, type Level, NOTE, type Shape, shapeFor, sizeOf, startZoom, ZOOM } from './cards.ts';
+import { type Card, cardsOf, type Drawn, holdStill, keepLanes, lanesOf, layOut, type Level, NOTE, type Shape, shapeFor, sizeOf, startZoom, ZOOM } from './cards.ts';
 import { Details } from './Details.tsx';
 import { type LaneNode, LaneView } from './Lane.tsx';
-import { Queue } from './Queue.tsx';
 import { EDGE, FLY_MS, glide, MAX_ZOOM, MIN_ZOOM, useCanvas } from './useCanvas.ts';
 import { type NoteActions, type NoteNode, NoteView } from './Note.tsx';
 import { type Moves, noteCard, type Spot, useBoard } from './useBoard.ts';
@@ -27,7 +27,6 @@ import { SizeItems } from './SizeItems.tsx';
 type BoardNode = CardNode | NoteNode | LaneNode;
 
 const VIEWS: { value: BoardView; text: string }[] = [{ value: 'project', text: 'Project' }, { value: 'team', text: 'Team' }, { value: 'overall', text: 'Overall' }];
-const FOUND_FOR_MS = 4_000;
 /** Dropped this close to its own place, a card goes back into it. */
 const NEAR = 24;
 const UNDO_STEPS = 20;
@@ -36,24 +35,24 @@ const isNote = (id: string) => id.startsWith(noteCard(''));
 
 const nodeTypes = { card: CardView, note: NoteView, lane: LaneView };
 
-type Work = { tasks: TaskLine[]; sessions: SessionLine[] };
+/** `listed`: what needs you stands in the list beside the board, so the board leaves it out. */
+type Work = { tasks: TaskLine[]; sessions: SessionLine[]; listed: boolean };
 type CanvasProps = Work & { view: BoardView; setView: (view: BoardView) => void; board: ReturnType<typeof useBoard> };
 
-function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
+function Canvas({ tasks, sessions, listed, view, setView, board }: CanvasProps) {
   const [now, setNow] = useState(Date.now);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
-  const [found, setFound] = useState<string | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [stop, setStop] = useState<string | null>(null);
   const [fresh, setFresh] = useState<string | null>(null);
   const undos = useRef<(() => void)[]>([]);
   const [undoable, setUndoable] = useState(false);
-  const [held, setHeld] = useState(false);
+  const area = useRef<HTMLDivElement>(null);
+  const held = usePointing(area);
   const [moving, setMoving] = useState(false);
   const [ready, setReady] = useState(false);
   const [told, setTold] = useState('');
-  const [panel, setPanel] = useKept('board.panel', true);
 
   const toast = useToast();
   const offline = useOffline();
@@ -64,28 +63,35 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(timer);
   }, []);
-  useEffect(() => {
-    if (!found) return;
-    const timer = setTimeout(() => setFound(null), FOUND_FOR_MS);
-    return () => clearTimeout(timer);
-  }, [found]);
 
-  const cards = useMemo(() => cardsOf(groupWork(tasks, sessions, now)), [tasks, sessions, now]);
+  const all = useMemo(() => cardsOf(groupWork(tasks, sessions, now)), [tasks, sessions, now]);
+  const shown = useRef<(Drawn & { view: BoardView; needs: Card[]; shape: Shape; room: typeof room; unfolded: typeof unfolded }) | null>(null);
   const movedKeys = Object.keys(board.places).filter((id) => !isNote(id));
+  // A card that you read in stays, also when it begins to need you.
+  const cards = useMemo(() => (listed ? all.filter(({ group, key }) => group !== 'needsYou' || key === opened) : all), [all, listed, opened]);
   const next = useMemo(() => lanesOf(cards, view, unfolded, new Set(movedKeys)), [cards, view, unfolded, movedKeys.join()]);
-  const shown = useRef<{ view: BoardView; lanes: Lane[]; needs: Card[]; shape: Shape | null; room: typeof room }>({ view, lanes: next, needs: [], shape: null, room });
-  const lanes = held && shown.current.view === view ? keepLanes(shown.current.lanes, next) : next;
-  const shape = shapeFor(lanes, room, shown.current.view === view && shown.current.room === room ? shown.current.shape : null);
+  const before = shown.current?.view === view ? shown.current : null;
+  const sameRoom = before?.room === room;
+  const arrange = (): Drawn & { shape: Shape } => {
+    // Only you can change the board while you point at it: another window size, or more cards of a lane.
+    // A notice above the board takes some of its height, and that is no reason to move the cards.
+    if (held && before?.lanes.length && before.room.width === room.width && before.unfolded === unfolded) {
+      const sizes = new Map(all.map((card) => [card.key, sizeOf(card)]));
+      const placed = Object.entries(board.places).flatMap(([id, spot]) => (isNote(id) || sizes.has(id) ? [{ ...spot, ...(sizes.get(id) ?? NOTE) }] : []));
+      return { ...holdStill(before, next, all, placed), shape: before.shape };
+    }
+    const lanes = held && before ? keepLanes(before.lanes, next) : next;
+    const shape = shapeFor(lanes, room, before && sameRoom ? before.shape : null);
+    return { lanes, loose: [], layout: layOut(lanes, shape), shape };
+  };
+  const { lanes, loose, layout, shape } = arrange();
   useEffect(() => {
-    shown.current = { view, lanes, needs, shape, room };
+    shown.current = { view, lanes, loose, layout, needs, shape, room, unfolded };
   });
-  const layout = layOut(lanes, shape);
-  const onBoard = lanes.flatMap((lane) => lane.cards);
-  const nextNeeds = cards.filter(({ group }) => group === 'needsYou');
-  const needs = held ? keepOrder(shown.current.needs, nextNeeds) : nextNeeds;
-  // The panel comes and goes only while you point somewhere else, or the board would slide under your click.
-  const [asks, setAsks] = useState(needs.length > 0);
-  if (!held && asks !== needs.length > 0) setAsks(needs.length > 0);
+  const onBoard = [...lanes.flatMap((lane) => lane.cards), ...loose];
+  // With the list beside the board, N goes through the list.
+  const nextNeeds = listed ? [] : cards.filter(({ group }) => group === 'needsYou');
+  const needs = held ? keepOrder(shown.current?.needs ?? [], nextNeeds) : nextNeeds;
   const tabStop = onBoard.some(({ key }) => key === stop) || board.notes.some(({ id }) => noteCard(id) === stop) ? stop : (onBoard[0]?.key ?? null);
 
   const setUndos = (next: (() => void)[]) => {
@@ -125,15 +131,17 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
   const stable = useRef<NoteActions>({ write: (...all) => actions.current.write(...all), flush: (id) => actions.current.flush(id), drop: (id) => actions.current.drop(id), pick: (id) => actions.current.pick(id) });
   const toggle = useCallback((name: string) => setUnfolded((last) => (last.has(name) ? new Set([...last].filter((one) => one !== name)) : new Set([...last, name]))), []);
 
+  const nodeOf = (card: Card): CardNode => ({
+    id: card.key, type: 'card', ...sizeOf(card), position: board.places[card.key] ?? layout.cards.get(card.key)!, zIndex: board.places[card.key] ? 2 : 1,
+    data: { card, now, opened: opened === card.key, stop: tabStop === card.key, inProject: view === 'project', onOpen: setOpened },
+  });
   const wanted: BoardNode[] = [
     ...lanes.flatMap((lane): BoardNode[] => {
       const { x, y, width, height } = layout.lanes.get(lane.key)!;
       const head: LaneNode = { id: `lane ${view} ${lane.key}`, type: 'lane', position: { x, y }, width, height, data: { lane, box: layout.lanes.get(lane.key)!, toggle }, draggable: false, zIndex: 0 };
-      return [head, ...lane.cards.map((card): CardNode => ({
-        id: card.key, type: 'card', ...sizeOf(card), position: board.places[card.key] ?? layout.cards.get(card.key)!, zIndex: board.places[card.key] ? 2 : 1,
-        data: { card, now, found: found === card.key, opened: opened === card.key, stop: tabStop === card.key, inProject: view === 'project', onOpen: setOpened },
-      }))];
+      return [head, ...lane.cards.map(nodeOf)];
     }),
+    ...loose.map(nodeOf),
     ...board.notes.map(({ id, text }, i): NoteNode => ({
       id: noteCard(id), type: 'note', ...NOTE, position: board.places[noteCard(id)] ?? { x: layout.right + 40, y: i * (NOTE.height + 16) }, zIndex: 3,
       data: { id, text, actions: stable.current, fresh: fresh === id, stop: tabStop === noteCard(id) },
@@ -190,14 +198,6 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
   }, [view, flow]);
   const keepViewport = () => sessionStorage.setItem(viewportKey(view), JSON.stringify(flow.getViewport()));
 
-  const find = (id: string) => {
-    const lane = next.find((one) => one.cards.some(({ key }) => key === id));
-    if (!lane) return;
-    setFound(id);
-    setTold(`Found: ${cards.find(({ key }) => key === id)?.title}`);
-    goTo(id, Math.max(ZOOM.middle, flow.getZoom()));
-    focus(id);
-  };
   // The inside of a card is drawn again at another level. The focus must survive that.
   const hadFocus = useRef(false);
   useEffect(() => {
@@ -205,7 +205,7 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
   }, [level]);
 
   const zoomTo = (to: Level) => {
-    const about = opened ?? found ?? (hadFocus.current ? tabStop : null);
+    const about = opened ?? (hadFocus.current ? tabStop : null);
     if (about) goTo(about, ZOOM[to]);
     else void flow.zoomTo(ZOOM[to], glide());
   };
@@ -263,20 +263,10 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
   const openedCard = onBoard.find(({ key }) => key === opened);
   const anchor = useRef({ getBoundingClientRect: () => new DOMRect() });
   anchor.current.getBoundingClientRect = () => element(opened ?? '')?.getBoundingClientRect() ?? new DOMRect();
-  const panelShown = asks && panel;
-  const showPanel = (shown: boolean) => (event: MouseEvent) => {
-    setPanel(shown);
-    // The button you pressed is gone now, so the keyboard goes on at the one that takes it back.
-    if (event.detail === 0) setTimeout(() => document.querySelector<HTMLElement>(shown ? '[data-hide-panel]' : '#tools-first button')?.focus());
-  };
-  const loudest = needs.some(({ alert }) => alert === 'red') ? 'red' : 'amber';
 
   return (
     <>
       {board.problem && <Notice tone="red">{board.problem}</Notice>}
-      <HeaderTools first>
-        {needs.length > 0 && !panelShown && <ToolButton name="Needs you" Icon={PanelLeftOpen} variant="outline" onClick={showPanel(true)}><Count n={needs.length} alert={loudest} /></ToolButton>}
-      </HeaderTools>
       <HeaderTools>
         {undoable && <ToolButton name="Undo" Icon={Undo2} title="Ctrl+Z" onClick={undo} />}
         <ViewMenu>
@@ -289,11 +279,7 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
         </ViewMenu>
         <ToolButton name="Note" aria-label="Add note" Icon={StickyNote} disabled={offline} onClick={addNote} />
       </HeaderTools>
-      <div className="relative flex min-h-0 flex-1" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}>
-        {!needs.length && <p className="sr-only">Nothing needs you</p>}
-        {panelShown && (
-          <Queue needs={needs} tasks={tasks} now={now} loud={!opened} onFind={find} onHide={showPanel(false)} />
-        )}
+      <div ref={area} className="relative flex min-h-0 flex-1">
         <main className="flex min-w-0 flex-1 flex-col">
           <h1 className="sr-only">Board</h1>
           <div
@@ -335,10 +321,16 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
               disableKeyboardA11y
               proOptions={{ hideAttribution: true }}
             />
-            {!cards.length && !board.notes.length && (
+            {!onBoard.length && !board.notes.length && (
               <div className="absolute inset-0 flex bg-page">
-                <EmptyState title="No work yet">{START}</EmptyState>
+                {all.length ? <EmptyState title="Nothing is at work">All your work waits for you, in the list at the left.</EmptyState> : <EmptyState title="No work yet">{START}</EmptyState>}
               </div>
+            )}
+            {/* Often out of sight. You can't press it, because what stands under it must still get your click. */}
+            {loose.length > 0 && (
+              <p role="status" className="pointer-events-none absolute inset-x-0 bottom-4 z-10 mx-auto w-fit rounded-lg border border-line bg-header px-4 py-1.5 text-label shadow-float">
+                {loose.length === 1 ? '1 new card' : `${loose.length} new cards`} below. {loose.length === 1 ? 'It gets its' : 'They get their'} place when the mouse leaves the board.
+              </p>
             )}
             {picked && (
               <div data-tools className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center">
@@ -357,7 +349,7 @@ function Canvas({ tasks, sessions, view, setView, board }: CanvasProps) {
             anchor={anchor}
             height={element(openedCard.key)?.getBoundingClientRect().height ?? 0}
             onClose={() => setOpened(null)}
-            onClosed={() => focusOn(openedCard.key)}
+            onClosed={() => (listed && !held && openedCard.group === 'needsYou' ? focusRow : focusOn)(openedCard.key)}
             onMove={() => (setPicked(openedCard.key), setOpened(null))}
           />
         )}
@@ -375,15 +367,15 @@ function Arranged(work: Work) {
   return <Canvas {...work} view={view} setView={setView} board={board} />;
 }
 
-type Props = { tasks: Loaded<TaskLine[]>; sessions: Loaded<SessionLine[]> };
+type Props = { tasks: Loaded<TaskLine[]>; sessions: Loaded<SessionLine[]>; listed: boolean };
 
-export function BoardPage({ tasks, sessions }: Props) {
+export function BoardPage({ tasks, sessions, listed }: Props) {
   // Late chats would push the lanes around, so the first picture waits for Orca, unless Orca does not answer.
   if (!tasks.value && tasks.problem) return <EmptyState title="Nothing to show">{tasks.problem.message}</EmptyState>;
   if (!tasks.value || (!sessions.value && !sessions.problem)) return <GhostCards />;
   return (
     <ReactFlowProvider>
-      <Arranged tasks={tasks.value} sessions={sessions.value ?? []} />
+      <Arranged tasks={tasks.value} sessions={sessions.value ?? []} listed={listed} />
     </ReactFlowProvider>
   );
 }

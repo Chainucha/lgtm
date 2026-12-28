@@ -23,6 +23,8 @@ export type Session = {
   title: string;
   asked: string;
   said: string;
+  /** What it does right now, such as "Edits Sidebar.tsx". Empty when it does not work, or when Orca doesn't say. */
+  doing: string;
   state: SessionState;
   since: number;
   /** The ids of its helpers, as far as Orca knows them. They have the same ids in Claude's own files. */

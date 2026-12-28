@@ -37,7 +37,7 @@ export function PartsView({ review, sessions, inSheet = false }: Props) {
               <p className="text-soft">Parts of task {id}, {project}, {open ? `step ${steps[step]?.name ?? ''}` : 'ended'}</p>
             </div>
           </div>
-          <InShort review={review} />
+          <InShort review={review} brief={!inSheet} />
         </div>
       </section>
       {/* Nothing in here has to be pressed, so the drawing itself takes the keys that scroll. */}

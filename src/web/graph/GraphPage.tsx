@@ -15,7 +15,7 @@ import { type GraphLayout, layOutGraph, NODE } from './layout.ts';
 import { firstUp, type Graph, graphOf, heldBy, type Kind, reach } from './links.ts';
 import { type LaneNode, LaneView, type LinesNode, LinesView, type TaskNode, TaskView } from './nodes.tsx';
 import { LinkCommand } from './LinkCommand.tsx';
-import { Overview } from './Overview.tsx';
+import { AlsoAtWork, Overview } from './Overview.tsx';
 import { TextForm } from './TextForm.tsx';
 
 type GraphNode = TaskNode | LaneNode | LinesNode;
@@ -30,14 +30,15 @@ const LARGEST = 1.25;
 const keyOf = (id: number) => `task ${id}`;
 const inAddress = () => Number(/^#\/graph\/(\d+)$/.exec(location.hash)?.[1] ?? 0) || null;
 
-type Props = { tasks: Loaded<TaskLine[]>; sessions: Loaded<SessionLine[]> };
+/** `listed`: what needs you stands in the list beside the page. */
+type Props = { tasks: Loaded<TaskLine[]>; sessions: Loaded<SessionLine[]>; listed: boolean };
 
-export function GraphPage({ tasks, sessions }: Props) {
+export function GraphPage({ tasks, sessions, listed }: Props) {
   if (!tasks.value) return tasks.problem ? <EmptyState title="Nothing to show">{tasks.problem.message}</EmptyState> : <GhostCards />;
-  return <Loaded tasks={tasks.value} sessions={sessions.value ?? []} />;
+  return <Loaded tasks={tasks.value} sessions={sessions.value ?? []} listed={listed} />;
 }
 
-function Loaded({ tasks, sessions }: { tasks: TaskLine[]; sessions: SessionLine[] }) {
+function Loaded({ tasks, sessions, listed }: { tasks: TaskLine[]; sessions: SessionLine[]; listed: boolean }) {
   const [form, setForm] = useKept<Form>('graph.form', 'drawing');
   const [chosen, setChosen] = useState(inAddress);
   const [found, setFound] = useState<{ id: number } | null>(null);
@@ -45,7 +46,8 @@ function Loaded({ tasks, sessions }: { tasks: TaskLine[]; sessions: SessionLine[
   const canvas = useRef<Canvas>(null);
 
   const graph = useMemo(() => graphOf(tasks), [tasks]);
-  const cards = useMemo(() => new Map(cardsOf(groupWork(tasks, sessions, Date.now())).flatMap((card) => (card.item.kind === 'task' ? [[card.item.task.id, card] as const] : []))), [tasks, sessions]);
+  const all = useMemo(() => cardsOf(groupWork(tasks, sessions, Date.now())), [tasks, sessions]);
+  const cards = useMemo(() => new Map(all.flatMap((card) => (card.item.kind === 'task' ? [[card.item.task.id, card] as const] : []))), [all]);
   const layout = useMemo(() => layOutGraph(graph), [graph]);
 
   const choose = useCallback((id: number | null) => {
@@ -69,11 +71,13 @@ function Loaded({ tasks, sessions }: { tasks: TaskLine[]; sessions: SessionLine[
   if (!graph.links.length) {
     const [first, second] = tasks.filter(({ open }) => open).sort((a, b) => a.id - b.id);
     return (
-      <main className="flex-1">
+      <main className="flex-1 overflow-y-auto">
         <h1 className="sr-only">Order</h1>
         <EmptyState title="No task waits for another">
           {first && second ? <>To let one wait, tell Claude in its terminal, or type:<LinkCommand first={first.id} second={second.id} /></> : 'One can wait for another once two tasks are open.'}
         </EmptyState>
+        {/* The list at the left leaves it to this page. */}
+        <section aria-label="At work" className="mx-auto max-w-md px-4 pt-10 pb-8"><AlsoAtWork title="At work" graph={graph} cards={all} now={Date.now()} /></section>
       </main>
     );
   }
@@ -85,7 +89,7 @@ function Loaded({ tasks, sessions }: { tasks: TaskLine[]; sessions: SessionLine[
         : (
           <>
             {chosen !== null && !task && <p role="status" className="mb-4 text-soft">No task waits for <a href={`#/task/${chosen}`} className="text-primary underline underline-offset-4">task {chosen}</a>, and it waits for none.</p>}
-            <Overview graph={graph} cards={cards} now={Date.now()} onFind={find} />
+            {listed ? <AlsoAtWork graph={graph} cards={all} now={Date.now()} /> : <Overview graph={graph} cards={cards} now={Date.now()} onFind={find} />}
           </>
         )}
     </aside>
@@ -162,7 +166,7 @@ function Drawing({ canvas, graph, layout, cards, chosen, found, onChoose, toPane
     const fits = Math.min(LARGEST, room.width / layout.right);
     const zoom = levelAt(fits) === 'far' ? Math.max(ZOOM.far, Math.min(fits, room.height / layout.bottom)) : fits;
     const middle = (free: number, taken: number) => EDGE + Math.max(0, (free - taken * zoom) / 2);
-    return { x: middle(room.width, layout.right), y: middle(room.height, layout.bottom), zoom };
+    return { x: middle(room.width, layout.right), y: EDGE, zoom };
   };
   useEffect(() => {
     const timer = setTimeout(() => {

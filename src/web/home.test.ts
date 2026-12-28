@@ -10,7 +10,7 @@ const task = (id: number, more: Partial<TaskLine>): TaskLine => ({
   id, title: `t${id}`, project: 'shop', team: 'Build', now: '', alert: 'amber', open: true, changedAt: id, state: 'running', steps: steps('main'), heardAt: null, asks: false, proven: null, decisions: 5, after: [], picture: null, ...more,
 });
 const chat: SessionLine = {
-  id: 'chat', project: 'menu', workspace: '', branch: '', title: 'Chat', asked: '', said: 'Shall I?', state: 'waiting', since: 0, open: true, task: null, step: null, where: 'orca', folder: '', private: false, helpersPrivate: false, helpers: [], helperCount: { working: 0, done: 0 }, helpersUnreadable: false,
+  id: 'chat', project: 'menu', workspace: '', branch: '', title: 'Chat', asked: '', said: 'Shall I?', doing: '', state: 'waiting', since: 0, open: true, task: null, step: null, where: 'orca', folder: '', private: false, helpersPrivate: false, helpers: [], helperCount: { working: 0, done: 0 }, helpersUnreadable: false,
 };
 const cards = (tasks: TaskLine[], chats: SessionLine[] = []) => cardsOf(groupWork(tasks, chats, NOW));
 const said = (more: Partial<TaskLine>) => {

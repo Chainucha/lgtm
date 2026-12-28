@@ -1,4 +1,6 @@
-import type { Card } from '../board/cards.ts';
+import { useRef } from 'react';
+import { type Card, doingOf, shortOf } from '../board/cards.ts';
+import { useHeld } from '../board/useHeld.ts';
 import { NowCard } from '../NowCard.tsx';
 import { heldWords } from '../Needs.tsx';
 import { WorkRow } from '../SessionRow.tsx';
@@ -29,5 +31,20 @@ export function Overview({ graph, cards, now, onFind }: Props) {
         <ul className="empty:hidden">{rest.map(({ card, held }) => <WorkRow key={card.key} card={card} now={now} rest={heldWords(held)} onFind={find(card)} />)}</ul>
       </div>
     </>
+  );
+}
+
+/** What goes on beside the tasks in the drawing. What needs you stands in the list at the left. */
+export function AlsoAtWork({ title = 'Also at work', graph, cards, now }: { title?: string; graph: Graph; cards: Card[]; now: number }) {
+  const hasRow = ({ group, item }: Card) => group === 'working' && !(item.kind === 'task' && graph.byId.has(item.task.id));
+  const list = useRef<HTMLDivElement>(null);
+  const working = useHeld(cards, hasRow, list).filter(hasRow);
+  return (
+    <div ref={list}>
+      <h2 className="text-title">{title}</h2>
+      {working.length
+        ? <ul className="mt-2">{working.map((card) => <WorkRow key={card.key} card={card} now={now} rest={doingOf(card) || shortOf(card)} />)}</ul>
+        : <p className="mt-1 text-soft">Nothing else is at work.</p>}
+    </div>
   );
 }

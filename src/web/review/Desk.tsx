@@ -53,22 +53,25 @@ export function Desk({ review, name, stop, first, more, aside, bar, parts }: Pro
   return (
     <>
       <main className="flex min-w-0 flex-1 flex-col">
-        <div ref={list} role="tablist" aria-label="What you see of this task" onKeyDown={onKeyDown} className="flex h-12 shrink-0 items-stretch gap-1 border-b border-line px-3">
-          {tabs.map((one) => (
-            <button
-              key={one.tab}
-              type="button"
-              role="tab"
-              id={`tab-${one.tab}`}
-              aria-controls="tab-panel"
-              aria-selected={one.tab === tab}
-              tabIndex={one.tab === tab ? 0 : -1}
-              onClick={() => choose(one.tab)}
-              className="relative flex cursor-pointer items-center gap-1.5 px-3 text-label text-soft after:absolute after:inset-x-3 after:bottom-0 after:h-[3px] hover:text-text focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-selected:font-bold aria-selected:text-text aria-selected:after:bg-text"
-            >
-              {one.text}{one.count !== undefined && <span className={`tabular-nums ${one.bad ? 'text-red' : 'text-soft'}`}>{one.count}{one.bad && <span className="sr-only">, not all passed</span>}</span>}
-            </button>
-          ))}
+        <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-line px-3">
+          <div ref={list} role="tablist" aria-label="What you see of this task" onKeyDown={onKeyDown} className="flex min-w-0 items-center gap-1">
+            {tabs.map((one) => (
+              <button
+                key={one.tab}
+                type="button"
+                role="tab"
+                id={`tab-${one.tab}`}
+                aria-controls="tab-panel"
+                aria-selected={one.tab === tab}
+                tabIndex={one.tab === tab ? 0 : -1}
+                onClick={() => choose(one.tab)}
+                className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-label text-soft hover:text-text focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-selected:bg-secondary aria-selected:text-text pointer-coarse:h-11"
+              >
+                {one.text}{one.count !== undefined && <span className={`tabular-nums ${one.bad ? 'text-red' : 'text-soft'}`}>{one.count}{one.bad && <span className="sr-only">, not all passed</span>}</span>}
+              </button>
+            ))}
+          </div>
+          <div id="tools" className="flex shrink-0 items-center" />
         </div>
         {/* A picture gets the height that is left in here. */}
         <div key={tab} id="tab-panel" data-scroll role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={-1} className="@container-size min-h-0 flex-1 overflow-y-auto outline-none">

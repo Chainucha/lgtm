@@ -1,7 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
-import type { Review } from '../api.ts';
 import { BLOCK } from '../shell/Blocks.tsx';
-import { Arrow, iconAt, lookAt } from '../shell/StepRow.tsx';
+import { Arrow } from '../shell/StepRow.tsx';
 
 type Link = { id: string; name: string; Icon: LucideIcon; look: string };
 
@@ -15,12 +14,4 @@ export const Chain = ({ label, links }: { label: string; links: Link[] }) => (
       </li>
     ))}
   </ol>
-);
-
-/** The whole loop, where there is room for it. */
-export const WholeLoop = ({ review }: { review: Review }) => (
-  <Chain
-    label="The steps of this task"
-    links={review.steps.map((step, i) => ({ id: review.loop[i]?.id ?? `${i}`, name: step.name, Icon: iconAt(review, step), look: `${lookAt(review, step.state)} ${step.state === 'now' ? 'font-bold' : ''}` }))}
-  />
 );

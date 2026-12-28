@@ -12,7 +12,7 @@ export type Group = 'needsYou' | 'finished' | 'working' | 'older';
 export type Mark = 'ready' | 'asks' | 'merge' | 'stopped' | 'silent' | 'working' | 'waiting' | 'finished' | 'halfway' | 'done';
 /** `small` is how it is drawn. While you point at the board it can differ from the group, so nothing jumps. */
 export type Card = { key: string; item: Item; group: Group; alert: Alert; mark: Mark; status: string; short?: string; title: string; about: string; small: boolean };
-/** `note` is for people who hear the page. The frames and the count in the header show the same. */
+/** `note` is for people who hear the page. The frames and the count beside Work show the same. */
 export type Lane = { key: string; name: string; note: string; cards: Card[]; hidden: number; canFold: boolean };
 
 const GROUPS: Group[] = ['needsYou', 'finished', 'working', 'older'];
@@ -76,6 +76,9 @@ const STATE = {
 
 /** The words of a status where there is little room. */
 export const shortOf = ({ status, short }: Card) => short ?? ({ 'Waits in the terminal': 'Waits for you', 'Finished, not looked at yet': 'Finished' })[status] ?? status;
+
+/** What it does right now, as far as Orca says so. */
+export const doingOf = ({ item }: Card): string => chatsOf(item).find(({ doing }) => doing)?.doing ?? '';
 
 export const isPrivate = (item: Item) => item.kind === 'session' && item.session.private;
 
@@ -196,7 +199,7 @@ const FEW = 16;
 const BETTER = 1.15;
 
 type Spot = { x: number; y: number };
-type Box = Spot & Size;
+export type Box = Spot & Size;
 /** `slots` are the places of the cards inside the lane, `foldAt` is the line above the older ones. */
 export type LaneBox = Box & { slots: Box[]; foldAt: number | null };
 export type Layout = { lanes: Map<string, LaneBox>; cards: Map<string, Spot>; right: number; bottom: number };
@@ -251,6 +254,39 @@ export function layOut(lanes: Lane[], { row, most } = SHAPES[0]!): Layout {
     layout.bottom = Math.max(layout.bottom, y + box.height);
   }
   return layout;
+}
+
+/** What stands on the board. `loose` came while you pointed at it, and has no place in a lane yet. */
+export type Drawn = { lanes: Lane[]; loose: Card[]; layout: Layout };
+
+/**
+ * While you point at the board nothing on it moves. A click must hit what you see.
+ * Every card stays in its lane and only gets its new words. What is new stands below all lanes until you leave, and beside what you `placed` there.
+ */
+export function holdStill(shown: Drawn, next: Lane[], all: Card[], placed: Box[]): Drawn {
+  const newest = new Map(all.map((card) => [card.key, card]));
+  const stay = (cards: Card[]) => cards.flatMap(({ key, small }) => (newest.has(key) ? [{ ...newest.get(key)!, small }] : []));
+  const layout: Layout = { ...shown.layout, lanes: new Map(shown.layout.lanes), cards: new Map(shown.layout.cards) };
+  const lanes = shown.lanes.map((lane) => {
+    const box = layout.lanes.get(lane.key)!;
+    layout.lanes.set(lane.key, { ...box, slots: box.slots.filter((_, i) => newest.has(lane.cards[i]!.key)) });
+    return { ...lane, note: next.find(({ key }) => key === lane.key)?.note ?? lane.note, cards: stay(lane.cards) };
+  });
+  const loose = stay(shown.loose);
+  const there = new Set([...lanes.flatMap(({ cards }) => cards), ...loose].map(({ key }) => key));
+  const columns = Math.max(1, Math.floor((layout.right + GAP) / (CARD.width + GAP)));
+  const spotAt = (i: number) => ({ x: (i % columns) * (CARD.width + GAP), y: layout.bottom + LANE_GAP + Math.floor(i / columns) * (CARD.height + GAP) });
+  const taken = [...placed, ...loose.map(({ key }) => ({ ...layout.cards.get(key)!, ...CARD }))];
+  const isTaken = ({ x, y }: Spot) => taken.some((one) => one.x < x + CARD.width && x < one.x + one.width && one.y < y + CARD.height && y < one.y + one.height);
+  // An older card is no news. It only got its turn because another one left.
+  for (const card of next.flatMap(({ cards }) => cards).filter(({ key, small }) => !small && !there.has(key))) {
+    let i = 0;
+    while (isTaken(spotAt(i))) i++;
+    layout.cards.set(card.key, spotAt(i));
+    taken.push({ ...spotAt(i), ...CARD });
+    loose.push(card);
+  }
+  return { lanes, loose, layout };
 }
 
 export type Level = 'far' | 'middle' | 'close';

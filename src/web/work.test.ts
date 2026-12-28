@@ -5,7 +5,7 @@ import { groupWork, howToFind, keepOrder, lineOf, missingChats, readable } from 
 const NOW = 100 * 24 * 3_600_000;
 const task = (id: number, more: Partial<TaskLine> = {}): TaskLine => ({ id, title: `t${id}`, project: 'shop', now: '', alert: 'grey', open: true, changedAt: NOW - id, team: 'Build', state: 'running', steps: [], heardAt: null, asks: false, proven: null, decisions: 0, after: [], picture: null, ...more });
 const chat = (id: string, more: Partial<SessionLine> = {}): SessionLine => ({
-  id, project: 'shop', workspace: '', branch: '', title: id, asked: '', said: '', state: 'idle', since: NOW - 1000, open: true, task: null, step: null, where: 'orca', folder: '', private: false, helpersPrivate: false, helpers: [], helperCount: { working: 0, done: 0 }, helpersUnreadable: false, ...more,
+  id, project: 'shop', workspace: '', branch: '', title: id, asked: '', said: '', doing: '', state: 'idle', since: NOW - 1000, open: true, task: null, step: null, where: 'orca', folder: '', private: false, helpersPrivate: false, helpers: [], helperCount: { working: 0, done: 0 }, helpersUnreadable: false, ...more,
 });
 const keys = (tasks: TaskLine[], sessions: SessionLine[]) => {
   const { needsYou, finished, working, older } = groupWork(tasks, sessions, NOW);

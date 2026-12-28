@@ -78,3 +78,11 @@ Limits: no push. The user approves gamerank parts on the page, nobody else. Game
 - Tried on clones of lgtm and ranking-site, 32 to 37 seconds each. Two pictures of the same commit were identical. 758 tests and all slices of `scripts/check-ui.mjs` pass.
 - Known limits: a bar that stays in place while the page scrolls can get a mark, and a column that moved beside another one gets many. A pair of very tall pictures takes up to 3 seconds to compare, in a thread of its own.
 - To switch it on, add `site` to the project files of lgtm and ranking-site, see `scripts/sites`.
+
+## Task 12, 28 December 2026
+
+- The user: "I want the ui feeling like orca". They also chose the review page, tasks at work and the Work page from a list of what could be better.
+- The colours and sizes are read from the installed Orca 1.4.321, dark theme. Geist is its font, under the SIL Open Font License 1.1. Anakotmai now only draws Thai.
+- One sidebar replaces the header, the list beside the board and the list beside a review.
+- `orca worktree ps` names the tool that an agent uses and what it gave it, cut after 160 characters. A cut secret would slip past the filter, so `src/host/doing.ts` lets only known words through.
+- The Parts drawing keeps its own colours, because the user chose them in task 10.

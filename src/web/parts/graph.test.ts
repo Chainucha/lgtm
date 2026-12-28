@@ -21,7 +21,7 @@ const helper = (id: string, parts: number[], more: Partial<Helper> = {}): Helper
   id, parent: null, type: 'coder', about: `about ${id}`, model: null, startedAt: ago(9), heardAt: NOW, state: 'working', ...(parts.length && { mark: { task: 10, parts } }), ...more,
 });
 const chat = (helpers: Helper[] = [], more: Partial<SessionLine> = {}): SessionLine => ({
-  id: 'c', project: 'shop', workspace: '', branch: '', title: '', asked: '', said: '', state: 'working', since: ago(30), open: true, task: 10, step: null, where: 'orca', folder: '', private: false, helpersPrivate: false,
+  id: 'c', project: 'shop', workspace: '', branch: '', title: '', asked: '', said: '', doing: '', state: 'working', since: ago(30), open: true, task: 10, step: null, where: 'orca', folder: '', private: false, helpersPrivate: false,
   helpers, helperCount: { working: 0, done: 0 }, helpersUnreadable: false, ...more,
 });
 

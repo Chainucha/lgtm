@@ -4,15 +4,17 @@ import { BLOCK, Blocks } from '../shell/Blocks.tsx';
 import { splitDecision } from '../words.ts';
 import { type Decided, drawingOf } from './decided.ts';
 
-type Props = { title: string; tops: Decided[]; draw: (branch: Decided) => ReactNode };
+/** Without a `title` the task has no block, because its name stands above already. */
+type Props = { title?: string | undefined; tops: Decided[]; draw: (branch: Decided) => ReactNode };
 
-/** The task as the top block, with arrows to what you decided and on to what follows from that. */
-export const DecisionTree = ({ title, tops, draw }: Props) => (
-  <Blocks
-    tree={drawingOf(tops)}
-    draw={(branch) => (branch ? draw(branch) : <p className={`${BLOCK} border-input px-3 py-2 text-center font-medium`}><span className="line-clamp-2 break-words">{title}</span></p>)}
-  />
-);
+/** What you decided, with arrows to what follows from it. With a title the task is the block above all of it. */
+export function DecisionTree({ title, tops, draw }: Props) {
+  const tree = drawingOf(tops);
+  const block = (branch: Decided | null) => (branch ? draw(branch) : <p className={`${BLOCK} border-input px-3 py-2 text-center font-medium`}><span className="line-clamp-2 break-words">{title}</span></p>);
+  if (title !== undefined) return <Blocks tree={tree} draw={block} />;
+  // Below a tree the next one needs more room, or it would look like a part of it.
+  return <div className={tops.some(({ answers }) => answers.length) ? 'space-y-5' : 'space-y-2'}>{tree.children.map((top) => <Blocks key={top.key} tree={top} draw={block} />)}</div>;
+}
 
 type WordsProps = { branch: Decided; numbered: boolean; looked?: boolean; whole?: boolean; children?: ReactNode };
 

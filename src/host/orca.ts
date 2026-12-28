@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { z } from 'zod';
+import { doingOf } from './doing.ts';
 import { type Agent, type AgentState, type Host, HostError, type SessionState, TERMINAL_CLOSED } from './host.ts';
 import { fitsCommand } from './roles.ts';
 
@@ -60,6 +61,9 @@ const overview = z.object({
           conversationName: z.string().nullish(),
           prompt: z.string().nullish(),
           lastAssistantMessage: z.string().nullish(),
+          toolName: z.string().nullish(),
+          toolInput: z.string().nullish(),
+          mainAgent: z.object({ state: z.string().nullish() }).nullish(),
           interrupted: z.boolean().nullish(),
           hasLivePty: z.boolean().nullish(),
           stateStartedAt: z.number(),
@@ -78,6 +82,9 @@ function sessionState({ state, interrupted, activity }: Row): SessionState {
   if (interrupted) return 'stopped';
   return activity?.unread ? 'finished' : 'idle';
 }
+
+/** While only its helpers work, Orca still names the last tool of the chat itself, which can be long over. */
+const doingIn = ({ state, mainAgent, toolName, toolInput }: Row, folder: string) => (state === 'working' && mainAgent?.state === 'working' ? doingOf(toolName, toolInput, folder) : '');
 
 const STATES = { working: 'working', blocked: 'waiting', waiting: 'waiting', done: 'idle' } as const;
 
@@ -118,6 +125,7 @@ export function orcaHost(run: RunOrca = runOrca): Host {
           title: row.conversationName || row.activity?.title || '',
           asked: row.prompt ?? '',
           said: row.lastAssistantMessage ?? '',
+          doing: doingIn(row, place.path),
           state: sessionState(row),
           since: row.stateStartedAt,
           helperIds: row.subagents?.map(({ id }) => id) ?? [],

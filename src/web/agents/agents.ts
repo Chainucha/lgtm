@@ -21,6 +21,8 @@ export type Block = {
   task: TaskLine | null;
   /** The chat you go to from here. It is the one that waits for you, when one does. */
   session: SessionLine;
+  /** The chat at the top of the drawing, which started the others. */
+  head: SessionLine;
   alert: Alert;
   mark: Mark;
   status: string;
@@ -60,7 +62,7 @@ const linesOf = (chat: SessionLine, under: string | null): HelperLine[] => chat.
 function agentLine(chat: SessionLine, task: TaskLine): HelperLine {
   const step = task.steps.find(({ name }) => name === chat.step);
   const state = isBusy(chat) ? (chat.state === 'waiting' ? 'waiting' : 'working') : chat.state === 'stopped' ? 'stopped' : 'finished';
-  return { id: chat.id, parent: null, type: step?.who ?? 'Chat', about: step ? `Does the step ${step.name}` : titleOf(chat), model: null, startedAt: chat.since, heardAt: task.heardAt, state, agent: true };
+  return { id: chat.id, parent: null, type: step?.who ?? 'Chat', about: step ? [`Does the step ${step.name}`, chat.doing].filter(Boolean).join('. ') : titleOf(chat), model: null, startedAt: chat.since, heardAt: task.heardAt, state, agent: true };
 }
 
 /** Null for a task without a chat. */
@@ -86,6 +88,7 @@ export function blockOf(card: Card): Block | null {
     title: card.title,
     task,
     session: asks ?? head,
+    head,
     ...(doing ? chatStatus(doing) : chats.some(isBusy) ? waitsForHelpers(working.length + hidden.working, head.where) : { alert: card.alert, mark: card.mark, status: card.status }),
     at: doing ? doing.since : Math.max(head.since, ...(working.length ? [Math.min(...working.map(({ startedAt }) => startedAt))] : [])),
     place: task ? [task.project, `task ${task.id}`, step].filter(Boolean).join(', ') : head.private ? '' : [head.project, head.branch].filter(Boolean).join(', '),
@@ -118,7 +121,7 @@ export function freshChats({ value, problem, at }: Loaded<SessionLine[]>, now: n
   return problem instanceof Offline ? [] : value.filter(({ where }) => where !== 'orca');
 }
 
-/** What waits for you is in the other number of the header. */
+/** What waits for you is in the number beside Work. */
 export const atWorkIn = (groups: Groups): number =>
   [groups.needsYou, groups.finished, groups.working, groups.older].flat().filter((item) => chatsOf(item).some(isBusy) && !chatsOf(item).some(({ state }) => state === 'waiting')).length;
 

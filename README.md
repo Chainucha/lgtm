@@ -31,13 +31,15 @@ A Claude window where you never type `/lgtm` works as before.
 
 **Work** says first how many things need you and in which projects. The most urgent one is large, with a picture of its page or its steps, and the rest stands below it. What is at work, finished or older is folded away. New work never moves what you may be about to tap: it waits behind a button.
 
-On a phone that is all of Work, and the four pages are in a bar at the bottom. A wide window has three forms, and opens in the one you used last.
+On a phone that is all of Work, and the four pages are in a bar at the bottom.
 
-**Board** shows your tasks and all your other Claude chats, in Orca and outside it, as cards, by project, by team or all together. What waits for you is on the left, the most urgent one large, as on the phone. The target beside a name shows its card. Click a card to open it in place. Drag cards where you want them, add notes, and press Ctrl+Z to undo. **View** has the groups and the sizes, with their keys. A chat in your home folder, or in no project, may be private, so lgtm never shows its words. lgtm can't bring a chat outside Orca to the front, so it tells you in which folder to look.
+On a computer lgtm looks like Orca. The sidebar at the left has the four pages, and below them what needs you and what is at work. It is there beside every page, so you can go from one task to the next. The button at its top hides the list, and in a window below 1280 px only the icons are left. Work has three forms there, and opens in the one you used last.
 
-**List** is the page from the phone. **Show as list** under **View** switches to it and back.
+**Board** shows your tasks and all your other Claude chats, in Orca and outside it, as cards, by project, by team or all together. What waits for you is only in the sidebar, so each task shows once. With the sidebar closed it is on the board. A card at work says what its agent does right now, as far as Orca tells it. While the mouse is on the board nothing on it moves. A new card stands below the others until the mouse leaves. Press N for the next one that needs you. Click a card to open it in place. Drag cards where you want them, add notes, and press Ctrl+Z to undo. **View** has the groups and the sizes, with their keys. A chat in your home folder, or in no project, may be private, so lgtm never shows its words. lgtm can't bring a chat outside Orca to the front, so it tells you in which folder to look.
 
-**Order** shows which task waits for which, and at the right what to do first, or the task you chose. **Show as text** under **View** draws the same without a canvas. You see it only while a task waits for another. **Show its parts** opens the parts of the task you chose.
+**List** is the page from the phone. **Show as list** under **View** switches to it and back. It has all your work, so the sidebar then only has the pages.
+
+**Order** shows which task waits for which, and at the right what else is at work, or the task you chose. With the sidebar closed it says there what to do first. When no task waits for another there is no drawing, only what is at work. **Show as text** under **View** draws the same without a canvas. You see it only while a task waits for another. **Show its parts** opens the parts of the task you chose.
 
 **Agents** shows who works right now: each chat, the helpers it started, and the helpers those started. Those that wait for you come first, with what they ask. You answer in the terminal on your computer. Finished helpers are one line, which you can open. While your mouse or the keyboard is in the list, nothing in it moves. It catches up a few seconds after you leave. Of a chat outside your projects you only see how many helpers it has.
 
@@ -59,11 +61,15 @@ The last stop says how many lines the change has. A planner that expects more th
 
 When the merge would stop on something, that button comes before your yes: ask Claude to solve a clash, or look again after you saved your own work. **Approve anyway** stays possible, because the merge checks it once more.
 
-On a computer the proof fills the middle. Your other work stands at the left, and the decisions and buttons at the right. Press J to go on, K to go back, and ← and → for the other version of a picture. No key says yes. **View** turns the letters off.
+On a computer the proof fills the middle. Your other work stands at the left. At the right are the decisions, with an arrow to each one that follows from another, then what lgtm checked and what is not done, and the buttons. Press J to go on, K to go back, and ← and → for the other version of a picture. No key says yes. **View** turns the letters off.
 
 ### In short
 
-Each task page says the task in four lines: what is done, what is checked, what is not done, and which decision it needs from you. The first and third line are the words of the worker, the second is what lgtm saw itself. When a task went back to the worker, the page says that the first three lines are about the try before.
+Each task page says the task in four lines, on a computer under **More**: what is done, what is checked, what is not done, and which decision it needs from you. The first and third line are the words of the worker, the second is what lgtm saw itself. When a task went back to the worker, the page says that the first three lines are about the try before.
+
+### A task at work
+
+On a computer the middle of the page shows who works on it: your terminal or the agent of the step, what it does right now, and the helpers it started, with arrows. "Right now" comes from Orca, in a few words such as "Runs npm test" or "Edits Sidebar.tsx". lgtm never shows the whole command, because a key can stand in it. Of a helper it only knows the task and the time.
 
 ### Parts
 
@@ -228,9 +234,11 @@ Your teams, projects and settings are YAML files in `.lgtm` in your user folder.
 
 The Board and Order are drawn with [React Flow](https://reactflow.dev), which is free under the MIT licence.
 
-The page uses [Anakotmai](https://peoplesparty.or.th/font-anakotmai/) by Cadson Demak, included in `src/web/fonts`.
+The page uses [Geist](https://github.com/vercel/geist-font), under the SIL Open Font License 1.1, see `src/web/fonts/geist-licence.txt`. It is the font of Orca.
 
-Settle the licence before you share lgtm. The download page offers the font free for any use, but the licence text inside the font file forbids embedding it and giving it away.
+Geist has no Thai, so Thai is in [Anakotmai](https://peoplesparty.or.th/font-anakotmai/) by Cadson Demak. Both are included in `src/web/fonts`.
+
+Settle the licence of Anakotmai before you share lgtm. The download page offers the font free for any use, but the licence text inside the font file forbids embedding it and giving it away.
 
 ## Access
 

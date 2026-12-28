@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { SessionLine, TaskLine } from '../api.ts';
 import { groupWork } from '../work.ts';
-import { cardsOf, keepLanes, type Lane, lanesOf, layOut, type Shape, shapeFor, shortOf, sizeOf, startZoom } from './cards.ts';
+import { cardsOf, type Drawn, holdStill, keepLanes, type Lane, lanesOf, layOut, type Shape, shapeFor, shortOf, sizeOf, startZoom } from './cards.ts';
 
 const NOW = 100 * 24 * 3_600_000;
 const steps = (at: number): TaskLine['steps'] => ['main', 'you', 'code-reviewer'].map((who, i) => ({ name: who, who, state: i < at ? 'past' : i === at ? 'now' : 'next' }));
@@ -9,7 +9,7 @@ const task = (id: number, more: Partial<TaskLine> = {}): TaskLine => ({
   id, title: `t${id}`, project: 'shop', team: 'Build', now: 'Do, done by your terminal', alert: 'grey', open: true, changedAt: NOW - id, state: 'running', steps: steps(0), heardAt: null, asks: false, proven: null, decisions: 2, after: [], picture: null, ...more,
 });
 const chat = (id: string, more: Partial<SessionLine> = {}): SessionLine => ({
-  id, project: 'shop', workspace: '', branch: '', title: id, asked: '', said: '', state: 'idle', since: NOW - 1000, open: true, task: null, step: null, where: 'orca', folder: '', private: false, helpersPrivate: false, helpers: [], helperCount: { working: 0, done: 0 }, helpersUnreadable: false, ...more,
+  id, project: 'shop', workspace: '', branch: '', title: id, asked: '', said: '', doing: '', state: 'idle', since: NOW - 1000, open: true, task: null, step: null, where: 'orca', folder: '', private: false, helpersPrivate: false, helpers: [], helperCount: { working: 0, done: 0 }, helpersUnreadable: false, ...more,
 });
 const board = (tasks: TaskLine[], sessions: SessionLine[], view: 'project' | 'team' | 'overall' = 'project', unfolded: string[] = []) =>
   lanesOf(cardsOf(groupWork(tasks, sessions, NOW)), view, new Set(unfolded));
@@ -112,6 +112,34 @@ test('cards keep their place while you point at the board', () => {
   expect(after[0]!.cards.map(({ key }) => key)).toEqual(['task 2', 'task 1']);
   const kept = keepLanes(before, after)[0]!.cards;
   expect(kept.map(({ key, alert }) => `${key} ${alert}`)).toEqual(['task 1 grey', 'task 2 amber']);
+});
+
+test('while you point at the board nothing moves, and what is new stands below it', () => {
+  const lanes = board([task(1), task(2), task(3)], []);
+  const layout = layOut(lanes, { row: 1080, most: 3 });
+  const spots = (drawn: Drawn) => Object.fromEntries([...drawn.layout.cards].filter(([key]) => [...drawn.lanes.flatMap(({ cards }) => cards), ...drawn.loose].some((card) => card.key === key)));
+  const now = (...tasks: TaskLine[]) => board(tasks, []);
+  const cardsIn = (lanes: Lane[]) => lanes.flatMap(({ cards }) => cards);
+
+  // 2 begins to need you, 3 is gone, and 4 and 5 are new.
+  const next = now(task(1), task(2, { alert: 'amber', state: 'your-turn' }), task(4), task(5, { project: 'other' }));
+  const held = holdStill({ lanes, loose: [], layout }, next, cardsIn(next), []);
+  expect(held.lanes[0]!.cards.map(({ key, alert }) => `${key} ${alert}`)).toEqual(['task 1 grey', 'task 2 amber']);
+  expect(held.lanes[0]!.cards).toHaveLength(held.layout.lanes.get(held.lanes[0]!.key)!.slots.length);
+  expect([spots(held)['task 1'], spots(held)['task 2']]).toEqual([layout.cards.get('task 1'), layout.cards.get('task 2')]);
+  expect(held.loose.map(({ key }) => key).sort()).toEqual(['task 4', 'task 5']);
+  expect(held.loose.every(({ key }) => spots(held)[key]!.y > layout.bottom)).toBe(true);
+
+  // 4 goes, 6 may take its place, and 5 stays where it is.
+  const later = now(task(1), task(2), task(5, { project: 'other' }), task(6));
+  const again = holdStill(held, later, cardsIn(later), []);
+  expect(spots(again)['task 5']).toEqual(spots(held)['task 5']);
+  expect(new Set(Object.values(spots(again)).map(({ x, y }) => `${x} ${y}`)).size).toBe(4);
+
+  // A card that you put there yourself keeps its place for itself.
+  const mine = { ...spots(held)['task 5']!, width: 320, height: 156 };
+  const beside = holdStill({ lanes, loose: [], layout }, next, cardsIn(next), [mine]);
+  expect(beside.loose.map(({ key }) => spots(beside)[key])).not.toContainEqual(spots(held)['task 5']);
 });
 
 test('a normal day fits on one screen in readable size, in a high and in a low window', () => {

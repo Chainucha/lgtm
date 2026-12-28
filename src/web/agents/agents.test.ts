@@ -11,7 +11,7 @@ const NOW = 100 * 24 * 60 * MIN;
 const ago = (minutes: number) => NOW - minutes * MIN;
 const helper = (id: string, more: Partial<Helper> = {}): Helper => ({ id, parent: null, type: 'Explore', about: `about ${id}`, model: null, startedAt: ago(9), heardAt: NOW, state: 'working', ...more });
 const chat = (id: string, { helpers = [], ...more }: Partial<SessionLine> = {}): SessionLine => ({
-  id, project: 'shop', workspace: '', branch: 'main', title: id, asked: '', said: '', state: 'working', since: ago(10), open: true, task: null, step: null, where: 'orca', folder: '', private: false, helpersPrivate: false,
+  id, project: 'shop', workspace: '', branch: 'main', title: id, asked: '', said: '', doing: '', state: 'working', since: ago(10), open: true, task: null, step: null, where: 'orca', folder: '', private: false, helpersPrivate: false,
   helpers, helperCount: { working: helpers.filter(({ state }) => state === 'working').length, done: helpers.filter(({ state }) => state === 'finished').length }, helpersUnreadable: false, ...more,
 });
 const task = (id: number, more: Partial<TaskLine> = {}): TaskLine => ({
@@ -62,6 +62,12 @@ test('a helper of a chat you interrupted has stopped, unless it was heard after 
   const block = only({ state: 'stopped', since: ago(5), helpers: [helper('cut', { heardAt: ago(5) }), helper('alive', { heardAt: ago(1) })] });
   expect([names(block.rows), overWords(block.over), block.status]).toEqual([['alive'], '1 helper stopped', 'Waits for 1 helper']);
   expect(view([chat('a', { state: 'stopped', since: ago(5), helpers: [helper('cut', { heardAt: ago(5) })] })]).live).toEqual([]);
+});
+
+test('when the agent of a step asks you, your terminal is still the one that started it', () => {
+  const chats = [chat('agent', { task: 3, step: 'Code review', state: 'waiting' }), chat('main', { task: 3, state: 'idle' })];
+  const { head, session, rows } = view(chats, [task(3)]).live[0]!;
+  expect([head.id, session.id, names(rows)]).toEqual(['main', 'agent', ['agent']]);
 });
 
 test('all chats of a task are one block, with the agent of the step as a helper', () => {

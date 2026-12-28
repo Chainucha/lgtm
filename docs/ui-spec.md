@@ -2,7 +2,8 @@
 
 For one person who runs 2 to 3 projects alone. Each screen answers one question. Home: **what needs me now?** Review: **can I say yes to this?** Compare: **which one, or is the change right?**
 
-- The look (Quiet A) stays. Amber and red only when the person has something to do. Tailwind steps and tokens from `theme.css`.
+- Since 28 December 2026 the look is that of Orca, by the wish of the user, and no longer Quiet A. The colours, the type and the sizes are in `theme.css`.
+- Amber and red only when the person has something to do. Tailwind steps and tokens from `theme.css`.
 - "Narrow" means a narrow Orca pane beside a terminal, because the server only answers on this computer. Mouse, hover and keyboard still count at 390 px.
 - Not checked: I ran nothing. This comes from the code and the six pictures. Contrast is worked out from the hex values in `theme.css`.
 
