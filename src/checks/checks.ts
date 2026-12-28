@@ -7,7 +7,7 @@ import { Worker } from 'node:worker_threads';
 import { closestNames } from '../core/match.ts';
 import { type Against, type CheckResult, type Difference, type Evidence, keptResult, type Shows, type ShowsResult } from '../core/proof.ts';
 import type { TestList } from '../core/test-list.ts';
-import { envVersionOf } from '../folders/env-files.ts';
+import { envVersionOf } from '../folders/merge.ts';
 import { versionOf, versionsUpTo } from '../folders/snapshot.ts';
 import type { Check } from '../store/files.ts';
 import { beforeAndNow } from './before-and-now.ts';
@@ -186,7 +186,7 @@ async function lookAtFiles(items: Shows[], { folder, proofFolder, clean, signal 
 export async function runChecks(work: Work): Promise<Evidence> {
   mkdirSync(work.proofFolder, { recursive: true });
   const version = await versionOf(work.folder);
-  const envVersion = envVersionOf(work.folder);
+  const envVersion = await envVersionOf(work.folder);
   const content = { version, ...(envVersion && { envVersion }) };
   const checks: CheckResult[] = [];
   const tests: TestResult[] = [];
@@ -212,6 +212,6 @@ export async function runChecks(work: Work): Promise<Evidence> {
     work.keepTests?.(version, { ran: named(false), skipped: named(true) });
   }
   // Git ignores .env files, so a change of one is not in `version`.
-  const sameEnv = envVersion !== null && envVersion === envVersionOf(work.folder);
+  const sameEnv = envVersion !== null && envVersion === (await envVersionOf(work.folder));
   return { run: work.run, at: Date.now(), version, ...(sameEnv && { envVersion }), steady, checks, shows };
 }

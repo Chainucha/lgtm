@@ -21,7 +21,8 @@ if (!tasks.length || !tasks.every(Number.isInteger) || !chats.length) {
 
 type Kind = 'browser' | 'tests' | 'other';
 type Command = { from: number; to: number; kind: Kind };
-type Chat = { text: string; commands: Command[]; background: Command[] };
+/** `given` says when the chat got the text of a step, by the words that name it. */
+type Chat = { given: { step: string; at: number }[]; commands: Command[]; background: Command[] };
 type Work = { task: number; step: string; name: string; from: number; to: number };
 
 const BROWSER = /check-ui|scripts\/demo|playwright|openDemo|browser\.mjs|shots\.mjs|npm run demo|\bdemo\b.*\.mjs/;
@@ -51,18 +52,22 @@ function readChat(transcript: string): Chat {
   const asked = new Map<string, { from: number; command: string }>();
   const later = new Map<string, Command>();
   const all: Command[] = [];
-  const text = readFileSync(transcript, 'utf8');
-  for (const line of text.split('\n')) {
+  const given: Chat['given'] = [];
+  for (const line of readFileSync(transcript, 'utf8').split('\n')) {
     let entry: { timestamp?: string; message?: { content?: Part[] | string } };
     try {
       entry = JSON.parse(line);
     } catch {
       continue;
     }
+    // Some lines only repeat an earlier one, and have no time.
     const at = Date.parse(entry.timestamp ?? '');
+    if (Number.isNaN(at)) continue;
+    // The worker of a step gets a text that begins with the task and the step.
+    for (const [, task, step] of line.matchAll(/lgtm task (\d+): (?:(?!\\n).){0,300}\\nStep: ([^.]+)\./g)) given.push({ step: `${task} ${step}`, at });
     // A command in the background ends with a notice of its own.
     const ended = later.get(/<tool-use-id>([^<]+)<\/tool-use-id>/.exec(line)?.[1] ?? '');
-    if (ended && at) ended.to = Math.max(ended.to, at);
+    if (ended) ended.to = Math.max(ended.to, at);
     const parts = Array.isArray(entry.message?.content) ? entry.message.content : [];
     for (const part of parts) {
       if (part.type === 'tool_use' && part.name !== 'Agent' && part.input?.command) asked.set(part.id!, { from: at, command: part.input.command });
@@ -71,7 +76,7 @@ function readChat(transcript: string): Chat {
       if (use) all.push({ from: use.from, to: at, kind: kindOf(use.command) });
     }
   }
-  return { text, commands: all, background: [...later.values()] };
+  return { given, commands: all, background: [...later.values()] };
 }
 
 const transcripts = readdirSync(join(claudeFolder(), 'projects'), { recursive: true, withFileTypes: true })
@@ -81,8 +86,7 @@ const transcripts = readdirSync(join(claudeFolder(), 'projects'), { recursive: t
 const read = transcripts.map(readChat);
 const commands = read.flatMap((chat) => chat.commands).filter(({ kind }) => kind !== 'other');
 const background = read.flatMap((chat) => chat.background).filter(({ kind }) => kind !== 'other');
-/** The worker of a step gets a text that begins with the task and the step. */
-const isNamed = ({ task, name }: Work) => read.some(({ text }) => new RegExp(`lgtm task ${task}: [^\\n]{0,300}?\\\\nStep: ${name}\\.`).test(text));
+const isNamed = ({ task, name, from, to }: Work) => read.some(({ given }) => given.some(({ step, at }) => step === `${task} ${name}` && at >= from && at <= to));
 
 const db = new DatabaseSync(join(HOME, 'lgtm.db'), { readOnly: true });
 const total = { browser: 0, tests: 0, agents: 0, lgtm: 0 };
@@ -104,8 +108,8 @@ for (const { task, step, from, to } of work) {
 }
 console.log(`${'all'.padEnd(13)}${minutes(Object.values(total).reduce((sum, one) => sum + one))}  ${minutes(total.browser)}  ${minutes(total.tests)}  ${minutes(total.agents)}  ${minutes(total.lgtm)}`);
 const agentSteps = work.filter(({ step }) => BY_AGENTS.includes(step));
-const unnamed = [...new Set(agentSteps.filter((one) => !isNamed(one)).map(({ task, name }) => `${name} of task ${task}`))];
-if (unnamed.length) console.log(`\nNo named chat got the work of ${unnamed.join(', ')}. Its checks count as the agent's own time here.`);
+const unnamed = [...new Set(agentSteps.filter((one) => !isNamed(one)).map(({ task, name, from }) => `${name} of task ${task}, begun ${new Date(from).toLocaleString('sv').slice(0, 16)}`))];
+if (unnamed.length) console.log(`\nNo named chat got this work, so its checks count as the agent's own time here:\n${unnamed.join('\n')}`);
 const hidden = background.filter((command) => agentSteps.some(({ from, to }) => command.from >= from && command.from < to));
-if (hidden.length) console.log(`\n${hidden.length} checks ran in the background, together ${minutes(hidden.reduce((sum, { from, to }) => sum + to - from, 0)).trim()} minutes. The table does not have that time as checks.`);
+if (hidden.length) console.log(`\n${hidden.length} checks ran in the background, together ${minutes(hidden.reduce((sum, { from, to }) => sum + to - from, 0)).trim()} minutes, also demos that were left on. The table does not have that time as checks.`);
 db.close();

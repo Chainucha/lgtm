@@ -1,4 +1,5 @@
-import { existsSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { addEnvFiles, git, gitSays, installPackages, isCopy, mainBranch } from './copy.ts';
 
@@ -32,10 +33,22 @@ async function emptyCopy(project: string, folder: string, at: string): Promise<s
   return folder;
 }
 
-/** Deletes every .env file that Git does not track. Git also lists links to a file elsewhere, which findEnvFiles leaves out. */
+/** Every .env file that Git does not track. Git also lists links to a file elsewhere and files in every folder, which findEnvFiles leaves out. */
+const looseEnvFiles = async (folder: string) =>
+  (await git(folder, 'ls-files', '--others', '-z', '--', ':(glob,icase)**/.env*', ':(exclude,glob)**/node_modules/**')).split('\0').filter(Boolean);
+
 export async function removeEnvFiles(copy: string): Promise<void> {
-  const left = await git(copy, 'ls-files', '--others', '-z', '--', ':(glob,icase)**/.env*', ':(exclude,glob)**/node_modules/**');
-  for (const file of left.split('\0').filter(Boolean)) rmSync(join(copy, file));
+  for (const file of await looseEnvFiles(copy)) rmSync(join(copy, file));
+}
+
+/** Stands for the names and the content of those files, so that a change shows without keeping a secret. Null when one can't be read. */
+export async function envVersionOf(folder: string): Promise<string | null> {
+  const hash = (content: string | Buffer) => createHash('sha256').update(content).digest('hex');
+  try {
+    return hash(JSON.stringify((await looseEnvFiles(folder)).sort().map((file) => [file, hash(readFileSync(join(folder, file)))])));
+  } catch {
+    return null;
+  }
 }
 
 /**

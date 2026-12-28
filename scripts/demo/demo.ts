@@ -22,11 +22,12 @@ export const demoFolder = (port: number) => join(tmpdir(), `lgtm-demo-${port}`);
 export const demoToken = (port: number) => readFileSync(join(demoFolder(port), 'home', 'token'), 'utf8').trim();
 
 /** Windows holds the files for a moment after the program has ended. */
-function clear(port: number): void {
-  for (const left of [demoFolder(port), `${demoFolder(port)}.log`]) rmSync(left, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+function clear(port: number, maxRetries = 20): void {
+  for (const left of [demoFolder(port), `${demoFolder(port)}.log`]) rmSync(left, { recursive: true, force: true, maxRetries, retryDelay: 100 });
 }
 
-const answers = (port: number) => fetch(`http://127.0.0.1:${port}/`).then(() => true, () => false);
+/** A program that takes the call and never answers uses the port too. */
+const answers = (port: number) => fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(5_000) }).then(() => true, (error: Error) => error.name === 'TimeoutError');
 
 /** Another start writes this file before its port answers. */
 const isStarting = (port: number) => Date.now() - (statSync(`${demoFolder(port)}.log`, { throwIfNoEntry: false })?.mtimeMs ?? 0) < START_MS;
@@ -40,7 +41,12 @@ export async function clearLeftDemos(): Promise<void> {
   for (const port of ports) {
     if (port < FIRST_FREE_PORT) continue;
     const newest = Math.max(...[demoFolder(port), `${demoFolder(port)}.log`].map((left) => statSync(left, { throwIfNoEntry: false })?.mtimeMs ?? 0));
-    if (Date.now() - newest > LEFT_AFTER_MS && !(await answers(port))) clear(port);
+    if (Date.now() - newest < LEFT_AFTER_MS || (await answers(port))) continue;
+    try {
+      clear(port, 0);
+    } catch {
+      // Another program has it open. The next check tries again.
+    }
   }
 }
 
@@ -73,6 +79,7 @@ export async function startDemo(port: number, { stays = false } = {}): Promise<s
   }
   // Behind a shell, ending only the first program would leave the demo running.
   await closeTree(demo);
+  demo.kill();
   throw new Error(`The demo did not start in ${START_MS / 1000} s. See ${log}`);
 }
 
