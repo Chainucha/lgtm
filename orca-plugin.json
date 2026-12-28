@@ -3,7 +3,7 @@
   "id": "lgtm",
   "name": "lgtm",
   "version": "0.1.0",
-  "description": "A button in the status bar that opens your running lgtm board in your default browser.",
+  "description": "Shows in the status bar that lgtm is live. A press opens its board in your default browser.",
   "author": { "name": "Chainucha" },
   "repository": "https://github.com/Chainucha/lgtm",
   "license": "MIT",
@@ -15,7 +15,7 @@
   "contributes": {
     "commands": [{ "id": "open-in-browser", "title": "Open lgtm in your browser" }],
     "statusBarItems": [
-      { "id": "open", "text": "lgtm", "icon": "open-external", "tooltip": "Open lgtm in your browser", "command": "open-in-browser" }
+      { "id": "open", "text": "senior dev: lgtm", "icon": "open-external", "tooltip": "Open lgtm in your browser", "command": "open-in-browser" }
     ]
   }
 }

@@ -5,16 +5,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { APP_HEADER } from '../address.ts';
-import { openPage } from './worker.ts';
+import { openPage, watchLgtm } from './worker.ts';
 
 const undo: (() => unknown)[] = [];
 afterEach(async () => {
   for (const step of undo.splice(0)) await step();
 });
 
-async function serverWith(headers: Record<string, string>): Promise<number> {
+async function serverWith(headers: Record<string, string>, at = 0): Promise<number> {
   const server = createServer((_, res) => res.writeHead(403, headers).end());
-  await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+  await new Promise<void>((ready) => server.listen(at, '127.0.0.1', ready));
   undo.push(() => new Promise((closed) => server.close(closed)));
   return (server.address() as AddressInfo).port;
 }
@@ -34,21 +34,42 @@ function browser() {
 test('the button opens the page of a running lgtm, signed in', async () => {
   const port = await serverWith({ [APP_HEADER]: '1' });
   const { opened, open } = browser();
-  expect(await openPage({ home: homeWithToken(), port, open })).toBe('lgtm is open in your browser.');
+  expect(await openPage({ home: homeWithToken(), port, open })).toBe(true);
   expect(opened).toEqual([`http://lgtm.localhost:${port}/?token=secret`]);
 });
 
 test('the button never gives the token to another program on the port', async () => {
   const port = await serverWith({});
   const { opened, open } = browser();
-  expect(await openPage({ home: homeWithToken(), port, open })).toMatch('lgtm is not running');
+  expect(await openPage({ home: homeWithToken(), port, open })).toBe(false);
   expect(opened).toEqual([]);
 });
 
-test('a browser that fails never shows the token', async () => {
+test('a browser that fails throws nothing, because the error holds the token', async () => {
   const port = await serverWith({ [APP_HEADER]: '1' });
   const open = (url: string) => Promise.reject(new Error(`Command failed: ${url}`));
-  expect(await openPage({ home: homeWithToken(), port, open })).toBe('Your browser did not open.');
+  expect(await openPage({ home: homeWithToken(), port, open })).toBe(false);
+});
+
+test('the status follows lgtm, and says each change once', async () => {
+  const seen: boolean[] = [];
+  const show = async (live: boolean) => void seen.push(live);
+  const port = await serverWith({ [APP_HEADER]: '1' });
+  undo.push(watchLgtm(port, show, 20));
+  await expect.poll(() => seen).toEqual([true]);
+  await undo.shift()!();
+  await expect.poll(() => seen).toEqual([true, false]);
+  await serverWith({ [APP_HEADER]: '1' }, port);
+  await expect.poll(() => seen).toEqual([true, false, true]);
+});
+
+test('the status is tried again when Orca refuses it', async () => {
+  let calls = 0;
+  const show = async () => {
+    if (++calls === 1) throw new Error('not now');
+  };
+  undo.push(watchLgtm(await serverWith({ [APP_HEADER]: '1' }), show, 20));
+  await expect.poll(() => calls).toBe(2);
 });
 
 test('the plugin has the version of lgtm', () => {

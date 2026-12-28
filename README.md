@@ -18,13 +18,13 @@ lgtm opens in a tab in Orca. Run `npm start` again to open another tab. Press Ct
 
 ### A button in Orca
 
-lgtm is also an Orca plugin. It puts **lgtm** at the bottom right of Orca, and a press opens the page in your default browser.
+lgtm is also an Orca plugin. While lgtm runs, **senior dev: lgtm** stands at the bottom right of Orca, and a press opens the page in your default browser. When lgtm stops, it goes away. The plugin never sends messages.
 
 ```
 orca plugin install Chainucha/lgtm
 ```
 
-Orca shows what the plugin may do and asks for your yes, because a press runs code on your computer. The button opens the lgtm that is running, so install and start lgtm as above too.
+Orca shows what the plugin may do and asks for your yes, because a press runs code on your computer. The plugin does not start lgtm, so install and start it as above too.
 
 ## Run a task
 

@@ -90,5 +90,5 @@ Limits: no push. The user approves gamerank parts on the page, nobody else. Game
 ## Anuphan and the Orca plugin, 28 December 2026
 
 - The user chose Anuphan for Thai, because the licence of Anakotmai forbids sharing it. Geist still draws all other letters. The old commits still hold the files of Anakotmai.
-- The repository is an Orca plugin too. Its button at the bottom right of Orca opens the running lgtm in the default browser. The plugin does not start lgtm.
+- The repository is an Orca plugin too. While lgtm is live, "senior dev: lgtm" stands at the bottom right of Orca and opens it in the default browser. The user wants the plugin silent, so it shows no messages, and nothing at all while lgtm is off. The plugin does not start lgtm.
 - Orca installs the newest tag named `vX.Y.Z`. Raise the version in `package.json` and `orca-plugin.json` together, and a test compares them.
