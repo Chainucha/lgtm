@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { NOTHING_KNOWN } from '../core/brief.ts';
 import { alertOf } from '../core/alert.ts';
+import { quick, workStep } from '../core/loop.ts';
 import type { CheckResult, Evidence, ShowsResult } from '../core/proof.ts';
 import { RETRY_AFTER_MS, type Task } from '../core/task.ts';
 import type { Place } from '../core/place.ts';
@@ -761,6 +762,42 @@ test('when the terminal of the code reviewer closes after your yes, only the rev
   await round();
   expect(store.task(1).state.kind).toBe('done');
   expect(went(1).filter((what) => /^(Do|You)/.test(what))).toEqual(['Do passed', 'You approved the result']);
+});
+
+test('code review before your check judges the work of Do, sends it back without you, and Quick has none', async () => {
+  const { version: before, team } = readTeamFiles(home).find(({ id }) => id === 'build')!;
+  const [plan, work, checks, yours, review] = team!.steps;
+  saveTeam(home, 'build', before, { ...team, steps: [plan, work, checks, review, yours] });
+  await begin();
+  await round();
+  orca.says('LGTM: passed - ok');
+  await round();
+  const done = async () => {
+    await round();
+    const { state } = store.task(1);
+    await lgtm('done', '1', '--run', String(state.kind === 'running' && state.run), '--why', 'it filters', '--not-done', 'no dark mode');
+    await round();
+    await round();
+    expect(orca.newest()).toMatchObject({ role: 'code-reviewer' });
+  };
+  await done();
+  const told = orca.newest().told[0]!;
+  expect(told).toContain('LGTM: failed - why');
+  expect(told).not.toMatch(/NOT DONE:|FIX FIRST:|SHOWS:|already said yes/);
+
+  orca.says('LGTM: failed - an empty list crashes');
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'do' });
+  expect(await lgtm('history', '1')).toContain('an empty list crashes');
+
+  await done();
+  orca.says('LGTM: passed - nothing left');
+  await round();
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'you', state: { kind: 'your-turn' } });
+  expect(workStep(store.task(1).loop)?.id).toBe('do');
+  expect(quick(team!).steps.map(({ id }) => id)).toEqual(['do', 'check', 'you']);
+  expect(quick(readTeam(home, 'build')).steps.map(({ id }) => id)).toEqual(['do', 'check', 'you']);
 });
 
 test('another try with a wish goes back to Do, so a program that fails on the work itself is no dead end', async () => {

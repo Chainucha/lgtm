@@ -100,7 +100,6 @@ export function StepEditor({ team, at, roles, problems, savedWho, focus, onChang
             )}
           </FieldRow>
         )}
-        {problem('who')?.short === 'Must come after your step' && <Button variant="outline" size="sm" onClick={() => onMove(team.steps.findIndex(({ who }) => who === YOU))}>Move after {team.steps.find(({ who }) => who === YOU)?.name}</Button>}
         <FieldRow label="What it hands over" problem={problem('hands_over')} help="The next step gets this. The loop shows it between the two.">
           {(props) => <Input {...props} data-field="hands_over" value={step.hands_over} maxLength={200} onChange={(event) => onChange({ hands_over: event.target.value }, `${step.id} hands_over`)} />}
         </FieldRow>

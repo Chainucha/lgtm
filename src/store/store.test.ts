@@ -143,7 +143,6 @@ test('ready-made teams read back unchanged, and an edited team is kept', () => {
 });
 
 test.each([
-  ['a review before yours', ['  - id: rev', '    name: Review', '    who: code-reviewer', '    hands_over: x'], 3, 'code review must come after your step'],
   ['a wrong step to go back to', ['  - id: do', '    name: Do', '    who: main', '    hands_over: x', '    if_fails: nope'], 7, '"nope" is not an earlier step'],
   ['a misspelt word', ['  - id: do', '    nmae: Do', '    who: main', '    hands_over: x'], 3, 'nmae'],
   ['a wrong value', ['  - id: do', '    name: Do', '    who: main', '    hands_over: x', '    tries: many'], 7, 'tries'],
