@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { APP_HEADER } from '../address.ts';
-import { serverEnvironment } from '../start-server.ts';
+import { askToStart, serverEnvironment, takeAsk } from '../start-server.ts';
 import { openPage, startLgtm, watchLgtm } from './worker.ts';
 
 const undo: (() => unknown)[] = [];
@@ -84,6 +84,13 @@ test('Orca starts lgtm only when it is set up and off', async () => {
   expect(started).toEqual([]);
   expect(await startLgtm({ home, port: off, start })).toBe(true);
   expect(started).toEqual([home]);
+});
+
+test('one restart asks for one start', () => {
+  const home = homeWithToken();
+  expect(takeAsk(home)).toBe(false);
+  askToStart(home);
+  expect([takeAsk(home), takeAsk(home)]).toEqual([true, false]);
 });
 
 test('lgtm finds the orca command and not the program of Orca', () => {

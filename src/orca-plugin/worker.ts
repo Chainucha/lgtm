@@ -4,11 +4,12 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { lgtmIsRunning, pageUrl } from '../address.ts';
 import { HOME, PORT } from '../config.ts';
-import { startServer } from '../start-server.ts';
+import { startServer, takeAsk } from '../start-server.ts';
 
 // Orca installs this folder without packages, so this file and what it imports use only Node.
 
 const ROUND_MS = 5_000;
+const ASKED_MS = 2_000;
 
 /** The part of Orca's worker API that lgtm uses. */
 type Orca = {
@@ -64,17 +65,21 @@ export function watchLgtm(port: number, show: (live: boolean) => Promise<unknown
 }
 
 let stopWatching = () => {};
+let listening: NodeJS.Timeout | undefined;
 
 export default function activate(orca: Orca): void {
   // Orca shows whatever a command gives back, so this one gives back nothing.
   orca.commands.register('open-in-browser', async () => {
     if (!(await openPage({ home: HOME, port: PORT, open: openInBrowser }))) orca.log('The page of lgtm did not open.');
   });
-  // Once only, so that lgtm stays off after you stopped it.
-  startLgtm({ home: HOME, port: PORT, start: startServer }).catch((error: Error) => orca.log(`lgtm did not start. ${error.message}`));
+  const start = () => void startLgtm({ home: HOME, port: PORT, start: startServer }).catch((error: Error) => orca.log(`lgtm did not start. ${error.message}`));
+  // Once, and then only when `lgtm restart` asks, so that lgtm stays off after you stopped it.
+  start();
+  listening = setInterval(() => takeAsk(HOME) && start(), ASKED_MS);
   stopWatching = watchLgtm(PORT, (live) => orca.host.call('statusBar.update', { id: 'open', visible: live }));
 }
 
 export function deactivate(): void {
   stopWatching();
+  clearInterval(listening);
 }

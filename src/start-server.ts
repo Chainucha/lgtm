@@ -1,7 +1,20 @@
 import { spawn } from 'node:child_process';
-import { existsSync, openSync } from 'node:fs';
+import { existsSync, openSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
+
+/** Orca ends all that a terminal started when you close it. So a terminal leaves this file, and the plugin starts lgtm. */
+const asked = (home: string) => join(home, 'start');
+export const askToStart = (home: string) => writeFileSync(asked(home), '');
+/** Says whether someone asked, and forgets it. */
+export function takeAsk(home: string): boolean {
+  try {
+    rmSync(asked(home));
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** Orca starts a plugin as Node with its own program, which has the name of the orca command too. */
 export function serverEnvironment(env: NodeJS.ProcessEnv, orca = process.execPath): NodeJS.ProcessEnv {
