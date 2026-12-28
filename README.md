@@ -303,7 +303,7 @@ npm test -- walk     # proves on every path that only what you approved is merge
 npm run check-orca   # tries each Orca feature lgtm needs, with one short agent
 ```
 
-`npm run demo` serves the pages with made-up work in every state, on port 4543. It has its own folder, its own Orca and its own chats, so it never touches yours. It runs only in a worktree, because building in the main folder would replace the page your real lgtm serves.
+`npm run demo` serves the pages with made-up work in every state, on port 4543. It has its own folder, its own Orca and its own chats, so it never touches yours. It builds the page into that folder too, so it also runs in the main folder beside your real lgtm.
 
 ```
 npm run check-ui                                         # starts a demo, checks every page in Chrome at several sizes, and stops it
