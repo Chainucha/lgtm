@@ -1,5 +1,5 @@
 import type { ReactFlowInstance } from '@xyflow/react';
-import { useEffect, useRef } from 'react';
+import { type RefObject, useEffect, useRef } from 'react';
 import type { Level } from './cards.ts';
 
 const STEP = 24;
@@ -39,6 +39,15 @@ export function usePageKeys(onKey: (event: KeyboardEvent) => void) {
     window.addEventListener('keydown', listen);
     return () => window.removeEventListener('keydown', listen);
   }, []);
+}
+
+/** N goes to the next row or tile that needs you. */
+export function useNeedsKey(area: RefObject<HTMLElement | null>, on = true) {
+  usePageKeys((event) => {
+    if (!on || event.key.toLowerCase() !== 'n' || event.ctrlKey || event.metaKey || event.altKey || (event.target as HTMLElement).closest?.('textarea, input, select')) return;
+    const rows = [...(area.current?.querySelectorAll<HTMLElement>('[data-needs] :is(a, button)') ?? [])];
+    rows[(rows.indexOf(document.activeElement as HTMLElement) + 1) % rows.length]?.focus();
+  });
 }
 
 /** Keys on the canvas. Tab stops at one card, and the arrows go to the others. */

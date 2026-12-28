@@ -5,10 +5,10 @@ import { ToolButton } from './HeaderTools.tsx';
 import { useLetterKeys } from './letterKeys.ts';
 import { FORMS } from './pages.ts';
 
-/** How you look at a page. You change it rarely, so it waits in a menu. */
-export const ViewMenu = ({ children }: { children: ReactNode }) => (
+/** How you look at a page. You change it rarely, so it waits in a menu. `autoFocus`: your choice brought another page with a menu of its own, and the keyboard was in the last one. */
+export const ViewMenu = ({ children, autoFocus = false }: { children: ReactNode; autoFocus?: boolean }) => (
   <DropdownMenu modal={false}>
-    <DropdownMenuTrigger asChild><ToolButton name="View" Icon={Settings2} /></DropdownMenuTrigger>
+    <DropdownMenuTrigger asChild><ToolButton name="View" Icon={Settings2} autoFocus={autoFocus} /></DropdownMenuTrigger>
     <DropdownMenuContent align="end" className="w-52 border-line shadow-float">{children}</DropdownMenuContent>
   </DropdownMenu>
 );

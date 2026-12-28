@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { freePort } from '../src/checks/pictures.ts';
 import { openDemo, openElsewhere, openPage } from './demo/browser.mjs';
@@ -684,6 +684,7 @@ const SPOT = { x: 1210, y: 730 };
 const FRAME = 7;
 async function board(demo) {
   const page = await openPage(demo, WIDE);
+  await byProject(page);
   await page.answer('/api/board', () => ({ places: [{ view: 'project', card: 'task 8', ...SPOT }], notes: [] }));
   await page.go('');
   const list = page.getByRole('navigation', { name: 'Your work' });
@@ -778,6 +779,7 @@ const AFTER = { 8: [10], 9: [5], 10: [4, 5], 11: [6], 13: [6, 11] };
 /** What changes while a page is open. Nothing may move under the mouse, and each open task has a place. */
 async function changes(demo) {
   const page = await openPage(demo, WIDE);
+  await byProject(page);
   await sentBy(page);
   const tasks = await page.answer('/api/tasks', (all) => all);
   const chats = await page.answer('/api/sessions', (all) => all);
@@ -858,11 +860,11 @@ async function changes(demo) {
 
   await fresh();
   await page.getByRole('button', { name: 'View' }).click();
-  await page.getByRole('menuitemradio', { name: 'Overall' }).click();
+  await page.getByRole('menuitemradio', { name: 'Team' }).click();
   await page.waitForTimeout(800);
   await card(11).hover();
-  await still('Overall', () => set(9, NEEDS), () => row(9));
-  await settles('Overall');
+  await still('Team', () => set(9, NEEDS), () => row(9));
+  await settles('Team');
   await page.getByRole('button', { name: 'View' }).click();
   await page.getByRole('menuitemradio', { name: 'Project' }).click();
 
@@ -1254,7 +1256,196 @@ async function parts(demo) {
   await desk.context().close();
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, pages: everyPage };
+// Slice 15: the board by importance.
+/** Opens the board as it was before Importance came first. */
+const byProject = (page) => page.addInitScript(() => localStorage.getItem('lgtm.board.view') ?? localStorage.setItem('lgtm.board.view', '"project"'));
+const TIGHT = { width: 1024, height: 700 };
+
+async function importance(demo) {
+  const open = async (size) => {
+    const page = await openPage(demo, size);
+    const tasks = await page.answer('/api/tasks', (all) => all);
+    const chats = await page.answer('/api/sessions', (all) => all);
+    return { page, tasks, chats, set: (id, to) => tasks((all) => all.map((task) => (task.id === id ? { ...task, ...to } : task))) };
+  };
+  const { page, tasks, chats, set } = await open(WIDE);
+  const NEEDS = { alert: 'amber', state: 'your-turn' };
+  const WORKS = { alert: 'grey', state: 'running', asks: false };
+  const row = (id) => page.locator(`[data-row="task ${id}"]`);
+  const area = (name) => page.locator(`[data-area=${name}]`);
+  const share = (at, name) => at.evaluate((main, wanted) => {
+    const [all, one] = [main, main.querySelector(`[data-area=${wanted}]`)].map((box) => box.getBoundingClientRect());
+    return { wide: one.width / all.width, high: one.height / all.height };
+  }, name);
+  const main = page.locator('main[data-large]');
+  /** Only so many need you. */
+  const only = (n) => {
+    tasks((all) => {
+      const first = all.filter(({ alert }) => alert !== 'grey').slice(0, n);
+      return all.map((task) => (task.alert === 'grey' || first.includes(task) ? task : { ...task, ...WORKS }));
+    });
+    chats((all) => ({ ...all, sessions: all.sessions.map((one) => (one.state === 'waiting' ? { ...one, state: 'idle' } : one)) }));
+  };
+  const fresh = async () => {
+    tasks((all) => all);
+    chats((all) => all);
+    await page.mouse.move(5, 5);
+    await page.go('');
+    await main.waitFor();
+  };
+  const leaves = () => page.getByRole('link', { name: 'Teams' }).hover();
+
+  // A browser that never chose, and one that chose a look that is gone.
+  await fresh();
+  check((await main.getAttribute('data-large')) === 'needs', 'The board does not open by importance');
+  await page.evaluate(() => localStorage.setItem('lgtm.board.view', '"overall"'));
+  await page.go('');
+  await main.waitFor({ timeout: 5_000 }).catch(() => check(false, 'A browser that still has Overall does not get Importance'));
+
+  // One place for each open task, and none in the list at the left.
+  const shownOnce = async (what) => {
+    const found = await page.evaluate(() => [...document.querySelectorAll('a[href^="#/task/"], .react-flow__node-card[data-id^="task "]')].map((one) => one.dataset.id ?? one.hash.replace('#/task/', 'task ')));
+    check(new Set(found).size === found.length && found.length === 18, `${what} has these tasks, and not each of them once: ${found.sort().join(', ')}`);
+  };
+  await shownOnce('Importance');
+  await page.getByRole('button', { name: 'Hide the list' }).click();
+  await shownOnce('Importance without the list');
+  await page.getByRole('button', { name: 'Show the list' }).click();
+  check(!(await page.getByRole('navigation', { name: 'Your work' }).count()), 'What needs you is on the board and in the list');
+  for (const name of ['Project', 'Team', 'Importance']) {
+    await page.getByRole('button', { name: 'View' }).click();
+    await page.getByRole('menuitemradio', { name }).click();
+    await page.locator(name === 'Importance' ? 'main[data-large]' : '.react-flow__node-card').first().waitFor();
+    await page.waitForTimeout(600);
+    await shownOnce(name);
+    check((await page.evaluate(() => document.activeElement?.textContent)) === 'View', `After the choice of ${name} the keyboard is not at View`);
+  }
+
+  // What is important has most of the room, and no words are cut off.
+  const narrow = await open(TIGHT);
+  for (const [n, one] of [0, 1, 3, 11].flatMap((n) => [[n, null], [n, narrow]])) {
+    const on = one?.page ?? page;
+    if (n === 11) (one ?? { tasks }).tasks((all) => all);
+    else if (one) {
+      one.tasks((all) => {
+        const first = all.filter(({ alert }) => alert !== 'grey').slice(0, n);
+        return all.map((task) => (task.alert === 'grey' || first.includes(task) ? task : { ...task, ...WORKS }));
+      });
+      one.chats((all) => ({ ...all, sessions: all.sessions.map((chat) => (chat.state === 'waiting' ? { ...chat, state: 'idle' } : chat)) }));
+    } else only(n);
+    if (n === 11) (one ?? { chats }).chats((all) => all);
+    await on.mouse.move(5, 5);
+    await on.go('');
+    const board = on.locator('main[data-large]');
+    await board.waitFor();
+    const what = `${n} that need you at ${sizeName(one ? TIGHT : WIDE)}`;
+    const large = n ? 'needs' : 'working';
+    check((await board.getAttribute('data-large')) === large, `${what}: ${large} is not the large area`);
+    const { wide, high } = await share(board, large);
+    check(wide > 0.6 && high > 0.9, `${what}: the large area has only ${Math.round(wide * 100)} % of the width and ${Math.round(high * 100)} % of the height`);
+    const found = await board.evaluate((all) => ({
+      tiles: all.querySelectorAll('[data-area] li[data-row] article').length,
+      cut: [...all.querySelectorAll('li[data-row] article > div:last-child')].filter((words) => words.scrollHeight > words.clientHeight + 1).map((words) => words.textContent.slice(0, 40)),
+      aside: all.scrollWidth > all.clientWidth || [...all.querySelectorAll('[data-area], [data-area] > ul')].some((part) => part.scrollWidth > part.clientWidth + 1),
+      faceless: [...all.querySelectorAll('li[data-row] article')].filter((tile) => tile.querySelector('a') && ![...tile.querySelectorAll('[data-picture]')].some((picture) => picture.getBoundingClientRect().height > 40)).length,
+    }));
+    check(n === 0 ? found.tiles > 3 : found.tiles === n, `${what}: there are ${found.tiles} tiles`);
+    check(!found.cut.length, `${what}: the words of a tile are cut off: ${found.cut.join(' | ')}`);
+    check(!found.aside, `${what}: something is wider than its area`);
+    check(!found.faceless, `${what}: ${found.faceless} tasks have no picture and no steps`);
+  }
+  check(!narrow.page.errors.length, `Importance errors in a narrow window: ${narrow.page.errors.join(' | ')}`);
+  await narrow.page.context().close();
+
+  // Nothing moves under the mouse, whatever happens to the work.
+  const places = () => page.locator('[data-row], [data-area]').evaluateAll((all) => Object.fromEntries(all.map((one) => [one.dataset.row ?? one.dataset.area, one]).map(([key, one]) => {
+    const { x, y, width, height } = one.getBoundingClientRect();
+    return [key, [x, y, width, height].map(Math.round).join()];
+  })));
+  const still = async (what, change, done) => {
+    const before = await places();
+    change();
+    await done().waitFor({ timeout: 10_000 });
+    await page.waitForTimeout(300);
+    const after = await places();
+    const moved = Object.keys(before).filter((key) => after[key] !== undefined && before[key] !== after[key]);
+    check(!moved.length, `${what}: these move under the mouse: ${moved.join(', ')}`);
+  };
+  const says = (text) => () => page.getByRole('status').filter({ hasText: text });
+  await fresh();
+  await row(8).hover();
+  await still('One more needs you', () => set(8, NEEDS), says('1 more needs you.'));
+  check(await area('working').locator('[data-row="task 8"]').getByText('Ready for you').isVisible(), 'A row that stands still does not get its new words');
+  await still('One that needed you works again, and one is gone', () => tasks((all) => all.filter(({ id }) => id !== 9).map((task) => (task.id === 8 ? { ...task, ...NEEDS } : task.id === 5 ? { ...task, ...WORKS } : task))), () => row(5).getByText('Working'));
+  await leaves();
+  await area('needs').locator('[data-row="task 8"]').waitFor({ timeout: 3_000 }).catch(() => check(false, 'After the mouse left, a task that needs you is not in the large area'));
+  check((await area('needs').locator('[data-row="task 5"]').count()) === 0 && !(await says('needs you.')().count()), 'After the mouse left, the board still stands as it was');
+  // The first one that needs you must not push away what you point at.
+  only(0);
+  await page.go('');
+  await main.waitFor();
+  await area('working').locator('[data-row]').first().hover();
+  await still('The first one needs you', () => tasks((all) => all.map((task) => (task.id === 16 ? { ...task, ...NEEDS } : task.alert === 'grey' ? task : { ...task, ...WORKS }))), says('1 more needs you.'));
+  check((await main.getAttribute('data-large')) === 'working', 'Another area gets large under the mouse');
+  await leaves();
+  await page.locator('main[data-large=needs]').waitFor({ timeout: 3_000 }).catch(() => check(false, 'After the mouse left, what needs you is not large'));
+
+  // The keyboard: N goes from one that needs you to the next, and stays with a task that changes its area.
+  await fresh();
+  const at = () => page.evaluate(() => document.activeElement.closest('[data-row]')?.dataset.row);
+  const order = await area('needs').locator('[data-row]').evaluateAll((all) => all.map((one) => one.dataset.row));
+  await page.keyboard.press('n');
+  const first = await at();
+  await page.keyboard.press('n');
+  check(first === order[0] && (await at()) === order[1], `N goes to ${first} and ${await at()}, and not to ${order.slice(0, 2).join(' and ')}`);
+  await row(8).getByRole('link').focus();
+  set(8, NEEDS);
+  await area('needs').locator('[data-row="task 8"]').waitFor({ timeout: 10_000 });
+  check((await at()) === 'task 8', 'The keyboard loses a task that goes to another area');
+  // It goes to a line that is closed.
+  set(8, { open: false, state: 'done' });
+  await area('needs').locator('[data-row="task 8"]').waitFor({ state: 'detached', timeout: 10_000 });
+  check(/older/.test(await page.evaluate(() => document.activeElement.textContent)), 'The keyboard loses a task that went behind a closed line');
+  // What you left with a click must not get the keyboard back.
+  await fresh();
+  await row(8).getByRole('link').focus();
+  await page.getByRole('heading', { name: 'Quiet' }).click();
+  await leaves();
+  set(8, NEEDS);
+  await area('needs').locator('[data-row="task 8"]').waitFor({ timeout: 10_000 });
+  check(!(await at()), 'A task that you left takes the keyboard back');
+
+  // A chat that you read stays open, also when it goes on.
+  await fresh();
+  await area('needs').getByRole('button').first().focus();
+  await page.keyboard.press('Enter');
+  const sheet = page.getByRole('dialog');
+  await sheet.waitFor();
+  chats((all) => ({ ...all, sessions: all.sessions.map((one) => (one.state === 'waiting' ? { ...one, state: 'idle' } : one)) }));
+  await page.waitForTimeout(5_000);
+  check(await sheet.isVisible(), 'A chat closes while you read it');
+  // A private chat has no words here either.
+  await page.keyboard.press('Escape');
+  chats((all) => ({ ...all, sessions: all.sessions.map((one) => (one.state === 'waiting' ? { ...one, private: true, title: 'Secret title', asked: 'Secret question', said: 'Secret answer' } : one)) }));
+  await page.go('');
+  await area('needs').getByText('Private chat').first().waitFor();
+  check(!(await page.getByText(/Secret/).count()), 'The words of a private chat are on the board');
+
+  await main.getByText(/older$/).click();
+  mkdirSync(join(WEB, '../../dist/proof'), { recursive: true });
+  await fresh();
+  await page.screenshot({ path: join(WEB, '../../dist/proof/importance-many.png') });
+  only(1);
+  await page.go('');
+  await page.screenshot({ path: join(WEB, '../../dist/proof/importance-one.png') });
+  only(0);
+  await page.go('');
+  await page.screenshot({ path: join(WEB, '../../dist/proof/importance-none.png') });
+  check(!page.errors.length, `Importance errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, 15: importance, pages: everyPage };
 
 const [slice, given] = process.argv.slice(2);
 const wanted = slice ? slice.split(',') : Object.keys(SLICES);

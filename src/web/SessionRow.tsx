@@ -57,7 +57,7 @@ export function WorkRow({ card, now, rest = '', onFind }: RowProps) {
   const { item, title, alert, status } = card;
   const loud = alert !== 'grey';
   return (
-    <li className={`group relative -mx-2 flex min-h-18 items-center gap-3 rounded-lg px-2 py-2 ${onFind ? 'hover:bg-raised' : 'hover:bg-panel'}`}>
+    <li data-row={card.key} className={`group relative -mx-2 flex min-h-18 items-center gap-3 rounded-lg px-2 py-2 ${onFind ? 'hover:bg-raised' : 'hover:bg-panel'}`}>
       <WorkPicture card={card} size="small" />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-3">
