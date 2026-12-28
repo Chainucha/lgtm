@@ -1115,6 +1115,7 @@ async function lessons(demo) {
   await page.go('#/lessons');
   await page.getByText('1 lesson no longer used').tap();
   await page.getByRole('button', { name: /^Use again/ }).waitFor();
+  for (const line of ['Given to 3 tasks, 2 needed rework', 'Given to 2 tasks, none needed rework', 'The counts are a hint, not proof, because there are few tasks.']) check(await page.getByText(line, { exact: true }).isVisible(), `Lessons does not say "${line}"`);
   const small = await smallTargets(page);
   check(!small.length && (await page.getByRole('button', { name: /^Reject/ }).count()) >= 1, `Lessons has targets below ${FINGER} px: ${small.join(' | ')}`);
   await page.context().close();

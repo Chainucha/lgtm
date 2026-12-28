@@ -305,6 +305,20 @@ test('lgtm keeps which lessons the step of an agent received, and none for a tas
   expect(received()).toHaveLength(2);
 });
 
+test('the Lessons page gets the counts of each lesson, and nothing for a lesson that no task got', async () => {
+  await teach();
+  const counts = () => adviser.lessons().lessons.map(({ id, given }) => ({ id, given }));
+  expect(counts()).toEqual([{ id: 2, given: null }, { id: 1, given: null }]);
+  const [query] = store.lessons.all();
+  for (const [id, title] of [[2, 'One'], [3, 'Other']] as const) {
+    await lgtm('start', title, '--quick');
+    store.record(id, { kind: 'started' });
+    store.lessons.given({ task: id, run: 1, step: 'do' }, [query!]);
+  }
+  store.record(3, { kind: 'failed', run: 1, why: 'why', proof: [] }, Date.now() + 1_000);
+  expect(counts()).toEqual([{ id: 2, given: { tasks: 2, reworked: 1 } }, { id: 1, given: null }]);
+});
+
 test('your terminal can read its step many times, and its lessons are kept once', async () => {
   await teach();
   await lgtm('start', 'Count the rows on the page', '--quick');

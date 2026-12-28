@@ -1,5 +1,6 @@
 import type { Alert } from '../core/alert.ts';
 import type { Judged, Verdict } from '../core/proof.ts';
+import type { Uses } from '../store/lessons.ts';
 
 export const ALERT_TEXT: Record<Alert, string> = { red: 'text-red', amber: 'text-amber', grey: 'text-soft' };
 
@@ -30,6 +31,8 @@ const NAMED = 5;
 export const named = (files: string[]) => (files.length > NAMED ? `${files.slice(0, NAMED).join(', ')} and ${files.length - NAMED} more` : files.join(', '));
 
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+export const givenLine = ({ tasks, reworked }: Uses) => `Given to ${count(tasks, 'task')}, ${reworked || 'none'} needed rework`;
 
 /** The first line says what was decided. The other lines are the details. */
 export function splitDecision(text: string): { title: string; details: string } {

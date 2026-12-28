@@ -63,7 +63,7 @@ In every form, a chat in your home folder, or in no project, may be private, so 
 
 **Teams** shows the steps of a team and who does each one. Change the order, the agents or what happens when a step fails, then save. On a phone, tap a step to change, move or remove it, and tap the name of the team for another one. Running tasks keep their old steps. Changes you didn't save stay in your browser.
 
-**Lessons** shows what earlier tasks taught, with a link to the task that shows it. Reject one and no agent gets it again.
+**Lessons** shows what earlier tasks taught, with a link to the task that shows it. Below each lesson stands how many tasks got it, and how many of those needed rework after that, because a step failed or you asked for changes. The counts are a hint and no proof, because there are few tasks. Reject a lesson and no agent gets it again.
 
 ### A review
 
@@ -147,7 +147,7 @@ You get one message when a task is ready for you, has a question or stopped, and
 
 When a task fails twice, lgtm asks your `adviser` agent once what to do differently. The answer appears beside the task. It never starts the task again, that stays your choice. A closed terminal or an Orca error is no failed try. You can switch this off for a team in its **Team actions** menu, and Quick has it off. You can also press **Ask the adviser** on any task that waits for you.
 
-An ended task that had trouble can teach something. Press **Read them now** on the Lessons page, or run `lgtm learn`. One reading covers up to five tasks. lgtm checks that each lesson points to a real line in the history. When nothing proves the cause, the lesson gives none. New tasks get the lessons that fit, and up to three pages of your wiki. lgtm finds those itself, so it costs no agent.
+An ended task that had trouble can teach something. Press **Read them now** on the Lessons page, or run `lgtm learn`. One reading covers up to five tasks. lgtm checks that each lesson points to a real line in the history. When nothing proves the cause, the lesson gives none. New tasks get up to five lessons that fit, and up to three pages of your wiki. A task that no lesson fits gets none. lgtm finds those itself, so it costs no agent. It keeps which step got which lesson, only for the counts on the Lessons page. The counts change nothing about which lessons a task gets. They start again when a lesson is corrected.
 
 Name the folder of your wiki under **General** in Settings to use it, or put this in `.lgtm/settings.yaml`. lgtm only reads the wiki, and the adviser writes to it after each reading.
 

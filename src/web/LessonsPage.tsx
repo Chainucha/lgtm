@@ -7,7 +7,7 @@ import { WAITS } from './SessionRow.tsx';
 import { EmptyState, GhostCards } from './shell/EmptyState.tsx';
 import { Fold } from './shell/Fold.tsx';
 import { useToast } from './shell/Toasts.tsx';
-import { count } from './words.ts';
+import { count, givenLine } from './words.ts';
 
 const EVERY_MS = 4_000;
 type Lesson = LessonsAnswer['lessons'][number];
@@ -41,6 +41,7 @@ export function LessonsPage() {
       <header className="space-y-1">
         <h1 className="text-title">Lessons</h1>
         <p className="text-soft">What went wrong or right in earlier tasks. Agents get the ones that fit their task.</p>
+        {value.lessons.some(({ given }) => given) && <p className="text-small text-soft">The counts are a hint, not proof, because there are few tasks.</p>}
       </header>
       <Reading value={value} busy={busy} onRead={() => {
         setBusy(true);
@@ -96,6 +97,7 @@ function Row({ lesson, button, onPress }: { lesson: Lesson; button?: string; onP
         <p className="break-words"><b className="font-bold">{lesson.kind === 'keep' ? 'Keep:' : 'Avoid:'}</b> {lesson.text}</p>
         {lesson.cause && <p className="mt-1 text-label break-words text-soft">{lesson.cause}</p>}
         <p className="mt-1 text-small text-soft">From <a href={`#/task/${lesson.task}`} className="rounded-sm underline underline-offset-4 hover:text-text focus-visible:outline-2 focus-visible:outline-ring">task {lesson.task}</a>{lesson.shownBy && `, "${lesson.shownBy}"`}{lesson.state !== 'in use' && `. ${lesson.state === 'rejected' ? 'Rejected' : 'Out of date'}`}</p>
+        {lesson.given && <p className="mt-1 text-small text-soft">{givenLine(lesson.given)}</p>}
       </div>
       {button && <Button variant="outline" size="sm" aria-label={`${button}: ${lesson.text}`} onClick={onPress} className={button === 'Reject' ? WAITS : ''}>{button}</Button>}
     </li>

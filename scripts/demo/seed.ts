@@ -624,6 +624,9 @@ export async function seed(demo: string) {
   const add = db.prepare('INSERT INTO lessons (project, kind, text, cause, task_id, line_id, at) VALUES (?, ?, ?, ?, ?, ?, ?)');
   add.run('gamerank', 'avoid', 'Do not count rows before the list is filtered', 'The test counted 19 of 20 rows', 2, lineId, now - 40 * HOUR);
   add.run('shop', 'keep', 'Write the test for the price first, then the price', null, 1, lineId, now - 28 * HOUR);
+  // Tasks 5 and 6 needed rework, and the others did not.
+  const give = db.prepare("INSERT INTO lessons_given (task_id, run, lesson_id, step, at) SELECT task_id, 1, ?, step, at FROM history WHERE task_id = ? AND kind = 'started' ORDER BY id LIMIT 1");
+  for (const [lesson, id] of [[1, 5], [1, 6], [1, 9], [2, 8], [2, 10]] as const) give.run(lesson, id);
   db.close();
   return { home, code, claude };
 }
