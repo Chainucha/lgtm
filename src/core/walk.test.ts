@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { type Loop, loopProblems, quick, withMerge } from './loop.ts';
 import { READY_MADE } from './ready-made.ts';
-import { apply, isOpen, type Part, stepOf } from './task.ts';
+import { apply, isOpen, type Part, stepOf, type Task, type TaskEvent } from './task.ts';
 import { type Move, type Scene, walk } from './walk.ts';
 
 const part = (id: string, name: string, more: Partial<Part> = {}): Part => ({ id, name, risk: 'low', changesDatabase: false, ...more });
@@ -53,6 +53,26 @@ test('only what you approved is merged, on every path', () => {
   expect(Object.fromEntries(found)).toEqual({ quick: [], standard: [], 'code review before your check': [] });
 });
 
+const EXPECTED: Record<Task['state']['kind'], TaskEvent['kind'][]> = {
+  ready: ['started'], paused: ['started'],
+  running: ['passed', 'failed', 'broke', 'limit-hit'],
+  'your-turn': ['approved', 'changes-requested'],
+  remarks: ['changes-requested', 'went-on', 'abandoned'],
+  'needs-you': ['retried', 'abandoned'],
+  done: [], abandoned: [],
+};
+
+// The walk leaves out what the rules refuse, so a rule that refuses too much would otherwise go unseen.
+test('the rules never refuse what must be possible in a state', () => {
+  const possible = new Map<Task, Set<string>>();
+  for (const { from, event, to } of walk(loops.standard, scene)) {
+    if (!possible.has(from)) possible.set(from, new Set());
+    if (to !== from) possible.get(from)!.add(event.kind);
+  }
+  const missing = [...possible].flatMap(([{ step, state }, kinds]) => EXPECTED[state.kind].filter((kind) => !kinds.has(kind)).map((kind) => `${step} ${state.kind}: ${kind}`));
+  expect([...new Set(missing)]).toEqual([]);
+});
+
 const OWN_YES = 'every part has a yes, a high one its own';
 const guards: [string, typeof apply, string][] = [
   ['a late answer counts', (task, event, at) =>
@@ -67,6 +87,10 @@ const guards: [string, typeof apply, string][] = [
     const next = apply(task, event, at);
     return next !== task && task.testedCommit && !next.testedCommit ? { ...next, testedCommit: task.testedCommit } : next;
   }, 'only what was tested from your yes is merged'],
+  ['an older yes names the commit', (task, event, at) => {
+    const next = apply(task, event, at);
+    return event.kind === 'approved' && task.approvedCommit ? { ...next, approvedCommit: task.approvedCommit } : next;
+  }, 'only the commit of your last yes is approved'],
 ];
 
 // A later change could make the walk blind, and then the test above would pass whatever the rules do.
