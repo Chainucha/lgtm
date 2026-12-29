@@ -10,18 +10,25 @@ type Options = { store: Store; host: Host; runs: Runs };
 export type Caller = { terminal: string | null; claude: number | null };
 
 type Computer = { terminals: { terminal: string; pid: number }[]; all: Run[] };
-type Found = { terminal: string; run: Run } | { problem: MessageProblem };
+/** `isGone` means that nothing runs any more where the chat was. An older task has no id of its chat, so lgtm then still can't find it again. */
+type Found = { terminal: string; run: Run } | { problem: MessageProblem; isGone?: boolean };
 
 /** Looking for a chat asks Orca and Windows for every process, about a second of work. A busy chat can take long, so that is not done each round. */
 const LOOK_EVERY_MS = 30_000;
 const ORCA_BACK_MS = 10_000;
+/** A message can have gone out although sending it failed, so it goes out again less and less often. */
+const LONGEST_WAIT_MS = 15 * 60_000;
 /** Orca hands over a message as soon as a chat is idle, so by then something is in the way. */
 const HELD_MS = 60_000;
 
 /** The only sender of messages to your chats. A message stays on its task until the chat has read it, so a new server goes on with it. */
 export function createPost({ store, host, runs }: Options) {
-  /** When to look again, for the message of that moment. `doubt` is what the last look said, when it was the first one to say so. */
-  const looks = new Map<number, { message: number; at: number; doubt?: MessageProblem }>();
+  /**
+   * When to look again, for the message of that moment. `doubt` is what the last look said, `isInbox` that only the inbox did not answer,
+   * and `tries` how often sending failed.
+   */
+  type Look = { message: number; at: number; doubt?: MessageProblem; isInbox?: boolean; tries: number };
+  const looks = new Map<number, Look>();
   let isBusy = false;
 
   async function lookAround(): Promise<Computer | MessageProblem> {
@@ -45,11 +52,11 @@ export function createPost({ store, host, runs }: Options) {
   function search(computer: Computer, { terminal, chat }: Task): Found {
     if (!chat) {
       const run = chatIn(computer, terminal);
-      return run ? { terminal, run } : { problem: 'unsure' };
+      return run ? { terminal, run } : { problem: 'unsure', isGone: !computer.all.some((one) => terminalOf(computer, one) === terminal) };
     }
     const mine = computer.all.filter((run) => run.chat === chat.id);
     // After "/clear" the same process runs another chat, and only you know whether that one goes on with the task.
-    if (!mine.length) return { problem: computer.all.some(({ pid }) => pid === chat.pid) ? 'unsure' : 'closed' };
+    if (!mine.length) return computer.all.some(({ pid }) => pid === chat.pid) ? { problem: 'unsure' } : { problem: 'closed', isGone: true };
     const known = mine.find(({ pid }) => pid === chat.pid);
     const placed = mine.flatMap((run) => {
       const at = terminalOf(computer, run);
@@ -80,6 +87,7 @@ export function createPost({ store, host, runs }: Options) {
     } catch (error) {
       if (error instanceof TerminalClosed) return 'closed';
       console.error(`Task ${task.id}: ${(error as Error).message}`);
+      store.changeMessage(task.id, message, { maybeSent: true, problem: message.problem });
       return 'no orca';
     }
   }
@@ -89,22 +97,24 @@ export function createPost({ store, host, runs }: Options) {
     if (isOver(task, message)) return store.dropMessage(task.id, message);
     const known = looks.get(task.id);
     const look = known?.message === message.at ? known : undefined;
-    const looksAgain = (inMs: number, doubt?: MessageProblem) => looks.set(task.id, { message: message.at, at: Date.now() + inMs, ...(doubt && { doubt }) });
+    const tries = look?.tries ?? 0;
+    const looksAgain = (inMs: number, more: Partial<Look> = {}) => looks.set(task.id, { message: message.at, at: Date.now() + inMs, tries, ...more });
     /** One bad moment of Orca must not ring your phone, so a problem counts when the next look says the same. */
-    function fails(problem: MessageProblem): void {
+    function fails(problem: MessageProblem, where?: 'inbox' | 'sending'): void {
       const isSure = message.problem === problem || look?.doubt === problem;
-      looksAgain(!isSure ? 0 : problem === 'no orca' ? ORCA_BACK_MS : LOOK_EVERY_MS, problem);
+      const wait = where === 'sending' ? Math.min(ORCA_BACK_MS * 2 ** tries, LONGEST_WAIT_MS) : !isSure ? 0 : problem === 'no orca' ? ORCA_BACK_MS : LOOK_EVERY_MS;
+      looksAgain(wait, { doubt: problem, isInbox: where === 'inbox', tries: tries + Number(where === 'sending') });
       if (isSure) store.changeMessage(task.id, message, { problem });
     }
     let { sent } = message;
     if (sent) {
       const isRead = await host.isRead(sent.id).catch(() => null);
-      if (isRead === null) return fails('no orca');
+      if (isRead === null) return fails('no orca', 'inbox');
       if (isRead) {
         // Orca knows terminals and not chats. When yours ended, the next chat in its terminal takes the message.
         if ((await runs.chatOf(sent.pid)) === task.chat?.id) return store.told(task.id, message);
         sent = undefined;
-      } else if (message.problem === 'no orca') return store.changeMessage(task.id, message, { problem: undefined });
+      } else if (message.problem === 'no orca' && look?.isInbox) return store.changeMessage(task.id, message, { problem: undefined });
     }
     if (look && Date.now() < look.at) return;
     const found = await find(task, around());
@@ -114,7 +124,7 @@ export function createPost({ store, host, runs }: Options) {
     // In another process it is the same chat, but what waited in the old terminal never gets there.
     if (sent?.pid !== found.run.pid) {
       const problem = await send(task, found);
-      return problem ? fails(problem) : undefined;
+      return problem ? fails(problem, 'sending') : undefined;
     }
     const { idleSince } = found.run;
     const isHeld = idleSince !== null && Date.now() - Math.max(idleSince, sent.at) >= HELD_MS;

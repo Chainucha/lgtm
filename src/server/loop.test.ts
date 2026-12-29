@@ -12,6 +12,7 @@ import { RETRY_AFTER_MS, type Task } from '../core/task.ts';
 import type { Place } from '../core/place.ts';
 import type { Merged } from '../folders/merge.ts';
 import { fakeHost } from '../host/fake.ts';
+import { HostError } from '../host/host.ts';
 import { addReadyMadeTeams, readTeam } from '../store/files.ts';
 import { openStore, type Store } from '../store/store.ts';
 import { readTeamFiles, saveTeam } from '../store/teams.ts';
@@ -1111,6 +1112,32 @@ test('a reminder never takes the place of an answer that nobody read yet', async
   await after(5);
   expect(store.task(1).message).toMatchObject({ subject: 'lgtm task 1: your question is answered', problem: 'held' });
   expect([reminders(), alert()]).toEqual([0, 'amber']);
+  // The reminder that was held back can still follow.
+  orca.readsNow();
+  await round();
+  orca.lists({ since: Date.now() });
+  await after(1);
+  await after(5);
+  expect(reminders()).toBe(1);
+});
+
+test('a task from before lgtm knew its chat turns amber too, when that closes and Orca lists it nowhere', async () => {
+  await load({ step: 'do', state: { kind: 'running', run: 1, given: true } });
+  orca.lists();
+  await after(5);
+  expect(alert()).toBe('grey');
+  orca.closes(orca.pidIn('main-1')!);
+  await after(1);
+  await after(5);
+  expect(alert()).toBe('amber');
+});
+
+test('"lgtm history" also counts for a message that may have gone out', async () => {
+  orca.host.wake = async () => Promise.reject(new HostError('Orca answered in a way lgtm does not know'));
+  await lgtm('start', 'Filter the list', '--quick');
+  await round();
+  await lgtm('history', '1');
+  expect(store.task(1)).toMatchObject({ state: { given: true }, message: { readAt: expect.any(Number) } });
 });
 
 test('an agent of a step never takes the task over, and neither does a chat that yours started inside itself', async () => {

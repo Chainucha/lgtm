@@ -6,6 +6,7 @@ import { answerWords } from '../core/message.ts';
 import { READY_MADE } from '../core/ready-made.ts';
 import type { Task } from '../core/task.ts';
 import { fakeHost } from '../host/fake.ts';
+import { HostError } from '../host/host.ts';
 import { openStore, type Store } from '../store/store.ts';
 import { createPost, type Post } from './post.ts';
 
@@ -182,6 +183,42 @@ test('one bad moment of Orca is no problem yet, and a real one goes away as soon
   await twice();
   expect(message().problem).toBe('no orca');
   orca.breaksReading(false);
+  await post.round();
+  expect(message().problem).toBeUndefined();
+});
+
+test('a message whose sending fails, but that may have gone out, is not sent again and again', async () => {
+  asks({ id: 'c1', pid: orca.opens('old', 'c1') });
+  answer(1);
+  let sends = 0;
+  orca.host.wake = async () => {
+    sends++;
+    throw new HostError('Orca answered in a way lgtm does not know');
+  };
+  for (let i = 0; i < 200; i++) {
+    later(3);
+    await post.round();
+  }
+  expect(message()).toMatchObject({ problem: 'no orca', maybeSent: true });
+  expect(sends).toBeLessThan(8);
+});
+
+test('the card does not flip while the inbox answers and the rest of Orca does not', async () => {
+  asks({ id: 'c1', pid: orca.opens('old', 'c1') });
+  orca.readsNothing();
+  answer(1);
+  await post.round();
+  const { terminals } = orca.host;
+  orca.host.terminals = async () => Promise.reject(new HostError('Orca gave no answer'));
+  const seen: unknown[] = [];
+  for (let i = 0; i < 60; i++) {
+    later(3);
+    await post.round();
+    if (seen.at(-1) !== message().problem) seen.push(message().problem);
+  }
+  expect(seen).toEqual(['no orca']);
+  orca.host.terminals = terminals;
+  later(10);
   await post.round();
   expect(message().problem).toBeUndefined();
 });

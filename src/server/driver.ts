@@ -304,21 +304,22 @@ export function createDriver({ store, host, post, limits, makePlace, check, test
       // Orca can also drop the row of a closed chat. Then Claude knows whether it still runs.
       const isGone = async () => {
         const found = await post.find(task);
-        return !!found && 'problem' in found && found.problem === 'closed';
+        return !!found && 'problem' in found && !!found.isGone;
       };
       const look: Look | null = session ? lookOf(session) : (await isGone()) ? { state: 'closed' } : null;
       if (!look) continue;
       const watch = watchNext(task, { terminal, pane: session?.id ?? known?.pane ?? '' }, look, Date.now());
       const reminds = watch.remindedAt !== undefined && state.watch?.remindedAt === undefined;
       const stops = watch.stopped !== undefined && state.watch?.stopped === undefined;
+      // A message that nobody read yet says enough, and an answer from you must not make room for a reminder. That one can still follow.
+      const isTold = !task.message || task.message.readAt !== undefined;
+      if (reminds && look.state !== 'closed' && !isTold) continue;
       // You may have opened the chat again in another terminal. Then the next look is at that one.
       if (session && (reminds || stops)) await post.find(task);
       if (store.task(id).terminal !== terminal) continue;
       if (isDeepStrictEqual(watch, state.watch)) continue;
       const after = store.record(id, { kind: 'watched', run: state.run, watch });
       // A closed chat hears of it when you open it again. Until then the card is amber, so that waits as long as the reminder does.
-      // A message that nobody read yet says enough, and an answer from you must not make room for a reminder.
-      const isTold = !after.message || after.message.readAt !== undefined;
       if (isTold && (look.state === 'closed' ? stops : reminds)) post.put(id, reminderWords(after));
     }
   }

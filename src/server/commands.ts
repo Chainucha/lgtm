@@ -117,7 +117,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
   /** What it prints holds everything a message is about. Only after the message went out, because a helper of the chat can also run this. */
   async function hasRead(task: Task, call: Call): Promise<void> {
     const { message, chat } = task;
-    if (!message?.sent || message.readAt !== undefined || !chat) return;
+    if (!(message?.sent || message?.maybeSent) || message.readAt !== undefined || !chat) return;
     if ((await post.callerOf(call, chat))?.id === chat.id) store.told(task.id, message);
   }
 

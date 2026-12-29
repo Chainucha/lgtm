@@ -264,12 +264,12 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
       inOneGo(() => save(withMessage(task(id), words, at), at));
     },
 
-    changeMessage(id: number, seen: Message, change: { sent?: Message['sent']; problem: Message['problem'] | undefined }): void {
-      if (!change.sent && change.problem === seen.problem) return;
-      const { problem, sent } = change;
+    changeMessage(id: number, seen: Message, change: { sent?: Message['sent']; maybeSent?: true; problem: Message['problem'] | undefined }): void {
+      const { problem, sent, maybeSent } = change;
+      if (!sent && (!maybeSent || seen.maybeSent) && problem === seen.problem) return;
       withSame(id, seen, ({ message, ...rest }) => {
         const { problem: _, ...old } = message!;
-        return { ...rest, message: { ...old, ...(sent && { sent }), ...(problem && { problem }) } };
+        return { ...rest, message: { ...old, ...(sent && { sent }), ...(maybeSent && { maybeSent }), ...(problem && { problem }) } };
       });
     },
 
