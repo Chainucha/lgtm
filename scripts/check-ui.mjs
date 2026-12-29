@@ -441,7 +441,7 @@ async function states(demo) {
   const rows = [[wentOut, 'Saved. Your chat gets it when it is free.'], [{ problem: 'closed' }, 'Saved, but your chat is not open. Open it in Orca with claude --resume abc-123, and lgtm tells it by itself.'],
     [{ problem: 'unsure' }, "Saved, but lgtm can't tell which terminal has your chat. Tell the right chat to run lgtm here 7."],
     [{ ...wentOut, problem: 'held' }, 'Saved, but your chat did not take the message. Look in its terminal for typed text that you did not send.'],
-    [{ problem: 'no orca' }, 'Saved, but Orca does not answer. lgtm keeps trying.'], [{ ...wentOut, readAt: 1 }, 'Your chat got your answer.']];
+    [{ problem: 'no orca' }, 'Saved, but Orca did not pass the message on. See if Orca is open, with a project in it. lgtm keeps trying.'], [{ ...wentOut, readAt: 1 }, 'Your chat got your answer.']];
   const line = page.locator('main p[role=status]', { hasText: /Saved|Your chat got/ });
   for (const [now, words] of rows) {
     message = now;
@@ -464,6 +464,25 @@ async function states(demo) {
     }
     check(!back.errors.length, `Message errors: ${back.errors.join(' | ')}`);
     await back.context().close();
+  }
+
+  // Where the bar has other buttons, the page has to say it right away.
+  for (const [id, what] of [[6, 'stopped'], [12, 'waits for your check'], [18, 'would fix something first']]) {
+    for (const size of [PHONE, DESK]) {
+      const other = await openPage(demo, size);
+      let isAnswered = false;
+      await other.route(`**/api/tasks/${id}/answer`, async (route) => {
+        isAnswered = true;
+        await route.fulfill({ status: 204 });
+      });
+      await other.answer(`/api/tasks/${id}`, (review) => (isAnswered ? { ...review, message: says({ problem: 'closed' }) } : { ...review, question: 'Which one?', options: ['This one', 'That one'], asks: true }));
+      await other.go(`#/task/${id}`);
+      await other.getByRole('radio', { name: 'This one' }).click();
+      await bar(other).getByRole('button', { name: 'Send answer' }).click();
+      await other.getByText('Saved, but your chat is not open.').waitFor({ timeout: 5_000 }).catch(() => check(false, `${sizeName(size)} a task that ${what} does not say that the answer did not arrive`));
+      check((await other.getByText('Saved, but your chat is not open.').count()) === 1, `${sizeName(size)} a task that ${what} says it more than once`);
+      await other.context().close();
+    }
   }
 
   sent.length = 0;

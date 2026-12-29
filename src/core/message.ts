@@ -31,7 +31,7 @@ function problemOf({ id, chat, message }: Task): string | null {
     case 'held':
       return 'your chat did not take the message. Look in its terminal for typed text that you did not send';
     case 'no orca':
-      return 'Orca does not answer. lgtm keeps trying';
+      return 'Orca did not pass the message on. See if Orca is open, with a project in it. lgtm keeps trying';
   }
 }
 

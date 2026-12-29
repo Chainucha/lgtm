@@ -594,7 +594,7 @@ test('your answer is saved as a decision with a message for your chat, and the p
   expect(store.task(id).message).toMatchObject({ subject: `lgtm task ${id}: your question is answered`, body: `Run: lgtm history ${id}` });
   const says = async () => (await reviews.read(id)).message;
   expect(await says()).toEqual({ state: 'on its way', text: 'Saved. lgtm is telling your chat.' });
-  store.changeMessage(id, store.task(id).message!, { sent: { id: 'm1', pid: 1, at: 1 }, problem: undefined });
+  store.changeMessage(id, store.task(id).message!, { sent: { id: 'm1', terminal: 't1', pid: 1, at: 1 }, problem: undefined });
   expect(await says()).toEqual({ state: 'on its way', text: 'Saved. Your chat gets it when it is free.' });
   store.told(id, store.task(id).message!);
   expect(await says()).toEqual({ state: 'read', text: 'Your chat got your answer.' });
@@ -613,7 +613,7 @@ test.each([
   ['closed', 'Saved, but your chat is not open. Open it in Orca with `claude --resume abc`, and lgtm tells it by itself.'],
   ['unsure', "Saved, but lgtm can't tell which terminal has your chat. Tell the right chat to run `lgtm here 1`."],
   ['held', 'Saved, but your chat did not take the message. Look in its terminal for typed text that you did not send.'],
-  ['no orca', 'Saved, but Orca does not answer. lgtm keeps trying.'],
+  ['no orca', 'Saved, but Orca did not pass the message on. See if Orca is open, with a project in it. lgtm keeps trying.'],
 ] as const)('an answer that nobody got says so, with what you can do: %s', async (problem, text) => {
   const id = toYourTurn();
   store.setChat(id, 't1', { id: 'abc', pid: 1 });

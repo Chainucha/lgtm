@@ -36,7 +36,7 @@ export type Message = {
   body: string;
   at: number;
   run?: number;
-  sent?: { id: string; pid: number; at: number };
+  sent?: { id: string; terminal: string; pid: number; at: number };
   /** Sending it failed, but Orca may have taken it all the same. */
   maybeSent?: true;
   readAt?: number;

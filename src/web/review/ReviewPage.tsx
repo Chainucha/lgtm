@@ -120,6 +120,8 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
   const parts = useParts(review.id, inParts);
   const isUnderWay = !review.yourTurn && !review.question && !review.canRetry && !review.remarks;
   const showsWork = review.state === 'running' && !review.question;
+  // What you said has the last place in the bar. Where a button needs it, the page itself says what became of your answer.
+  const showsSaid = !review.question && !review.canRetry && !review.remarks && !(review.yourTurn && stop);
   // Until something is handed over or checked, all four lines would say so.
   const hasNews = review.inShort.done.by !== null || review.inShort.checked.went !== null;
   const inBrief = <div className="space-y-2 empty:hidden">{(!showsWork || hasNews) && <InShort review={review} />}{!showsWork && review.parts.length > 0 && <PartsRow review={review} sessions={sessions} />}</div>;
@@ -132,8 +134,8 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
       {answer.isElsewhere && !review.question && <ElsewhereNote />}
       {review.question && <Question key={review.question} review={review} question={review.question} answer={answer} hasTerminal={hasTerminal} />}
       {!review.yourTurn && !review.question && <Stands review={review} standing={standingOf(review, !!asker, Date.now())} tasks={tasks} asker={asker} hasTerminal={hasTerminal} />}
-      {/* Right after your answer the bar says it. A message that arrived needs no line. */}
-      {review.message && review.message.state !== 'read' && !review.question && !said?.isAnswer && <p role="status" className="break-words text-soft"><MessageWords message={review.message} /></p>}
+      {/* Right after your answer the bar says it, when it can. A message that arrived needs no line. */}
+      {review.message && review.message.state !== 'read' && !review.question && !(said?.isAnswer && showsSaid) && <p role="status" className="break-words text-soft"><MessageWords message={review.message} /></p>}
       {showsWork && <AtWork review={review} tasks={tasks} sessions={sessions} missing={missing} asks={!!asker} />}
       {review.remarks && <Remarks remarks={review.remarks} />}
       {!desk && isUnderWay && inBrief}
@@ -148,7 +150,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
     : review.canRetry ? <RetryBar retry={retry} sending={sending} onHint={() => setOpen('hint')} />
       : review.remarks ? <RemarksBar key={review.remarks.run} review={review} remarks={review.remarks} sending={sending} onSaid={setSaid} />
       : review.yourTurn && stop ? <WalkBar {...props} stop={stop} reload={reload} onSaid={setSaid} tell={setTold} />
-        : said && <SaidBar review={review} said={said} next={next} />;
+        : showsSaid && said && <SaidBar review={review} said={said} next={next} />;
   const sheets = (
     <>
       {open === 'steps' && <StepsSheet review={review} onClose={close} />}

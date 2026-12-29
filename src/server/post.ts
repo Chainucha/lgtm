@@ -25,9 +25,9 @@ const HELD_MS = 60_000;
 export function createPost({ store, host, runs }: Options) {
   /**
    * When to look again, for the message of that moment. `doubt` is what the last look said, `isInbox` that only the inbox did not answer,
-   * and `tries` how often sending failed.
+   * and `failed` how often sending to a process failed, with when it may be tried again.
    */
-  type Look = { message: number; at: number; doubt?: MessageProblem; isInbox?: boolean; tries: number };
+  type Look = { message: number; at: number; doubt?: MessageProblem; isInbox?: boolean; failed?: { pid: number; tries: number; until: number } };
   const looks = new Map<number, Look>();
   let isBusy = false;
 
@@ -82,7 +82,7 @@ export function createPost({ store, host, runs }: Options) {
     const message = task.message!;
     try {
       const id = await host.wake(terminal, message.subject, message.body);
-      store.changeMessage(task.id, message, { sent: { id, pid: run.pid, at: Date.now() }, problem: undefined });
+      store.changeMessage(task.id, message, { sent: { id, terminal, pid: run.pid, at: Date.now() }, problem: undefined });
       return null;
     } catch (error) {
       if (error instanceof TerminalClosed) return 'closed';
@@ -97,19 +97,19 @@ export function createPost({ store, host, runs }: Options) {
     if (isOver(task, message)) return store.dropMessage(task.id, message);
     const known = looks.get(task.id);
     const look = known?.message === message.at ? known : undefined;
-    const tries = look?.tries ?? 0;
-    const looksAgain = (inMs: number, more: Partial<Look> = {}) => looks.set(task.id, { message: message.at, at: Date.now() + inMs, tries, ...more });
+    const looksAgain = (inMs: number, more: Partial<Look> = {}): void => {
+      looks.set(task.id, { message: message.at, at: Date.now() + inMs, ...(look?.failed && { failed: look.failed }), ...more });
+    };
     /** One bad moment of Orca must not ring your phone, so a problem counts when the next look says the same. */
-    function fails(problem: MessageProblem, where?: 'inbox' | 'sending'): void {
+    function fails(problem: MessageProblem, more: Partial<Look> = {}, waitMs?: number): void {
       const isSure = message.problem === problem || look?.doubt === problem;
-      const wait = where === 'sending' ? Math.min(ORCA_BACK_MS * 2 ** tries, LONGEST_WAIT_MS) : !isSure ? 0 : problem === 'no orca' ? ORCA_BACK_MS : LOOK_EVERY_MS;
-      looksAgain(wait, { doubt: problem, isInbox: where === 'inbox', tries: tries + Number(where === 'sending') });
+      looksAgain(waitMs ?? (!isSure ? 0 : problem === 'no orca' ? ORCA_BACK_MS : LOOK_EVERY_MS), { doubt: problem, ...more });
       if (isSure) store.changeMessage(task.id, message, { problem });
     }
     let { sent } = message;
     if (sent) {
       const isRead = await host.isRead(sent.id).catch(() => null);
-      if (isRead === null) return fails('no orca', 'inbox');
+      if (isRead === null) return fails('no orca', { isInbox: true });
       if (isRead) {
         // Orca knows terminals and not chats. When yours ended, the next chat in its terminal takes the message.
         if ((await runs.chatOf(sent.pid)) === task.chat?.id) return store.told(task.id, message);
@@ -120,12 +120,18 @@ export function createPost({ store, host, runs }: Options) {
     const found = await find(task, around());
     if (!found) return;
     if ('problem' in found) return fails(found.problem);
-    looksAgain(LOOK_EVERY_MS);
-    // In another process it is the same chat, but what waited in the old terminal never gets there.
-    if (sent?.pid !== found.run.pid) {
+    const { pid } = found.run;
+    // The same chat, but what waited in the old terminal never gets to a new one.
+    if (sent?.pid !== pid || sent.terminal !== found.terminal) {
+      const failed = look?.failed?.pid === pid ? look.failed : null;
+      if (failed && Date.now() < failed.until) return fails('no orca', {}, Math.min(failed.until - Date.now(), LOOK_EVERY_MS));
       const problem = await send(task, found);
-      return problem ? fails(problem, 'sending') : undefined;
+      if (!problem) return looksAgain(LOOK_EVERY_MS);
+      const tries = failed?.tries ?? 0;
+      const waitMs = Math.min(ORCA_BACK_MS * 2 ** tries, LONGEST_WAIT_MS);
+      return fails(problem, { failed: { pid, tries: tries + 1, until: Date.now() + waitMs } }, Math.min(waitMs, LOOK_EVERY_MS));
     }
+    looksAgain(LOOK_EVERY_MS);
     const { idleSince } = found.run;
     const isHeld = idleSince !== null && Date.now() - Math.max(idleSince, sent.at) >= HELD_MS;
     store.changeMessage(task.id, message, { problem: isHeld ? 'held' : undefined });

@@ -69,7 +69,7 @@ Ordered by how much load each fix removes. Files are under `src/web/`.
 ### 1.7 "in Orca" gets a button
 **Now:** "Question for you in Orca", "asks for a permission in Orca" and "Stopped at" name a place but don't take you there.
 - `Show terminal` (`outline`, `size="sm"`) beside the status line in these three cases. Same call as in part 2.
-- The stop bar says `Try again starts this step over.` with `Try again`. The `lgtm retry` text shows only when the terminal is closed.
+- The stop bar says `Try again starts this step over.` with `Try again`.
 - Files: `review/ReviewPage.tsx`, `Decide.tsx`
 
 ### 1.8 Choosing a decision takes you to it

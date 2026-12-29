@@ -203,6 +203,38 @@ test('a message whose sending fails, but that may have gone out, is not sent aga
   expect(sends).toBeLessThan(8);
 });
 
+test('after a long time in which sending failed, a chat in a new terminal is told within half a minute', async () => {
+  const pid = orca.opens('old', 'c1');
+  asks({ id: 'c1', pid });
+  answer(1);
+  const { wake } = orca.host;
+  orca.host.wake = async () => Promise.reject(new HostError('Orca has no open workspace'));
+  for (let i = 0; i < 300; i++) {
+    later(3);
+    await post.round();
+  }
+  orca.host.wake = wake;
+  orca.closes(pid);
+  orca.opens('new', 'c1');
+  for (let i = 0; i < 11; i++) {
+    later(3);
+    await post.round();
+  }
+  expect(got()).toEqual(['new']);
+});
+
+test('a chat whose terminal gets another name in Orca is told there too', async () => {
+  const pid = orca.opens('old', 'c1');
+  asks({ id: 'c1', pid });
+  orca.readsNothing();
+  answer(1);
+  await post.round();
+  orca.renames(pid, 'new name');
+  later(30);
+  await post.round();
+  expect(got()).toEqual(['old', 'new name']);
+});
+
 test('the card does not flip while the inbox answers and the rest of Orca does not', async () => {
   asks({ id: 'c1', pid: orca.opens('old', 'c1') });
   orca.readsNothing();

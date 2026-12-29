@@ -78,6 +78,11 @@ export function fakeHost() {
     closes: (pid: number) => void chats.delete(pid),
     /** What "/clear" does: the same process begins another chat. */
     clears: (pid: number, chat: string) => void (chats.get(pid)!.chat = chat),
+    /** Orca gives the terminal of a running chat another name. */
+    renames(pid: number, terminal: string): void {
+      known.add(terminal);
+      chats.get(pid)!.terminal = terminal;
+    },
     breaksReading: (now: boolean) => void (inboxBroken = now),
     /** The chat has nothing to do from now on. */
     idles: (pid: number) => void (chats.get(pid)!.idleSince = Date.now()),

@@ -114,7 +114,7 @@ lgtm knows your chat by Claude's own id, so it finds it again when you open it i
 | Your chat is not open | Open it in Orca with the command that the page shows. lgtm then tells it by itself |
 | lgtm can't tell which terminal has your chat | Let the right chat run `lgtm here 3`. It then works on task 3 and gets its step. This also happens after `/clear`, because that begins a new chat |
 | Your chat did not take the message | Look in its terminal for typed text that you did not send. Orca never writes into that |
-| Orca does not answer | Start Orca. lgtm keeps trying |
+| Orca did not pass the message on | See if Orca is open, with a project in it. lgtm keeps trying |
 
 lgtm never guesses which chat it is. `node scripts/check-orca.ts` tries all of this with a real chat, after an update of Orca or Claude.
 
