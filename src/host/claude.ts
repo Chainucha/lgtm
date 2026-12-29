@@ -213,6 +213,8 @@ export function claudeRuns({ folders = configFolders, processes = realProcesses 
       });
     },
     async chatOf(pid) {
+      // The file stays behind when Claude is stopped the hard way.
+      if (!processes.isAlive(pid)) return null;
       const files = await Promise.all(folders().map((config) => readJson(join(config, 'sessions', `${pid}.json`), sessionFile)));
       return files.find((file) => file?.pid === pid)?.sessionId ?? null;
     },

@@ -33,6 +33,11 @@ function asks(chat?: Task['chat']): number {
 }
 const answer = (id: number) => void store.recordAndTell(id, { kind: 'decided', text: 'Today' }, answerWords);
 const message = (id = 1) => store.task(id).message!;
+/** A problem counts only when a second look says the same. */
+const twice = async () => {
+  await post.round();
+  await post.round();
+};
 const got = () => orca.wakes.map(({ terminal }) => terminal);
 
 test('the answer of 28 December 22:55 reaches the chat, which was opened again in a new terminal a minute before', async () => {
@@ -60,7 +65,7 @@ test('what waited unread in a terminal goes to the next one, when the chat is op
   await post.round();
   orca.closes(before);
   later(30);
-  await post.round();
+  await twice();
   expect([got(), message().problem]).toEqual([['old'], 'closed']);
   orca.opens('new', 'c1');
   later(30);
@@ -78,13 +83,15 @@ test.each<[string, () => Task['chat'] | undefined, string | undefined, string[]]
   ['it runs without a terminal, as the same process', () => (orca.opens('old', 'gone'), { id: 'c1', pid: orca.opens(null, 'c1') }), undefined, ['old']],
   ['it runs without a terminal, as another process', () => (orca.opens(null, 'c1'), { id: 'c1', pid: 7 }), 'unsure', []],
   ['it does not run, and another chat is in its terminal', () => (orca.opens('old', 'another'), { id: 'c1', pid: 7 }), 'closed', []],
+  ['after /clear the same process runs another chat', () => ({ id: 'c1', pid: orca.opens('old', 'after clear') }), 'unsure', []],
   ['an older task, with one chat in its terminal', () => void orca.opens('old', 'c1'), undefined, ['old']],
   ['an older task, with no chat in its terminal', () => void orca.opens('new', 'c1'), 'unsure', []],
   ['an older task, with two chats in its terminal', () => (orca.opens('old', 'c1'), void orca.opens('old', 'c2')), 'unsure', []],
 ])('where a message goes: %s', async (_name, open, problem, terminals) => {
   asks(open());
+  orca.readsNothing();
   answer(1);
-  await post.round();
+  await twice();
   expect([message().problem, got()]).toEqual([problem, terminals]);
   if (!problem) expect(store.task(1).chat?.id).toBe('c1');
 });
@@ -127,7 +134,7 @@ test('without Orca the message waits, also over a restart of lgtm', async () => 
   asks({ id: 'c1', pid: orca.opens('old', 'c1') });
   answer(1);
   orca.breaks('Orca gave no answer');
-  await post.round();
+  await twice();
   expect(message().problem).toBe('no orca');
   orca.breaks(null);
   connect();
@@ -135,6 +142,48 @@ test('without Orca the message waits, also over a restart of lgtm', async () => 
   await post.round();
   expect([got(), message().problem]).toEqual([['old'], undefined]);
   expect(message().readAt).toBeDefined();
+});
+
+test.each([['the chat ended'], ['the chat was cleared']])('a message that another chat took in the same terminal was not received: %s', async (how) => {
+  const pid = orca.opens('old', 'c1');
+  asks({ id: 'c1', pid });
+  orca.readsNothing();
+  answer(1);
+  await post.round();
+  if (how === 'the chat ended') {
+    orca.closes(pid);
+    orca.opens('old', 'another');
+  } else orca.clears(pid, 'after clear');
+  orca.readsNow();
+  later(30);
+  await twice();
+  expect(message()).toMatchObject({ problem: how === 'the chat ended' ? 'closed' : 'unsure' });
+  expect(message().readAt).toBeUndefined();
+  orca.opens('new', 'c1');
+  later(30);
+  await post.round();
+  orca.readsNow();
+  await post.round();
+  expect([got(), message().readAt !== undefined]).toEqual([['old', 'new'], true]);
+});
+
+test('one bad moment of Orca is no problem yet, and a real one goes away as soon as Orca answers', async () => {
+  asks({ id: 'c1', pid: orca.opens('old', 'c1') });
+  orca.readsNothing();
+  answer(1);
+  await post.round();
+  orca.breaksReading(true);
+  await post.round();
+  expect(message().problem).toBeUndefined();
+  orca.breaksReading(false);
+  await post.round();
+  expect(message().problem).toBeUndefined();
+  orca.breaksReading(true);
+  await twice();
+  expect(message().problem).toBe('no orca');
+  orca.breaksReading(false);
+  await post.round();
+  expect(message().problem).toBeUndefined();
 });
 
 test('a new answer that comes while the older message goes out is sent too', async () => {

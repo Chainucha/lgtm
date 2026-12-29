@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { NOTHING_KNOWN } from '../core/brief.ts';
 import { alertOf } from '../core/alert.ts';
 import { quick, workStep } from '../core/loop.ts';
+import { answerWords } from '../core/message.ts';
 import type { CheckResult, Evidence, ShowsResult } from '../core/proof.ts';
 import { RETRY_AFTER_MS, type Task } from '../core/task.ts';
 import type { Place } from '../core/place.ts';
@@ -1069,6 +1070,71 @@ test('a chat that goes on in a new terminal is watched there, and gets no remind
   orca.lists({ since: 0 }, { id: 'pane-2', terminal: 'later', state: 'working' });
   for (let i = 0; i < 4; i++) await after(5);
   expect([reminders(), alert(), store.task(1).terminal]).toEqual([0, 'grey', 'later']);
+});
+
+test('a chat that closed turns the card amber, also when Orca lists it nowhere any more', async () => {
+  await atDo();
+  orca.lists();
+  await after(5);
+  expect(alert()).toBe('grey');
+  orca.closes(orca.pidIn('main-1')!);
+  await after(1);
+  await after(5);
+  expect(alert()).toBe('amber');
+  expect(await lgtm('history', '1', '--all')).toContain('Your terminal was closed before Do was finished');
+});
+
+test('a chat that is opened again within five minutes, and then stops, still gets its reminder', async () => {
+  await atDo();
+  orca.lists({ terminal: null, state: 'stopped' });
+  orca.closes(orca.pidIn('main-1')!);
+  await after(1);
+  orca.opens('later', 'chat of main-1');
+  orca.lists({ id: 'pane-2', terminal: 'later', since: Date.now() });
+  await after(1);
+  expect(reminders()).toBe(0);
+  await after(1);
+  await after(5);
+  expect([reminders(), orca.wakes.at(-1)!.terminal]).toEqual([1, 'later']);
+});
+
+test('a reminder never takes the place of an answer that nobody read yet', async () => {
+  await atDo();
+  orca.lists({ since: Date.now() });
+  await lgtm('ask', '1', 'Which colour?');
+  orca.readsNothing();
+  orca.idles(orca.pidIn('main-1')!);
+  store.recordAndTell(1, { kind: 'decided', text: 'Blue' }, answerWords);
+  await round();
+  await after(1);
+  await after(5);
+  await after(5);
+  expect(store.task(1).message).toMatchObject({ subject: 'lgtm task 1: your question is answered', problem: 'held' });
+  expect([reminders(), alert()]).toEqual([0, 'amber']);
+});
+
+test('an agent of a step never takes the task over, and neither does a chat that yours started inside itself', async () => {
+  await begin();
+  await round();
+  const { terminal } = store.task(1).state.kind === 'running' ? (store.task(1).state as { agent: { terminal: string } }).agent : { terminal: '' };
+  orca.opens(terminal, 'chat of tech-lead');
+  await from(terminal, 'decide', '1', 'Blue');
+  await expect(from(terminal, 'here', '1')).rejects.toThrow('lgtm sees no Claude chat here');
+  expect(store.task(1)).toMatchObject({ terminal: 'main-1', chat: { id: 'chat of main-1' } });
+
+  const outer = orca.pidIn('main-1')!;
+  const { all, chatOf } = orca.runs;
+  orca.runs.all = async () => [{ chat: 'inner', pid: 999, parents: [outer, outer * 10, 1], idleSince: null }, ...(await all())];
+  orca.runs.chatOf = async (pid) => (pid === 999 ? 'inner' : chatOf(pid));
+  orca.pidIn = () => 999;
+  await lgtm('decide', '1', 'Dark blue');
+  expect(store.task(1).chat).toEqual({ id: 'chat of main-1', pid: outer });
+});
+
+test('another try that is not possible does not move the task', async () => {
+  await begin();
+  expect(await from('other', 'retry', '1')).toContain('Nothing changed.');
+  expect(store.task(1).terminal).toBe('main-1');
 });
 
 test('a step counts as given only when the chat has read the message, or looked at the task after it', async () => {

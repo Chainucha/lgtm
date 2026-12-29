@@ -107,7 +107,7 @@ When Claude needs a decision from you, the task page shows the question, with an
 
 ### When your chat can't be told
 
-lgtm knows your chat by Claude's own id, so it finds it again when you open it in another terminal with `claude --resume`. It keeps each message until the chat has read it, also when lgtm itself starts again. Until then the card is amber and the page says what you can do:
+lgtm knows your chat by Claude's own id, so it finds it again when you open it in another terminal with `claude --resume`. It keeps each message until the chat has read it, also when lgtm itself starts again. When something is in the way, the card turns amber and the page says what you can do:
 
 | The page says | What to do |
 |---|---|

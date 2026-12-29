@@ -8,6 +8,7 @@ export function fakeHost() {
   const chats = new Map<number, { terminal: string | null; chat: string; idleSince: number | null }>();
   const read = new Set<string>();
   let reads = true;
+  let inboxBroken = false;
   let broken: string | null = null;
   let sessions: Session[] = [];
   let start: 'starting' | 'waiting' | 'ready' = 'ready';
@@ -56,7 +57,10 @@ export function fakeHost() {
       wakes.push({ terminal, subject, body });
       return String(wakes.length);
     },
-    isRead: async (message) => reads || read.has(message),
+    async isRead(message) {
+      if (inboxBroken) throw new HostError('Orca gave no answer');
+      return reads || read.has(message);
+    },
   };
 
   const newest = () => [...agents.values()].at(-1)!;
@@ -72,6 +76,9 @@ export function fakeHost() {
       return pid;
     },
     closes: (pid: number) => void chats.delete(pid),
+    /** What "/clear" does: the same process begins another chat. */
+    clears: (pid: number, chat: string) => void (chats.get(pid)!.chat = chat),
+    breaksReading: (now: boolean) => void (inboxBroken = now),
     /** The chat has nothing to do from now on. */
     idles: (pid: number) => void (chats.get(pid)!.idleSince = Date.now()),
     /** The chat in a terminal. */

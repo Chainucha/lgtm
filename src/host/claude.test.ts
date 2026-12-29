@@ -109,6 +109,8 @@ test('a chat keeps its id in another process, and tells what that runs in and si
     { chat: 'same', pid: 11, parents: [1], idleSince: START + 11 },
   ]);
   expect(await Promise.all([10, 12, 99].map(pc.now.chatOf))).toEqual(['same', 'chat-12', null]);
+  pc.running.delete(10);
+  expect(await pc.now.chatOf(10)).toBeNull();
 });
 
 test('a chat outside Orca tells what you asked last and what it said last', async () => {

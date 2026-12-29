@@ -14,21 +14,21 @@ type Found = { terminal: string; run: Run } | { problem: MessageProblem };
 
 /** Looking for a chat asks Orca and Windows for every process, about a second of work. A busy chat can take long, so that is not done each round. */
 const LOOK_EVERY_MS = 30_000;
+const ORCA_BACK_MS = 10_000;
 /** Orca hands over a message as soon as a chat is idle, so by then something is in the way. */
 const HELD_MS = 60_000;
 
 /** The only sender of messages to your chats. A message stays on its task until the chat has read it, so a new server goes on with it. */
 export function createPost({ store, host, runs }: Options) {
-  /** When to look again, for the message of that moment. */
-  const looks = new Map<number, { message: number; at: number }>();
+  /** When to look again, for the message of that moment. `doubt` is what the last look said, when it was the first one to say so. */
+  const looks = new Map<number, { message: number; at: number; doubt?: MessageProblem }>();
   let isBusy = false;
 
   async function lookAround(): Promise<Computer | MessageProblem> {
-    const [terminals, all] = await Promise.all([
-      host.terminals().catch((error: Error) => void console.error(`Terminals: ${error.message}`)),
-      runs.all().catch((error: Error) => void console.error(`Chats: ${error.message}`)),
-    ]);
-    return !terminals ? 'no orca' : all ? { terminals, all } : 'unsure';
+    const terminals = await host.terminals().catch((error: Error) => void console.error(`Terminals: ${error.message}`));
+    if (!terminals) return 'no orca';
+    const all = await runs.all().catch((error: Error) => void console.error(`Chats: ${error.message}`));
+    return all ? { terminals, all } : 'unsure';
   }
 
   const terminalOf = ({ terminals }: Computer, { pid, parents }: Run) =>
@@ -48,7 +48,8 @@ export function createPost({ store, host, runs }: Options) {
       return run ? { terminal, run } : { problem: 'unsure' };
     }
     const mine = computer.all.filter((run) => run.chat === chat.id);
-    if (!mine.length) return { problem: 'closed' };
+    // After "/clear" the same process runs another chat, and only you know whether that one goes on with the task.
+    if (!mine.length) return { problem: computer.all.some(({ pid }) => pid === chat.pid) ? 'unsure' : 'closed' };
     const known = mine.find(({ pid }) => pid === chat.pid);
     const placed = mine.flatMap((run) => {
       const at = terminalOf(computer, run);
@@ -86,25 +87,37 @@ export function createPost({ store, host, runs }: Options) {
   async function deliver(task: Task, around: () => ReturnType<typeof lookAround>): Promise<void> {
     const message = task.message!;
     if (isOver(task, message)) return store.dropMessage(task.id, message);
-    const fails = (problem: MessageProblem) => store.changeMessage(task.id, message, { problem });
-    if (message.sent) {
-      const isRead = await host.isRead(message.sent.id).catch(() => null);
-      if (isRead === null) return fails('no orca');
-      if (isRead) return store.told(task.id, message);
+    const known = looks.get(task.id);
+    const look = known?.message === message.at ? known : undefined;
+    const looksAgain = (inMs: number, doubt?: MessageProblem) => looks.set(task.id, { message: message.at, at: Date.now() + inMs, ...(doubt && { doubt }) });
+    /** One bad moment of Orca must not ring your phone, so a problem counts when the next look says the same. */
+    function fails(problem: MessageProblem): void {
+      const isSure = message.problem === problem || look?.doubt === problem;
+      looksAgain(!isSure ? 0 : problem === 'no orca' ? ORCA_BACK_MS : LOOK_EVERY_MS, problem);
+      if (isSure) store.changeMessage(task.id, message, { problem });
     }
-    const look = looks.get(task.id);
-    if (look?.message === message.at && Date.now() < look.at) return;
+    let { sent } = message;
+    if (sent) {
+      const isRead = await host.isRead(sent.id).catch(() => null);
+      if (isRead === null) return fails('no orca');
+      if (isRead) {
+        // Orca knows terminals and not chats. When yours ended, the next chat in its terminal takes the message.
+        if ((await runs.chatOf(sent.pid)) === task.chat?.id) return store.told(task.id, message);
+        sent = undefined;
+      } else if (message.problem === 'no orca') return store.changeMessage(task.id, message, { problem: undefined });
+    }
+    if (look && Date.now() < look.at) return;
     const found = await find(task, around());
     if (!found) return;
-    looks.set(task.id, { message: message.at, at: Date.now() + LOOK_EVERY_MS });
     if ('problem' in found) return fails(found.problem);
+    looksAgain(LOOK_EVERY_MS);
     // In another process it is the same chat, but what waited in the old terminal never gets there.
-    if (message.sent?.pid !== found.run.pid) {
+    if (sent?.pid !== found.run.pid) {
       const problem = await send(task, found);
       return problem ? fails(problem) : undefined;
     }
     const { idleSince } = found.run;
-    const isHeld = idleSince !== null && Date.now() - Math.max(idleSince, message.sent.at) >= HELD_MS;
+    const isHeld = idleSince !== null && Date.now() - Math.max(idleSince, sent.at) >= HELD_MS;
     store.changeMessage(task.id, message, { problem: isHeld ? 'held' : undefined });
   }
 
@@ -114,14 +127,15 @@ export function createPost({ store, host, runs }: Options) {
     /** Keeps the message for the next round. It takes the place of an older one. */
     put: (id: number, words: Words) => store.putMessage(id, words),
 
-    /** The chat that a command came from, or null when there is none. */
-    async callerOf({ terminal, claude }: Caller): Promise<ChatRef | null> {
+    /** The chat that a command came from, or null when there is none. For a chat that another one started inside itself it is the outer one. */
+    async callerOf({ terminal, claude }: Caller, known?: ChatRef): Promise<ChatRef | null> {
       const id = claude === null ? null : await runs.chatOf(claude);
-      if (id) return { id, pid: claude! };
-      if (!terminal) return null;
+      const caller = id ? { id, pid: claude! } : null;
+      // Nothing to find out, and that saves a second for nearly every command.
+      if ((caller && caller.id === known?.id) || !terminal) return caller;
       const computer = await lookAround();
       const run = typeof computer === 'string' ? null : chatIn(computer, terminal);
-      return run && { id: run.chat, pid: run.pid };
+      return run ? { id: run.chat, pid: run.pid } : caller;
     },
 
     /** One round over all messages that no chat has read yet. */
