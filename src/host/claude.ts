@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { basename, isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import { readMark } from '../core/parts.ts';
-import type { Chat, Helper } from './host.ts';
+import type { Chat, Helper, Run, Runs } from './host.ts';
 import { type Process, processes as realProcesses, type Processes } from './processes.ts';
 
 // These files belong to Claude Code and can change with any version. Each shape names only what lgtm uses.
@@ -97,17 +97,23 @@ async function readJson<T>(file: string, schema: z.ZodType<T>): Promise<T | null
   }
 }
 
-function runsInOrca(process: Process, all: Map<number, Process>): boolean {
+/** The processes that a process runs in, the nearest first. */
+function parentsOf(process: Process, all: Map<number, Process>): (Process & { pid: number })[] {
+  const parents: (Process & { pid: number })[] = [];
   let child = process;
-  for (let steps = 0; steps < 50; steps++) {
+  while (parents.length < 50) {
     const parent = all.get(child.parent);
     // A "parent" that is younger than its child only got the number of the real one.
-    if (!parent || parent.startedAt > child.startedAt) return false;
-    if (/^orca/i.test(parent.name)) return true;
+    if (!parent || parent.startedAt > child.startedAt) break;
+    parents.push({ ...parent, pid: child.parent });
     child = parent;
   }
-  return false;
+  return parents;
 }
+const runsInOrca = (process: Process, all: Map<number, Process>) => parentsOf(process, all).some(({ name }) => /^orca/i.test(name));
+
+/** A process that only got the number of an ended chat started later than that chat wrote its file. */
+const isChat = (process: Pick<Process, 'startedAt'>, file: SessionFile) => process.startedAt <= file.startedAt + START_MS;
 
 type Words = { title?: string; asked?: string; said?: string };
 
@@ -182,7 +188,36 @@ async function helpersIn(folder: string, now: number): Promise<Pick<Chat, 'helpe
   };
 }
 
+/** Skips a file that doesn't fit. When not even one file of a living process fits, Claude has changed them. */
+async function readSessions(configs: string[], { isAlive }: Processes): Promise<SessionFile[]> {
+  const names = await Promise.all(configs.map(async (config) => (await namesIn(join(config, 'sessions'))).filter((name) => SESSION_FILE.test(name)).map((name) => join(config, 'sessions', name))));
+  const alive = names.flat().filter((file) => isAlive(parseInt(basename(file), 10)));
+  const files = (await Promise.all(alive.map((file) => readJson(file, sessionFile)))).filter((file) => file !== null);
+  if (alive.length && !files.length) throw new Error("Claude's session files are not as lgtm knows them");
+  return files;
+}
+
 type Options = { folders?: () => string[]; processes?: Processes; now?: () => number };
+
+/** Unlike the list of chats it keeps nothing, so it is right at the moment you ask. It throws when it can't tell which chats run. */
+export function claudeRuns({ folders = configFolders, processes = realProcesses }: Omit<Options, 'now'> = {}): Runs {
+  return {
+    async all() {
+      const files = await readSessions(folders(), processes);
+      if (!files.length) return [];
+      const all = await processes.list();
+      return files.flatMap((file): Run[] => {
+        const process = all.get(file.pid);
+        if (!process || !isChat(process, file)) return [];
+        return [{ chat: file.sessionId, pid: file.pid, parents: parentsOf(process, all).map(({ pid }) => pid), idleSince: file.status === 'idle' ? file.statusUpdatedAt : null }];
+      });
+    },
+    async chatOf(pid) {
+      const files = await Promise.all(folders().map((config) => readJson(join(config, 'sessions', `${pid}.json`), sessionFile)));
+      return files.find((file) => file?.pid === pid)?.sessionId ?? null;
+    },
+  };
+}
 
 /** Gives every Claude chat that runs on this computer. It only reads. It throws when it can't tell which chats run. */
 export function claudeChats({ folders = configFolders, processes = realProcesses, now = Date.now }: Options = {}): () => Promise<Chat[]> {
@@ -205,7 +240,7 @@ export function claudeChats({ folders = configFolders, processes = realProcesses
       const process = running.get(file.pid);
       if (!process) return [];
       process.at = now();
-      return process.startedAt <= file.startedAt + START_MS ? { file, inOrca: process.inOrca } : [];
+      return isChat(process, file) ? { file, inOrca: process.inOrca } : [];
     });
   }
 
@@ -238,19 +273,10 @@ export function claudeChats({ folders = configFolders, processes = realProcesses
     }
   }
 
-  /** Skips a file that doesn't fit. When not even one file of a living process fits, Claude has changed them. */
-  async function readSessions(configs: string[]): Promise<SessionFile[]> {
-    const names = await Promise.all(configs.map(async (config) => (await namesIn(join(config, 'sessions'))).filter((name) => SESSION_FILE.test(name)).map((name) => join(config, 'sessions', name))));
-    const alive = names.flat().filter((file) => processes.isAlive(parseInt(basename(file), 10)));
-    const files = (await Promise.all(alive.map((file) => readJson(file, sessionFile)))).filter((file) => file !== null);
-    if (alive.length && !files.length) throw new Error("Claude's session files are not as lgtm knows them");
-    return files;
-  }
-
   return async () => {
     const configs = folders();
     const projects = realFolders(configs.map((config) => join(config, 'projects')));
-    const files = await onlyClaude(await readSessions(configs));
+    const files = await onlyClaude(await readSessions(configs, processes));
     const chats = await Promise.all(
       files.map(async ({ file, inOrca }): Promise<Chat> => {
         const transcript = await transcriptOf(file.sessionId, projects);

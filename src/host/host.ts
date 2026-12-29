@@ -70,6 +70,23 @@ export type Chat = {
   helpersUnreadable: boolean;
 };
 
+/** One process that runs a Claude chat now. A chat can run in two at once, when it is open twice. */
+export type Run = {
+  chat: string;
+  pid: number;
+  /** The processes it runs in, the nearest first. */
+  parents: number[];
+  /** Since when it waits for something to do, or null while it works or asks you something. */
+  idleSince: number | null;
+};
+
+/** The chats that run on this computer, by Claude's own ids. A chat keeps its id when you open it again in another terminal. */
+export type Runs = {
+  all(): Promise<Run[]>;
+  /** The chat that a Claude process runs, or null when Claude doesn't say. */
+  chatOf(pid: number): Promise<string | null>;
+};
+
 export type Host = {
   openTab(url: string): Promise<void>;
   sessions(): Promise<Session[]>;
@@ -84,10 +101,16 @@ export type Host = {
   /** The agent's reply to the last thing it was told, or null while there is none. */
   readAnswer(agent: Agent): Promise<Answer | null>;
   stopAgent(agent: Agent): Promise<void>;
-  /** Hands a message to a main terminal once it is idle, so it never lands in text you are typing. */
-  wake(terminal: string, subject: string, body: string): Promise<void>;
+  /** The terminals that are open now, each with the process that runs in it. */
+  terminals(): Promise<{ terminal: string; pid: number }[]>;
+  /**
+   * Hands a message to a main terminal once it is idle, so it never lands in text you are typing. Gives the id of the message.
+   * The host also takes a message for a chat that is gone, so only `isRead` says whether it arrived.
+   */
+  wake(terminal: string, subject: string, body: string): Promise<string>;
+  isRead(message: string): Promise<boolean>;
 };
 
-export const TERMINAL_CLOSED = 'The terminal of this task is closed';
-
 export class HostError extends Error {}
+/** The host knows the terminal no more, or nothing runs in it. */
+export class TerminalClosed extends HostError {}

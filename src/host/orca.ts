@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { z } from 'zod';
 import { doingOf } from './doing.ts';
-import { type Agent, type AgentState, type Host, HostError, type SessionState, TERMINAL_CLOSED } from './host.ts';
+import { type Agent, type AgentState, type Host, HostError, type SessionState, TerminalClosed } from './host.ts';
 import { fitsCommand } from './roles.ts';
 
 const ORCA = process.platform === 'win32' ? 'orca.exe' : 'orca';
@@ -52,6 +52,13 @@ const agentList = z.object({
 const transcript = z.object({
   entries: z.array(z.object({ kind: z.string(), role: z.string().optional(), text: z.string().optional() })),
 });
+
+const terminalList = z.object({ terminals: z.array(z.object({ handle: z.string(), tabId: z.string().nullish(), leafId: z.string().nullish(), connected: z.boolean() })) });
+const processList = z.object({ worktrees: z.array(z.object({ sessions: z.array(z.object({ paneKey: z.string().nullish(), pid: z.number().nullish() })) })) });
+const sentMessage = z.object({ messageId: z.string() });
+const inbox = z.object({ messages: z.array(z.object({ id: z.string(), handled: z.boolean() })) });
+// Newest first, over all terminals. lgtm asks about a message soon after it was sent.
+const INBOX_ROWS = 200;
 
 const overview = z.object({
   worktrees: z.array(
@@ -226,17 +233,33 @@ export function orcaHost(run: RunOrca = runOrca): Host {
       await closeTerminal(agent.terminal);
     },
 
+    async terminals() {
+      const [{ terminals }, { worktrees }] = await Promise.all([ask('terminal list', [], terminalList), ask('diagnostics memory', [], processList)]);
+      const pids = new Map(worktrees.flatMap(({ sessions }) => sessions.flatMap(({ paneKey, pid }) => (paneKey && pid ? [[paneKey, pid] as const] : []))));
+      return terminals.flatMap(({ handle, tabId, leafId, connected }) => {
+        const pid = pids.get(`${tabId}:${leafId}`);
+        return connected && pid !== undefined ? [{ terminal: handle, pid }] : [];
+      });
+    },
+
+    async isRead(message) {
+      // Looking here does not take the message away from the chat, and "orchestration check" does.
+      const { messages } = await ask('orchestration inbox', [`--limit=${INBOX_ROWS}`], inbox);
+      return messages.some(({ id, handled }) => id === message && handled);
+    },
+
     async wake(terminal, subject, body) {
       // Orca wants every message to come from the sender's own terminal. A message stays when that one closes.
       const own = await openTerminal('lgtm', { beside: terminal });
       try {
-        await ask(
+        const { messageId } = await ask(
           'orchestration send',
           [`--from=${own.terminal}`, `--to=${terminal}`, '--type=handoff', `--subject=${subject}`, `--body=${body}`],
-          anything,
+          sentMessage,
         );
+        return messageId;
       } catch (error) {
-        if (error instanceof HostError && error.message.includes('no live pane')) throw new HostError(TERMINAL_CLOSED);
+        if (error instanceof HostError && error.message.includes('no live pane')) throw new TerminalClosed('The terminal is closed');
         throw error;
       } finally {
         // The message has gone out, so a tab that stays open is no reason to send it again.

@@ -2,7 +2,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeF
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { claudeChats, configFolders } from './claude.ts';
+import { claudeChats, claudeRuns, configFolders } from './claude.ts';
 import { type Process, readProcesses } from './processes.ts';
 
 const NOW = Date.now();
@@ -21,8 +21,15 @@ function computer() {
   let now = NOW;
   const runs = (pid: number, more: Partial<Process> = {}) => running.set(pid, { parent: 1, name: 'claude.exe', startedAt: START - 2_000, ...more });
   const jsonl = (rows: unknown[]) => rows.map((row) => `${typeof row === 'string' ? row : JSON.stringify(row)}\n`).join('');
+  const processes = {
+    isAlive: (pid: number) => running.has(pid),
+    list: async () => {
+      lists++;
+      return running;
+    },
+  };
   return {
-    config, project, running, runs,
+    config, project, running, runs, now: claudeRuns({ folders: () => [config], processes }),
     lists: () => lists,
     wait: (ms: number) => (now += ms),
     chat(pid: number, more = {}, process: Partial<Process> = {}) {
@@ -44,13 +51,7 @@ function computer() {
     read: claudeChats({
       folders: () => [config],
       now: () => now,
-      processes: {
-        isAlive: (pid) => running.has(pid),
-        list: async () => {
-          lists++;
-          return running;
-        },
-      },
+      processes,
     }),
   };
 }
@@ -96,6 +97,18 @@ test('the parents of the process tell whether a chat runs in Orca', async () => 
   pc.running.set(4, { parent: 0, name: 'Orca.exe', startedAt: NOW });
   pc.chat(14, {}, { parent: 4 });
   expect((await pc.read()).map(({ where }) => where)).toEqual(['orca', 'terminal', 'editor', 'elsewhere', 'terminal']);
+});
+
+test('a chat keeps its id in another process, and tells what that runs in and since when it waits', async () => {
+  const pc = computer();
+  pc.chat(10, { sessionId: 'same' }, { parent: 3 });
+  pc.chat(11, { sessionId: 'same', status: 'idle' });
+  pc.chat(12, {}, { startedAt: START + 10 * MINUTE });
+  expect(await pc.now.all()).toEqual([
+    { chat: 'same', pid: 10, parents: [3, 2, 1], idleSince: null },
+    { chat: 'same', pid: 11, parents: [1], idleSince: START + 11 },
+  ]);
+  expect(await Promise.all([10, 12, 99].map(pc.now.chatOf))).toEqual(['same', 'chat-12', null]);
 });
 
 test('a chat outside Orca tells what you asked last and what it said last', async () => {
