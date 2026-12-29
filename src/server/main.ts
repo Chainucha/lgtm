@@ -8,7 +8,7 @@ import { branchOf } from '../core/place.ts';
 import { choosePlace } from '../folders/place.ts';
 import { backToMain, baseOf, mergeTrouble, moveMain, putTogether, tipOf } from '../folders/merge.ts';
 import { changesBetween, changesSince, commitOf, versionOf, versionsUpTo } from '../folders/snapshot.ts';
-import { claudeChats } from '../host/claude.ts';
+import { claudeChats, claudeRuns } from '../host/claude.ts';
 import { orcaHost } from '../host/orca.ts';
 import { claudeFolder } from '../host/roles.ts';
 import { addReadyMadeTeams, readSettings, readTeam } from '../store/files.ts';
@@ -25,6 +25,7 @@ import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
 import { createKnowledge } from './knowledge.ts';
 import { createMessages, loadSenderKeys } from './messages.ts';
+import { createPost } from './post.ts';
 import { createReviews } from './review.ts';
 import { createProjects } from './projects.ts';
 import { createSessions } from './sessions.ts';
@@ -71,9 +72,11 @@ function start(): Service {
     const commit = (await newestCommit(task)) ?? task.base;
     return commit ? (await changesSince(task.place.folder, commit)).files.map(({ path }) => path) : [];
   }
+  const post = createPost({ store, host, runs: claudeRuns() });
   const driver = createDriver({
     store,
     host,
+    post,
     limits,
     makePlace: async (task) => {
       const { folder, env_files } = projects.get(task.project);
@@ -130,6 +133,7 @@ function start(): Service {
   const command = createCommands({
     home: HOME,
     store,
+    post,
     limits,
     stopWork: driver.stop,
     knownFor: knowledge.for,
@@ -161,7 +165,6 @@ function start(): Service {
     changesBetween,
     versionsUpTo,
     testsIn: lists.read,
-    wake: host.wake,
     mergeStateOf,
     newestCommit,
     leftOut,
@@ -172,6 +175,8 @@ function start(): Service {
   });
   const messages = createMessages({ phones: store.phones, keys: loadSenderKeys(HOME), list: reviews.list });
   setInterval(driver.round, ROUND_MS);
+  // On its own, because the driver leaves a task alone while its checks run, and those take minutes.
+  setInterval(() => void post.round(), ROUND_MS);
   setInterval(adviser.round, ROUND_MS);
   setInterval(() => void messages.round().catch((error: Error) => console.error(`Messages: ${error.message}`)), ROUND_MS);
 

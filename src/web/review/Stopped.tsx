@@ -47,8 +47,7 @@ export function Stopped({ review, retry: { hint, setHint, advice, again, to }, s
         </div>
       )}
       <p className="text-soft">Try again goes back to {to}.</p>
-      {review.terminalClosed && <p className="text-soft">The terminal of this task is closed. Open Claude in the project and tell it to run <code className="font-mono text-text">lgtm retry {review.id}</code></p>}
-      {isHere() && !review.terminalClosed && <ShowTaskTerminal task={review.id} variant="ghost" className="-ml-3 text-soft" />}
+      {isHere() && <ShowTaskTerminal task={review.id} variant="ghost" className="-ml-3 text-soft" />}
     </div>
   );
 }

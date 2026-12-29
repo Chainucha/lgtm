@@ -11,6 +11,7 @@ import { openStore, type Store } from '../store/store.ts';
 import { createAdviser } from './adviser.ts';
 import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
+import { createPost } from './post.ts';
 import { createKnowledge } from './knowledge.ts';
 
 let home: string;
@@ -53,14 +54,15 @@ function connect() {
     run, at: 0, version: 'v1', steady: true, shows: [],
     checks: [{ name: 'Tests', command: 'npm test', ok: testsPass, seconds: 1, log: '', end: testsPass ? '' : 'expected 1, got 2' }],
   });
-  driver = createDriver({ store, host: orca.host, limits, makePlace: async () => {}, check, versionOf: async () => 'v1', commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: async () => ({ state: 'nothing', into: 'main' }), merge: async () => ({ state: 'merged', into: 'main' }), knownFor: knowledge.for });
+  const post = createPost({ store, host: orca.host, runs: orca.runs });
+  driver = createDriver({ store, host: orca.host, post, limits, makePlace: async () => {}, check, versionOf: async () => 'v1', commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: async () => ({ state: 'nothing', into: 'main' }), merge: async () => ({ state: 'merged', into: 'main' }), knownFor: knowledge.for });
   const command = createCommands({
-    home, store, limits, stopWork: driver.stop, versionOf: async () => 'v1', leftOut: async () => [], removeCopy: async () => {},
+    home, store, post, limits, stopWork: driver.stop, versionOf: async () => 'v1', leftOut: async () => [], removeCopy: async () => {},
     findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: 'hand' as const }, isNew: false }),
     choosePlace: async () => ({ kind: 'normal', folder: 'C:/shop' }),
     knownFor: knowledge.for, askAdviser: adviser.ask, readTasks: adviser.readTasks,
   });
-  lgtm = (...args) => command({ args, cwd: 'C:/shop', terminal: 'main-1' });
+  lgtm = (...args) => command({ args, cwd: 'C:/shop', terminal: 'main-1', claude: null });
 }
 
 const files = () => readdirSync(wiki, { recursive: true, encoding: 'utf8' }).sort().map((file) => (file.endsWith('.md') ? readFileSync(join(wiki, file), 'utf8') : file));

@@ -15,7 +15,7 @@ import { fixStep, isOpen, NotAllowed, type Part, type PartWork, retryStep, stepO
 import { compareTests, type TestChange, type TestList } from '../core/test-list.ts';
 import { type Times, timesOf } from '../core/times.ts';
 import type { MergeTrouble } from '../folders/merge.ts';
-import { type Host, TERMINAL_CLOSED } from '../host/host.ts';
+import { answerWords, type MessageView, untold, viewMessage } from '../core/message.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type AdviceView, viewAdvice } from './adviser.ts';
 import { type Picture, readPictures } from './pictures.ts';
@@ -67,7 +67,8 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   changeStep: string;
   /** The task waits for you in a terminal, not on this page. */
   asksInTerminal: boolean;
-  terminalClosed: boolean;
+  /** What became of your last answer, or why your chat was not told of its step. */
+  message: MessageView | null;
   question: string | null;
   /** Answers to choose from, or none. */
   options: string[];
@@ -140,7 +141,6 @@ type Options = {
   changesBetween: (folder: string, from: string, to: string) => Promise<FileChange[]>;
   versionsUpTo: (folder: string, commit: string) => Promise<string[]>;
   testsIn: (project: string, version: string) => TestList | null;
-  wake: Host['wake'];
 };
 
 /** The page asks for the list every few seconds. Git doesn't have to answer each time. */
@@ -151,7 +151,7 @@ const shorten = (file: FileChange): FileChange =>
 
 export type Reviews = ReturnType<typeof createReviews>;
 
-export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, changesBetween, versionsUpTo, testsIn, mergeStateOf, newestCommit, leftOut, mergeTrouble, wake }: Options) {
+export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, changesBetween, versionsUpTo, testsIn, mergeStateOf, newestCommit, leftOut, mergeTrouble }: Options) {
   const merges = new Map<number, { at: number; state: Promise<MergeState | null> }>();
   /** Null when git can't tell, for example because the project folder is gone. */
   function mergeOf(task: Task): Promise<MergeState | null> {
@@ -166,6 +166,8 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
   function now(task: Task, merge: MergeState | null): string {
     const { state } = task;
     const step = stepOf(task);
+    const problem = untold(task);
+    if (problem && (state.kind === 'running' || state.kind === 'ready' || state.kind === 'paused')) return problem.replaceAll('`', '');
     switch (state.kind) {
       case 'needs-you':
         return `Stopped at ${step.name}. ${state.why}${task.advice?.kind === 'given' ? '. The adviser answered' : ''}`;
@@ -368,7 +370,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         retryStep: retryStep(task).id,
         changeStep: retryStep(task, true).id,
         asksInTerminal: !!task.question || !!stoppedTerminal(task) || neverReady(task, store.tasksInPlay()).length > 0 || task.state.kind === 'needs-you' || (task.state.kind === 'running' && !!task.state.waiting),
-        terminalClosed: task.state.kind === 'needs-you' && task.state.why === TERMINAL_CLOSED,
+        message: isOpen(task) ? viewMessage(task) : null,
         question: task.question ?? null,
         options: task.options ?? [],
         version,
@@ -417,14 +419,12 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       store.looks.save(id, decision, look);
     },
 
-    /** Saves your answer and wakes the terminal that asked. `told` is false when the terminal could not be reached. */
-    async answer(id: number, question: string, text: string): Promise<{ told: boolean }> {
+    /** Saves your answer, and the message about it for the chat that asked. The page then shows how far that message got. */
+    answer(id: number, question: string, text: string): void {
       const task = store.task(id);
       if (task.question !== question) throw new NotAllowed('This question was answered already, or there is a newer one. Load the page again');
       // An answer such as "No" says nothing without its question.
-      store.record(id, { kind: 'decided', text: `${text}\nYour answer to: ${question}` });
-      const told = await wake(task.terminal, `lgtm task ${id}: your question is answered`, `Run: lgtm history ${id}`).then(() => true, () => false);
-      return { told };
+      store.recordAndTell(id, { kind: 'decided', text: `${text}\nYour answer to: ${question}` }, answerWords);
     },
 
     comment(id: number, decision: string | null, text: string): void {

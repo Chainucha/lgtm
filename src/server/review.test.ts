@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { readPatch, sameLines } from '../core/changes.ts';
 import { type Loop, withMerge } from '../core/loop.ts';
+import { stepWords } from '../core/message.ts';
 import type { Difference, Evidence } from '../core/proof.ts';
 import { READY_MADE } from '../core/ready-made.ts';
 import type { RiskyRule } from '../core/risky.ts';
@@ -32,8 +33,6 @@ let files: Record<string, ReturnType<typeof patch>>;
 /** The changes since a commit, where they differ from the ones of the whole task. */
 let sinceCommit: Record<string, ReturnType<typeof patch>>;
 let lists: Record<string, TestList>;
-let woken: string[];
-let terminalOpen: boolean;
 let risky: RiskyRule[];
 /** The changes up to a commit. */
 let committed: Record<string, ReturnType<typeof patch>>;
@@ -48,8 +47,6 @@ beforeEach(() => {
   files = {};
   sinceCommit = {};
   lists = {};
-  woken = [];
-  terminalOpen = true;
   risky = [];
   committed = {};
   proofFolder = mkdtempSync(join(tmpdir(), 'lgtm-proof-'));
@@ -66,10 +63,6 @@ beforeEach(() => {
     changesSince: async (folder, from) => ({ version, files: sinceCommit[from] ?? files[folder] ?? [] }),
     versionsUpTo: async () => ['newest', 'older', 'oldest'],
     testsIn: (_project, name) => lists[name] ?? null,
-    wake: async (terminal, subject) => {
-      if (!terminalOpen) throw new Error('closed');
-      woken.push(`${terminal} ${subject}`);
-    },
   });
 });
 afterEach(() => store.close());
@@ -592,22 +585,50 @@ test('tests that are gone or skipped are compared with the newest list from befo
   expect((await reviews.read(id)).tests).toEqual({ gone: ['removes'], skipped: ['sorts'], added: 0 });
 });
 
-test('your answer on the page is saved as a decision and wakes the terminal that asked', async () => {
+test('your answer is saved as a decision with a message for your chat, and the page says how far that got', async () => {
   const id = toYourTurn();
   store.record(id, { kind: 'asked', question: 'Which date?', options: ['Today', 'Tomorrow'] });
   expect(await reviews.read(id)).toMatchObject({ question: 'Which date?', options: ['Today', 'Tomorrow'] });
-  expect(await reviews.answer(id, 'Which date?', 'Today')).toEqual({ told: true });
-  expect(woken).toEqual([`t1 lgtm task ${id}: your question is answered`]);
+  expect((await reviews.read(id)).message).toBeNull();
+  reviews.answer(id, 'Which date?', 'Today');
+  expect(store.task(id).message).toMatchObject({ subject: `lgtm task ${id}: your question is answered`, body: `Run: lgtm history ${id}` });
+  const says = async () => (await reviews.read(id)).message;
+  expect(await says()).toEqual({ state: 'on its way', text: 'Saved. lgtm is telling your chat.' });
+  store.changeMessage(id, store.task(id).message!, { sent: { id: 'm1', pid: 1, at: 1 }, problem: undefined });
+  expect(await says()).toEqual({ state: 'on its way', text: 'Saved. Your chat gets it when it is free.' });
+  store.told(id, store.task(id).message!);
+  expect(await says()).toEqual({ state: 'read', text: 'Your chat got your answer.' });
   expect(store.task(id).decisions.at(-1)).toMatchObject({ text: 'Today\nYour answer to: Which date?' });
   expect(await reviews.read(id)).toMatchObject({ question: null, options: [] });
 });
 
-test('an answer to an older question is refused, and a closed terminal does not lose the answer', async () => {
+test('an answer to an older question is refused', async () => {
   const id = toYourTurn();
   store.record(id, { kind: 'asked', question: 'Which place?' });
-  await expect(reviews.answer(id, 'Which date?', 'Today')).rejects.toThrow('answered already');
+  expect(() => reviews.answer(id, 'Which date?', 'Today')).toThrow('answered already');
   expect(store.task(id).question).toBe('Which place?');
-  terminalOpen = false;
-  expect(await reviews.answer(id, 'Which place?', 'Bangkok')).toEqual({ told: false });
+});
+
+test.each([
+  ['closed', 'Saved, but your chat is not open. Open it in Orca with `claude --resume abc`, and lgtm tells it by itself.'],
+  ['unsure', "Saved, but lgtm can't tell which terminal has your chat. Tell the right chat to run `lgtm here 1`."],
+  ['held', 'Saved, but your chat did not take the message. Look in its terminal for typed text that you did not send.'],
+  ['no orca', 'Saved, but Orca does not answer. lgtm keeps trying.'],
+] as const)('an answer that nobody got says so, with what you can do: %s', async (problem, text) => {
+  const id = toYourTurn();
+  store.setChat(id, 't1', { id: 'abc', pid: 1 });
+  store.record(id, { kind: 'asked', question: 'Which place?' });
+  reviews.answer(id, 'Which place?', 'Bangkok');
+  store.changeMessage(id, store.task(id).message!, { problem });
+  expect((await reviews.read(id)).message).toEqual({ state: 'problem', text });
   expect(store.task(id).decisions.at(-1)).toMatchObject({ text: 'Bangkok\nYour answer to: Which place?' });
+});
+
+test('a step that your chat was not told of turns the card amber and says why', async () => {
+  const id = toYourTurn();
+  reviews.comment(id, null, 'more room');
+  reviews.askForChanges(id);
+  store.recordAndTell(id, { kind: 'started' }, stepWords);
+  store.changeMessage(id, store.task(id).message!, { problem: 'closed' });
+  expect(await reviews.read(id)).toMatchObject({ alert: 'amber', now: 'Your chat is not open. Open it in Orca, and lgtm tells it by itself', message: { state: 'problem' } });
 });

@@ -12,8 +12,12 @@ export function alertOf(task: Task, silentAfterMs: number, at: number, all: Task
     case 'remarks':
       return 'amber';
     case 'running':
+      if (task.message?.problem) return 'amber';
       if (task.state.waiting || stoppedTerminal(task)) return 'amber';
       return task.state.heardAt !== undefined && at - task.state.heardAt > silentAfterMs ? 'red' : 'grey';
+    case 'ready':
+    case 'paused':
+      return task.message?.problem ? 'amber' : 'grey';
     default:
       return 'grey';
   }

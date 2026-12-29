@@ -14,12 +14,14 @@ import { portIsFree } from '../folders/place.ts';
 import { type Project, readTeam } from '../store/files.ts';
 import { readTeamFiles } from '../store/teams.ts';
 import type { Store } from '../store/store.ts';
+import type { Caller, Post } from './post.ts';
 
-export type Call = { args: string[]; cwd: string; terminal: string | null };
+export type Call = { args: string[]; cwd: string } & Caller;
 
 type Options = {
   home: string;
   store: Store;
+  post: Pick<Post, 'callerOf'>;
   limits: Limits;
   stopWork: (task: Task) => Promise<void>;
   versionOf: (folder: string) => Promise<string>;
@@ -42,6 +44,7 @@ lgtm done <task> --run <number> --why "text" --not-done "what you left out and w
 ${SHOWS_FORMS.map((form) => `     --shows "${form}"`).join('\n')}
 lgtm part <task> <number of a part> [--done]
 lgtm history <task> [--all] [--line <number>]
+lgtm here <task>
 lgtm retry <task> [--why "text"]
 lgtm abandon <task> --why "text"
 lgtm remove <task>
@@ -97,12 +100,21 @@ function readId(input: string | undefined, example: string): number {
 
 const readAfter = (after: string[] = []) => after.map((id) => readId(id, '--after 3'));
 
-export function createCommands({ home, store, limits, stopWork, versionOf, leftOut, removeCopy, findProject, choosePlace, knownFor, askAdviser, readTasks }: Options) {
-  /** Give the terminal only for a command that does the task's work, because lgtm wakes that terminal from then on. */
-  function taskFrom(input: string | undefined, terminal: string | null = null): Task {
-    const task = store.task(readId(input, 'lgtm history 3'));
-    if (terminal) store.setTerminal(task.id, terminal);
-    return task;
+export function createCommands({ home, store, post, limits, stopWork, versionOf, leftOut, removeCopy, findProject, choosePlace, knownFor, askAdviser, readTasks }: Options) {
+  const taskFrom = (input: string | undefined) => store.task(readId(input, 'lgtm history 3'));
+
+  /** For a command that does the task's work: lgtm tells this chat from then on. A plain terminal can't hear anything, so it changes nothing. */
+  async function movesTo(task: Task, call: Call): Promise<Task> {
+    const chat = call.terminal && (await post.callerOf(call));
+    if (chat) store.setChat(task.id, call.terminal!, chat);
+    return store.task(task.id);
+  }
+
+  /** What it prints holds everything a message is about. Only after the message went out, because a helper of the chat can also run this. */
+  async function hasRead(task: Task, call: Call): Promise<void> {
+    const { message, chat } = task;
+    if (!message?.sent || message.readAt !== undefined || !chat) return;
+    if ((await post.callerOf(call))?.id === chat.id) store.told(task.id, message);
   }
 
   function where(task: Task): string {
@@ -157,7 +169,8 @@ export function createCommands({ home, store, limits, stopWork, versionOf, leftO
   }
 
   const commands: Record<string, (args: string[], call: Call) => Promise<string> | string> = {
-    async start(args, { cwd, terminal }) {
+    async start(args, call) {
+      const { cwd, terminal } = call;
       const { values, positionals } = parseArgs({
         args, allowPositionals: true, options: { decision: texts, part: texts, after: texts, quick: flag, team: text, project: text },
       });
@@ -172,6 +185,7 @@ export function createCommands({ home, store, limits, stopWork, versionOf, leftO
       const after = readAfter(values.after);
       const decisions = (values.decision ?? []).map(readDecision);
       const team = readTeam(home, values.team ? teamId(values.team) : project.team);
+      const chat = await post.callerOf(call);
       const id = store.nextId();
       const loop = values.quick ? quick(team) : { adviser: team.adviser, steps: team.steps };
       const task = store.create({
@@ -183,6 +197,7 @@ export function createCommands({ home, store, limits, stopWork, versionOf, leftO
         after,
         loop: project.merge === 'lgtm' ? withMerge(loop) : loop,
         terminal,
+        ...(chat && { chat }),
         place: await choosePlace({ id, project: projectId, projectFolder: project.folder }),
       });
       return [
@@ -200,19 +215,19 @@ export function createCommands({ home, store, limits, stopWork, versionOf, leftO
     link: (args) => changeLinks('linked', args, 'lgtm link 5 --after 3'),
     unlink: (args) => changeLinks('unlinked', args, 'lgtm unlink 5 --after 3'),
 
-    decide(args, { terminal }) {
+    async decide(args, call) {
       const { words: [id, ...words], under } = readUnder(args);
       const decision = words.join(' ').trim();
       if (!decision) throw new NotAllowed('Say what was decided: lgtm decide 3 "text"');
-      return change(taskFrom(id, terminal), { kind: 'decided', text: decision, ...(under !== undefined && { under }) }, 'Saved.');
+      return change(await movesTo(taskFrom(id), call), { kind: 'decided', text: decision, ...(under !== undefined && { under }) }, 'Saved.');
     },
 
-    ask(args, { terminal }) {
+    async ask(args, call) {
       const { values, positionals: [id, ...words] } = parseArgs({ args, allowPositionals: true, options: { option: texts } });
       const question = words.join(' ').trim();
       if (!question) throw new NotAllowed('Write the question: lgtm ask 3 "question"');
       const options = [...new Set(values.option?.map((one) => one.trim()).filter(Boolean))];
-      return change(taskFrom(id, terminal), { kind: 'asked', question, ...(options.length && { options }) }, 'Saved. Ask the user here too. They can also answer on the page, and lgtm then wakes this terminal.');
+      return change(await movesTo(taskFrom(id), call), { kind: 'asked', question, ...(options.length && { options }) }, 'Saved. Ask the user here too. They can also answer on the page, and lgtm then wakes this terminal.');
     },
 
     part(args) {
@@ -221,7 +236,7 @@ export function createCommands({ home, store, limits, stopWork, versionOf, leftO
       return change(taskFrom(id), { kind: 'part-worked', part: Number(number), done: !!values.done }, 'Saved.');
     },
 
-    async done(args, { terminal }) {
+    async done(args, call) {
       const { values, positionals } = parseArgs({
         args, allowPositionals: true, options: { run: text, why: text, proof: texts, shows: texts, 'not-done': texts, leave: flag, failed: flag },
       });
@@ -249,7 +264,7 @@ export function createCommands({ home, store, limits, stopWork, versionOf, leftO
       if (files.length && !values.leave) {
         throw new NotAllowed(`Nothing was saved. These files are in no commit on ${branchOf(task.id)}, so they would not be merged: ${named}. Commit what belongs to this task and run the command again, or add --leave to leave them out`);
       }
-      if (terminal) store.setTerminal(task.id, terminal);
+      await movesTo(task, call);
       if (isNow && isCheckedNext(task.loop, task.step)) {
         store.record(task.id, { kind: 'shows-set', shows });
       }
@@ -258,9 +273,21 @@ export function createCommands({ home, store, limits, stopWork, versionOf, leftO
       return files.length ? `${saved}\nLeft out of the merge: ${named}` : saved;
     },
 
-    async history(args) {
+    /** Your own word for which chat works on the task, for when lgtm can't tell. */
+    async here(args, call) {
+      const task = taskFrom(args[0]);
+      if (!isOpen(task)) throw new NotAllowed(`Nothing changed. Task ${task.id} has ended: ${where(task)}`);
+      const chat = call.terminal && (await post.callerOf(call));
+      if (!chat) throw new NotAllowed('Nothing changed. lgtm sees no Claude chat here. Let the chat that works on the task run this, in a terminal inside Orca');
+      store.setChat(task.id, call.terminal!, chat);
+      if (task.message && task.message.readAt === undefined) store.told(task.id, task.message);
+      return `lgtm tells this chat from now on.\n\n${await commands.history!([String(task.id)], call)}`;
+    },
+
+    async history(args, call) {
       const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { all: flag, line: text } });
       const task = taskFrom(positionals[0]);
+      if (!values.line) await hasRead(task, call);
       const history = store.history(task.id);
       if (values.line) {
         const line = store.lessons.withLines(task).lines.find(({ id }) => String(id) === values.line);
@@ -280,9 +307,9 @@ export function createCommands({ home, store, limits, stopWork, versionOf, leftO
       return [`Task ${task.id}: ${task.title}`, `Now: ${where(task)}`, ...(evidence ? proof : decided.map((text, i) => `${i + 1}. ${text}`)), historyText(history), ...advice].join('\n');
     },
 
-    retry(args, { terminal }) {
+    async retry(args, call) {
       const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { why: text } });
-      const task = taskFrom(positionals[0], terminal);
+      const task = await movesTo(taskFrom(positionals[0]), call);
       if (task.state.kind !== 'needs-you') return `Nothing changed. Task ${task.id}: ${where(task)}.`;
       return change(task, { kind: 'retried', why: values.why ?? '', ...(values.why && { change: true }) }, 'Trying again.');
     },

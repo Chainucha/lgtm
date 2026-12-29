@@ -72,6 +72,8 @@ export function fakeHost() {
       return pid;
     },
     closes: (pid: number) => void chats.delete(pid),
+    /** The chat has nothing to do from now on. */
+    idles: (pid: number) => void (chats.get(pid)!.idleSince = Date.now()),
     /** The chat in a terminal. */
     pidIn: (terminal: string) => [...chats].find(([, one]) => one.terminal === terminal)?.[0] ?? null,
     /** From now on a message stays unread, until `readsNow`. */

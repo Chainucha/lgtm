@@ -1,4 +1,4 @@
-import type { Chat, Helper, Host, Session } from '../../src/host/host.ts';
+import type { Chat, Helper, Host, Runs, Session } from '../../src/host/host.ts';
 
 /** Made-up chats and a made-up Orca. Nothing here talks to a real program. */
 const MINUTE = 60_000;
@@ -56,13 +56,16 @@ const outside: Chat[] = [
 ];
 
 const nothing = async () => {};
+const open = inOrca.flatMap(({ id, terminal }) => (terminal ? [{ id, terminal }] : []));
 
 export const orcaHost = (): Host => ({
   openTab: nothing,
   sessions: async () =>
     inOrca.map(({ ago, helpers = [], project, doing = '', ...line }) => ({ ...line, doing, project, folder: folderOf(project), workspace: project, branch: 'main', since: start - ago, helperIds: helpers.map(({ id }) => id) })),
   show: nothing,
-  wake: nothing,
+  terminals: async () => open.map(({ terminal }, i) => ({ terminal, pid: 1000 + i })),
+  wake: async () => 'demo',
+  isRead: async () => true,
   giveWork: nothing,
   look: async () => 'working',
   readAnswer: async () => null,
@@ -76,5 +79,10 @@ export const claudeChats = () => async (): Promise<Chat[]> => [
     helpers ? [{ id: `c-${id}`, folder: folderOf(project), where: 'orca', title, asked, said, state: state === 'working' || state === 'waiting' ? state : 'idle', since: start - ago, helpers, helpersUnreadable: false }] : []),
   ...outside,
 ];
+
+export const claudeRuns = (): Runs => ({
+  all: async () => open.map(({ id }, i) => ({ chat: `c-${id}`, pid: 2000 + i, parents: [1000 + i], idleSince: null })),
+  chatOf: async () => null,
+});
 
 export const configFolders = (): string[] => [];

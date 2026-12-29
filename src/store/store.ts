@@ -2,8 +2,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { circleProblem } from '../core/links.ts';
 import { type Limits, projectIsFull, waitsFor } from '../core/schedule.ts';
 import {
-  apply, createTask, describe, type HistoryLine, isOpen, type NewTask, NotAllowed, type Task, type TaskEvent,
+  apply, type ChatRef, createTask, describe, type HistoryLine, isOpen, type Message, type NewTask, NotAllowed, stepOf, type Task, type TaskEvent,
 } from '../core/task.ts';
+import { MAIN } from '../core/loop.ts';
+import type { Words } from '../core/message.ts';
 import type { HistoryRow, LineKind } from '../core/path.ts';
 import type { Evidence } from '../core/proof.ts';
 import { BOARD_SCHEMA, createBoardStore } from './board.ts';
@@ -208,6 +210,17 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     return after;
   }
 
+  const withMessage = (task: Task, words: Words, at: number): Task => ({ ...task, message: { ...words, at } });
+
+  /** Changes a message only while it is still the one you saw. A newer one may have come while Orca answered. */
+  function withSame(id: number, seen: Message, next: (task: Task) => Task): void {
+    inOneGo(() => {
+      const now = task(id);
+      const { message } = now;
+      if (message?.at === seen.at && message.subject === seen.subject) save(next(now), Date.now());
+    });
+  }
+
   return {
     board: createBoardStore(db),
     looks: createLookStore(db),
@@ -236,6 +249,40 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     record(id: number, event: TaskEvent, at = Date.now()): Task {
       return inOneGo(() => change(task(id), event, at));
     },
+
+    /** Saves both or neither, so your chat always hears of it, also when lgtm stops right after. */
+    recordAndTell(id: number, event: TaskEvent, words: (after: Task) => Words, at = Date.now()): Task {
+      return inOneGo(() => {
+        const after = change(task(id), event, at);
+        const next = withMessage(after, words(after), at);
+        save(next, at);
+        return next;
+      });
+    },
+
+    putMessage(id: number, words: Words, at = Date.now()): void {
+      inOneGo(() => save(withMessage(task(id), words, at), at));
+    },
+
+    changeMessage(id: number, seen: Message, change: { sent?: Message['sent']; problem: Message['problem'] | undefined }): void {
+      if (!change.sent && change.problem === seen.problem) return;
+      const { problem, sent } = change;
+      withSame(id, seen, ({ message, ...rest }) => {
+        const { problem: _, ...old } = message!;
+        return { ...rest, message: { ...old, ...(sent && { sent }), ...(problem && { problem }) } };
+      });
+    },
+
+    /** Your chat has read it. A step of your terminal counts as given only now. Any message will do, because the newest one came after the step began. */
+    told(id: number, seen: Message, at = Date.now()): void {
+      withSame(id, seen, (now) => {
+        const { problem: _, ...old } = now.message!;
+        const { state } = now;
+        return { ...now, message: { ...old, readAt: at }, ...(state.kind === 'running' && stepOf(now).who === MAIN && { state: { ...state, given: true } }) };
+      });
+    },
+
+    dropMessage: (id: number, seen: Message) => withSame(id, seen, ({ message: _, ...rest }) => rest),
 
     /** A sign of life from the agent on this step. It changes no history. */
     heard(id: number, waiting = false, at = Date.now()): void {
@@ -279,11 +326,11 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
       inOneGo(() => save({ ...task(id), base }, at));
     },
 
-    /** Orca can give the same chat a new terminal, so the last one that gave a command counts. */
-    setTerminal(id: number, terminal: string, at = Date.now()): void {
+    /** The last chat that gave a command counts, wherever it is open now. */
+    setChat(id: number, terminal: string, chat: ChatRef, at = Date.now()): void {
       inOneGo(() => {
         const current = task(id);
-        if (current.terminal !== terminal) save({ ...current, terminal }, at);
+        if (current.terminal !== terminal || current.chat?.id !== chat.id || current.chat.pid !== chat.pid) save({ ...current, terminal, chat }, at);
       });
     },
 

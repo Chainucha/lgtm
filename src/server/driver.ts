@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { readResult } from '../core/answer.ts';
 import { brief, type Known, minuteOf } from '../core/brief.ts';
 import { isBeforeYou, isCheckedNext, LGTM, looksAfterYou, MAIN, workStep, YOU } from '../core/loop.ts';
+import { reminderWords, stepWords } from '../core/message.ts';
 import { readNotDone } from '../core/not-done.ts';
 import { type Evidence, whatFailed } from '../core/proof.ts';
 import { readShows } from '../core/shows.ts';
@@ -13,6 +14,7 @@ import type { Merged, Together } from '../folders/merge.ts';
 import type { Agent, Answer, Host, Session } from '../host/host.ts';
 import { limitEnds } from '../host/usage-limit.ts';
 import type { Store } from '../store/store.ts';
+import type { Post } from './post.ts';
 
 /** The approved work on top of the newest main branch, with what the checks said about both together. */
 export type TestedTogether = Exclude<Together, { state: 'ready' }> | { state: 'tested'; into: string; commit: string; evidence: Evidence };
@@ -20,6 +22,7 @@ export type TestedTogether = Exclude<Together, { state: 'ready' }> | { state: 't
 type Options = {
   store: Store;
   host: Host;
+  post: Pick<Post, 'find' | 'put'>;
   limits: Limits;
   makePlace: (task: Task) => Promise<void>;
   check: (task: Task, run: number, signal: AbortSignal) => Promise<Evidence>;
@@ -67,7 +70,7 @@ function lookOf({ terminal, state, since, said, helperIds }: Session): Look {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Moves every open task on by one step at a time. It keeps nothing itself, so a new server continues from the store. */
-export function createDriver({ store, host, limits, makePlace, check, testTogether, merge, versionOf, commitOf, baseOf, knownFor, model }: Options) {
+export function createDriver({ store, host, post, limits, makePlace, check, testTogether, merge, versionOf, commitOf, baseOf, knownFor, model }: Options) {
   const busy = new Set<number>();
   const reminded = new Set<string>();
   const checking = new Map<number, AbortController>();
@@ -161,11 +164,6 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
     // Still in the same turn. Another merge in between would make this test one about an older main branch.
     const now = store.task(id);
     if (now.state.kind === 'ready' && stepOf(now).does === 'merge') await doOwnStep(id);
-  }
-
-  async function giveToMain(task: Task, run: number): Promise<void> {
-    await host.wake(task.terminal, `lgtm task ${task.id}: ${stepOf(task).name}`, `Run: lgtm history ${task.id}`);
-    store.record(task.id, { kind: 'given', run });
   }
 
   async function launch(task: Task, run: number): Promise<void> {
@@ -268,14 +266,19 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
       if (stepOf(task).who === YOU) return;
       if (waitsFor(task, store.tasksInPlay(), limits, Date.now())) return;
       if (!task.base) store.setBase(task.id, await commitOf(task.place.folder));
-      return moveOn(store.record(task.id, { kind: 'started' }));
+      const isMine = stepOf(task).who === MAIN;
+      return moveOn(isMine ? store.recordAndTell(task.id, { kind: 'started' }, stepWords) : store.record(task.id, { kind: 'started' }));
     }
 
     if (state.kind !== 'running') return;
     if (state.given) return state.agent && follow(task, state.run, state.agent);
+    if (stepOf(task).who === MAIN) {
+      // The post does the rest. A step that began before 29 December 2026 has no message yet.
+      if (!task.message) post.put(task.id, stepWords(task));
+      return;
+    }
     try {
-      if (stepOf(task).who === MAIN) await giveToMain(task, state.run);
-      else if (state.agent) await giveToAgent(task, state.run, state.agent, state.heardAt ?? 0);
+      if (state.agent) await giveToAgent(task, state.run, state.agent, state.heardAt ?? 0);
       else await launch(task, state.run);
     } catch (error) {
       if (state.agent) await host.stopAgent(state.agent).catch(() => {});
@@ -298,16 +301,19 @@ export function createDriver({ store, host, limits, makePlace, check, testTogeth
       const known = state.watch?.chat.terminal === terminal ? state.watch.chat : null;
       // Orca doesn't name the terminal of a chat any more once it is closed.
       const session = sessions.find((one) => one.terminal === terminal) ?? sessions.find((one) => one.id === known?.pane);
-      if (!session) continue;
-      const watch = watchNext(task, { terminal, pane: session.id }, lookOf(session), Date.now());
-      if (isDeepStrictEqual(watch, state.watch)) continue;
-      // Saved before it is sent, so there is never a second one.
-      store.record(id, { kind: 'watched', run: state.run, watch });
-      if (session.terminal && watch.remindedAt !== state.watch?.remindedAt) {
-        await host
-          .wake(session.terminal, `lgtm task ${id}: ${stepOf(task).name} is not finished`, `Go on with it, and end it with the lgtm done line. Run: lgtm history ${id}`)
-          .catch((error) => console.error(`Task ${id}: ${message(error)}`));
+      const look = session && lookOf(session);
+      const watch = session && look && watchNext(task, { terminal, pane: session.id }, look, Date.now());
+      const reminds = watch?.remindedAt !== state.watch?.remindedAt;
+      const stops = watch?.stopped !== undefined && state.watch?.stopped === undefined;
+      // You may have opened the chat again in another terminal. Then the next look is at that one.
+      if (!watch || reminds || stops) {
+        await post.find(task);
+        if (!watch || store.task(id).terminal !== terminal) continue;
       }
+      if (isDeepStrictEqual(watch, state.watch)) continue;
+      const after = store.record(id, { kind: 'watched', run: state.run, watch });
+      // A closed chat hears of it when you open it again. Until then the card is amber, so that waits as long as the reminder does.
+      if (look?.state === 'closed' ? stops : reminds) post.put(id, reminderWords(after));
     }
   }
 
