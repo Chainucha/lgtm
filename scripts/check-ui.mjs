@@ -1421,6 +1421,8 @@ async function importance(demo) {
   for (const n of [5, 6]) {
     only(n);
     tasks((all) => all.filter(({ alert }) => alert !== 'grey').slice(0, n).map((task) => ({ ...task, title: 'A title that is so long that it needs two whole lines in a tile of this width, whatever happens to it', now: `Question for you: ${'Which one of these do you want, and why? '.repeat(6)}`, asks: true, alert: 'amber' })));
+    await page.go('');
+    await area('needs').getByText('two whole lines').first().waitFor();
     for (const height of [800, 814, 817, 820, 840, 860]) {
       await page.setViewportSize({ width: 1440, height });
       await page.waitForTimeout(150);
