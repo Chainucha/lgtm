@@ -17,6 +17,7 @@ import { TooltipProvider } from '@/components/ui/tooltip.tsx';
 import { LessonsPage } from './LessonsPage.tsx';
 import { ReviewPage } from './review/ReviewPage.tsx';
 import { tabTitle, WorkList } from './WorkList.tsx';
+import { useLook } from './board/view.ts';
 import { chatOf, groupWork, type Item, missingChats, titleOf } from './work.ts';
 import { timeOf } from './words.ts';
 
@@ -75,6 +76,7 @@ export function App() {
   const roomy = useMedia('(min-width: 1280px)');
   const [kept, keepForm] = useKept<Form>('work.form', 'board');
   const [listed, setListed] = useKept('work.listed', true);
+  const [look] = useLook();
   const form = kept === 'graph' && tasks.value && !linked ? 'board' : kept;
   const wanted = address ?? form;
   const open = !desk && isForm(wanted) ? 'list' : wanted;
@@ -127,7 +129,7 @@ export function App() {
       {/* One tree for every width, so a page keeps its state when the window gets wider or a tablet turns. */}
       <div className={desk ? 'flex h-dvh overflow-hidden bg-frame' : `flex flex-col pt-[env(safe-area-inset-top)] ${CANVAS.includes(open) ? 'h-dvh overflow-hidden' : 'min-h-dvh'}`}>
         {desk
-          ? <Sidebar page={page} work={FORMS[form].to} needs={needs} alert={alert} atWork={atWork} tasks={tasks.value ?? []} sessions={sessions.value ?? []} task={typeof open === 'number' ? open : null} open={showsList} onOpen={roomy ? setListed : null} />
+          ? <Sidebar page={page} pageHasAll={page === 'list' || (page === 'board' && look === 'importance')} work={FORMS[form].to} needs={needs} alert={alert} atWork={atWork} tasks={tasks.value ?? []} sessions={sessions.value ?? []} task={typeof open === 'number' ? open : null} open={showsList} onOpen={roomy ? setListed : null} />
           : <AppHeader page={page} needs={needs} alert={alert} atWork={atWork} />}
         <div className={desk ? 'my-1.5 mr-1.5 flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-page' : 'contents'}>
           {/* The tools of a page. A task has them beside its tabs, and a page without any has no row. */}

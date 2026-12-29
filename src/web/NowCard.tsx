@@ -40,7 +40,7 @@ export const AtWorkCard = ({ card, now }: { card: Card; now: number }) => (
         <p className="truncate text-label text-soft">{card.item.project}</p>
         <Time at={card.item.at} now={now} />
       </div>
-      <h2 className="mt-1 line-clamp-2 text-lead break-words"><Opens card={card} label={`${card.title}, ${card.item.project}, ${card.about}`} className={`${WHOLE} after:rounded-xl`}>{card.title}</Opens></h2>
+      <h2 className="mt-1 text-lead"><Opens card={card} label={`${card.title}, ${card.item.project}, ${card.about}`} className={`${WHOLE} after:rounded-xl`}><span className="line-clamp-2 break-words">{card.title}</span></Opens></h2>
       <p className="mt-1 line-clamp-1 break-words text-soft">{card.about}</p>
     </div>
   </article>

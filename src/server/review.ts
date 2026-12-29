@@ -45,6 +45,8 @@ export type TaskLine = {
   after: number[];
   /** How its work looks, small enough for a list. Lists are mostly read on a phone, so a picture at that width comes first. */
   picture: Picture | null;
+  /** The same at the width of a computer, for a large place. */
+  wide: Picture | null;
 };
 
 /** How the same page looked earlier, at each width, and what is different now. `note` says why there is no picture. */
@@ -191,10 +193,11 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     }
   }
 
-  function pictureOf(id: number, { run, shows }: Evidence): Picture | null {
-    const files = shows.flatMap(({ pictures }) => pictures);
-    const file = files.find((name) => name.includes('phone')) ?? files[0];
-    return file === undefined ? null : (readPictures(proofFolder, id, run, [file])[0] ?? null);
+  function picturesOf(id: number, evidence: Evidence | null): Pick<TaskLine, 'picture' | 'wide'> {
+    const files = evidence?.shows.flatMap(({ pictures }) => pictures) ?? [];
+    const read = (file: string | undefined) => (evidence && file !== undefined ? (readPictures(proofFolder, id, evidence.run, [file])[0] ?? null) : null);
+    const isPhone = (name: string) => name.includes('phone');
+    return { picture: read(files.find(isPhone) ?? files[0]), wide: read(files.find((name) => !isPhone(name))) };
   }
 
   async function lineOf(task: Task, changedAt: number): Promise<TaskLine> {
@@ -212,7 +215,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       proven: evidence && judge(task.decisions, evidence, evidence.version).filter(({ verdict }) => verdict === 'proven').length,
       decisions: task.decisions.length,
       after: task.after,
-      picture: evidence && pictureOf(task.id, evidence),
+      ...picturesOf(task.id, evidence),
       now: task.question ? `Question for you: ${task.question}` : now(task, merge),
       alert: merge?.state === 'waiting' ? 'amber' : alertOf(task, silentAfterMs, Date.now(), store.tasksInPlay()),
       open: isOpen(task),

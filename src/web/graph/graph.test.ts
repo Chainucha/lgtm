@@ -5,7 +5,7 @@ import type { Tree } from '../shell/blocks.ts';
 import { firstUp, graphOf, heldBy, type InOrder, reach, treesOf, waitingOf } from './links.ts';
 
 const task = (id: number, after: number[] = [], more: Partial<TaskLine> = {}): TaskLine => ({
-  id, title: `t${id}`, project: 'shop', team: 'Build', now: '', alert: 'grey', open: true, changedAt: id, state: 'ready', steps: [], heardAt: null, asks: false, proven: null, decisions: 0, after, picture: null, ...more,
+  id, title: `t${id}`, project: 'shop', team: 'Build', now: '', alert: 'grey', open: true, changedAt: id, state: 'ready', steps: [], heardAt: null, asks: false, proven: null, decisions: 0, after, picture: null, wide: null, ...more,
 });
 const done = { open: false, state: 'done' } as const;
 const gone = { open: false, state: 'abandoned' } as const;

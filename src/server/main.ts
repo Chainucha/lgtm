@@ -204,7 +204,7 @@ const app = createApp({
   token,
   port: PORT,
   tailscale: createTailscale(() => readSettings(HOME).tailscale),
-  webDir: join(import.meta.dirname, '../../dist/web'),
+  webDir: process.env.LGTM_WEB ?? join(import.meta.dirname, '../../dist/web'),
   proofDir: PROOF,
   service: () => (service ??= start()),
 });

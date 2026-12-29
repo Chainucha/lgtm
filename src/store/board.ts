@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 
-export const BOARD_VIEWS = ['project', 'team', 'overall'] as const;
+export const BOARD_VIEWS = ['project', 'team'] as const;
 export type BoardView = (typeof BOARD_VIEWS)[number];
 
 /** Where you put a card or a note yourself. Everything else is laid out by the page. */

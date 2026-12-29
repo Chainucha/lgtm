@@ -421,6 +421,23 @@ test('a task in a list has one picture, and one at the width of a phone comes fi
   expect(await picture()).toMatchObject({ src: `/proof/${id}/4/page-2-phone.png`, size: 'phone', height: 2000 });
 });
 
+test('a task in a list has the desktop picture for a large place, and none without one', async () => {
+  const id = toYourTurn();
+  const wide = async () => (await reviews.list()).find((task) => task.id === id)!.wide;
+  expect(await wide()).toBeNull();
+  const start = Buffer.alloc(24);
+  start.writeUInt32BE(1280, 16);
+  start.writeUInt32BE(900, 20);
+  mkdirSync(join(proofFolder, String(id), '4'), { recursive: true });
+  const files = ['now-1-phone.png', 'now-1-desktop.png'];
+  for (const name of files) writeFileSync(join(proofFolder, String(id), '4', name), start);
+  const save = (pictures: string[]) => store.saveEvidence(id, { run: 4, at: 4, version: 'v1', steady: true, checks: [], shows: [{ decision: 'd1', kind: 'page', what: '/', result: 'passed', note: '', pictures }] });
+  save(files);
+  expect(await wide()).toMatchObject({ src: `/proof/${id}/4/now-1-desktop.png`, size: 'desktop', width: 1280 });
+  save(['now-1-phone.png']);
+  expect(await wide()).toBeNull();
+});
+
 test('the page gets the loop, the path with its failed tries, and where the task is now', async () => {
   const id = toYourTurn();
   store.comment(id, null, 'more room');

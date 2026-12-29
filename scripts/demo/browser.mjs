@@ -29,8 +29,8 @@ async function unsettled() {
   await frames(2);
   if ([...document.querySelectorAll('[role=status], .sr-only')].some((element) => element.textContent.trim() === 'Loading')) return 'it says Loading';
   if (document.fonts.status !== 'loaded') return 'a font is loading';
-  // Chrome loads a lazy picture only when it comes near the window.
-  const isNear = (image) => image.loading !== 'lazy' || (image.getBoundingClientRect().top < innerHeight && image.getBoundingClientRect().bottom > 0);
+  // Chrome loads a lazy picture only when it comes near the window, and never behind a closed line.
+  const isNear = (image) => image.loading !== 'lazy' || (image.checkVisibility() && image.getBoundingClientRect().top < innerHeight && image.getBoundingClientRect().bottom > 0);
   if ([...document.images].some((image) => !image.complete && isNear(image))) return 'a picture is loading';
   if (document.getAnimations().some((one) => one.playState === 'running' && !isEndless(one))) return 'something is still moving';
   const before = boxes();

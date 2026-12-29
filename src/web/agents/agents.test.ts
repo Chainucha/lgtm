@@ -15,7 +15,7 @@ const chat = (id: string, { helpers = [], ...more }: Partial<SessionLine> = {}):
   helpers, helperCount: { working: helpers.filter(({ state }) => state === 'working').length, done: helpers.filter(({ state }) => state === 'finished').length }, helpersUnreadable: false, ...more,
 });
 const task = (id: number, more: Partial<TaskLine> = {}): TaskLine => ({
-  id, title: `t${id}`, project: 'shop', now: '', alert: 'grey', open: true, changedAt: NOW, team: 'Build', state: 'running', heardAt: null, asks: false, proven: null, decisions: 0, after: [], picture: null,
+  id, title: `t${id}`, project: 'shop', now: '', alert: 'grey', open: true, changedAt: NOW, team: 'Build', state: 'running', heardAt: null, asks: false, proven: null, decisions: 0, after: [], picture: null, wide: null,
   steps: [{ name: 'Do', who: 'main', state: 'past' }, { name: 'Code review', who: 'code-reviewer', state: 'now' }], ...more,
 });
 const view = (chats: SessionLine[], tasks: TaskLine[] = [], missing: string[] = []) => agentsOf(cardsOf(groupWork(tasks, chats, NOW)), missing, NOW);

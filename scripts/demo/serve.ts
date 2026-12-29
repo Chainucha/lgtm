@@ -1,5 +1,5 @@
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
@@ -21,18 +21,18 @@ function readPort(): number {
   }
 }
 const port = readPort();
-// A worktree has a file named .git. The main folder has a folder, and building there replaces the page your real lgtm serves.
-if (statSync(join(root, '.git')).isDirectory()) stop('This is the main folder, where your real lgtm runs. Use the demo in a worktree.');
 
 const demo = demoFolder(port);
 rmSync(demo, { recursive: true, force: true });
 const { home, code, claude } = await seed(demo);
-execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'warn'], { cwd: root, stdio: 'inherit' });
+// In the main folder your real lgtm serves the usual build folder, so the demo has its own.
+const web = join(demo, 'web');
+execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', web, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
 
 const server: ChildProcess = spawn(process.execPath, ['--import', pathToFileURL(join(import.meta.dirname, 'hooks.ts')).href, join(root, 'src/server/main.ts')], {
   cwd: root,
   stdio: ['ignore', 'inherit', 'inherit'],
-  env: { ...process.env, LGTM_HOME: home, LGTM_PORT: String(port), CLAUDE_CONFIG_DIR: claude, DEMO_CODE: code },
+  env: { ...process.env, LGTM_HOME: home, LGTM_WEB: web, LGTM_PORT: String(port), CLAUDE_CONFIG_DIR: claude, DEMO_CODE: code },
 });
 server.on('exit', (exit) => process.exit(exit ?? 0));
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => server.kill());

@@ -3,7 +3,7 @@ import { StickyNote, Undo2 } from 'lucide-react';
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu.tsx';
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BoardView } from '../../store/board.ts';
-import { type Loaded, type SessionLine, type TaskLine, useKept, useOffline } from '../api.ts';
+import { type Loaded, type SessionLine, type TaskLine, useOffline } from '../api.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { EmptyState, GhostCards } from '../shell/EmptyState.tsx';
 import { HeaderTools, ToolButton } from '../shell/HeaderTools.tsx';
@@ -11,6 +11,8 @@ import { Notice } from '../shell/Notice.tsx';
 import { focusRow } from '../shell/Sidebar.tsx';
 import { useToast } from '../shell/Toasts.tsx';
 import { usePointing } from '../shell/usePointing.ts';
+import { Bento } from './Bento.tsx';
+import { type Look, LOOKS, useLook } from './view.ts';
 import { OneOf, ShowAsList, ViewMenu } from '../shell/ViewMenu.tsx';
 import { groupWork, keepOrder, START } from '../work.ts';
 import { useLevel } from './AtLevel.tsx';
@@ -26,7 +28,6 @@ import { SizeItems } from './SizeItems.tsx';
 
 type BoardNode = CardNode | NoteNode | LaneNode;
 
-const VIEWS: { value: BoardView; text: string }[] = [{ value: 'project', text: 'Project' }, { value: 'team', text: 'Team' }, { value: 'overall', text: 'Overall' }];
 /** Dropped this close to its own place, a card goes back into it. */
 const NEAR = 24;
 const UNDO_STEPS = 20;
@@ -37,9 +38,11 @@ const nodeTypes = { card: CardView, note: NoteView, lane: LaneView };
 
 /** `listed`: what needs you stands in the list beside the board, so the board leaves it out. */
 type Work = { tasks: TaskLine[]; sessions: SessionLine[]; listed: boolean };
-type CanvasProps = Work & { view: BoardView; setView: (view: BoardView) => void; board: ReturnType<typeof useBoard> };
+/** `chosen`: you came here with the View menu of the other look. */
+type Looks = { view: BoardView; setView: (to: Look) => void; chosen: boolean };
+type CanvasProps = Work & Looks & { board: ReturnType<typeof useBoard> };
 
-function Canvas({ tasks, sessions, listed, view, setView, board }: CanvasProps) {
+function Canvas({ tasks, sessions, listed, view, setView, chosen, board }: CanvasProps) {
   const [now, setNow] = useState(Date.now);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const [opened, setOpened] = useState<string | null>(null);
@@ -217,7 +220,7 @@ function Canvas({ tasks, sessions, listed, view, setView, board }: CanvasProps) 
   const addNote = () => {
     setFresh(board.addNote(centreOf(NOTE.width, NOTE.height)));
   };
-  const change = (to: BoardView) => {
+  const change = (to: Look) => {
     setView(to);
     setOpened(null);
     setTold(`Grouped by ${to}`);
@@ -269,8 +272,8 @@ function Canvas({ tasks, sessions, listed, view, setView, board }: CanvasProps) 
       {board.problem && <Notice tone="red">{board.problem}</Notice>}
       <HeaderTools>
         {undoable && <ToolButton name="Undo" Icon={Undo2} title="Ctrl+Z" onClick={undo} />}
-        <ViewMenu>
-          <OneOf label="Group by" value={view} options={VIEWS} onChange={change} />
+        <ViewMenu autoFocus={chosen}>
+          <OneOf label="Group by" value={view} options={LOOKS} onChange={change} />
           <DropdownMenuSeparator />
           <SizeItems onLevel={zoomTo} onShowAll={showAll} />
           <DropdownMenuSeparator />
@@ -360,22 +363,28 @@ function Canvas({ tasks, sessions, listed, view, setView, board }: CanvasProps) 
 }
 
 /** Your own places come first, or cards would jump right after the page opens. */
-function Arranged(work: Work) {
-  const [view, setView] = useKept<BoardView>('board.view', 'project');
-  const board = useBoard(view);
+function Arranged(props: Work & Looks) {
+  const board = useBoard(props.view);
   if (!board.loaded && !board.problem) return <GhostCards />;
-  return <Canvas {...work} view={view} setView={setView} board={board} />;
+  return <Canvas {...props} board={board} />;
 }
 
 type Props = { tasks: Loaded<TaskLine[]>; sessions: Loaded<SessionLine[]>; listed: boolean };
 
 export function BoardPage({ tasks, sessions, listed }: Props) {
+  const [look, keepLook] = useLook();
+  const [chosen, setChosen] = useState(false);
+  const setLook = (to: Look) => {
+    setChosen(true);
+    keepLook(to);
+  };
   // Late chats would push the lanes around, so the first picture waits for Orca, unless Orca does not answer.
   if (!tasks.value && tasks.problem) return <EmptyState title="Nothing to show">{tasks.problem.message}</EmptyState>;
   if (!tasks.value || (!sessions.value && !sessions.problem)) return <GhostCards />;
+  if (look === 'importance') return <Bento tasks={tasks.value} sessions={sessions.value ?? []} setLook={setLook} chosen={chosen} />;
   return (
     <ReactFlowProvider>
-      <Arranged tasks={tasks.value} sessions={sessions.value ?? []} listed={listed} />
+      <Arranged tasks={tasks.value} sessions={sessions.value ?? []} listed={listed} view={look} setView={setLook} chosen={chosen} />
     </ReactFlowProvider>
   );
 }
