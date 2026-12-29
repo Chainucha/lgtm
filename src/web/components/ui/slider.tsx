@@ -2,6 +2,27 @@ import * as React from "react"
 import { cn } from "@/lib/cn.ts"
 import { Slider as SliderPrimitive } from "radix-ui"
 
+const SIDEWAYS_PX = 8
+
+/** A finger that scrolls the page also lands on the slider, so a touch counts only once it has gone sideways. */
+function useSideways() {
+  const start = React.useRef<{ x: number; y: number } | null>(null)
+  return {
+    onPointerDown(event: React.PointerEvent) {
+      if (event.pointerType !== "touch") return
+      start.current = { x: event.clientX, y: event.clientY }
+      event.preventDefault()
+    },
+    onPointerMove(event: React.PointerEvent) {
+      if (event.pointerType !== "touch" || !start.current) return
+      const across = Math.abs(event.clientX - start.current.x)
+      const along = Math.abs(event.clientY - start.current.y)
+      if (across >= SIDEWAYS_PX && across > along) start.current = null
+      else event.preventDefault()
+    },
+  }
+}
+
 function Slider({
   className,
   "aria-label": label,
@@ -11,9 +32,11 @@ function Slider({
     <SliderPrimitive.Root
       data-slot="slider"
       className={cn(
-        "relative flex h-9 w-full cursor-pointer touch-none items-center select-none data-[disabled]:cursor-default data-[disabled]:opacity-50 pointer-coarse:h-11",
+        "relative flex h-9 w-full cursor-pointer items-center select-none data-[disabled]:cursor-default data-[disabled]:opacity-50 pointer-coarse:h-11",
         className
       )}
+      style={{ touchAction: "pan-y" }}
+      {...useSideways()}
       {...props}
     >
       <SliderPrimitive.Track

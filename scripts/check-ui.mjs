@@ -1625,7 +1625,7 @@ async function importance(demo) {
 
 // Slice 16: the settings. What it saves it puts back.
 async function settings(demo) {
-  await Promise.all([saving, ownFirst, theI, wrongValues, twoAtOnce, twoTabs, oddWays, onPhones, otherAnswers].map((one) => one(demo)));
+  await Promise.all([saving, ownFirst, theI, slideOrScroll, oldDraft, wrongValues, twoAtOnce, twoTabs, oddWays, onPhones, otherAnswers].map((one) => one(demo)));
 }
 const saveButton = (page) => page.getByRole('button', { name: 'Save', exact: true });
 const canSave = async (page) => (await saveButton(page).getAttribute('aria-disabled')) === null;
@@ -1710,7 +1710,8 @@ async function ownFirst(demo) {
   const own = await save();
   check(own.merge === 'lgtm' && own.silent_minutes === 90, `The own values of a project are sent as ${JSON.stringify(own)}`);
   await merge.getByRole('radio', { name: 'Same as General: By hand' }).check();
-  await page.getByRole('button', { name: 'Use General' }).click();
+  await page.getByRole('button', { name: 'Use General' }).press('Enter');
+  check(await silent.evaluate((one) => one === document.activeElement), 'Going back to General loses your place');
   await page.getByRole('textbox', { name: 'Name', exact: true }).first().fill('Games');
   const back = await save();
   check(!('merge' in back) && !('silent_minutes' in back), `A project that goes back to General is sent as ${JSON.stringify(back)}`);
@@ -1728,6 +1729,10 @@ async function theI(demo) {
     const said = page.getByRole('dialog').getByText(TEXT);
     const isOpen = async (open, what) => said.waitFor({ state: open ? 'visible' : 'detached', timeout: 3_000 }).catch(() => check(false, `${where}: ${what}`));
     check((await page.getByRole('textbox', { name: 'Open tasks per project' }).evaluate((one) => document.getElementById(one.getAttribute('aria-describedby'))?.textContent)) === TEXT, `${where}: a screen reader does not hear what the field means`);
+    for (const [field, means] of [[page.getByRole('radiogroup', { name: 'Merge strategy' }), 'What happens with the work'], [page.getByRole('combobox', { name: 'Who works on a task' }), 'The agents and steps'], [page.getByRole('region', { name: '.env files' }), 'They often hold the keys']]) {
+      const hears = await field.evaluate((one) => (one.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent).join(' '));
+      check(hears.includes(means), `${where}: a screen reader hears only "${hears}"`);
+    }
     if (size === WIDE) {
       await i.hover();
       await isOpen(true, 'a mouse on the i shows nothing');
@@ -1755,6 +1760,57 @@ async function theI(demo) {
     check(!page.errors.length, `${where} i errors: ${page.errors.join(' | ')}`);
     await page.context().close();
   }
+}
+
+/** A finger that scrolls changes nothing, and one that goes sideways does. */
+async function slideOrScroll(demo) {
+  const page = await openPage(demo, PHONE);
+  await page.go('#/settings');
+  const silent = page.getByRole('textbox', { name: 'Silent minutes' });
+  const slider = page.locator('[data-slot=slider]').filter({ has: page.getByRole('slider', { name: 'Silent minutes, slider' }) });
+  await slider.scrollIntoViewIfNeeded();
+  const finger = await page.context().newCDPSession(page);
+  const top = () => slider.evaluate((one) => one.getBoundingClientRect().top);
+  const swipe = async (dx, dy) => {
+    const { x, y, width, height } = await slider.boundingBox();
+    const at = (part) => [{ x: x + width / 2 + dx * part, y: y + height / 2 + dy * part }];
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
+    for (let step = 1; step <= 10; step++) await finger.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(step / 10) });
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(300);
+  };
+  const [old, before] = [await silent.inputValue(), await top()];
+  await swipe(0, -150);
+  check((await silent.inputValue()) === old, `Scrolling over a slider changes it from ${old} to ${await silent.inputValue()}`);
+  check(before - (await top()) > 50, 'You can not scroll the page from a slider');
+  await slider.scrollIntoViewIfNeeded();
+  await swipe(80, 0);
+  check(Number(await silent.inputValue()) > 30, `A finger that slides sideways leaves the slider at ${await silent.inputValue()}`);
+  await page.context().close();
+}
+
+/** What you typed before an update of lgtm lacks what is new. */
+async function oldDraft(demo) {
+  const page = await openPage(demo, WIDE);
+  await page.go('#/settings/gamerank');
+  const name = page.getByRole('textbox', { name: 'Name', exact: true }).first();
+  await name.fill('Old words');
+  await page.evaluate(() => {
+    const [key] = Object.keys(localStorage).filter((one) => one.endsWith('settings.drafts'));
+    const drafts = JSON.parse(localStorage.getItem(key));
+    for (const text of [drafts.gamerank.text, drafts.gamerank.from]) for (const field of ['open_tasks_per_project', 'silent_minutes']) delete text[field];
+    localStorage.setItem(key, JSON.stringify(drafts));
+  });
+  await page.go('#/settings/gamerank');
+  let sent;
+  await page.route('**/api/settings/projects/gamerank', async (route) => {
+    sent = route.request().postDataJSON().project;
+    await route.fulfill({ status: 400, body: 'Not now' });
+  });
+  await saveButton(page).click();
+  await page.getByText('Not now').waitFor({ timeout: 10_000 }).catch(() => {});
+  check(sent?.name === 'Old words', 'What you typed before an update can not be saved');
+  await page.context().close();
 }
 
 async function wrongValues(demo) {

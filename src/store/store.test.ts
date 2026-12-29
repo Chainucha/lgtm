@@ -241,3 +241,14 @@ test('what you looked at before lgtm kept two times counts as looked at then', (
   store.looks.save(id, 'd1', 'new proof', 300);
   expect(store.looks.of(id).get('d1')).toEqual({ proof: 'new proof', first: 300, last: 300 });
 });
+
+test('each project takes as many open tasks as its own limit says', () => {
+  const own = openStore(join(home, 'limits.db'), { limits: { agentsAtOnce: 2, openTasksPerProject: (project) => (project === 'shop' ? 1 : 2) }, secretsOf: () => [] });
+  const start = (project: string, title: string) => own.create({ ...input, project, title });
+  start('shop', 'one');
+  expect(() => start('shop', 'two')).toThrow('shop already has 1 open tasks');
+  start('games', 'one');
+  start('games', 'two');
+  expect(() => start('games', 'three')).toThrow('games already has 2 open tasks');
+  own.close();
+});

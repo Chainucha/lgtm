@@ -40,10 +40,14 @@ export function createProjects(home: string, openTasks: () => Task[], general: (
       const stamp = found ? `${found.mtimeMs} ${found.size}` : '';
       let known = silent.get(id);
       if (known?.stamp !== stamp) {
-        known = { stamp, own: readProjectFile(home, id).project?.silent_minutes ?? null };
-        silent.set(id, known);
+        const { version, project } = readProjectFile(home, id);
+        // Another program can keep the file busy for a moment. Then the next question looks again.
+        if (version || !found) {
+          known = { stamp, own: project?.silent_minutes ?? null };
+          silent.set(id, known);
+        }
       }
-      return known.own ?? general().silent_minutes;
+      return known?.own ?? general().silent_minutes;
     },
 
     /** The secrets of any folder, also one that lgtm has no project for. It looks only at the top, because this runs often. */

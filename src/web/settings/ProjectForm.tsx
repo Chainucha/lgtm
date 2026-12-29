@@ -3,10 +3,9 @@ import type { ProjectFile, ProjectLine, ProjectToSave, Settings, SettingsAnswer 
 import { NumberField, OneOf, Part, Rows, Shown, TextField, Tick, useField } from './fields.tsx';
 import { FormFrame } from './FormFrame.tsx';
 import { type CheckText, ENV_FILES, MERGE, NEW_CHECK, NEW_RISKY, NEW_SCRIPT, type ProjectText, projectText, readProjectText, type RiskyText, sameAsGeneral, type ScriptText } from './forms.ts';
-import { MEANS, MOST, TeamField } from './shared.tsx';
+import { COUNTS, MEANS, MOST, TeamField } from './shared.tsx';
 import { useForm } from './useForm.ts';
 
-const COUNTS = 'The team and the merge strategy count for tasks that start from now on, and all else counts at once.';
 const bodyOf = (project: ProjectFile): Omit<ProjectToSave, 'version'> => ({ project });
 
 type Props = { line: ProjectLine & { problem: null }; title: ReactNode; /** What counts where this project has no value of its own. */ general: Settings; teams: SettingsAnswer['teams']; locked: (keyof ProjectFile)[]; load: () => Promise<void> };

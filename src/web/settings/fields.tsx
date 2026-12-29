@@ -79,6 +79,7 @@ type NumberProps = {
 };
 /** A number that you type or slide. */
 export function NumberField({ at, label, info, value, onChange, from = 1, to, part, empty, clear }: NumberProps) {
+  const field = useRef<HTMLInputElement>(null);
   const { wrong, locked } = useField(at);
   const shown = value.trim() ? Number(value) : (empty?.value ?? from);
   if (locked) return <Shown label={<>{label} <LockMark /></>}>{value || empty?.text}</Shown>;
@@ -86,12 +87,12 @@ export function NumberField({ at, label, info, value, onChange, from = 1, to, pa
     <FieldRow
       label={label} info={info} problem={wrong ? { text: wrong, tone: 'red' } : undefined}
       aside={empty && (value.trim()
-        ? <Button type="button" variant="ghost" size="sm" onClick={() => onChange('')}>{clear}</Button>
+        ? <Button type="button" variant="ghost" size="sm" onClick={() => (onChange(''), field.current?.focus())}>{clear}</Button>
         : <span className="text-small text-soft">{empty.text}</span>)}
     >
       {(row) => (
         <div className="flex items-center gap-4">
-          <Input {...row} value={value} placeholder={empty && String(empty.value || '')} autoComplete="off" inputMode={part ? 'decimal' : 'numeric'} className="w-20 shrink-0" onChange={(event) => onChange(event.target.value)} />
+          <Input {...row} ref={field} value={value} placeholder={empty && String(empty.value || '')} autoComplete="off" inputMode={part ? 'decimal' : 'numeric'} className="w-20 shrink-0" onChange={(event) => onChange(event.target.value)} />
           <Slider aria-label={`${label}, slider`} min={from} max={to} value={[Number.isFinite(shown) ? Math.min(Math.max(shown, from), to) : from]} onValueChange={([next]) => onChange(next ? String(next) : '')} className="max-w-md" />
         </div>
       )}
@@ -134,8 +135,9 @@ type OneOfProps<T extends string> = { at: string; label: string; value: T; optio
 export function OneOf<T extends string>({ at, label, value, options, onChange }: OneOfProps<T>) {
   const { wrong, locked } = useField(at);
   const id = useId();
+  const about = useContext(PartInfo);
   return (
-    <div role="radiogroup" aria-label={label} aria-invalid={wrong ? true : undefined} aria-describedby={wrong && `${id}-wrong`} className="space-y-2">
+    <div role="radiogroup" aria-label={label} aria-invalid={wrong ? true : undefined} aria-describedby={[about, wrong && `${id}-wrong`].filter(Boolean).join(' ') || undefined} className="space-y-2">
       {(Object.entries(options) as [T, Option][]).map(([one, { name, text, danger }], i) => {
         const on = one === value;
         return (
@@ -156,16 +158,22 @@ export function OneOf<T extends string>({ at, label, value, options, onChange }:
   );
 }
 
+/** The id of what a part means, so that a field in it can say it too. */
+export const PartInfo = createContext<string | undefined>(undefined);
+
 /** One part of a form, with a line above it. `at` is the field that all of it is about. */
 export function Part({ at, title, info, children }: { at: string; title: string; info?: ReactNode; children: ReactNode }) {
   const { locked } = useField(at);
+  const id = useId();
+  const about = info ? id : undefined;
   return (
-    <section aria-label={title} className="space-y-3">
+    <section aria-label={title} aria-describedby={about} className="space-y-3">
       <header className="flex min-h-6 items-center gap-1">
         <h3 className="text-lead">{title}{locked && <> <LockMark /></>}</h3>
         {info && <InfoTip about={title}>{info}</InfoTip>}
       </header>
-      {children}
+      {info && <div id={id} className="sr-only">{info}</div>}
+      <PartInfo value={about}>{children}</PartInfo>
     </section>
   );
 }

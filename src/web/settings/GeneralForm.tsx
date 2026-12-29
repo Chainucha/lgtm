@@ -4,10 +4,9 @@ import { isHere } from '../api.ts';
 import { NumberField, OneOf, Part, SwitchRow, TextField } from './fields.tsx';
 import { FormFrame } from './FormFrame.tsx';
 import { ENV_FILES, MERGE, readSettingsText, type SettingsText, settingsText } from './forms.ts';
-import { MEANS, MOST, TeamField } from './shared.tsx';
+import { COUNTS, MEANS, MOST, TeamField } from './shared.tsx';
 import { useForm } from './useForm.ts';
 
-const COUNTS = 'It counts from now on.';
 const bodyOf = (settings: Settings): Omit<GeneralToSave, 'version'> => ({ settings });
 const Code = ({ children }: { children: string }) => <code className="font-mono break-words text-text">{children}</code>;
 

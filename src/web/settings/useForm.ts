@@ -42,7 +42,9 @@ export function useForm<T extends object, V>({ place, saved, read, path, bodyOf,
   const latest = useRef(saved);
   latest.current = saved;
 
-  const draftNow = () => draftIn(readKept<Drafts>(DRAFTS, {}), key) as Draft<T> | undefined;
+  // A draft from before an update of lgtm can lack a field.
+  const whole = (draft: Draft<T> | undefined): Draft<T> | undefined => draft && { ...draft, text: { ...latest.current.text, ...draft.from, ...draft.text }, from: { ...latest.current.text, ...draft.from } };
+  const draftNow = () => whole(draftIn(readKept<Drafts>(DRAFTS, {}), key) as Draft<T> | undefined);
   const put = (draft: Draft<T> | undefined) => {
     const { [key]: _, ...others } = readKept<Drafts>(DRAFTS, {});
     keep(DRAFTS, draft && !sameText(draft.text, draft.from) ? { ...others, [key]: draft } : others);
@@ -56,10 +58,9 @@ export function useForm<T extends object, V>({ place, saved, read, path, bodyOf,
     setRefused((n) => n + 1);
   };
 
-  const draft = draftIn(drafts, key) as Draft<T> | undefined;
+  const draft = whole(draftIn(drafts, key) as Draft<T> | undefined);
   return {
-    // A draft from before an update of lgtm can lack a field.
-    text: draft ? { ...saved.text, ...draft.text } : saved.text,
+    text: draft?.text ?? saved.text,
     changed: !!draft, wrong, failed, busy, justSaved, refused,
     /** The file changed after you started. */
     outOfDate: !!draft && !busy && draft.version !== saved.version,
@@ -67,7 +68,7 @@ export function useForm<T extends object, V>({ place, saved, read, path, bodyOf,
     /** `place` is the field, or the list that got longer or shorter. */
     edit(change: (text: T) => T, place: string) {
       const base = draftNow() ?? { text: latest.current.text, from: latest.current.text, version: latest.current.version };
-      put({ ...base, text: change({ ...base.from, ...base.text }) });
+      put({ ...base, text: change(base.text) });
       setWrong((now) => without(now, place));
       setFailed('');
       setJustSaved(false);

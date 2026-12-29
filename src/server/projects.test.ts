@@ -2,9 +2,20 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { defaultSettings, readSettings } from '../store/files.ts';
+import { followSettings } from '../store/settings.ts';
 import { createProjects } from './projects.ts';
+
+const busy = vi.hoisted(() => ({ file: '' }));
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>();
+  const readFileSync = (path: string, encoding: 'utf8') => {
+    if (path === busy.file) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    return fs.readFileSync(path, encoding);
+  };
+  return { ...fs, readFileSync };
+});
 
 test('a mistake in one project file stops only that project', async () => {
   const home = mkdtempSync(join(tmpdir(), 'lgtm-projects-'));
@@ -54,4 +65,29 @@ test('the silent minutes of a project count for it alone, and a project that is 
   expect(projects.silentMinutes('shop')).toBe(20);
   rmSync(file);
   expect(projects.silentMinutes('shop')).toBe(20);
+});
+
+test('while settings.yaml has a mistake, projects follow the last good values', () => {
+  const home = mkdtempSync(join(tmpdir(), 'lgtm-projects-'));
+  mkdirSync(join(home, 'projects'));
+  writeFileSync(join(home, 'projects', 'shop.yaml'), 'name: Shop\nfolder: C:/shop\n');
+  writeFileSync(join(home, 'settings.yaml'), 'merge: hand\n');
+  const { now } = followSettings(home);
+  const projects = createProjects(home, () => [], now);
+  expect(projects.get('shop').merge).toBe('hand');
+  writeFileSync(join(home, 'settings.yaml'), 'merge: maybe\n');
+  expect(projects.get('shop').merge).toBe('hand');
+  expect(projects.all().shop!.merge).toBe('hand');
+});
+
+test('a project file that another program holds for a moment is read again', () => {
+  const home = mkdtempSync(join(tmpdir(), 'lgtm-projects-'));
+  mkdirSync(join(home, 'projects'));
+  const file = join(home, 'projects', 'shop.yaml');
+  writeFileSync(file, 'name: Shop\nfolder: C:/shop\nsilent_minutes: 45\n');
+  const projects = createProjects(home, () => [], defaultSettings);
+  busy.file = file;
+  expect(projects.silentMinutes('shop')).toBe(10);
+  busy.file = '';
+  expect(projects.silentMinutes('shop')).toBe(45);
 });

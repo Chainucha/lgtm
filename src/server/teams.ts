@@ -26,6 +26,7 @@ type Options = { home: string; projects: () => Record<string, Project>; general:
 export type Teams = ReturnType<typeof createTeams>;
 
 export function createTeams({ home, projects, general, claude }: Options) {
+  const isGeneral = (id: string) => general().team === id;
   const usersOf = (id: string, all = projects()) => Object.entries(all).flatMap(([project, { team }]) => (team === id ? [project] : []));
 
   function lines(): TeamLine[] {
@@ -33,7 +34,7 @@ export function createTeams({ home, projects, general, claude }: Options) {
     return readTeamFiles(home).map((file) => {
       const readyMade = isReadyMade(file.id);
       const mode = readyMade && isDeepStrictEqual(file.team, READY_MADE[file.id]) ? 'standard' : 'custom';
-      return { ...file, mode, readyMade, usedBy: usersOf(file.id, all) };
+      return { ...file, mode, readyMade, usedBy: [...(isGeneral(file.id) ? ['General in Settings'] : []), ...usersOf(file.id, all)] };
     });
   }
   const line = (id: string) => lines().find((team) => team.id === id)!;
@@ -55,9 +56,9 @@ export function createTeams({ home, projects, general, claude }: Options) {
     },
 
     remove(id: string): void {
+      if (isGeneral(id) && !isReadyMade(id)) throw new NotAllowed('Every project without a team of its own gets this one. Choose another one under General in Settings first');
       const users = usersOf(id);
       if (users.length && !isReadyMade(id)) throw new NotAllowed(`This team is used by ${users.join(', ')}. Give each of them another team first`);
-      if (general().team === id && !isReadyMade(id)) throw new NotAllowed('New projects get this team. Choose another one under General in Settings first');
       removeTeam(home, id);
     },
   };

@@ -5,7 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 const LEAVE_MS = 150;
 const isMouse = ({ pointerType }: PointerEvent) => pointerType === 'mouse';
 
-/** What something means, behind an i. A mouse opens it by resting on it, and a press opens it everywhere. The field itself says the same to a screen reader. */
+/** What something means, behind an i. A mouse opens it by resting on it, and a press opens it everywhere. The field or part must also say it to a screen reader, see FieldRow and Part. */
 export function InfoTip({ about, className = '', children }: { about: string; className?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   /** Opened by a press, so it stays when the mouse goes. */
@@ -36,7 +36,7 @@ export function InfoTip({ about, className = '', children }: { about: string; cl
         <Info aria-hidden className="size-4" />
       </PopoverTrigger>
       <PopoverContent
-        side="top" collisionPadding={12} onPointerEnter={enter} onPointerLeave={leave}
+        aria-label={about} side="top" collisionPadding={12} onPointerEnter={enter} onPointerLeave={leave}
         onOpenAutoFocus={(event) => event.preventDefault()} onCloseAutoFocus={(event) => event.preventDefault()}
         className="w-auto max-w-[min(20rem,calc(100vw-1.5rem))] border-line px-3 py-2 text-label font-normal shadow-float"
       >
