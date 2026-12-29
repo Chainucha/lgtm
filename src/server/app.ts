@@ -25,7 +25,7 @@ const answerBody = z.object({ question: z.string(), text: z.string().trim().min(
 const lookBody = z.object({ decision: z.string(), look: z.string().regex(/^[0-9a-f]{64}$/) });
 const phoneBody = z.object({ endpoint: z.string().max(2_000), keys: z.object({ p256dh: z.string().regex(/^[\w-]{87}=?$/), auth: z.string().regex(/^[\w-]{22}(==)?$/) }) });
 const endpointBody = z.object({ endpoint: z.string().max(2_000) });
-const approveBody = z.object({ parts: z.array(z.string()), version: z.string(), commit: z.string().nullable() });
+const approveBody = z.object({ parts: z.array(z.string()), version: z.string(), commit: z.string().nullable(), goesAlong: z.array(z.string()).default([]) });
 const remarksBody = z.object({ run: z.number().int(), fix: z.boolean() });
 const showBody = z.object({ id: z.string() });
 const noteBody = z.object({ text: z.string().max(5_000) });

@@ -5,14 +5,14 @@ import { type Alert, alertOf, showsUntold } from '../core/alert.ts';
 import { type FileChange, sameLines } from '../core/changes.ts';
 import { branchOf } from '../core/place.ts';
 import { circleProblem } from '../core/links.ts';
-import { isAtOrigin, type Landing, wordsFor } from '../core/landing.ts';
+import { isAtOrigin, type Landing } from '../core/landing.ts';
 import { landingOf, type Step, workStep, YOU } from '../core/loop.ts';
 import { type HistoryRow, type PathLine, pathOf } from '../core/path.ts';
 import { findRisky, type Found } from '../core/risky.ts';
 import { type Against, type CheckResult, type Difference, type Evidence, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { isWaiting, type Limits, neverReady, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { type Summary, summaryOf } from '../core/summary.ts';
-import { fixStep, isOpen, NotAllowed, type Part, type PartWork, type PullRequest, retryStep, stepOf, stoppedTerminal, type Task } from '../core/task.ts';
+import { doneWords, fixStep, isOpen, NotAllowed, type Part, type PartWork, type PullRequest, retryStep, stepOf, stoppedTerminal, type Task } from '../core/task.ts';
 import { compareTests, type TestChange, type TestList } from '../core/test-list.ts';
 import { type Times, timesOf } from '../core/times.ts';
 import type { MergeTrouble } from '../folders/merge.ts';
@@ -109,6 +109,8 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   remarks: { run: number; list: string[]; back: string } | null;
   /** What happens with the work after your yes. Null means that you merge it by hand. */
   landing: Landing | null;
+  /** False when there was nothing to merge. */
+  landed: boolean;
   pullRequest: PullRequest | null;
   /** The work waits at origin, and you can still send it back. */
   isAway: boolean;
@@ -206,7 +208,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         if (merge?.state === 'waiting') return `Done. Merge ${branchOf(task.id)} into ${merge.into} when you want it`;
         if (merge?.state === 'merged') return `Done and merged into ${merge.into}`;
         // Without a branch there was nothing to merge.
-        return merge || landingOf(task.loop)?.kind === 'here' ? 'Done' : wordsFor(landingOf(task.loop)).done;
+        return merge || landingOf(task.loop)?.kind === 'here' ? 'Done' : doneWords(task);
       case 'away':
         return state.says;
       case 'abandoned':
@@ -427,6 +429,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         advice: viewAdvice(task),
         remarks: task.state.kind === 'remarks' ? { run: task.state.run, list: task.state.list, back: fixStep(task).name } : null,
         landing,
+        landed: !!task.testedCommit,
         pullRequest: task.pullRequest ?? null,
         isAway: task.state.kind === 'away',
         leftOut: left,
@@ -462,17 +465,20 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
 
     dropComment: store.dropComment,
 
-    async approve(id: number, parts: string[], seen: Pick<Review, 'version' | 'commit'>): Promise<void> {
+    async approve(id: number, parts: string[], seen: Pick<Review, 'version' | 'commit' | 'goesAlong'>): Promise<void> {
       const { task } = yourTurn(id);
       // A yes sends the work on, and a change you wrote on another device would never be sent.
       if (store.comments(id).some(({ sent }) => !sent)) throw new NotAllowed('You wrote a change that is not sent yet. Load the page again');
       const commit = await newestCommit(task);
       const version = await versionOf(task.place.folder);
       if (version !== seen.version || commit !== seen.commit) throw new NotAllowed('The code changed after this page was loaded. Look at the new version first');
+      const landing = landingOf(task.loop);
+      const along = landing ? await goesAlong(task, landing).catch(() => []) : [];
+      if (along.some((line) => !seen.goesAlong.includes(line))) throw new NotAllowed('Other commits of your main branch would go to origin with this work now. Load the page again to see them');
       const unproven = judge(task.decisions, store.evidence(id), version)
         .filter(({ verdict, outOfDate }) => outOfDate || verdict === 'claim only' || verdict === 'check failed')
         .map(({ decision }) => decision.text);
-      store.record(id, { kind: 'approved', parts, unproven, found: await foundIn(task, commit), ...(commit && { commit }) });
+      store.record(id, { kind: 'approved', parts, unproven, found: await foundIn(task, commit), ...(along.length && { along }), ...(commit && { commit }) });
     },
 
     /** Sends every comment that was not sent yet, as one request. */

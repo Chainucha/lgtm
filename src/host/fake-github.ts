@@ -48,7 +48,7 @@ export function fakeGithub(server: string) {
         }
         case 'pr view': {
           const one = all.find(({ number }) => number === Number(args[2]))!;
-          return JSON.stringify({ ...look, state: one.state, headRefOid: headOf(one) });
+          return JSON.stringify({ ...look, state: one.state, baseRefName: one.base, headRefOid: headOf(one) });
         }
         case 'pr merge': {
           const one = all.find(({ number }) => number === Number(args[2]))!;

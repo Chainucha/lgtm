@@ -97,3 +97,5 @@ export function wordsFor(landing: Landing | null): Words {
 
 /** Only you can solve this, so another try by itself would change nothing. */
 export class NeedsYou extends Error {}
+/** Only other work solves this, so the task goes back to who can change it. */
+export class NeedsWork extends Error {}

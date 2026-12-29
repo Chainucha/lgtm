@@ -102,6 +102,7 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
     case 'looked':
       return { ...event, says: clean(event.says) };
     case 'overtaken':
+    case 'went-out':
     case 'closed':
     case 'place-failed':
     case 'no-advice':

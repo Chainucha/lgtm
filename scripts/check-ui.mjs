@@ -2107,6 +2107,16 @@ async function waitsAtOrigin(demo, size) {
   await page.waitForTimeout(300);
   check(sent.join() === '/api/tasks/12/retry {"why":"Use the short name"}', `${where}: sending back sent ${sent.join(' | ')}`);
 
+  // The same page stays open from your yes until the pull request is there.
+  change((review) => ({ ...review, landing: { ...PR, then: 'you' } }));
+  await page.route('**/api/tasks/12/approve', (route) => route.fulfill({ status: 204 }));
+  await page.go('#/task/12');
+  await page.waitForTimeout(AWAKE);
+  await bar(page).getByRole('button', { name: 'Approve and open a PR' }).click();
+  change(atOrigin({}));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  check(await bar(page).getByRole('button', { name: 'Send it back' }).waitFor({ timeout: 10_000 }).then(() => true, () => false), `${where}: right after your yes the work can not be sent back`);
+
   // After the end only the link is left.
   change(atOrigin({ state: 'done', isAway: false, open: false, alert: 'grey', now: 'Done, and merged on GitHub' }));
   await page.go('#/task/12');

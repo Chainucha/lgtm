@@ -1,4 +1,4 @@
-import { isAtOrigin } from './landing.ts';
+import { isAtOrigin, wordsFor } from './landing.ts';
 import { changeStep, isAgent, isBeforeYou, landingOf, type Loop, MAIN, type Step, workStep, YOU } from './loop.ts';
 import type { Place } from './place.ts';
 import type { Shows } from './proof.ts';
@@ -127,6 +127,8 @@ export type Task = {
   testedCommit?: string;
   /** The last pull request of the task. It stays after the end, so you can still open it. */
   pullRequest?: PullRequest;
+  /** The commits of others that the page named before your yes, because they go to origin with this work. */
+  alongSeen?: string[];
   /** A question that waits for your answer. */
   question?: string;
   /** Answers to choose from, when the question came with any. */
@@ -168,6 +170,8 @@ export type TaskEvent =
   | { kind: 'overtaken'; run: number; why: string }
   /** Somebody closed the pull request without merging it. */
   | { kind: 'closed'; run: number; why: string }
+  /** The work reached origin or main just as you abandoned the task. */
+  | { kind: 'went-out'; run: number; why: string; pullRequest?: PullRequest }
   /** A program around the work failed, such as a closed terminal. Nobody judged the work itself. `stop` means that only you can solve it. */
   | ({ kind: 'broke'; run: number; stop?: true } & Outcome)
   /** The checks passed, but the worker named a test that doesn't exist. */
@@ -182,7 +186,7 @@ export type TaskEvent =
   | { kind: 'decided'; text: string; under?: number }
   | { kind: 'linked' | 'unlinked'; after: number[] }
   /** `unproven` holds the decisions that nothing showed when you approved. `found` are the risky changes that lgtm saw itself, and each needs a yes like a part. */
-  | { kind: 'approved'; parts: string[]; unproven?: string[]; commit?: string; found?: Part[] }
+  | { kind: 'approved'; parts: string[]; unproven?: string[]; commit?: string; found?: Part[]; along?: string[] }
   /** From your check, or from what an agent found after your yes. */
   | { kind: 'changes-requested'; why: string; to?: string }
   /** You leave what an agent found as it is. */
@@ -301,7 +305,7 @@ export function fixStep(task: Task): Step {
 /** What you approved at another commit no longer counts, because you have not seen what will be merged. */
 const stillApproved = (state: Extract<TaskState, { kind: 'your-turn' }>, commit: string | undefined) => (state.commit === commit ? state.approved : []);
 
-function approve(task: Task, already: string[], { parts: ids, commit, found = [] }: Extract<TaskEvent, { kind: 'approved' }>): Task {
+function approve(task: Task, already: string[], { parts: ids, commit, found = [], along = [] }: Extract<TaskEvent, { kind: 'approved' }>): Task {
   const parts = [...task.parts, ...found];
   const chosen = ids.map((id) => {
     const part = parts.find((p) => p.id === id);
@@ -315,8 +319,8 @@ function approve(task: Task, already: string[], { parts: ids, commit, found = []
   const all = parts.every((part) => approved.includes(part.id));
   // Nothing may be left to choose, when a risky change went away after you approved the rest.
   if (!all && chosen.length === 0) throw new NotAllowed('Say which parts you approve');
-  const { approvedCommit: _, ...rest } = task;
-  return all ? finishStep({ ...rest, ...(commit && { approvedCommit: commit }) }) : { ...task, state: { kind: 'your-turn', approved, ...(commit && { commit }) } };
+  const { approvedCommit: _, alongSeen: __, ...rest } = task;
+  return all ? finishStep({ ...rest, ...(commit && { approvedCommit: commit }), ...(along.length && { alongSeen: along }) }) : { ...task, state: { kind: 'your-turn', approved, ...(commit && { commit }) } };
 }
 
 /** The numbers are what people and agents type. A decision only follows from an earlier one, so there is never a circle. */
@@ -421,6 +425,9 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       return state.kind === 'away' && state.run === event.run ? enter(task, stepOf(task).if_fails ?? task.step) : task;
     case 'closed':
       return state.kind === 'away' && state.run === event.run ? { ...withoutAdvice(task), state: { kind: 'abandoned', why: event.why } } : task;
+    case 'went-out':
+      if (state.kind !== 'abandoned' || task.runs !== event.run || stepOf(task).does !== 'merge') return task;
+      return { ...task, ...(event.pullRequest && { pullRequest: event.pullRequest }), state: { kind: 'abandoned', why: `${state.why.replace(/\.$/, '')}. But the work went out just before that: ${event.why}` } };
     case 'parts-set':
       // Your yes covers the parts you saw, so none may come after it.
       if (!isOpen(task) || !isBeforeYou(task.loop, task.step)) return refuse();
@@ -479,6 +486,12 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
   }
 }
 
+/** What the page and the commands say about a task that is done. Without a tested commit there was nothing to bring anywhere. */
+export function doneWords({ loop, testedCommit }: Task): string {
+  const landing = landingOf(loop);
+  return landing && !testedCommit ? 'Done. There was nothing left to merge' : wordsFor(landing).done;
+}
+
 export type HistoryLine = { step: string; what: string; went: 'well' | 'badly' | null; why: string; proof: string[] };
 
 export const NEW_TRY = 'You asked for another try';
@@ -525,6 +538,8 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
       return line(`${step.name} went back to ${stepOf(after).name}`, null, event.why);
     case 'closed':
       return line('The task ended, because its pull request was closed', null, event.why);
+    case 'went-out':
+      return after === before ? null : line('The work went out just before you abandoned the task', null, event.why);
     case 'limit-hit':
       return line(`${step.name} paused until ${new Date(event.until).toISOString()}`, null, 'Usage limit reached');
     case 'parts-set':

@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { brief, decisionsText, historyText, type Known, knownText } from '../core/brief.ts';
-import { landingFor, wordsFor } from '../core/landing.ts';
+import { landingFor } from '../core/landing.ts';
 import { isCheckedNext, landingOf, MAIN, quick, withMerge } from '../core/loop.ts';
 import { readNotDone, wrongPart } from '../core/not-done.ts';
 import { isClear, PART, partFrom } from '../core/parts.ts';
@@ -9,7 +9,7 @@ import { judge } from '../core/proof.ts';
 import { readShows, SHOWS_FORMS } from '../core/shows.ts';
 import { branchOf, type Place } from '../core/place.ts';
 import { isWaiting, type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
-import { apply, type Decision, isOpen, NotAllowed, parentProblem, type Part, stepOf, stoppedTerminal, type Task, type TaskEvent } from '../core/task.ts';
+import { apply, type Decision, doneWords, isOpen, NotAllowed, parentProblem, type Part, stepOf, stoppedTerminal, type Task, type TaskEvent } from '../core/task.ts';
 import { findEnvFiles } from '../folders/env-files.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type Project, readTeam } from '../store/files.ts';
@@ -163,7 +163,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       case 'done': {
         const landing = landingOf(task.loop);
         if (!landing) return `done. Merge ${branchOf(task.id)} yourself if you did not yet`;
-        const { done } = wordsFor(landing);
+        const done = doneWords(task);
         return `${done.charAt(0).toLowerCase()}${done.slice(1)}${task.pullRequest ? `: ${task.pullRequest.url}` : ''}`;
       }
       case 'abandoned':

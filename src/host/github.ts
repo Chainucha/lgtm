@@ -27,7 +27,7 @@ const oneCheck = z.object({
   context: z.string().optional(), state: z.string().optional(),
 });
 const viewed = z.object({
-  state: z.string(), headRefOid: z.string(), isDraft: z.boolean(), mergeable: z.string(), mergeStateStatus: z.string(), reviewDecision: z.string().nullish(),
+  state: z.string(), baseRefName: z.string(), headRefOid: z.string(), isDraft: z.boolean(), mergeable: z.string(), mergeStateStatus: z.string(), reviewDecision: z.string().nullish(),
   statusCheckRollup: z.array(oneCheck).nullish(),
 });
 
@@ -101,7 +101,7 @@ export function createGithub(run: Gh = gh) {
     async look(repository: string, number: number): Promise<PullRequestNow> {
       const now = await ask(viewed, ['pr', 'view', String(number), '--repo', repository, '--json', Object.keys(viewed.shape).join(',')]);
       return {
-        state: now.state, head: now.headRefOid, isDraft: now.isDraft, mergeable: now.mergeable, mergeState: now.mergeStateStatus, review: now.reviewDecision ?? '',
+        state: now.state, base: now.baseRefName, head: now.headRefOid, isDraft: now.isDraft, mergeable: now.mergeable, mergeState: now.mergeStateStatus, review: now.reviewDecision ?? '',
         checks: newestOf(now.statusCheckRollup ?? []),
       };
     },

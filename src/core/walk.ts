@@ -49,7 +49,7 @@ function nextAnswers(task: Task): TaskEvent[] {
 
 function lateAnswers({ state, runs }: Task): TaskEvent[] {
   const run = state.kind === 'running' || state.kind === 'away' ? runs - 1 : runs;
-  return run > 0 ? [...answers(run), { kind: 'overtaken', run, why: '' }, { kind: 'closed', run, why: '' }] : [];
+  return run > 0 ? [...answers(run), { kind: 'overtaken', run, why: '' }, { kind: 'closed', run, why: '' }, { kind: 'went-out', run, why: '' }] : [];
 }
 
 /** A yes to nothing, to each part on its own, and to all of them at once. */

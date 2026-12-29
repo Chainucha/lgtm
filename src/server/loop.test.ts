@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { NOTHING_KNOWN } from '../core/brief.ts';
 import { alertOf } from '../core/alert.ts';
-import { type How, NeedsYou, type Strategy, type Then } from '../core/landing.ts';
+import { type How, NeedsWork, NeedsYou, type Strategy, type Then } from '../core/landing.ts';
 import { quick, workStep } from '../core/loop.ts';
 import { answerWords } from '../core/message.ts';
 import type { CheckResult, Evidence, ShowsResult } from '../core/proof.ts';
@@ -37,7 +37,7 @@ let mergeBy: Strategy;
 let pullRequest: { then: Then; how: How };
 let leftOut: string[];
 let testTogether: (task: Task, commit: string, run: number) => Promise<TestedTogether>;
-let merge: (task: Task, tested: string) => Promise<Landed>;
+let merge: (task: Task, tested: string, isWanted: () => boolean) => Promise<Landed>;
 let look: Landings['look'];
 let mergeThere: Landings['mergeThere'];
 let watchOrigin: () => Promise<void>;
@@ -52,7 +52,7 @@ function connect() {
   store = openStore(join(home, 'lgtm.db'), { limits, secretsOf: () => [] });
   const post = createPost({ store, host: orca.host, runs: orca.runs });
   deliver = post.round;
-  const driver = createDriver({ store, host: orca.host, post, limits, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), origin: { look: (task) => look(task), mergeThere: (task, isWanted) => mergeThere(task, isWanted), follow: async () => 'The work is in main at origin' }, knownFor: () => NOTHING_KNOWN });
+  const driver = createDriver({ store, host: orca.host, post, limits, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), origin: { look: (task) => look(task), mergeThere: (task, isWanted) => mergeThere(task, isWanted), follow: async () => 'The work is in main at origin', leave: async () => {} }, knownFor: () => NOTHING_KNOWN });
   watchOrigin = driver.watchOrigin;
   // One round launches an agent and the next one gives it the work. A message goes out in one round, and the next one sees that it was read.
   round = async () => {
@@ -1649,6 +1649,8 @@ test('a pull request that somebody closes ends the task, and a task after it doe
   await lgtm('start', 'Next', '--quick', '--after', '1');
   look = async () => ({ state: 'closed' });
   await lookAgain();
+  expect(store.task(1).state.kind, 'closing and opening it again starts the checks once more').toBe('away');
+  await lookAgain();
   await round();
   expect(store.task(1).state).toMatchObject({ kind: 'abandoned', why: expect.stringContaining('closed the pull request') });
   expect(store.task(2).state.kind).toBe('ready');
@@ -1773,4 +1775,45 @@ test('a pushed merge says where the work is, also when main on this computer cou
   await round();
   expect(store.history(1).at(-1)!.why).toBe('The work is in main at origin. main on this computer stays as it was, because C:/shop has unsaved work in a.ts');
   expect(await lgtm('history', '1')).toContain('Now: done, merged and pushed to origin');
+});
+
+test('when you abandon a task while its work goes out, the page says what went out', async () => {
+  mergeBy = 'push';
+  let wanted: boolean | undefined;
+  merge = async (_task, _tested, isWanted) => {
+    const before = isWanted();
+    await lgtm('abandon', '1', '--why', 'Wrong idea.');
+    wanted = before && !isWanted();
+    return { state: 'merged', into: 'main' };
+  };
+  await lgtm('start', 'Filter the list', '--quick');
+  await workAndApprove(1);
+  await round();
+  expect(wanted).toBe(true);
+  expect(store.task(1).state).toEqual({ kind: 'abandoned', why: 'Wrong idea. But the work went out just before that: The work is in main at origin. main on this computer has it too' });
+  expect(store.history(1).at(-1)!.what).toBe('The work went out just before you abandoned the task');
+});
+
+test('commits of others at origin send the work back to Do, where the worker hears how to get them', async () => {
+  mergeBy = 'branch';
+  testTogether = async () => {
+    throw new NeedsWork('origin has other commits on lgtm/task-1');
+  };
+  await lgtm('start', 'Filter the list', '--quick');
+  await workAndApprove(1);
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'do', state: { kind: 'ready' } });
+  await round();
+  expect(await lgtm('history', '1')).toContain('If origin/lgtm/task-1 exists, merge it into lgtm/task-1.');
+});
+
+test('nothing says that work was pushed or that a pull request is open when there was nothing to merge', async () => {
+  testTogether = async () => ({ state: 'nothing', into: 'main' });
+  for (const [i, strategy] of (['push', 'pull-request', 'branch'] as const).entries()) {
+    mergeBy = strategy;
+    await lgtm('start', strategy, '--quick');
+    await workAndApprove(i + 1);
+    await round();
+    expect(await lgtm('history', String(i + 1))).toContain('Now: done. There was nothing left to merge');
+  }
 });

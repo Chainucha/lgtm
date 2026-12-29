@@ -1,17 +1,19 @@
-import { type Landing, NeedsYou } from '../core/landing.ts';
+import { isAtOrigin, type Landing, NeedsWork, NeedsYou } from '../core/landing.ts';
 import { landingOf } from '../core/loop.ts';
 import { branchOf } from '../core/place.ts';
 import { judgePullRequest, pullRequestText, type Seen } from '../core/pull-request.ts';
 import type { PullRequest, Task } from '../core/task.ts';
 import { git, mainBranch } from '../folders/copy.ts';
-import { backToMain, bringMain, hasWork, type Merged, moveMain, newestMain, pushMain } from '../folders/merge.ts';
-import { addressOf, fetchMain, push, saidBy } from '../folders/origin.ts';
+import { backToMain, bringMain, goesAlong, has, hasWork, type Merged, moveMain, newestMain, pushMain } from '../folders/merge.ts';
+import { addressOf, fetchBranch, fetchMain, push, saidBy } from '../folders/origin.ts';
 import type { Github } from '../host/github.ts';
 
 /** `away` means that the work is at origin and somebody or something there has to go on. */
 export type Landed =
   | (Merged & { kept?: string })
   | { state: 'opened'; pullRequest: PullRequest }
+  /** You abandoned the task meanwhile. `did` says what was at origin already by then. */
+  | { state: 'stopped'; did?: string }
   | { state: 'away'; did: string; says: string; asks: boolean; pullRequest?: PullRequest };
 
 type Options = {
@@ -25,13 +27,27 @@ type Options = {
 
 /** Brings approved work to the main branch, in the way that the task started with. */
 export function createLandings({ folderOf, checksOf, github, repositoryIn }: Options) {
+  const theirCommits = (branch: string) => new NeedsWork(`origin has other commits on ${branch}, and lgtm never overwrites them. Run "git fetch origin", merge origin/${branch} into ${branch} and commit`);
+
+  /** Your yes was for the commits that the page named. More can be there since, or origin was never asked before. */
+  async function refuseUnseen(task: Task, landing: Landing): Promise<void> {
+    const idOf = (line: string) => line.split(' ')[0]!;
+    const seen = (task.alongSeen ?? []).map(idOf);
+    const unseen = (await goesAlong(folderOf(task.project), task.approvedCommit!, landing, task.base)).filter((line) => !seen.some((id) => idOf(line).startsWith(id) || id.startsWith(idOf(line))));
+    if (!unseen.length) return;
+    const others = `${unseen.length === 1 ? 'Another commit' : `${unseen.length} other commits`} would go to origin with this work, and the page did not name ${unseen.length === 1 ? 'it' : 'them'} before your yes: ${unseen.slice(0, 5).join('; ')}${unseen.length > 5 ? ' and more' : ''}`;
+    throw new NeedsYou(`${others}. Push ${unseen.length === 1 ? 'it' : 'them'} yourself${isAtOrigin(landing) ? '' : ' or take that off main'}, and then try again${isAtOrigin(landing) ? '. Or send the work back, and the page names them before your next yes' : ''}`);
+  }
+
   const landingFor = (task: Task): Landing => landingOf(task.loop) ?? { kind: 'here' };
 
-  async function openPullRequest(task: Task, approved: string, landing: Extract<Landing, { kind: 'pull-request' }>): Promise<Landed> {
+  async function openPullRequest(task: Task, approved: string, landing: Extract<Landing, { kind: 'pull-request' }>, isWanted: () => boolean): Promise<Landed> {
     const project = folderOf(task.project);
     const branch = branchOf(task.id);
     const repository = await github.ready(await addressOf(project), null);
+    if (!isWanted()) return { state: 'stopped' };
     await pushBranch(task, approved);
+    if (!isWanted()) return { state: 'stopped', did: `${branch} is at origin, without a pull request` };
     const pullRequest = await github.open(repository, { branch, head: approved, into: await mainBranch(project), title: task.title, text: pullRequestText(checksOf(task)) });
     if (landing.then === 'open') return { state: 'opened', pullRequest };
     const it = `Pull request #${pullRequest.number}`;
@@ -50,7 +66,7 @@ export function createLandings({ folderOf, checksOf, github, repositoryIn }: Opt
   async function pushBranch(task: Task, approved: string): Promise<void> {
     const branch = branchOf(task.id);
     const pushed = await push(folderOf(task.project), approved, branch);
-    if (pushed.state === 'behind') throw new NeedsYou(`origin has other commits on ${branch}, and lgtm never overwrites them. Merge origin/${branch} into the task, or delete the branch at origin, and then try again`);
+    if (pushed.state === 'behind') throw theirCommits(branch);
     if (pushed.state === 'refused') throw new NeedsYou(`origin does not take a push to ${branch}: ${pushed.why}. Allow it there, and then try again`);
   }
 
@@ -68,32 +84,46 @@ export function createLandings({ folderOf, checksOf, github, repositoryIn }: Opt
       const landing = landingFor(task);
       const project = folderOf(task.project);
       if (landing.kind === 'pull-request') await github.ready(await addressOf(project), landing.then === 'checks' ? landing.how : null);
-      return newestMain(project, landing);
+      const main = await newestMain(project, landing);
+      if (landing.kind === 'here') return main;
+      await refuseUnseen(task, landing);
+      if (isAtOrigin(landing)) {
+        const branch = branchOf(task.id);
+        const there = await fetchBranch(project, branch);
+        if (there && !(await has(project, task.approvedCommit!, there.commit))) throw theirCommits(branch);
+      }
+      return main;
     },
 
-    /** Can run again after a crash at any point. */
-    async land(task: Task, tested: string): Promise<Landed> {
+    /** Can run again after a crash at any point. The network can be slow, and you can abandon the task meanwhile, so it asks `isWanted` before each step that nobody can undo. */
+    async land(task: Task, tested: string, isWanted: () => boolean): Promise<Landed> {
       const landing = landingFor(task);
       const project = folderOf(task.project);
       const leave = async (landed: Landed) => {
-        if (landed.state === 'merged' && task.place.kind === 'normal') await backToMain(task.place.folder, branchOf(task.id));
+        if ((landed.state === 'merged' || landed.state === 'opened') && task.place.kind === 'normal') await backToMain(task.place.folder, branchOf(task.id));
         return landed;
       };
       switch (landing.kind) {
         case 'here':
           return leave(await moveMain(project, tested));
         case 'push':
-          return leave(await pushMain(project, tested));
+          return leave(await pushMain(project, tested, isWanted));
         case 'branch': {
+          if (!isWanted()) return { state: 'stopped' };
           await pushBranch(task, task.approvedCommit!);
           const branch = branchOf(task.id);
           return { state: 'away', did: `${branch} is at origin`, says: `${branch} is at origin and waits until you merge it into ${await mainBranch(project)}`, asks: true };
         }
         case 'pull-request':
-          return openPullRequest(task, task.approvedCommit!, landing);
+          return leave(await openPullRequest(task, task.approvedCommit!, landing, isWanted));
         default:
           return landing satisfies never;
       }
+    },
+
+    /** Your normal folder must not stay on the branch of a task that ended, because the next one would begin there. */
+    async leave(task: Task): Promise<void> {
+      if (task.place.kind === 'normal') await backToMain(task.place.folder, branchOf(task.id));
     },
 
     /** Looks at the work at origin and changes nothing there. */

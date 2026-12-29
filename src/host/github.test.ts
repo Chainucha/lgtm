@@ -38,7 +38,7 @@ test('it looks first whether your account may write, and whether the repository 
   await expect(answering(access).ready('https://gitlab.com/me/shop', null)).rejects.toThrow('not on github.com');
 });
 
-const view = { state: 'OPEN', headRefOid: 'a', isDraft: false, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', reviewDecision: '', statusCheckRollup: [] as object[] };
+const view = { state: 'OPEN', baseRefName: 'main', headRefOid: 'a', isDraft: false, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', reviewDecision: '', statusCheckRollup: [] as object[] };
 const checksOf = async (...checks: object[]) => (await answering({ ...view, statusCheckRollup: checks }).look('me/shop', 1)).checks;
 
 test('both kinds of checks on GitHub are read, and a word that lgtm does not know is not good', async () => {

@@ -229,7 +229,7 @@ Each project has a merge strategy. Choose it in Settings, or put it in `.lgtm/pr
 | Push the branch only | `branch` | lgtm pushes the task's branch, and you merge it there, on any host |
 | By hand | `hand` | lgtm does nothing more, also no test together. A done task stays under "Needs you" until its work is in your main branch, or until you delete the branch |
 
-**Push** first asks origin for its newest main and tests on that. When main here and at origin each have commits of their own, lgtm stops and you bring them together. Commits on your main that are not at origin go along with the work, so the page names them before your yes. When origin protects main, the task stops and says so.
+**Push** first asks origin for its newest main and tests on that. When main here and at origin each have commits of their own, lgtm stops and you bring them together. Commits on your main that are not at origin go along with the work, so the page names them before your yes. When others came after it, lgtm stops and names them. When origin refuses the push, for example because main is protected, the task stops and says so. GitHub lets owners and administrators push past such a rule unless the rule forbids that too, so choose a pull request when main is protected.
 
 **A pull request** needs [gh](https://cli.github.com), signed in with `gh auth login`, and an origin on github.com. Its title is the title of the task, and its text has the results of the checks and nothing of your decisions. What happens once it is open is a choice too:
 
@@ -240,13 +240,13 @@ pull_request:
   how: squash    # merge (default), squash or rebase
 ```
 
-- `you`: you merge it on GitHub. The task stays under "Needs you" until it is merged or closed.
+- `you`: you merge it on GitHub. The task stays under "Needs you" until it is merged or closed. Closing it for a moment and opening it again ends nothing.
 - `checks`: lgtm merges it when all checks on GitHub are green, in the way that `how` says. A failed check or a clash goes back to Do, and you check the result again. When main at origin moved, lgtm tests again first. When GitHub runs no checks, wants a review or has an answer that lgtm doesn't know, lgtm merges nothing and asks you.
 - `open`: the task is done as soon as the pull request is open.
 
-While work waits at origin, lgtm looks there every 30 seconds, and the task doesn't count as an open one of its project. **Send it back** on its page returns it to Do with your words, and the next push goes to the same pull request. Once the work is in main at origin, main here follows, unless your unsaved work or your own commits are in the way. The history says which. Abandoning a task leaves its branch and its pull request at origin as they are.
+While work waits at origin, lgtm looks there every 30 seconds, and the task doesn't count as an open one of its project. **Send it back** on its page returns it to Do with your words, and the next push goes to the same pull request. Once the work is in main at origin, main here follows, unless your unsaved work or your own commits are in the way. The history says which. Abandoning a task leaves its branch and its pull request at origin as they are, and the page says when the work went out just before that.
 
-lgtm pushes only the commit you approved, never forces a push and never uses the rights of an owner to get past a rule of GitHub. It opens no window to sign in, so Git must be able to push without asking. Pushing to main can put your site live. The agents and your terminal still never push.
+lgtm pushes only the work you approved, never forces a push, and never merges a pull request past a rule of GitHub. When others added commits to the task's branch at origin, the work goes back to Do to take them in. It opens no window to sign in, so Git must be able to push without asking. Pushing to main can put your site live. The agents and your terminal still never push.
 
 Going back to an older lgtm needs a copy of `.lgtm/lgtm.db` from before, because an older one can't open it.
 

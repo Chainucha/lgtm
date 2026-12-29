@@ -4,7 +4,7 @@ import { type GithubCheck, judgePullRequest, type PullRequestNow, pullRequestTex
 
 const MINUTE = 60_000;
 const check = (result: GithubCheck['result'], name: string = result): GithubCheck => ({ name, result });
-const green: PullRequestNow = { state: 'OPEN', head: 'mine', isDraft: false, mergeable: 'MERGEABLE', mergeState: 'CLEAN', review: '', checks: [check('good')] };
+const green: PullRequestNow = { state: 'OPEN', base: 'main', head: 'mine', isDraft: false, mergeable: 'MERGEABLE', mergeState: 'CLEAN', review: '', checks: [check('good')] };
 const judge = (now: Partial<PullRequestNow>, { then = 'checks', minutes = 5 }: { then?: Then; minutes?: number } = {}) =>
   judgePullRequest({ ...green, ...now }, { number: 12, then, approvedCommit: 'mine', branch: 'lgtm/task-1', into: 'origin/main', since: 0 }, minutes * MINUTE);
 

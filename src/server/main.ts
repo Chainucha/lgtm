@@ -185,7 +185,7 @@ function start(): Service {
     },
     async goesAlong(task, landing) {
       const commit = await newestCommit(task);
-      return commit ? goesAlong(projects.get(task.project).folder, commit, landing) : [];
+      return commit ? goesAlong(projects.get(task.project).folder, commit, landing, task.base) : [];
     },
   });
   const messages = createMessages({ phones: store.phones, keys: loadSenderKeys(HOME), list: reviews.list });

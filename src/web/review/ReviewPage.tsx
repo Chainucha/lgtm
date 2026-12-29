@@ -122,7 +122,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
   const isUnderWay = !review.yourTurn && !review.question && !review.canRetry && !review.remarks;
   const showsWork = review.state === 'running' && !review.question;
   // What you said has the last place in the bar. Where a button needs it, the page itself says what became of your answer.
-  const showsSaid = !review.question && !review.canRetry && !review.remarks && !(review.yourTurn && stop);
+  const showsSaid = !review.isAway && !review.question && !review.canRetry && !review.remarks && !(review.yourTurn && stop);
   // Until something is handed over or checked, all four lines would say so.
   const hasNews = review.inShort.done.by !== null || review.inShort.checked.went !== null;
   const inBrief = <div className="space-y-2 empty:hidden">{(!showsWork || hasNews) && <InShort review={review} />}{!showsWork && review.parts.length > 0 && <PartsRow review={review} sessions={sessions} />}</div>;

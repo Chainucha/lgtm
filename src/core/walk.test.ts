@@ -35,7 +35,8 @@ function broken({ steps }: Loop, { commits }: Scene, moves: Move[]): string[] {
   const yourStep = steps.findIndex(({ who }) => who === 'you');
   const rules: Record<string, (move: Move) => boolean> = {
     'a late answer changes nothing': ({ from, event, to }) =>
-      !('run' in event) || ((from.state.kind === 'running' || from.state.kind === 'away') && from.state.run === event.run) || to === from,
+      // This one only adds to the words of a task that you abandoned.
+      (event.kind === 'went-out' && from.state.kind === 'abandoned' && to.state.kind === 'abandoned' && stepOf(from).does === 'merge') || !('run' in event) || ((from.state.kind === 'running' || from.state.kind === 'away') && from.state.run === event.run) || to === from,
     'only the commit of your last yes is approved': ({ to, said }) => !isPast(to) || (said.length > 0 && to.approvedCommit === said[0]!.commit),
     'every part has a yes, a high one its own': ({ to, said }) => {
       const found = commits.find(({ commit }) => commit === to.approvedCommit)?.found ?? [];
@@ -66,13 +67,13 @@ const EXPECTED: Record<Task['state']['kind'], TaskEvent['kind'][]> = {
   done: [], abandoned: [],
 };
 
-// The walk leaves out what the rules refuse, so a rule that refuses too much would otherwise go unseen.
 test('work that is merged on this computer never waits at origin', () => {
   for (const landing of [{ kind: 'here' }, { kind: 'push' }] as const) {
     expect(walk(once(withMerge(quick(build), landing)), { plans: [], commits: [{ commit: 'a', found: [] }] }).some(({ to }) => to.state.kind === 'away')).toBe(false);
   }
 });
 
+// The walk leaves out what the rules refuse, so a rule that refuses too much would otherwise go unseen.
 test('the rules never refuse what must be possible in a state', () => {
   const possible = new Map<Task, Set<string>>();
   for (const { from, event, to } of [...walk(loops.standard, scene), ...walk(loops['pull request'], scene)]) {

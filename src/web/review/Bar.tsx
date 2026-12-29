@@ -46,7 +46,7 @@ export function WalkBar({ review, walk, stop, sending, changes, known, looks, on
   const approve = (parts: string[], last: boolean) => walk.press(() => {
     walk.look();
     void run(async () => {
-      await send('POST', `/api/tasks/${review.id}/approve`, { parts, version: review.version, commit: review.commit });
+      await send('POST', `/api/tasks/${review.id}/approve`, { parts, version: review.version, commit: review.commit, goesAlong: review.goesAlong });
       if (last) onSaid({ text: saidYes(review), yes: true });
     }).then((went) => {
       if (!went) return;
@@ -105,10 +105,9 @@ export function saidYes({ steps, landing }: Review, said = 'Approved.'): string 
 }
 
 /** The page may stay open while the work goes on, and then "Approved" alone is no longer true. */
-function sinceThen({ steps, state, now, canRetry, landing }: Review, { text, yes }: Said): string {
+function sinceThen({ steps, state, canRetry, landing, landed }: Review, { text, yes }: Said): string {
   if (!yes || canRetry) return text;
-  if (state === 'done') return landing ? wordsFor(landing).after : text;
-  if (state === 'away') return `Approved. ${now}.`;
+  if (state === 'done') return !landing ? text : landed ? wordsFor(landing).after : 'Approved. There was nothing left to merge.';
   const isBack = steps.find(({ who }) => who === 'you')?.state === 'next';
   return isBack ? `It did not pass, so it is back at ${steps.find((step) => step.state === 'now')?.name}. You check it once more when it is ready.` : text;
 }

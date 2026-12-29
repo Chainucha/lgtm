@@ -6,6 +6,8 @@ export type GithubCheck = { name: string; result: 'running' | 'good' | 'bad' | '
 /** What GitHub says about a pull request. The words stay GitHub's own, so an answer that lgtm doesn't know is never taken for a good one. */
 export type PullRequestNow = {
   state: string;
+  /** The branch that it goes into. */
+  base: string;
   head: string;
   isDraft: boolean;
   mergeable: string;
@@ -34,8 +36,12 @@ type Known = { number: number; then: Then; approvedCommit: string | undefined; b
 export function judgePullRequest(now: PullRequestNow, { number, then, approvedCommit, branch, into, since }: Known, at: number): Seen {
   const waits = (says: string, asks = false): Seen => ({ state: 'waits', says, asks });
   const it = `Pull request #${number}`;
-  if (now.state === 'MERGED') return { state: 'merged' };
   if (now.state === 'CLOSED') return { state: 'closed' };
+  // Somebody can change that on GitHub at any time.
+  if (`origin/${now.base}` !== into) {
+    return waits(now.state === 'MERGED' ? `${it} was merged into ${now.base}, and the work is not in ${into}. Send it back, or abandon the task` : `${it} goes into ${now.base} and not into ${into}. Change that on GitHub, or send it back`, true);
+  }
+  if (now.state === 'MERGED') return { state: 'merged' };
   if (now.state !== 'OPEN') return waits(`${it} is "${now.state}" on GitHub, and lgtm does not know what that means`, true);
 
   const clashes = now.mergeable === 'CONFLICTING';
