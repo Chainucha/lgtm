@@ -193,7 +193,7 @@ test('pull request: it has your title and the checks, and main moves nowhere', a
   expect([at(server, 'main'), at(project, 'main')]).toEqual([before, before]);
   expect(await landings.look(task)).toMatchObject({ state: 'waits', asks: true });
   github.merge(1);
-  expect(await landings.mergeThere(task)).toEqual({ state: 'merged' });
+  expect(await landings.mergeThere(task, () => true)).toEqual({ state: 'merged' });
   expect(await landings.follow(task)).toBe('Pull request #1 is merged into main at origin. main on this computer has it too');
   expect(existsSync(join(project, 'work.txt'))).toBe(true);
   expect(github.count('pr merge')).toBe(0);
@@ -233,7 +233,7 @@ test.each(['merge', 'squash', 'rebase'] as const)('checks: lgtm merges a green p
   const task = await away(pullRequest('checks', how));
   expect(await landings.look(task)).toEqual({ state: 'green' });
   expect(github.count('pr merge')).toBe(0);
-  expect(await landings.mergeThere(task)).toEqual({ state: 'merged' });
+  expect(await landings.mergeThere(task, () => true)).toEqual({ state: 'merged' });
   const call = github.calls.find((args) => args[1] === 'merge')!;
   expect(call).toEqual(['pr', 'merge', '1', '--repo', 'me/shop', `--${how}`, '--match-head-commit', approved]);
 });
@@ -241,23 +241,23 @@ test.each(['merge', 'squash', 'rebase'] as const)('checks: lgtm merges a green p
 test('checks: what is no longer green when its turn comes is not merged', async () => {
   const task = await away(pullRequest('checks'));
   github.look.reviewDecision = 'REVIEW_REQUIRED';
-  expect(await landings.mergeThere(task)).toMatchObject({ state: 'waits', asks: true });
+  expect(await landings.mergeThere(task, () => true)).toMatchObject({ state: 'waits', asks: true });
   expect(github.count('pr merge')).toBe(0);
 });
 
 test('checks: when main at origin got other commits after the test, lgtm does not merge and tests again', async () => {
   const task = await away(pullRequest('checks'));
   theyPush('theirs.txt');
-  expect(await landings.mergeThere(task)).toEqual({ state: 'moved', into: 'origin/main' });
+  expect(await landings.mergeThere(task, () => true)).toEqual({ state: 'moved', into: 'origin/main' });
   expect(github.count('pr merge')).toBe(0);
 });
 
 test('checks: gh can fail after GitHub merged it, and a refusal is told in the words of GitHub', async () => {
   const task = await away(pullRequest('checks'));
   Object.assign(github.fail, { on: 'pr merge', with: 'the base branch policy prohibits the merge' });
-  expect(await landings.mergeThere(task)).toEqual({ state: 'waits', says: 'GitHub did not merge pull request #1: the base branch policy prohibits the merge', asks: true });
+  expect(await landings.mergeThere(task, () => true)).toEqual({ state: 'waits', says: 'GitHub did not merge pull request #1: the base branch policy prohibits the merge', asks: true });
   Object.assign(github.fail, { on: 'pr merge', after: true });
-  expect(await landings.mergeThere(task)).toEqual({ state: 'merged' });
+  expect(await landings.mergeThere(task, () => true)).toEqual({ state: 'merged' });
 });
 
 test('before the long checks lgtm looks whether GitHub takes a pull request at all', async () => {
@@ -303,4 +303,10 @@ test('a password in the address of origin never gets into the words', async () =
   const error = (await landings.mainFor(taskWith(PUSH)).catch((one: unknown) => one)) as Error;
   expect(error.message).toContain('origin did not answer');
   expect(error.message).not.toContain('s3cret');
+});
+
+test('checks: work that you sent back a moment before the merge is not merged', async () => {
+  const task = await away(pullRequest('checks'));
+  await landings.mergeThere(task, () => false);
+  expect(github.count('pr merge')).toBe(0);
 });

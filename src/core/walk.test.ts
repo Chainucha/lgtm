@@ -67,9 +67,15 @@ const EXPECTED: Record<Task['state']['kind'], TaskEvent['kind'][]> = {
 };
 
 // The walk leaves out what the rules refuse, so a rule that refuses too much would otherwise go unseen.
+test('work that is merged on this computer never waits at origin', () => {
+  for (const landing of [{ kind: 'here' }, { kind: 'push' }] as const) {
+    expect(walk(once(withMerge(quick(build), landing)), { plans: [], commits: [{ commit: 'a', found: [] }] }).some(({ to }) => to.state.kind === 'away')).toBe(false);
+  }
+});
+
 test('the rules never refuse what must be possible in a state', () => {
   const possible = new Map<Task, Set<string>>();
-  for (const { from, event, to } of walk(loops.standard, scene)) {
+  for (const { from, event, to } of [...walk(loops.standard, scene), ...walk(loops['pull request'], scene)]) {
     if (!possible.has(from)) possible.set(from, new Set());
     if (to !== from) possible.get(from)!.add(event.kind);
   }
@@ -101,7 +107,8 @@ const guards: [string, typeof apply, string][] = [
 
 // A later change could make the walk blind, and then the test above would pass whatever the rules do.
 test.each(guards)('the walk notices when a guard is missing', (without, rules, rule) => {
-  expect(broken(loops.standard, scene, walk(loops.standard, scene, rules)), without).toContain(rule);
+  const loop = rule === 'only tested work goes to origin' ? loops['pull request'] : loops.standard;
+  expect(broken(loop, scene, walk(loop, scene, rules)), without).toContain(rule);
 });
 
 test('from origin the work goes back to Do only with a reason, and any new version needs a new yes', () => {

@@ -409,7 +409,7 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       }
       return { ...task, state: { kind: 'paused', until: event.until } };
     case 'sent-away': {
-      if (event.run > task.runs || stepOf(task).does !== 'merge' || !task.testedCommit) return refuse();
+      if (event.run > task.runs || stepOf(task).does !== 'merge' || !task.testedCommit || !isAtOrigin(landingOf(task.loop))) return refuse();
       if (state.kind !== 'running' || state.run !== event.run) return task;
       const { says, asks, pullRequest } = event;
       return { ...task, ...(pullRequest && { pullRequest }), state: { kind: 'away', run: event.run, since: at, says, asks } };

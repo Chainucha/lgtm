@@ -7,7 +7,7 @@ const strategies: Strategy[] = ['lgtm', 'push', 'pull-request', 'branch', 'hand'
 const landing = (merge: Strategy, then: Then = 'you', how: How = 'merge') => landingFor({ merge, pull_request: { then, how } });
 
 test('only the strategies that push say that they push', () => {
-  const pushes = (one: Landing | null) => /push|pull request/.test(`${wordsFor(one).yes} ${wordsFor(one).means}`.replace('does not push', ''));
+  const pushes = (one: Landing | null) => /push|PR|pull request/.test(`${wordsFor(one).yes} ${wordsFor(one).means}`.replace('does not push', ''));
   expect(strategies.filter((one) => pushes(landing(one)))).toEqual(['push', 'pull-request', 'branch']);
 });
 

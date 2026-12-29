@@ -105,8 +105,8 @@ export function createLandings({ folderOf, checksOf, github, repositoryIn }: Opt
       return { state: 'waits', says: `${branchOf(task.id)} is at origin and waits until you merge it into ${name}`, asks: true };
     },
 
-    /** Merges the pull request when it is still green, unless the main branch at origin is not the one that was tested. */
-    async mergeThere(task: Task): Promise<Seen | { state: 'moved'; into: string }> {
+    /** Merges the pull request when it is still green, unless the main branch at origin is not the one that was tested. You can send the work back meanwhile, and then it is not `wanted`. */
+    async mergeThere(task: Task, isWanted: () => boolean): Promise<Seen | { state: 'moved'; into: string }> {
       const landing = landingFor(task);
       if (landing.kind !== 'pull-request') throw new Error('Only a pull request is merged at origin');
       const seen = await lookAtPullRequest(task, landing);
@@ -114,6 +114,7 @@ export function createLandings({ folderOf, checksOf, github, repositoryIn }: Opt
       const project = folderOf(task.project);
       const { name, commit } = await fetchMain(project);
       if (commit !== (await git(project, 'rev-parse', `${task.testedCommit!}^1`))) return { state: 'moved', into: `origin/${name}` };
+      if (!isWanted()) return seen;
       const { number } = task.pullRequest!;
       const failed = await github.merge(await repositoryOf(task), number, landing.how, task.approvedCommit!).then(() => null, saidBy);
       // gh can fail after GitHub merged it, so only GitHub knows.

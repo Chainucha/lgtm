@@ -52,7 +52,7 @@ function connect() {
   store = openStore(join(home, 'lgtm.db'), { limits, secretsOf: () => [] });
   const post = createPost({ store, host: orca.host, runs: orca.runs });
   deliver = post.round;
-  const driver = createDriver({ store, host: orca.host, post, limits, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), origin: { look: (task) => look(task), mergeThere: (task) => mergeThere(task), follow: async () => 'The work is in main at origin' }, knownFor: () => NOTHING_KNOWN });
+  const driver = createDriver({ store, host: orca.host, post, limits, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), origin: { look: (task) => look(task), mergeThere: (task, isWanted) => mergeThere(task, isWanted), follow: async () => 'The work is in main at origin' }, knownFor: () => NOTHING_KNOWN });
   watchOrigin = driver.watchOrigin;
   // One round launches an agent and the next one gives it the work. A message goes out in one round, and the next one sees that it was read.
   round = async () => {
@@ -1710,14 +1710,20 @@ test('work at origin goes back to Do with your words, and never without any', as
   expect(await lgtm('history', '1')).toContain('Use the short name');
 });
 
-test('an answer from origin about work that you sent back meanwhile counts for nothing', async () => {
-  await atOrigin('you');
+test('an answer from origin about work that you sent back meanwhile counts for nothing, and nothing is merged', async () => {
+  await atOrigin();
+  let merges = 0;
+  mergeThere = async () => {
+    merges++;
+    return { state: 'merged' };
+  };
   look = async () => {
     await lgtm('retry', '1', '--why', 'Use the short name');
     return { state: 'merged' };
   };
   await lookAgain();
   expect(store.task(1)).toMatchObject({ step: 'do', state: { kind: 'ready' } });
+  expect(merges).toBe(0);
 });
 
 test('a network that is gone asks you only after about five minutes, and goes on by itself later', async () => {

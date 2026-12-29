@@ -61,7 +61,7 @@ const BRANCH: Words = {
   step: 'Push the branch', handsOver: 'The work in the main branch at origin', yes: 'Approve and push the branch', anyway: 'Push the branch anyway',
   means: 'lgtm pushes only the branch when all of it passes. You merge it.', after: 'Approved. The work is in main at origin.', done: 'Done, and in main at origin',
 };
-const PULL_REQUEST = { step: 'Pull request', yes: 'Approve and open a pull request', anyway: 'Open a pull request anyway' };
+const PULL_REQUEST = { step: 'Pull request', yes: 'Approve and open a PR', anyway: 'Open a PR anyway' };
 const PULL_REQUESTS: Record<Then, Words> = {
   you: {
     ...PULL_REQUEST, handsOver: 'A pull request that you merged on GitHub',

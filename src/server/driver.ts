@@ -352,7 +352,6 @@ export function createDriver({ store, host, post, limits, makePlace, check, test
   async function lookAtOrigin(id: number, run: number, memory: { misses: number; green: boolean }): Promise<void> {
     const seen = await origin.look(store.task(id));
     memory.misses = 0;
-    if (!isStillAway(id, run)) return;
     // GitHub can say green for a moment before a check begins, so one look is not enough.
     const isSure = seen.state === 'merged' || (seen.state === 'green' && memory.green);
     memory.green = seen.state === 'green';
@@ -365,7 +364,7 @@ export function createDriver({ store, host, post, limits, makePlace, check, test
     if (!isStillAway(id, run)) return;
     const task = store.task(id);
     const { look, mergeThere, follow } = origin;
-    const seen = landingOf(task.loop)?.kind === 'pull-request' ? await mergeThere(task) : await look(task);
+    const seen = landingOf(task.loop)?.kind === 'pull-request' ? await mergeThere(task, () => isStillAway(id, run)) : await look(task);
     if (seen.state === 'moved') return void store.record(id, { kind: 'overtaken', run, why: `${seen.into} got other commits after the test, so lgtm tests again before it merges` });
     if (seen.state !== 'merged') return settle(id, run, seen);
     store.record(id, { kind: 'passed', run, why: await follow(task), proof: [] });
