@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { readPatch, sameLines } from '../core/changes.ts';
+import type { Landing } from '../core/landing.ts';
 import { type Loop, withMerge } from '../core/loop.ts';
 import { stepWords } from '../core/message.ts';
 import type { Difference, Evidence } from '../core/proof.ts';
@@ -26,6 +27,7 @@ let reviews: Reviews;
 let proofFolder: string;
 let version: string;
 let commit: string | null;
+let along: string[];
 let leftOut: string[];
 let trouble: MergeTrouble | null;
 let merge: 'merged' | 'waiting';
@@ -43,6 +45,7 @@ beforeEach(() => {
   commit = 'c1';
   leftOut = [];
   trouble = null;
+  along = [];
   merge = 'waiting';
   files = {};
   sinceCommit = {};
@@ -52,11 +55,12 @@ beforeEach(() => {
   proofFolder = mkdtempSync(join(tmpdir(), 'lgtm-proof-'));
   reviews = createReviews({
     proofFolder, store, limits, silentAfterMs: (project) => (project === 'patient' ? 3_600_000 : 60_000),
-    projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave', merge: 'hand', risky, open_tasks_per_project: 3, silent_minutes: 10 }),
+    projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave', merge: 'hand', pull_request: { then: 'you' as const, how: 'merge' as const }, risky, open_tasks_per_project: 3, silent_minutes: 10 }),
     teamOf: () => 'Build',
     mergeStateOf: async () => ({ state: merge, into: 'main' }),
     newestCommit: async () => commit,
     leftOut: async () => leftOut,
+    goesAlong: async () => along,
     mergeTrouble: async () => trouble,
     versionOf: async () => version,
     changesBetween: async (_folder, _from, to) => committed[to] ?? [],
@@ -280,8 +284,8 @@ test('your yes covers the commit you saw, and an earlier yes to a part ends when
 
 test('the page says that your yes merges, and which files that would leave out', async () => {
   leftOut = ['new.ts'];
-  expect(await reviews.read(toYourTurn([], true, 'C:/shop', withMerge(READY_MADE.build!)))).toMatchObject({ mergedByLgtm: true, leftOut: ['new.ts'] });
-  expect(await reviews.read(toYourTurn())).toMatchObject({ mergedByLgtm: false, leftOut: [] });
+  expect(await reviews.read(toYourTurn([], true, 'C:/shop', withMerge(READY_MADE.build!)))).toMatchObject({ landing: { kind: 'here' }, leftOut: ['new.ts'] });
+  expect(await reviews.read(toYourTurn())).toMatchObject({ landing: null, leftOut: [] });
 });
 
 test('while the task waits for your check, the page says what a merge would run into, only when lgtm merges', async () => {
@@ -652,4 +656,44 @@ test('a task turns red after the silent minutes of its own project', async () =>
     return (await reviews.list()).find((task) => task.id === id)!.alert;
   };
   expect([await quietFor('shop'), await quietFor('patient')]).toEqual(['red', 'grey']);
+});
+
+/** A task whose work is at origin after your yes. */
+function atOrigin(landing: Landing, asks: boolean): number {
+  const id = toYourTurn([], true, 'C:/shop', withMerge(READY_MADE.build!, landing));
+  store.record(id, { kind: 'approved', parts: [], commit: 'c1' });
+  for (const run of [4, 5]) {
+    store.record(id, { kind: 'started' });
+    store.record(id, { kind: 'passed', run, why: 'ok', proof: [], testedCommit: 'tested' });
+  }
+  store.record(id, { kind: 'started' });
+  store.record(id, { kind: 'sent-away', run: 6, did: 'Pull request #1 is open on GitHub', says: 'Pull request #1 waits until you merge it on GitHub', asks, pullRequest: { number: 1, url: 'https://github.com/me/shop/pull/1' } });
+  return id;
+}
+
+test('work at origin shows its pull request, needs you only when it asks, and can be sent back', async () => {
+  const id = atOrigin({ kind: 'pull-request', then: 'you', how: 'merge' }, true);
+  const review = await reviews.read(id);
+  expect(review).toMatchObject({ state: 'away', open: true, isAway: true, canRetry: false, alert: 'amber', now: 'Pull request #1 waits until you merge it on GitHub', pullRequest: { url: 'https://github.com/me/shop/pull/1' }, changeStep: 'do' });
+  expect(review.inShort.needed).toEqual({ text: 'Pull request #1 waits until you merge it on GitHub', kind: 'look' });
+  expect(review.path.at(-1)).toMatchObject({ go: { step: 'lgtm:merge', went: 'now' } });
+  store.record(id, { kind: 'looked', run: 6, says: 'Pull request #1 waits for one check on GitHub', asks: false });
+  expect((await reviews.read(id)).alert).toBe('grey');
+  expect(() => reviews.retry(id, '')).toThrow();
+  reviews.retry(id, 'Use the short name');
+  expect(store.task(id).step).toBe('do');
+});
+
+test('a task whose pull request is open or merged never says that it is ready to merge here', async () => {
+  for (const [then, says] of [['open', 'Done. The pull request is open'], ['checks', 'Done, and merged on GitHub']] as const) {
+    const id = atOrigin({ kind: 'pull-request', then, how: 'merge' }, false);
+    store.record(id, { kind: 'passed', run: 6, why: 'ok', proof: [] });
+    expect(await reviews.read(id)).toMatchObject({ state: 'done', now: says, alert: 'grey', pullRequest: { number: 1 } });
+  }
+});
+
+test('while you check, the page names your commits that would go to origin with the work', async () => {
+  along = ['a1b2c3 Fix the menu'];
+  expect((await reviews.read(toYourTurn([], true, 'C:/shop', withMerge(READY_MADE.build!, { kind: 'push' })))).goesAlong).toEqual(along);
+  expect((await reviews.read(toYourTurn())).goesAlong).toEqual([]);
 });

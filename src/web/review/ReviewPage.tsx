@@ -11,6 +11,7 @@ import { StepRow } from '../shell/StepRow.tsx';
 import { useMedia } from '../shell/useMedia.ts';
 import { LetterKeys, ViewMenu } from '../shell/ViewMenu.tsx';
 import { count } from '../words.ts';
+import { AwayBar, SendBackSheet } from './Away.tsx';
 import { AtWork } from './AtWork.tsx';
 import { type Said, SaidBar, saysMessage, WalkBar } from './Bar.tsx';
 import { type Asking, ChangeSheet, useChanges } from './Comments.tsx';
@@ -86,7 +87,7 @@ function useParts(task: number, isOpen: boolean) {
   return { isOpen, onOpen, close };
 }
 
-type Open = 'steps' | 'decisions' | 'known' | 'again' | 'hint' | Asking | null;
+type Open = 'steps' | 'decisions' | 'known' | 'again' | 'hint' | 'back' | Asking | null;
 
 /** One task. While it is your turn it is a walk from stop to stop, and else it says how it stands. */
 function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, reload }: Around & { review: Review; problem: string | null; reload: () => Promise<void> }) {
@@ -150,11 +151,13 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
     : review.canRetry ? <RetryBar retry={retry} sending={sending} onHint={() => setOpen('hint')} />
       : review.remarks ? <RemarksBar key={review.remarks.run} review={review} remarks={review.remarks} sending={sending} onSaid={setSaid} />
       : review.yourTurn && stop ? <WalkBar {...props} stop={stop} reload={reload} onSaid={setSaid} tell={setTold} />
-        : showsSaid && said && <SaidBar review={review} said={said} next={next} />;
+        : showsSaid && said ? <SaidBar review={review} said={said} next={next} />
+          : review.isAway && <AwayBar onBack={() => setOpen('back')} />;
   const sheets = (
     <>
       {open === 'steps' && <StepsSheet review={review} onClose={close} />}
       {open === 'decisions' && <DecisionsSheet review={review} walk={walk} changes={changes.length} onClose={close} />}
+      {open === 'back' && review.isAway && <SendBackSheet retry={retry} sending={sending} onClose={close} />}
       {open === 'hint' && <HintSheet retry={retry} onClose={close} />}
       {open === 'again' && review.since && <Sheet title={review.since.approved ? 'New code since your yes' : 'What you asked for'} onClose={close}><Again review={review} since={review.since} /></Sheet>}
       {open === 'known' && <Sheet title={`${count(known.length, 'thing')} to know before your yes`} onClose={close}><HeadsUp review={review} known={known} sending={sending} onAsk={setOpen} /></Sheet>}

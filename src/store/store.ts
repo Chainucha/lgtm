@@ -58,6 +58,8 @@ const SCHEMA = [
   `${LOOK_SCHEMA}
    ${PHONE_SCHEMA}`,
   LOOK_AGAIN,
+  // Nothing changes in the tables. An older lgtm would merge the work of a pull request here, so it must not open this.
+  'SELECT 1;',
 ];
 
 // An open task, or one that an open task comes after.
@@ -95,6 +97,12 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
       return { ...event, question: clean(event.question), ...(event.options && { options: event.options.map(clean) }) };
     case 'decided':
       return { ...event, text: clean(event.text) };
+    case 'sent-away':
+      return { ...event, did: clean(event.did), says: clean(event.says) };
+    case 'looked':
+      return { ...event, says: clean(event.says) };
+    case 'overtaken':
+    case 'closed':
     case 'place-failed':
     case 'no-advice':
       return { ...event, why: clean(event.why) };

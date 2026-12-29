@@ -47,6 +47,8 @@ export function stateOf({ path, loop, state, steps, waits, pausedUntil }: Route,
       return word('Your turn', 'text-amber');
     case 'remarks':
       return word('Your choice', 'text-amber');
+    case 'away':
+      return word('Waits at origin');
     case 'needs-you':
       return word('Stopped', 'text-red');
     case 'abandoned':

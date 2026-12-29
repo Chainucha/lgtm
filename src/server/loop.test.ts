@@ -5,12 +5,12 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { NOTHING_KNOWN } from '../core/brief.ts';
 import { alertOf } from '../core/alert.ts';
+import { type How, NeedsYou, type Strategy, type Then } from '../core/landing.ts';
 import { quick, workStep } from '../core/loop.ts';
 import { answerWords } from '../core/message.ts';
 import type { CheckResult, Evidence, ShowsResult } from '../core/proof.ts';
 import { RETRY_AFTER_MS, type Task } from '../core/task.ts';
 import type { Place } from '../core/place.ts';
-import type { Merged } from '../folders/merge.ts';
 import { fakeHost } from '../host/fake.ts';
 import { HostError } from '../host/host.ts';
 import { addReadyMadeTeams, readTeam } from '../store/files.ts';
@@ -18,12 +18,13 @@ import { openStore, type Store } from '../store/store.ts';
 import { readTeamFiles, saveTeam } from '../store/teams.ts';
 import { createCommands } from './commands.ts';
 import { createDriver, type TestedTogether } from './driver.ts';
+import type { Landed, Landings } from './landings.ts';
 import { createPost } from './post.ts';
 
 const limits = { agentsAtOnce: 2, openTasksPerProject: () => 3 };
 const PLAN = 'Use a query parameter.\n\nPART: low | Filter button\nPART: medium, database | Saved filters\n\n**LGTM: passed - covers both decisions**';
 
-const MERGED: Merged = { state: 'merged', into: 'main' };
+const MERGED: Landed = { state: 'merged', into: 'main' };
 
 let home: string;
 let store: Store;
@@ -32,10 +33,14 @@ let place: Place;
 let makePlace: () => Promise<void>;
 let check: (task: Task, run: number, signal: AbortSignal) => Promise<Evidence>;
 let version: string;
-let mergeBy: 'lgtm' | 'hand';
+let mergeBy: Strategy;
+let pullRequest: { then: Then; how: How };
 let leftOut: string[];
 let testTogether: (task: Task, commit: string, run: number) => Promise<TestedTogether>;
-let merge: (task: Task, tested: string) => Promise<Merged>;
+let merge: (task: Task, tested: string) => Promise<Landed>;
+let look: Landings['look'];
+let mergeThere: Landings['mergeThere'];
+let watchOrigin: () => Promise<void>;
 let removeCopy: () => void;
 let round: () => Promise<void>;
 let lgtm: (...args: string[]) => Promise<string>;
@@ -47,7 +52,8 @@ function connect() {
   store = openStore(join(home, 'lgtm.db'), { limits, secretsOf: () => [] });
   const post = createPost({ store, host: orca.host, runs: orca.runs });
   deliver = post.round;
-  const driver = createDriver({ store, host: orca.host, post, limits, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), knownFor: () => NOTHING_KNOWN });
+  const driver = createDriver({ store, host: orca.host, post, limits, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), origin: { look: (task) => look(task), mergeThere: (task) => mergeThere(task), follow: async () => 'The work is in main at origin' }, knownFor: () => NOTHING_KNOWN });
+  watchOrigin = driver.watchOrigin;
   // One round launches an agent and the next one gives it the work. A message goes out in one round, and the next one sees that it was read.
   round = async () => {
     await driver.round();
@@ -57,7 +63,7 @@ function connect() {
   };
   const command = createCommands({
     home, store, post, limits, stopWork: driver.stop, versionOf: async () => version, leftOut: async () => leftOut, removeCopy: async () => removeCopy(),
-    findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: mergeBy, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
+    findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: mergeBy, pull_request: pullRequest, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
     choosePlace: async () => place,
     knownFor: () => NOTHING_KNOWN, askAdviser: (id) => store.record(id, { kind: 'advice-asked' }), readTasks: () => '',
   });
@@ -74,6 +80,9 @@ beforeEach(() => {
   makePlace = async () => {};
   version = 'v1';
   mergeBy = 'hand';
+  pullRequest = { then: 'you', how: 'merge' };
+  look = async () => ({ state: 'merged' });
+  mergeThere = async () => ({ state: 'merged' });
   leftOut = [];
   testTogether = async (task, commit, run) => ({ state: 'tested', into: 'main', commit: `${commit} on main ${task.id}`, evidence: seen(run) });
   merge = async () => MERGED;
@@ -1580,4 +1589,182 @@ test('a step that passed and fails after another try is no wish of yours, and Do
   expect(store.task(1).step).toBe('do');
   expect(told).toMatch(/Sent back because: Test together failed[\s\S]*expected 1, got 2/);
   expect(told).not.toContain('The user wants this fixed');
+});
+
+/** A quick task whose work waits at origin after your yes. */
+async function atOrigin(then: Then = 'checks') {
+  pullRequest = { then, how: 'merge' };
+  merge = async () => ({ state: 'away', did: 'Pull request #1 is open on GitHub', says: 'Pull request #1 waits', asks: then === 'you', pullRequest: { number: 1, url: 'https://github.com/me/shop/pull/1' } });
+  mergeBy = 'pull-request';
+  await lgtm('start', 'Filter the list', '--quick');
+  await workAndApprove(1);
+  await round();
+  expect(store.task(1).state.kind).toBe('away');
+}
+/** The next look at origin, half a minute later. */
+async function lookAgain() {
+  later(30_000);
+  await watchOrigin();
+}
+
+test('each merge strategy gives a new task its own last step, and "hand" gives none', async () => {
+  const lastStep = async (strategy: Strategy) => {
+    mergeBy = strategy;
+    const { loop } = store.task(Number(/Task (\d+)/.exec(await lgtm('start', strategy, '--quick'))![1]));
+    await lgtm('abandon', String(store.openTasks()[0]!.id), '--why', 'x');
+    return [loop.steps.at(-1)!.name, loop.steps.at(-1)!.landing];
+  };
+  pullRequest = { then: 'checks', how: 'squash' };
+  expect(await lastStep('lgtm')).toEqual(['Merge', { kind: 'here' }]);
+  expect(await lastStep('push')).toEqual(['Merge and push', { kind: 'push' }]);
+  expect(await lastStep('pull-request')).toEqual(['Pull request', { kind: 'pull-request', then: 'checks', how: 'squash' }]);
+  expect(await lastStep('branch')).toEqual(['Push the branch', { kind: 'branch' }]);
+  expect(await lastStep('hand')).toEqual(['You check', undefined]);
+});
+
+test('a task keeps the merge strategy it started with, also when Settings change', async () => {
+  await atOrigin('you');
+  mergeBy = 'lgtm';
+  store.close();
+  connect();
+  expect(store.task(1)).toMatchObject({ state: { kind: 'away' }, pullRequest: { number: 1 }, loop: { steps: expect.arrayContaining([expect.objectContaining({ landing: { kind: 'pull-request', then: 'you', how: 'merge' } })]) } });
+});
+
+test('a pull request that you merge stays under Needs you until lgtm sees that it is merged', async () => {
+  await atOrigin('you');
+  look = async () => ({ state: 'waits', says: 'Pull request #1 waits until you merge it on GitHub', asks: true });
+  await lookAgain();
+  expect(alert()).toBe('amber');
+  expect(await lgtm('history', '1')).toContain('Now: Pull request #1 waits until you merge it on GitHub: https://github.com/me/shop/pull/1');
+  look = async () => ({ state: 'merged' });
+  await watchOrigin();
+  expect(store.task(1).state.kind, 'it looks only every 30 seconds').toBe('away');
+  await lookAgain();
+  expect(store.task(1)).toMatchObject({ state: { kind: 'done' }, pullRequest: { number: 1 } });
+  expect(await lgtm('history', '1')).toContain('Now: done, and merged on GitHub: https://github.com/me/shop/pull/1');
+});
+
+test('a pull request that somebody closes ends the task, and a task after it does not start', async () => {
+  await atOrigin('you');
+  await lgtm('start', 'Next', '--quick', '--after', '1');
+  look = async () => ({ state: 'closed' });
+  await lookAgain();
+  await round();
+  expect(store.task(1).state).toMatchObject({ kind: 'abandoned', why: expect.stringContaining('closed the pull request') });
+  expect(store.task(2).state.kind).toBe('ready');
+});
+
+test('lgtm merges only what was green in two looks, one after the other', async () => {
+  await atOrigin();
+  let merged = 0;
+  mergeThere = async () => {
+    merged++;
+    return { state: 'merged' };
+  };
+  look = async () => ({ state: 'green' });
+  await lookAgain();
+  look = async () => ({ state: 'waits', says: 'waits for one check', asks: false });
+  await lookAgain();
+  look = async () => ({ state: 'green' });
+  await lookAgain();
+  expect(merged).toBe(0);
+  await lookAgain();
+  expect(merged).toBe(1);
+  expect(store.task(1).state.kind).toBe('done');
+});
+
+test('a failed check on GitHub goes back to Do and needs a new yes, and the second one stops the task', async () => {
+  await atOrigin();
+  look = async () => ({ state: 'back', why: 'Tests failed on GitHub, in pull request #1' });
+  await lookAgain();
+  expect(store.task(1)).toMatchObject({ step: 'do', state: { kind: 'ready' } });
+  await round();
+  expect(await lgtm('history', '1')).toContain('Tests failed on GitHub, in pull request #1');
+  await workAndApprove(1, 'c8');
+  await round();
+  expect(store.task(1)).toMatchObject({ approvedCommit: 'c8', state: { kind: 'away' } });
+  await lookAgain();
+  expect(store.task(1)).toMatchObject({ step: 'lgtm:merge', state: { kind: 'needs-you' } });
+  await lgtm('retry', '1', '--why', 'Skip that test on GitHub');
+  expect(store.task(1).step).toBe('do');
+});
+
+test('when main at origin moves, the same work is tested again without a new yes, and that is no failed try', async () => {
+  await atOrigin();
+  look = async () => ({ state: 'green' });
+  mergeThere = async () => ({ state: 'moved', into: 'origin/main' });
+  for (let i = 0; i < 4; i++) {
+    await lookAgain();
+    await lookAgain();
+    expect(store.task(1)).toMatchObject({ step: 'lgtm:together', state: { kind: 'ready' }, approvedCommit: 'c7', fails: {} });
+    await round();
+    expect(store.task(1).state.kind).toBe('away');
+  }
+});
+
+test('work at origin goes back to Do with your words, and never without any', async () => {
+  await atOrigin('you');
+  await expect(lgtm('retry', '1')).rejects.toThrow('say what should be different');
+  expect(await lgtm('retry', '1', '--why', 'Use the short name')).toContain('Sent back.');
+  await round();
+  expect(await lgtm('history', '1')).toContain('Use the short name');
+});
+
+test('an answer from origin about work that you sent back meanwhile counts for nothing', async () => {
+  await atOrigin('you');
+  look = async () => {
+    await lgtm('retry', '1', '--why', 'Use the short name');
+    return { state: 'merged' };
+  };
+  await lookAgain();
+  expect(store.task(1)).toMatchObject({ step: 'do', state: { kind: 'ready' } });
+});
+
+test('a network that is gone asks you only after about five minutes, and goes on by itself later', async () => {
+  await atOrigin();
+  look = async () => {
+    throw new Error('origin did not answer: no network');
+  };
+  for (let i = 0; i < 9; i++) await lookAgain();
+  expect(alert()).toBe('grey');
+  await lookAgain();
+  expect(alert()).toBe('amber');
+  look = async () => ({ state: 'waits', says: 'waits for one check', asks: false });
+  await lookAgain();
+  expect(alert()).toBe('grey');
+});
+
+test('something that only you can solve stops the task at once, before and after the test', async () => {
+  testTogether = async () => {
+    throw new NeedsYou('gh is not signed in to GitHub');
+  };
+  mergeBy = 'pull-request';
+  await lgtm('start', 'Filter the list', '--quick');
+  await workAndApprove(1);
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'lgtm:together', state: { kind: 'needs-you', why: 'gh is not signed in to GitHub' } });
+});
+
+test('work that waits at origin leaves its place to other tasks', async () => {
+  await atOrigin('you');
+  for (const title of ['Two', 'Three', 'Four']) await lgtm('start', title, '--quick');
+  await expect(lgtm('start', 'Five', '--quick')).rejects.toThrow('already has 3 open tasks');
+});
+
+test('a new server goes on looking at work that waits at origin', async () => {
+  await atOrigin('you');
+  store.close();
+  connect();
+  await watchOrigin();
+  expect(store.task(1).state.kind).toBe('done');
+});
+
+test('a pushed merge says where the work is, also when main on this computer could not follow', async () => {
+  mergeBy = 'push';
+  merge = async () => ({ state: 'merged', into: 'main', kept: 'C:/shop has unsaved work in a.ts' });
+  await lgtm('start', 'Filter the list', '--quick');
+  await workAndApprove(1);
+  await round();
+  expect(store.history(1).at(-1)!.why).toBe('The work is in main at origin. main on this computer stays as it was, because C:/shop has unsaved work in a.ts');
+  expect(await lgtm('history', '1')).toContain('Now: done, merged and pushed to origin');
 });

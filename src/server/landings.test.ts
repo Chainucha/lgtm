@@ -1,0 +1,306 @@
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { beforeEach, expect, test } from 'vitest';
+import { type Landing, NeedsYou } from '../core/landing.ts';
+import { quick, withMerge } from '../core/loop.ts';
+import { READY_MADE } from '../core/ready-made.ts';
+import { createTask, type Task } from '../core/task.ts';
+import { baseOf, goesAlong, mergeTrouble, putTogether } from '../folders/merge.ts';
+import { fakeGithub } from '../host/fake-github.ts';
+import { createGithub, type Github } from '../host/github.ts';
+import { createLandings, type Landings } from './landings.ts';
+
+const PUSH: Landing = { kind: 'push' };
+const BRANCH: Landing = { kind: 'branch' };
+const pullRequest = (then: 'you' | 'checks' | 'open', how: 'merge' | 'squash' | 'rebase' = 'merge'): Landing => ({ kind: 'pull-request', then, how });
+
+let project: string;
+let server: string;
+let github: ReturnType<typeof fakeGithub>;
+let landings: Landings;
+const git = (folder: string, ...args: string[]) => execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+const at = (folder: string, name: string) => git(folder, 'rev-parse', name);
+const branches = (folder: string) => git(folder, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n');
+
+/** A commit on top of another one, without touching any folder. */
+function commitOn(folder: string, from: string, file: string, text: string): string {
+  const blob = execFileSync('git', ['-C', folder, 'hash-object', '-w', '--stdin'], { input: text, encoding: 'utf8' }).trim();
+  const index = { ...process.env, GIT_INDEX_FILE: join(mkdtempSync(join(tmpdir(), 'lgtm-index-')), 'index') };
+  const run = (...args: string[]) => execFileSync('git', ['-C', folder, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { encoding: 'utf8', env: index }).trim();
+  run('read-tree', from);
+  run('update-index', '--add', '--cacheinfo', `100644,${blob},${file}`);
+  return run('commit-tree', run('write-tree'), '-p', from, '-m', file);
+}
+/** Somebody else pushes to origin. */
+function theyPush(file: string, text = file, branch = 'main'): string {
+  const commit = commitOn(server, branch, file, text);
+  git(server, 'update-ref', `refs/heads/${branch}`, commit);
+  return commit;
+}
+
+let approved: string;
+const taskWith = (landing: Landing, more: Partial<Task> = {}): Task => ({
+  ...createTask(1, { project: 'shop', title: 'Filter the list', decisions: [], parts: [], loop: withMerge(quick(READY_MADE.build!), landing), terminal: 't', place: { kind: 'copy', folder: '', branch: 'lgtm/task-1', address: '', firstPort: 1 } }, 0),
+  approvedCommit: approved, ...more,
+});
+/** Tests together with main, as lgtm does, and gives the task with the tested commit. */
+async function tested(landing: Landing): Promise<Task & { testedCommit: string }> {
+  const task = taskWith(landing);
+  const together = await putTogether(project, approved, 'Merge lgtm task 1', 'leave', await landings.mainFor(task));
+  if (together.state !== 'ready') throw new Error(together.state);
+  return { ...task, testedCommit: together.commit };
+}
+/** What the driver does with a landing that goes on at origin. */
+async function away(landing: Landing, since = Date.now()): Promise<Task> {
+  const task = await tested(landing);
+  const landed = await landings.land(task, task.testedCommit);
+  if (landed.state !== 'away') throw new Error(landed.state);
+  return { ...task, ...(landed.pullRequest && { pullRequest: landed.pullRequest }), state: { kind: 'away', run: 1, since, says: landed.says, asks: landed.asks } };
+}
+
+beforeEach(() => {
+  const home = mkdtempSync(join(tmpdir(), 'lgtm-landing-'));
+  [project, server] = [join(home, 'shop'), join(home, 'server.git')];
+  mkdirSync(project);
+  git(project, 'init', '-qb', 'main');
+  for (const [name, value] of [['user.name', 't'], ['user.email', 't@example.com'], ['core.autocrlf', 'false'], ['commit.gpgsign', 'false']] as const) git(project, 'config', name, value);
+  writeFileSync(join(project, 'page.txt'), 'first\n');
+  git(project, 'add', '.');
+  git(project, 'commit', '-qm', 'first');
+  git(home, 'clone', '-q', '--bare', project, server);
+  git(project, 'remote', 'add', 'origin', server);
+  approved = commitOn(project, 'main', 'work.txt', 'work');
+  git(project, 'branch', 'lgtm/task-1', approved);
+  github = fakeGithub(server);
+  const real = createGithub(github.gh);
+  // The fake GitHub lies in a folder, and lgtm reads the repository from the address.
+  const onGithub: Github = { ...real, ready: (_, how) => real.ready('https://github.com/me/shop.git', how) };
+  landings = createLandings({ folderOf: () => project, repositoryIn: () => 'me/shop', checksOf: () => ['Tests passed in 3 s\nmore'], github: onGithub });
+});
+
+test('push: exactly the tested commit goes to main at origin, and main here follows', async () => {
+  const theirs = theyPush('theirs.txt');
+  const task = await tested(PUSH);
+  expect(at(project, `${task.testedCommit}^1`)).toBe(theirs);
+  expect(await landings.land(task, task.testedCommit)).toEqual({ state: 'merged', into: 'main' });
+  expect([at(server, 'main'), at(project, 'main')]).toEqual([task.testedCommit, task.testedCommit]);
+  expect(readFileSync(join(project, 'work.txt'), 'utf8')).toBe('work');
+  expect(branches(server)).toEqual(['main']);
+  // Once more after a crash, also when others went on.
+  const later = theyPush('later.txt');
+  expect(await landings.land(task, task.testedCommit)).toEqual({ state: 'merged', into: 'main' });
+  expect(at(server, 'main')).toBe(later);
+});
+
+test('push: after a crash between the push and main here, main here still follows', async () => {
+  const task = await tested(PUSH);
+  git(project, 'push', '-q', 'origin', `${task.testedCommit}:refs/heads/main`);
+  expect(at(project, 'main')).not.toBe(task.testedCommit);
+  expect(await landings.land(task, task.testedCommit)).toEqual({ state: 'merged', into: 'main' });
+  expect(at(project, 'main')).toBe(task.testedCommit);
+});
+
+test('push: when origin got other commits after the test, nothing is pushed and lgtm tests again', async () => {
+  const task = await tested(PUSH);
+  const theirs = theyPush('theirs.txt');
+  const before = at(project, 'main');
+  expect(await landings.land(task, task.testedCommit)).toEqual({ state: 'moved', into: 'main' });
+  expect([at(server, 'main'), at(project, 'main')]).toEqual([theirs, before]);
+});
+
+test('push: when main here got other commits after the test, nothing is pushed either', async () => {
+  const task = await tested(PUSH);
+  const before = at(server, 'main');
+  git(project, 'commit', '-qm', 'mine', '--allow-empty');
+  expect(await landings.land(task, task.testedCommit)).toEqual({ state: 'moved', into: 'main' });
+  expect(at(server, 'main')).toBe(before);
+});
+
+test('push: unsaved work in the way is found before the push, so nothing is half done', async () => {
+  const task = await tested(PUSH);
+  const before = at(server, 'main');
+  writeFileSync(join(project, 'work.txt'), 'mine');
+  expect(await landings.land(task, task.testedCommit)).toMatchObject({ state: 'in the way', files: ['work.txt'] });
+  expect(at(server, 'main')).toBe(before);
+  expect(readFileSync(join(project, 'work.txt'), 'utf8')).toBe('mine');
+});
+
+test('push: a main branch that origin protects stops the task and says why', async () => {
+  const task = await tested(PUSH);
+  const hook = join(server, 'hooks', 'update');
+  writeFileSync(hook, '#!/bin/sh\nexit 1\n');
+  chmodSync(hook, 0o755);
+  const error = await landings.land(task, task.testedCommit).catch((one: unknown) => one);
+  expect(error).toBeInstanceOf(NeedsYou);
+  expect((error as Error).message).toContain('origin does not take a push to main: hook declined');
+  expect(at(project, 'main')).not.toBe(task.testedCommit);
+});
+
+test('push: when main here and at origin each have own commits, it stops before the checks', async () => {
+  theyPush('theirs.txt');
+  git(project, 'commit', '-qm', 'mine', '--allow-empty');
+  await expect(tested(PUSH)).rejects.toThrow('each have commits that the other one does not have');
+});
+
+test('without an origin it stops before the checks and says so', async () => {
+  git(project, 'remote', 'remove', 'origin');
+  await expect(tested(PUSH)).rejects.toThrow('This project has no origin');
+  await expect(tested(BRANCH)).rejects.toBeInstanceOf(NeedsYou);
+});
+
+test('branch: only the branch goes to origin, and the task waits until its work is in main there', async () => {
+  const task = await away(BRANCH);
+  expect(branches(server)).toEqual(['lgtm/task-1', 'main']);
+  expect(at(server, 'lgtm/task-1')).toBe(approved);
+  expect(task.state).toMatchObject({ asks: true, says: 'lgtm/task-1 is at origin and waits until you merge it into main' });
+  expect(await landings.look(task)).toMatchObject({ state: 'waits', asks: true });
+  // Squashed, so the commit itself is not there.
+  theyPush('other.txt');
+  theyPush('work.txt', 'work');
+  expect(await landings.look(task)).toEqual({ state: 'merged' });
+  expect(await landings.follow(task)).toBe('The work is in main at origin. main on this computer has it too');
+  expect(at(project, 'main')).toBe(at(server, 'main'));
+});
+
+test('branch: only what you approved is pushed, also when the branch went on, and other commits there are never overwritten', async () => {
+  git(project, 'branch', '-f', 'lgtm/task-1', commitOn(project, approved, 'later.txt', 'not approved'));
+  const task = await tested(BRANCH);
+  await landings.land(task, task.testedCommit);
+  expect(at(server, 'lgtm/task-1')).toBe(approved);
+  const theirs = theyPush('theirs.txt', 'x', 'lgtm/task-1');
+  await expect(landings.land(task, task.testedCommit)).rejects.toThrow('origin has other commits on lgtm/task-1');
+  expect(at(server, 'lgtm/task-1')).toBe(theirs);
+});
+
+test('main here stays where it is when your unsaved work or your own commits are in the way, and the history says so', async () => {
+  const task = await away(BRANCH);
+  theyPush('work.txt', 'work');
+  writeFileSync(join(project, 'work.txt'), 'mine');
+  const before = at(project, 'main');
+  expect(await landings.follow(task)).toMatch(/main on this computer stays as it was, because .*shop has unsaved work in work\.txt/);
+  expect([at(project, 'main'), readFileSync(join(project, 'work.txt'), 'utf8')]).toEqual([before, 'mine']);
+  git(project, 'commit', '-qm', 'mine', '--allow-empty');
+  expect(await landings.follow(task)).toContain('because it has commits that origin does not have');
+});
+
+test('pull request: it has your title and the checks, and main moves nowhere', async () => {
+  const before = at(server, 'main');
+  const task = await away(pullRequest('you'));
+  expect(github.all).toMatchObject([{ branch: 'lgtm/task-1', base: 'main', title: 'Filter the list', head: approved, body: 'Checked on one computer, together with the main branch:\n\n- Tests passed in 3 s\n' }]);
+  expect(task).toMatchObject({ pullRequest: { number: 1, url: 'https://github.com/me/shop/pull/1' }, state: { asks: true } });
+  expect([at(server, 'main'), at(project, 'main')]).toEqual([before, before]);
+  expect(await landings.look(task)).toMatchObject({ state: 'waits', asks: true });
+  github.merge(1);
+  expect(await landings.mergeThere(task)).toEqual({ state: 'merged' });
+  expect(await landings.follow(task)).toBe('Pull request #1 is merged into main at origin. main on this computer has it too');
+  expect(existsSync(join(project, 'work.txt'))).toBe(true);
+  expect(github.count('pr merge')).toBe(0);
+});
+
+test('pull request: running it again after a crash at any point opens no second one', async () => {
+  const task = await tested(pullRequest('you'));
+  Object.assign(github.fail, { on: 'pr create', after: true });
+  expect(await landings.land(task, task.testedCommit)).toMatchObject({ state: 'away', pullRequest: { number: 1 } });
+  expect(await landings.land(task, task.testedCommit)).toMatchObject({ state: 'away', pullRequest: { number: 1 } });
+  // You merged it before lgtm came back.
+  github.merge(1);
+  expect(await landings.land(task, task.testedCommit)).toMatchObject({ state: 'away', pullRequest: { number: 1 } });
+  expect(github.all).toHaveLength(1);
+});
+
+test('pull request: when GitHub refuses it, lgtm says what GitHub said', async () => {
+  const task = await tested(pullRequest('you'));
+  Object.assign(github.fail, { on: 'pr create', with: 'GraphQL: was submitted too quickly (createPullRequest)' });
+  await expect(landings.land(task, task.testedCommit)).rejects.toThrow('GitHub did not open a pull request: GraphQL: was submitted too quickly (createPullRequest)');
+});
+
+test('pull request, done once it is open: nothing looks at it again', async () => {
+  const task = await tested(pullRequest('open'));
+  expect(await landings.land(task, task.testedCommit)).toEqual({ state: 'opened', pullRequest: { number: 1, url: 'https://github.com/me/shop/pull/1' } });
+});
+
+test('new work after you sent it back goes to the same pull request', async () => {
+  await away(pullRequest('you'));
+  approved = commitOn(project, approved, 'more.txt', 'more');
+  const task = await away(pullRequest('you'));
+  expect(task.pullRequest).toMatchObject({ number: 1 });
+  expect(at(server, 'lgtm/task-1')).toBe(approved);
+});
+
+test.each(['merge', 'squash', 'rebase'] as const)('checks: lgtm merges a green pull request with "%s", and only at the commit that you approved', async (how) => {
+  const task = await away(pullRequest('checks', how));
+  expect(await landings.look(task)).toEqual({ state: 'green' });
+  expect(github.count('pr merge')).toBe(0);
+  expect(await landings.mergeThere(task)).toEqual({ state: 'merged' });
+  const call = github.calls.find((args) => args[1] === 'merge')!;
+  expect(call).toEqual(['pr', 'merge', '1', '--repo', 'me/shop', `--${how}`, '--match-head-commit', approved]);
+});
+
+test('checks: what is no longer green when its turn comes is not merged', async () => {
+  const task = await away(pullRequest('checks'));
+  github.look.reviewDecision = 'REVIEW_REQUIRED';
+  expect(await landings.mergeThere(task)).toMatchObject({ state: 'waits', asks: true });
+  expect(github.count('pr merge')).toBe(0);
+});
+
+test('checks: when main at origin got other commits after the test, lgtm does not merge and tests again', async () => {
+  const task = await away(pullRequest('checks'));
+  theyPush('theirs.txt');
+  expect(await landings.mergeThere(task)).toEqual({ state: 'moved', into: 'origin/main' });
+  expect(github.count('pr merge')).toBe(0);
+});
+
+test('checks: gh can fail after GitHub merged it, and a refusal is told in the words of GitHub', async () => {
+  const task = await away(pullRequest('checks'));
+  Object.assign(github.fail, { on: 'pr merge', with: 'the base branch policy prohibits the merge' });
+  expect(await landings.mergeThere(task)).toEqual({ state: 'waits', says: 'GitHub did not merge pull request #1: the base branch policy prohibits the merge', asks: true });
+  Object.assign(github.fail, { on: 'pr merge', after: true });
+  expect(await landings.mergeThere(task)).toEqual({ state: 'merged' });
+});
+
+test('before the long checks lgtm looks whether GitHub takes a pull request at all', async () => {
+  github.access.squashMergeAllowed = false;
+  await expect(landings.mainFor(taskWith(pullRequest('checks', 'squash')))).rejects.toThrow('does not allow "squash"');
+  // You choose that on GitHub yourself, so it does not matter then.
+  await landings.mainFor(taskWith(pullRequest('you', 'squash')));
+});
+
+test('before your yes you see which commits of your main branch go to origin too', async () => {
+  git(project, 'fetch', '-q', 'origin');
+  expect(await goesAlong(project, approved, PUSH)).toEqual([]);
+  git(project, 'commit', '-qm', 'Not pushed yet', '--allow-empty');
+  const onTop = commitOn(project, 'main', 'work.txt', 'work');
+  const line = [expect.stringMatching(/^[0-9a-f]+ Not pushed yet$/)];
+  expect(await goesAlong(project, onTop, PUSH)).toEqual(line);
+  expect(await goesAlong(project, onTop, BRANCH)).toEqual(line);
+  // This work began before that commit, so its branch does not have it.
+  expect(await goesAlong(project, approved, BRANCH)).toEqual([]);
+  expect(await goesAlong(project, onTop, { kind: 'here' })).toEqual([]);
+});
+
+test('before your yes the clash is looked for with the main branch that counts, and unsaved work only where it can be in the way', async () => {
+  theyPush('work.txt', 'theirs');
+  git(project, 'fetch', '-q', 'origin', '+main:refs/remotes/origin/main');
+  writeFileSync(join(project, 'work.txt'), 'mine');
+  expect(await mergeTrouble(project, approved)).toMatchObject({ into: 'main', clash: [], unsaved: ['work.txt'] });
+  expect(await mergeTrouble(project, approved, PUSH)).toMatchObject({ into: 'origin/main', clash: ['work.txt'], unsaved: ['work.txt'] });
+  expect(await mergeTrouble(project, approved, pullRequest('you'))).toMatchObject({ into: 'origin/main', clash: ['work.txt'], unsaved: [] });
+});
+
+test('after the main branch of origin is merged into a task, its page shows only its own changes', async () => {
+  const base = at(project, 'main');
+  const theirs = theyPush('theirs.txt');
+  git(project, 'fetch', '-q', 'origin', '+main:refs/remotes/origin/main');
+  git(project, 'switch', '-q', 'lgtm/task-1');
+  git(project, 'merge', '-q', '--no-edit', 'refs/remotes/origin/main');
+  expect(await baseOf(project, base)).toBe(theirs);
+});
+
+test('a password in the address of origin never gets into the words', async () => {
+  git(project, 'remote', 'set-url', 'origin', 'https://me:s3cret@localhost:1/shop.git');
+  const error = (await landings.mainFor(taskWith(PUSH)).catch((one: unknown) => one)) as Error;
+  expect(error.message).toContain('origin did not answer');
+  expect(error.message).not.toContain('s3cret');
+});

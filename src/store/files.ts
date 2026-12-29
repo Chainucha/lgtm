@@ -2,6 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { LineCounter, parseDocument, stringify } from 'yaml';
 import { z } from 'zod';
+import type { How, Strategy, Then } from '../core/landing.ts';
 import { loopProblems, type Problem, type Team } from '../core/loop.ts';
 import { READY_MADE } from '../core/ready-made.ts';
 
@@ -49,8 +50,13 @@ const siteFile = z.strictObject({ run: text, address: z.url({ protocol: /^https?
 /** What a project can set for itself. When its file leaves one out, the value of the general settings counts. */
 const shared = {
   team: id,
-  /** "lgtm": your yes also merges the work into the main branch on this computer. "hand": you merge it yourself. lgtm never pushes. */
-  merge: z.enum(['lgtm', 'hand']),
+  /**
+   * How your approved work reaches the main branch. "lgtm": lgtm merges it on this computer. "hand": you merge it yourself.
+   * "push": lgtm merges it here and pushes main to origin. "pull-request": lgtm opens one on GitHub. "branch": lgtm pushes only the branch.
+   */
+  merge: z.enum(['lgtm', 'push', 'pull-request', 'branch', 'hand'] satisfies Strategy[]),
+  /** Counts only with "pull-request". `then` is what ends the task, and `how` is for a merge that lgtm does on GitHub after its checks. */
+  pull_request: z.strictObject({ then: z.enum(['you', 'checks', 'open'] satisfies Then[]).optional(), how: z.enum(['merge', 'squash', 'rebase'] satisfies How[]).optional() }),
   /** "leave" is the safe choice, because .env files often hold the keys of the real site. */
   env_files: z.enum(['leave', 'copy']),
   open_tasks_per_project: wholeNumber,
@@ -71,6 +77,7 @@ export const settingsFile = z.strictObject({
   agents_at_once: wholeNumber.default(2),
   team: shared.team.default('build'),
   merge: shared.merge.default('lgtm'),
+  pull_request: z.strictObject({ then: shared.pull_request.shape.then.unwrap().default('you'), how: shared.pull_request.shape.how.unwrap().default('merge') }).prefault({}),
   env_files: shared.env_files.default('leave'),
   open_tasks_per_project: shared.open_tasks_per_project.default(3),
   silent_minutes: shared.silent_minutes.default(10),
@@ -89,7 +96,8 @@ export type Settings = z.infer<typeof settingsFile>;
 export type ProjectFile = z.infer<typeof projectFile>;
 /** What counts for a project: its own values, and the general ones for the rest. */
 export type Project = ProjectFile & Pick<Settings, (typeof SHARED)[number]>;
-export const withGeneral = (own: ProjectFile, { team, merge, env_files, open_tasks_per_project, silent_minutes }: Settings): Project => ({ team, merge, env_files, open_tasks_per_project, silent_minutes, ...own });
+export const withGeneral = (own: ProjectFile, { team, merge, pull_request, env_files, open_tasks_per_project, silent_minutes }: Settings): Project =>
+  ({ team, merge, env_files, open_tasks_per_project, silent_minutes, ...own, pull_request: { ...pull_request, ...own.pull_request } });
 
 export class FileMistake extends Error {}
 

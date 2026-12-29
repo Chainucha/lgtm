@@ -25,23 +25,31 @@ const answers = (run: number): Answer[] => [
 
 function canAnswer(task: Task, answer: Answer): boolean {
   const step = stepOf(task);
-  // Only a merge can meet something that you have to solve first.
-  if (answer.kind === 'broke' && answer.stop) return step.does === 'merge';
+  // Only what lgtm does after your yes can meet something that you have to solve first.
+  if (answer.kind === 'broke' && answer.stop) return step.does !== undefined;
   if (answer.kind === 'remarked') return looksAfterYou(task.loop, task.step);
   return answer.kind !== 'misnamed' || (step.who === LGTM && mayAskForNames(task));
 }
 
 function nextAnswers(task: Task): TaskEvent[] {
   const { state, approvedCommit } = task;
+  if (state.kind === 'away') {
+    const { run } = state;
+    return [
+      ...answers(run), { kind: 'failed', run, why: '', proof: [], change: true }, { kind: 'overtaken', run, why: '' }, { kind: 'closed', run, why: '' },
+      { kind: 'looked', run, says: '', asks: !state.asks },
+    ];
+  }
   if (state.kind !== 'running') return [];
   const own = answers(state.run).filter((answer) => canAnswer(task, answer));
+  if (stepOf(task).does === 'merge') return [...own, { kind: 'sent-away', run: state.run, did: '', says: '', asks: false }];
   if (stepOf(task).does !== 'test-together' || !approvedCommit) return own;
   return [...own, { kind: 'passed', run: state.run, why: '', proof: [], testedCommit: `tested ${approvedCommit}` }];
 }
 
 function lateAnswers({ state, runs }: Task): TaskEvent[] {
-  const run = state.kind === 'running' ? runs - 1 : runs;
-  return run > 0 ? answers(run) : [];
+  const run = state.kind === 'running' || state.kind === 'away' ? runs - 1 : runs;
+  return run > 0 ? [...answers(run), { kind: 'overtaken', run, why: '' }, { kind: 'closed', run, why: '' }] : [];
 }
 
 /** A yes to nothing, to each part on its own, and to all of them at once. */
@@ -64,7 +72,7 @@ function events(task: Task, scene: Scene): TaskEvent[] {
     { kind: 'retried', why: '' },
     { kind: 'retried', why: '', change: true },
     // You can abandon a task in any state, but that always ends it, so these two are enough.
-    ...(task.state.kind === 'remarks' || task.state.kind === 'needs-you' ? [{ kind: 'abandoned' as const, why: '' }] : []),
+    ...(task.state.kind === 'remarks' || task.state.kind === 'needs-you' || task.state.kind === 'away' ? [{ kind: 'abandoned' as const, why: '' }] : []),
     ...nextAnswers(task),
   ];
 }
@@ -84,6 +92,7 @@ function heard(said: Yes[], { parts }: Task, event: TaskEvent, to: Task): Yes[] 
 function stateName({ state }: Task): string {
   if (state.kind === 'running' && state.again) return 'running, second try';
   if (state.kind === 'paused' && state.why !== undefined) return 'waits for a second try';
+  if (state.kind === 'away' && state.asks) return 'away, needs you';
   return state.kind === 'needs-you' && state.unjudged ? 'needs-you, not judged' : state.kind;
 }
 

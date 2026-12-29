@@ -4,7 +4,7 @@ import { count } from '../words.ts';
 /** What you can ask of the worker about it. With `edit` you write the rest yourself. */
 export type Ask = { button: string; comment: string; edit?: true };
 export type Known = {
-  key: 'clash' | 'unsaved' | 'left out' | 'gone' | 'skipped';
+  key: 'clash' | 'unsaved' | 'along' | 'left out' | 'gone' | 'skipped';
   /** Fits in one line on a phone. */
   short: string;
   text: string;
@@ -21,7 +21,7 @@ const listed = (names: string[], say: (many: boolean) => string) => ({
 const why = (names: string[], what: string): Ask => ({ button: 'Ask why', comment: names.length === 1 ? `Why is this test ${what}? ${names[0]}` : `Why are these tests ${what}? ${names.join(', ')}`, edit: true });
 
 /** What you should know before your yes, the worst first. It never blocks, because it was true at one moment and the merge looks again. */
-export function thingsToKnow({ mergeTrouble, leftOut, tests }: Pick<Review, 'mergeTrouble' | 'leftOut' | 'tests'>): Known[] {
+export function thingsToKnow({ mergeTrouble, goesAlong, leftOut, tests }: Pick<Review, 'mergeTrouble' | 'goesAlong' | 'leftOut' | 'tests'>): Known[] {
   const { into = '', clash = [], unsaved = [] } = mergeTrouble ?? {};
   const { gone = [], skipped = [] } = tests ?? {};
   const [one] = clash;
@@ -35,6 +35,12 @@ export function thingsToKnow({ mergeTrouble, leftOut, tests }: Pick<Review, 'mer
   }
   if (unsaved.length) {
     all.push({ key: 'unsaved', short: 'Unsaved work is in the way', text: `Unsaved work on your computer is in the way of the merge. Save it or undo it there first: ${unsaved.length === 1 ? `${unsaved[0]}.` : ''}`.trim(), names: unsaved.length === 1 ? [] : unsaved, ask: null });
+  }
+  if (goesAlong.length) {
+    all.push({
+      key: 'along', short: `${count(goesAlong.length, 'other commit')} ${goesAlong.length === 1 ? 'goes' : 'go'} to origin too`,
+      ...listed(goesAlong, (many) => (many ? `${goesAlong.length} commits of your main branch are not at origin yet, and they go there with this work` : '1 commit of your main branch is not at origin yet, and it goes there with this work')), ask: null,
+    });
   }
   if (leftOut.length) {
     all.push({

@@ -69,6 +69,7 @@ const STATE = {
   running: ['working', 'Working'],
   ready: ['waiting', 'Waiting'],
   paused: ['waiting', 'Waiting'],
+  away: ['waiting', 'Waits for GitHub'],
   done: ['done', 'Done'],
   abandoned: ['done', 'Abandoned'],
 } as const;
