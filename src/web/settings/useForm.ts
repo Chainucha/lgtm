@@ -10,10 +10,12 @@ const DRAFTS = 'settings.drafts';
 /** The project whose settings these are, or null for the general ones. A project may be called "general", so that has another name here. */
 export type Place = string | null;
 const keyOf = (place: Place) => place ?? '';
+/** A project may be called "constructor" too. */
+const draftIn = (drafts: Drafts, key: string) => (Object.hasOwn(drafts, key) ? drafts[key] : undefined);
 /** Your changes live in this browser until you save, so nothing asks "leave without saving?". */
 export function useDrafts(): (place: Place) => boolean {
-  const [drafts] = useKept<Drafts>(DRAFTS, {});
-  return (place) => keyOf(place) in drafts;
+  const [drafts] = useKept<Drafts>(DRAFTS, {}, { everyTab: true });
+  return (place) => !!draftIn(drafts, keyOf(place));
 }
 
 type Options<T extends object, V> = {
@@ -30,7 +32,7 @@ type Options<T extends object, V> = {
 /** The fields of one file: the saved text, with your changes on top. */
 export function useForm<T extends object, V>({ place, saved, read, path, bodyOf, load }: Options<T, V>) {
   const key = keyOf(place);
-  const [drafts] = useKept<Drafts>(DRAFTS, {});
+  const [drafts] = useKept<Drafts>(DRAFTS, {}, { everyTab: true });
   const [wrong, setWrong] = useState<Wrong>({});
   const [failed, setFailed] = useState('');
   const [busy, setBusy] = useState(false);
@@ -40,7 +42,7 @@ export function useForm<T extends object, V>({ place, saved, read, path, bodyOf,
   const latest = useRef(saved);
   latest.current = saved;
 
-  const draftNow = () => readKept<Drafts>(DRAFTS, {})[key] as Draft<T> | undefined;
+  const draftNow = () => draftIn(readKept<Drafts>(DRAFTS, {}), key) as Draft<T> | undefined;
   const put = (draft: Draft<T> | undefined) => {
     const { [key]: _, ...others } = readKept<Drafts>(DRAFTS, {});
     keep(DRAFTS, draft && !sameText(draft.text, draft.from) ? { ...others, [key]: draft } : others);
@@ -54,7 +56,7 @@ export function useForm<T extends object, V>({ place, saved, read, path, bodyOf,
     setRefused((n) => n + 1);
   };
 
-  const draft = drafts[key] as Draft<T> | undefined;
+  const draft = draftIn(drafts, key) as Draft<T> | undefined;
   return {
     // A draft from before an update of lgtm can lack a field.
     text: draft ? { ...saved.text, ...draft.text } : saved.text,
@@ -75,7 +77,11 @@ export function useForm<T extends object, V>({ place, saved, read, path, bodyOf,
       const old = draftNow();
       put(undefined);
       forget();
-      return () => put(old);
+      // What you typed since then stays on top.
+      return () => {
+        const now = draftNow();
+        put(old && now ? { ...old, text: onTopOf(old.text, now.text, now.from) } : (old ?? now));
+      };
     },
     /** Your changes on the file as it is now. */
     takeNewest() {

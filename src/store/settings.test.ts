@@ -111,6 +111,23 @@ test('a check that moves or gets another name takes its comments along', () => {
   expect(after).toContain('--reporter=junit\n      --outputFile.junit={results}\n    minutes: 10\n  # - name: Old check\n  #   run: npm run old\nenv_files: leave\n');
 });
 
+test('a check that gets another name and other minutes at once keeps its comments, and a new one in its place gets none', () => {
+  const after = change(({ checks }) => void Object.assign(checks[1]!, { name: 'Lint all', minutes: 3 }));
+  expect(after).toContain('  # Slow on Mondays\n  - name: Lint all\n    run: npm run lint # with the cache\n    minutes: 3\n');
+  writeFileSync(shopFile(), SHOP);
+  expect(change(({ checks }) => void (checks[1] = { name: 'Links', run: 'npm run links', minutes: 10 }))).not.toMatch(/Mondays|with the cache/);
+});
+
+test('what the file writes out without need stays when something else changes', () => {
+  const written = `${SHOP.replace('    run: npm run lint #', '    once: false # it is fast\n    run: npm run lint #')}scripts: [] # nothing, on purpose\n`;
+  writeFileSync(shopFile(), written);
+  const { version, project } = readProjectFile(home, 'shop');
+  const { scripts: _, ...wanted } = structuredClone(project!);
+  delete wanted.checks[1]!.once;
+  saveProject(home, 'shop', version, { ...wanted, name: 'shop 2' }, anything);
+  expect(readFileSync(shopFile(), 'utf8').replace('] #', ']   #')).toBe(written.replace('name: shop\n', 'name: shop 2\n'));
+});
+
 test('a comment at the end of the checks stays at their end when a check is added', () => {
   writeFileSync(shopFile(), SHOP.replace('  # - name: Old check', '    # the slow one\n  # - name: Old check'));
   const after = change(({ checks }) => void checks.push({ name: 'New', run: 'npm run new', minutes: 5 }));
@@ -192,6 +209,13 @@ test('the general settings keep their comments, and a cleared wiki leaves the fi
   expect(changeGeneral((settings) => void (settings.agents_at_once = 4))).toBe(`${GENERAL}agents_at_once: 4\n`);
   const cleared = changeGeneral((settings) => void delete settings.wiki);
   expect(cleared).toBe('# Your own account may come in.\ntailscale: true\nagents_at_once: 4\n');
+});
+
+test('a cleared wiki takes its own comment along, and not the heading of the file', () => {
+  writeFileSync(generalFile(), `# My settings\n\n${GENERAL}`);
+  expect(changeGeneral((settings) => void delete settings.wiki)).toBe('# My settings\n\n# Your own account may come in.\ntailscale: true\n');
+  writeFileSync(generalFile(), '# My settings\n\n# Notes\nwiki: C:/notes\n');
+  expect(changeGeneral((settings) => void delete settings.wiki)).toContain('# My settings');
 });
 
 test('a settings file with only comments in it can be filled', () => {

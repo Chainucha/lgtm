@@ -13,7 +13,7 @@ const bodyOf = (project: Project): Omit<ProjectToSave, 'version'> => ({ project 
 
 type Props = { line: ProjectLine & { problem: null }; title: ReactNode; teams: SettingsAnswer['teams']; locked: (keyof Project)[]; load: () => Promise<void> };
 export function ProjectForm({ line, title, teams, locked, load }: Props) {
-  const form = useForm({ place: line.id, saved: { text: projectText(line.project), version: line.version }, read: readProjectText, path: `/api/settings/projects/${line.id}`, bodyOf, load });
+  const form = useForm({ place: line.id, saved: { text: projectText(line.project), version: line.version }, read: readProjectText, path: `/api/settings/projects/${encodeURIComponent(line.id)}`, bodyOf, load });
   const { text } = form;
   const set = <K extends keyof ProjectText>(key: K, value: ProjectText[K], at: string = key) => form.edit((now) => ({ ...now, [key]: value }), at);
   const site = (change: Partial<ProjectText['site']>, at: string) => form.edit((now) => ({ ...now, site: { ...now.site, ...change } }), at);
@@ -72,7 +72,7 @@ export function ProjectForm({ line, title, teams, locked, load }: Props) {
         </Rows>
       </Part>
 
-      <Part at="env_files" title=".env files" help="They often hold the keys of the real site.">
+      <Part at="env_files" title=".env files" help="They often hold the keys of the real site. A copy that a task has already stays as it is.">
         <OneOf at="env_files" label=".env files" value={text.env_files} options={ENV_FILES} onChange={(files) => set('env_files', files)} />
       </Part>
 

@@ -278,9 +278,9 @@ risky:
 
 ### Settings
 
-**Settings** has all of this on one page: **General** for all projects, and each project with its merge strategy, team, checks, site, scripts, `.env` files and risky changes. The team and the merge strategy count for tasks that start after you save, and everything else counts at once. What you type stays in your browser until you save or undo it.
+**Settings** has all of this on one page: **General** for all projects, and each project with its merge strategy, team, checks, site, scripts, `.env` files and risky changes. The team and the merge strategy count for tasks that start after you save, and everything else counts at once, except that a copy which a task has already keeps its `.env` files. What you type stays in your browser until you save or undo it.
 
-Your teams, projects and settings are YAML files in `.lgtm` in your user folder, and you can change them in an editor too. The page changes only the values that differ and keeps your comments. When a file changed after the page read it, the page doesn't write over it and lets you load it again. When `settings.yaml` has a mistake, lgtm goes on with the last good values, shows the mistake and lets no other device in until you correct it. A start with a mistake in it stops.
+Your teams, projects and settings are YAML files in `.lgtm` in your user folder, and you can change them in an editor too. The page changes only the values that differ and keeps your comments. A comment goes when you remove what it stands above, or when you give something another name and another command in one save. When a file changed after the page read it, the page doesn't write over it and lets you load it again. When `settings.yaml` has a mistake, lgtm goes on with the last good values, shows the mistake and lets no other device in until you correct it. A start with a mistake in it stops.
 
 ## Licence
 

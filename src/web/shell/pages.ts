@@ -14,5 +14,15 @@ export const TABS: Tab[] = [
 ];
 /** It stands apart from the others wherever there is room, because you need it rarely. */
 export const SETTINGS: Tab = { name: 'Settings', to: '#/settings', Icon: Settings, holds: ['settings'] };
+/** The one that a page of several shows, such as "build" in `#/teams/build`. */
+export function nameInAddress(page: 'teams' | 'settings'): string | null {
+  const name = new RegExp(`^#/${page}/(.+)$`).exec(location.hash)?.[1];
+  if (!name) return null;
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}
 /** A task belongs to Work, but it is not that page. */
 export const currentOf = ({ holds }: Tab, page: Page) => (!holds.includes(page) ? undefined : page === 'task' ? 'true' : 'page');

@@ -1625,7 +1625,7 @@ async function importance(demo) {
 
 // Slice 16: the settings. What it saves it puts back.
 async function settings(demo) {
-  await Promise.all([saving, wrongValues, twoAtOnce, onPhones, otherAnswers].map((one) => one(demo)));
+  await Promise.all([saving, wrongValues, twoAtOnce, twoTabs, oddWays, onPhones, otherAnswers].map((one) => one(demo)));
 }
 const saveButton = (page) => page.getByRole('button', { name: 'Save', exact: true });
 const canSave = async (page) => (await saveButton(page).getAttribute('aria-disabled')) === null;
@@ -1740,6 +1740,69 @@ async function twoAtOnce(demo) {
   const { project } = await inFile(page, 'reff-menu');
   check(project.name === 'Menu' && project.team === 'research', `After both changes the file says ${project.name} and ${project.team}`);
   await change({ name, team });
+  await page.context().close();
+}
+
+/** What you type is in every tab of this browser, so none of them saves what it does not show. */
+async function twoTabs(demo) {
+  const one = await openPage(demo, WIDE);
+  await one.go('#/settings');
+  const other = await one.context().newPage();
+  await other.goto(`${demo.base}/#/settings`);
+  const wiki = (page) => page.getByLabel('Wiki folder (optional)');
+  await wiki(other).waitFor();
+  // Chrome slows a tab down while another one is in front.
+  await one.bringToFront();
+  const old = await wiki(one).inputValue();
+  await wiki(one).fill('C:/two tabs');
+  await other.bringToFront();
+  await other.waitForFunction(() => [...document.querySelectorAll('input')].some(({ value }) => value === 'C:/two tabs'), null, { timeout: 5_000 }).catch(() => check(false, 'Another tab does not show what you typed'));
+  await other.getByRole('button', { name: 'Undo changes' }).click();
+  await one.bringToFront();
+  await one.getByRole('button', { name: 'Undo changes' }).waitFor({ state: 'detached', timeout: 5_000 }).catch(() => check(false, 'A tab still offers changes that you undid in another one'));
+  check((await wiki(one).inputValue()) === old && !(await canSave(one)), 'A tab still shows changes that you undid in another one');
+  await one.context().close();
+}
+
+async function oddWays(demo) {
+  const page = await openPage(demo, NARROW);
+  for (const hash of ['#/settings/%', '#/teams/%']) {
+    await page.go(hash);
+    check(await page.getByRole('link', { name: 'Settings', exact: true }).isVisible(), `${hash} breaks the page`);
+  }
+  await page.go('#/settings/gamerank');
+  const menu = page.locator('h2 button');
+  await menu.focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: /^shop/ }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('heading', { name: 'shop' }).waitFor();
+  await page.waitForTimeout(200);
+  check(await menu.evaluate((one) => one === document.activeElement), 'Choosing a project with the keyboard loses your place');
+
+  await page.go('#/settings');
+  const [wiki, silent] = [page.getByLabel('Wiki folder (optional)'), page.getByLabel('Silent minutes')];
+  await wiki.fill('C:/old words');
+  await page.getByRole('button', { name: 'Undo changes' }).click();
+  await silent.fill('77');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  check((await wiki.inputValue()) === 'C:/old words' && (await silent.inputValue()) === '77', 'Undo takes away what you typed after it');
+  // A slow answer: what you are saving can't be undone meanwhile. The server never gets it.
+  let sent = 0;
+  await page.route('**/api/settings/general', async (route) => {
+    sent++;
+    await new Promise((done) => setTimeout(done, 1_000));
+    await route.fulfill({ status: 400, body: 'Not now' });
+  });
+  await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ห', code: 'KeyS', ctrlKey: true, cancelable: true })));
+  const undo = page.getByRole('button', { name: 'Undo changes' });
+  await page.waitForTimeout(200);
+  await undo.click({ force: true });
+  check((await silent.inputValue()) === '77', 'You can undo changes while they are being saved');
+  await page.getByText('Not now').waitFor({ timeout: 5_000 });
+  check(sent === 1, `Ctrl+S on a Thai keyboard sent ${sent} saves`);
+  await undo.click();
+  check(!page.errors.filter((one) => !one.includes('400')).length, `Settings errors: ${page.errors.join(' | ')}`);
   await page.context().close();
 }
 

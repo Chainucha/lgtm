@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { type Document, isMap, isNode, isScalar, isSeq, parseDocument, visit, type YAMLSeq } from 'yaml';
+import { type Document, isMap, isNode, isScalar, isSeq, parseDocument, visit, type YAMLMap, type YAMLSeq } from 'yaml';
 import type { z } from 'zod';
 import { FileMistake } from './files.ts';
 
@@ -11,15 +11,39 @@ const isFields = (value: unknown): value is Fields => typeof value === 'object' 
 const nameOf = (item: unknown) => (isFields(item) ? (item.id ?? item.name) : item);
 const withoutName = ({ id: _id, name: _name, ...rest }: Fields) => rest;
 const isRenamed = (before: unknown, after: unknown) => isFields(before) && isFields(after) && isDeepStrictEqual(withoutName(before), withoutName(after));
+/** Another name and another value in one save. What still has the same command or files is the same item. Steps of a team often share theirs, and they have an id. */
+const isAlike = (before: unknown, after: unknown) =>
+  isFields(before) && isFields(after) && !('id' in after) && Object.entries(withoutName(after)).some(([key, value]) => typeof value === 'object' || typeof value === 'string' ? isDeepStrictEqual(value, before[key]) : false);
+
+/** A file can write out what it could leave out. `false` and an empty list say the same as nothing. */
+function said(value: unknown): unknown {
+  if (Array.isArray(value)) return value.length ? value.map(said) : undefined;
+  if (isFields(value)) return Object.fromEntries(Object.entries(value).flatMap(([key, inner]) => (said(inner) === undefined ? [] : [[key, said(inner)]])));
+  return value === false ? undefined : value;
+}
+const isSame = (one: unknown, other: unknown) => isDeepStrictEqual(said(one), said(other));
+
+/** Its own comment goes with a key. What stands above an empty line before that is about the file, so the next key gets it. */
+function drop(map: YAMLMap, key: string): void {
+  const at = map.items.findIndex((pair) => isScalar(pair.key) && pair.key.value === key);
+  const gone = map.items[at]?.key;
+  const comment = (isNode(gone) && gone.commentBefore) || '';
+  const above = comment.slice(0, Math.max(comment.lastIndexOf('\n\n'), 0));
+  map.delete(key);
+  if (!above) return;
+  const next = map.items[at]?.key;
+  if (isNode(next)) next.commentBefore = [above, ...(next.commentBefore ? [next.commentBefore] : [])].join('\n\n');
+  else map.comment = [...(map.comment ? [map.comment] : []), above].join('\n\n');
+}
 
 /** Gives back the node for this place. It changes only what is different, so a value that stays also keeps how it is written. */
 function put(doc: Document, node: unknown, before: unknown, after: unknown): unknown {
-  if (node && isDeepStrictEqual(before, after)) return node;
+  if (node && isSame(before, after)) return node;
   if (isMap(node) && isFields(after)) {
     const was = isFields(before) ? before : {};
-    for (const key of Object.keys(node.toJSON() as Fields)) if (after[key] === undefined) node.delete(key);
+    for (const key of Object.keys(node.toJSON() as Fields)) if (after[key] === undefined && !(key in was && isSame(was[key], undefined))) drop(node, key);
     for (const [key, value] of Object.entries(after)) {
-      if (value !== undefined && !isDeepStrictEqual(value, was[key])) node.set(key, put(doc, node.get(key, true), was[key], value));
+      if (value !== undefined && !isSame(value, was[key])) node.set(key, put(doc, node.get(key, true), was[key], value));
     }
   } else if (isSeq(node) && Array.isArray(after)) setItems(doc, node, Array.isArray(before) ? before : [], after);
   else if (isScalar(node) && typeof after !== 'object') node.value = after;
@@ -35,8 +59,9 @@ function setItems(doc: Document, list: YAMLSeq, before: unknown[], after: unknow
     return at < 0 ? undefined : left.splice(at, 1)[0];
   };
   const known = after.map((value) => take((was) => nameOf(was) === nameOf(value)));
+  const renamed = after.map((value, i) => known[i] ?? take((was) => isRenamed(was, value)));
   list.items = after.map((value, i) => {
-    const found = known[i] ?? take((was) => isRenamed(was, value));
+    const found = renamed[i] ?? take((was) => isAlike(was, value));
     return put(doc, found?.item, found?.was, value);
   });
   // The empty line between two items belongs to the place, not to the item.
@@ -123,11 +148,11 @@ export function withValue<T>(file: string, content: string, value: T, { schema, 
   try {
     const raw = doc.toJS() ?? {};
     const read = schema.safeParse(raw);
-    if (isDeepStrictEqual(read.data, value)) return content;
+    if (isSame(read.data, value)) return content;
     put(doc, top, read.data ?? raw, value);
     doc.contents = top as typeof doc.contents;
     const after = doc.toString({ lineWidth: 0 });
-    if (isDeepStrictEqual(parse(file, after), value)) return content.includes('\r\n') ? after.replaceAll('\n', '\r\n') : after;
+    if (isSame(parse(file, after), value)) return content.includes('\r\n') ? after.replaceAll('\n', '\r\n') : after;
   } catch {
     throw cannot();
   }

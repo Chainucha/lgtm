@@ -10,6 +10,7 @@ import { useOffline } from '../api.ts';
 import { ActButton } from '../components/ActButton.tsx';
 import { Choice } from '../components/Choice.tsx';
 import { EmptyState, GhostCards } from '../shell/EmptyState.tsx';
+import { nameInAddress } from '../shell/pages.ts';
 import { PickList, PickMenu, type PickRow } from '../shell/PickList.tsx';
 import { Sheet } from '../shell/Sheet.tsx';
 import { useToast } from '../shell/Toasts.tsx';
@@ -21,7 +22,7 @@ import { isNew, type TeamsState, useTeams } from './useTeams.ts';
 
 const SAVED_FOR_MS = 6_000;
 const addressOf = (id: string) => `#/teams/${id}`;
-const inAddress = () => decodeURIComponent(/^#\/teams\/(.+)$/.exec(location.hash)?.[1] ?? '') || null;
+const inAddress = () => nameInAddress('teams');
 const andList = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? ''));
 const usedText = ({ usedBy }: { usedBy: string[] }) => (usedBy.length ? `Used by ${andList(usedBy)}` : '');
 

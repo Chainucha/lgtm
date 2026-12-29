@@ -21,7 +21,7 @@ export function FormFrame<T extends object>({ form, title, intro, locked, counts
   latest.current = save;
   useEffect(() => {
     const listen = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.key.toLowerCase() !== 's') return;
+      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || (event.key.toLowerCase() !== 's' && event.code !== 'KeyS')) return;
       event.preventDefault();
       if (changed) void latest.current();
     };
@@ -46,7 +46,7 @@ export function FormFrame<T extends object>({ form, title, intro, locked, counts
         <div data-save-bar className="flex shrink-0 flex-wrap items-center justify-end gap-x-6 gap-y-3 border-t border-line bg-header px-4 py-3 sm:px-6 max-sm:py-2">
           <div className="min-w-0 flex-auto"><State form={form} counts={counts} /></div>
           <div className="flex gap-2">
-            {changed && <Button type="button" variant="outline" onClick={undo}>Undo changes</Button>}
+            {changed && <Button type="button" variant="outline" aria-disabled={form.busy || undefined} className="aria-disabled:cursor-default aria-disabled:opacity-50" onClick={() => form.busy || undo()}>Undo changes</Button>}
             <ActButton type="submit" busy={form.busy || !changed || form.outOfDate}>{form.busy ? 'Saving' : 'Save'}</ActButton>
           </div>
         </div>

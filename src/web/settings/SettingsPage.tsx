@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button.tsx';
 import type { ProjectLine, SettingsAnswer } from '../../server/settings.ts';
 import { useRepeated } from '../api.ts';
 import { EmptyState, GhostCards } from '../shell/EmptyState.tsx';
+import { nameInAddress } from '../shell/pages.ts';
 import { PickList, PickMenu, type PickRow } from '../shell/PickList.tsx';
 import { useMedia } from '../shell/useMedia.ts';
 import { MERGE } from './forms.ts';
@@ -11,8 +12,8 @@ import { ProjectForm } from './ProjectForm.tsx';
 import { type Place, useDrafts } from './useForm.ts';
 
 const EVERY_MS = 5_000;
-const inAddress = (): Place => decodeURIComponent(/^#\/settings\/(.+)$/.exec(location.hash)?.[1] ?? '') || null;
-const addressOf = (place: Place) => (place === null ? '#/settings' : `#/settings/${place}`);
+const inAddress = (): Place => nameInAddress('settings');
+const addressOf = (place: Place) => (place === null ? '#/settings' : `#/settings/${encodeURIComponent(place)}`);
 
 function stateOf(problem: string | null, changed: boolean, says: string): PickRow['state'] {
   if (problem) return { text: "Can't be read", tone: 'red' };

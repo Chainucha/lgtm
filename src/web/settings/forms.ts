@@ -86,12 +86,38 @@ export function readProjectText({ checks, site, scripts, risky, ...rest }: Proje
 const meant = (text: object) => JSON.stringify('site' in text && !(text.site as SiteText).on ? { ...text, site: null } : text);
 export const sameText = (a: object, b: object) => meant(a) === meant(b);
 
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+type Fields = Record<string, unknown>;
+const isFields = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** A row is the same one while it has its name. What you or they added stays, and what one of you removed is gone unless the other changed it. */
+function rowsOnTop(newest: Fields[], yours: Fields[], from: Fields[]): unknown[] {
+  const [news, olds] = [[...newest], [...from]];
+  const take = (rows: Fields[], { name }: Fields) => {
+    const at = rows.findIndex((row) => row.name === name);
+    return at < 0 ? undefined : rows.splice(at, 1)[0];
+  };
+  const kept = yours.flatMap((row) => {
+    const [now, old] = [take(news, row), take(olds, row)];
+    if (!old) return [row];
+    if (!now) return same(row, old) ? [] : [row];
+    return [combine(now, row, old)];
+  });
+  return [...kept, ...news.filter((row) => {
+    const old = take(olds, row);
+    return !old || !same(row, old);
+  })];
+}
+
+function combine(newest: unknown, yours: unknown, from: unknown): unknown {
+  if (same(yours, from)) return newest;
+  if (same(newest, from)) return yours;
+  if (Array.isArray(newest) && Array.isArray(yours) && Array.isArray(from)) return rowsOnTop(newest, yours, from);
+  if (isFields(newest) && isFields(yours) && isFields(from)) return Object.fromEntries(Object.entries(newest).map(([key, value]) => [key, combine(value, yours[key], from[key])]));
+  return yours;
+}
 /** Your changes on top of a file that somebody else changed after you started. A field that both changed is as you left it. */
-export const onTopOf = <T extends object>(newest: T, yours: T, from: T): T =>
-  Object.fromEntries(Object.entries(newest).map(([key, value]) => {
-    const [your, old] = [yours, from].map((text) => text[key as keyof T]);
-    return [key, JSON.stringify(your) === JSON.stringify(old) ? value : your];
-  })) as T;
+export const onTopOf = <T extends object>(newest: T, yours: T, from: T): T => combine(newest, yours, from) as T;
 
 export function sentence(text: string): string {
   const said = text.charAt(0).toUpperCase() + text.slice(1);

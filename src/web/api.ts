@@ -130,8 +130,8 @@ export function keep(key: string, value: unknown): void {
   window.dispatchEvent(new Event('lgtm-kept'));
 }
 
-/** Keeps a small choice of this browser, such as the layout or what you looked at. */
-export function useKept<T>(key: string, first: T): [T, (value: T) => void] {
+/** Keeps a small choice of this browser, such as the layout or what you looked at. With `everyTab` a change in another tab shows here at once. */
+export function useKept<T>(key: string, first: T, { everyTab = false } = {}): [T, (value: T) => void] {
   const start = useRef(first);
   start.current = first;
   const read = useCallback(() => readKept(key, start.current), [key]);
@@ -139,9 +139,16 @@ export function useKept<T>(key: string, first: T): [T, (value: T) => void] {
   useEffect(() => {
     const load = () => setValue(read());
     load();
+    const fromOther = (event: StorageEvent) => {
+      if (everyTab && (event.key === null || event.key === `lgtm.${key}`)) load();
+    };
     window.addEventListener('lgtm-kept', load);
-    return () => window.removeEventListener('lgtm-kept', load);
-  }, [read]);
+    window.addEventListener('storage', fromOther);
+    return () => {
+      window.removeEventListener('lgtm-kept', load);
+      window.removeEventListener('storage', fromOther);
+    };
+  }, [read, key, everyTab]);
   return [
     value,
     (next) => {

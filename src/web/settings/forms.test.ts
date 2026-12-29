@@ -59,6 +59,25 @@ test('a file that changed meanwhile keeps its news, and your changes stay on top
   expect(onTopOf(newest, { ...from, name: 'yours', env_files: 'copy' }, from)).toEqual({ ...newest, name: 'yours', env_files: 'copy' });
 });
 
+test('a rule or a check that somebody else added, changed or removed meanwhile is not undone by your changes in the same list', () => {
+  const [types, browser] = [{ name: 'Types', run: 'npx tsc', minutes: 10 }, { name: 'Browser', run: 'npm run e2e', minutes: 5 }];
+  const rule = { name: 'Database', files: ['db/**'], database: true };
+  const from = projectText({ ...project, checks: [types, browser], risky: [rule] });
+  const newest = projectText({ ...project, checks: [{ ...types, minutes: 20 }, { name: 'Lint', run: 'npm run lint', minutes: 1 }], risky: [rule, { ...rule, name: 'Sign in' }] });
+  const mine = { name: 'Links', run: 'npm run links', minutes: '3', once: false };
+  const both = onTopOf(newest, { ...from, checks: [{ ...from.checks[0]!, run: 'npm run types' }, from.checks[1]!, mine], risky: [{ ...from.risky[0]!, lines: 'ALTER' }] }, from);
+  expect(both.checks.map(({ name, run, minutes }) => `${name}: ${run}, ${minutes}`)).toEqual(['Types: npm run types, 20', 'Links: npm run links, 3', 'Lint: npm run lint, 1']);
+  expect(both.risky.map(({ name, lines }) => `${name} ${lines}`)).toEqual(['Database ALTER', 'Sign in ']);
+});
+
+test('what you removed or gave another name does not come back, unless somebody else changed it meanwhile', () => {
+  const from = projectText(project);
+  const newest = projectText({ ...project, checks: [project.checks[0]!, { ...project.checks[1]!, minutes: 2 }], scripts: [...project.scripts!, { name: 'new', run: 'n', for: 'x' }] });
+  const both = onTopOf(newest, { ...from, checks: [{ ...from.checks[0]!, name: 'Typecheck' }], scripts: [] }, from);
+  expect(both.checks.map(({ name, minutes }) => `${name} ${minutes}`)).toEqual(['Typecheck 10', 'Browser 2']);
+  expect(both.scripts.map(({ name }) => name)).toEqual(['new']);
+});
+
 test('a problem stands at the field that its path names', () => {
   const text = projectText(project);
   const problems = [{ path: ['checks', 1, 'run'], message: 'must not be empty' }, { path: ['site', 'address'], message: 'is no address' }, { path: ['name'], message: 'must not be empty' }];

@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.tsx';
 
 export type PickRow = { id: string; name: string; to: string; state: { text: string; tone: 'red' | 'amber' | 'soft' } };
@@ -25,21 +25,35 @@ export const PickList = ({ label, picks, picked, children }: Props & { label: st
   </aside>
 );
 
+/** Another choice can bring a new page with a menu of its own, and the keyboard goes to that one. */
+let justPicked = false;
+
 /** The same behind the title, in a window without room for the list. */
-export const PickMenu = ({ title, picks, picked, children }: Props & { title: string }) => (
-  <DropdownMenu modal={false}>
-    <h2 className="min-w-0">
-      <DropdownMenuTrigger className="group/pick flex max-w-full cursor-pointer items-center gap-2 rounded-md text-title focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11">
-        <span className="truncate">{title}</span><ChevronDown aria-hidden className="size-5 shrink-0 text-soft group-data-[state=open]/pick:rotate-180" />
-      </DropdownMenuTrigger>
-    </h2>
-    <DropdownMenuContent align="start" className="max-w-[calc(100vw-2rem)] min-w-64 border-line shadow-float">
-      {picks.map((pick) => (
-        <DropdownMenuItem key={pick.id} onSelect={() => void (location.hash = pick.to)} aria-current={pick.id === picked || undefined} className="aria-[current]:bg-lift">
-          <span className="min-w-0"><span className="block truncate font-medium">{pick.name}</span><Said {...pick} /></span>
-        </DropdownMenuItem>
-      ))}
-      {children}
-    </DropdownMenuContent>
-  </DropdownMenu>
-);
+export function PickMenu({ title, picks, picked, children }: Props & { title: string }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (justPicked) trigger.current?.focus();
+    justPicked = false;
+  }, [picked]);
+  const pickOne = (to: string) => {
+    justPicked = to !== location.hash;
+    location.hash = to;
+  };
+  return (
+    <DropdownMenu modal={false}>
+      <h2 className="min-w-0">
+        <DropdownMenuTrigger ref={trigger} className="group/pick flex max-w-full cursor-pointer items-center gap-2 rounded-md text-title focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11">
+          <span className="truncate">{title}</span><ChevronDown aria-hidden className="size-5 shrink-0 text-soft group-data-[state=open]/pick:rotate-180" />
+        </DropdownMenuTrigger>
+      </h2>
+      <DropdownMenuContent align="start" className="max-w-[calc(100vw-2rem)] min-w-64 border-line shadow-float">
+        {picks.map((pick) => (
+          <DropdownMenuItem key={pick.id} onSelect={() => pickOne(pick.to)} aria-current={pick.id === picked || undefined} className="aria-[current]:bg-lift">
+            <span className="min-w-0"><span className="block truncate font-medium">{pick.name}</span><Said {...pick} /></span>
+          </DropdownMenuItem>
+        ))}
+        {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

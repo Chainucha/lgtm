@@ -167,7 +167,8 @@ test.each([
   };
   const saved = await putProject('shop', { version, project: wanted }, fromPhone);
   expect(saved.status).toBe(200);
-  expect(((await saved.json()) as ProjectLine).project).toEqual(wanted);
+  // An empty list says the same as none, so it stays as the file has it.
+  expect(((await saved.json()) as ProjectLine).project).toEqual({ ...wanted, ...(risky && { risky }) });
 });
 
 test('another device can switch Tailscale off, and is out after that', async () => {
