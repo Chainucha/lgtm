@@ -1,37 +1,49 @@
 import type { ReactNode } from 'react';
-import type { GeneralLine, GeneralToSave, Settings } from '../../server/settings.ts';
+import type { GeneralLine, GeneralToSave, Settings, SettingsAnswer } from '../../server/settings.ts';
 import { isHere } from '../api.ts';
-import { SwitchRow, TextField } from './fields.tsx';
+import { NumberField, OneOf, Part, SwitchRow, TextField } from './fields.tsx';
 import { FormFrame } from './FormFrame.tsx';
-import { readSettingsText, type SettingsText, settingsText } from './forms.ts';
+import { ENV_FILES, MERGE, readSettingsText, type SettingsText, settingsText } from './forms.ts';
+import { MEANS, MOST, TeamField } from './shared.tsx';
 import { useForm } from './useForm.ts';
 
 const COUNTS = 'It counts from now on.';
 const bodyOf = (settings: Settings): Omit<GeneralToSave, 'version'> => ({ settings });
 const Code = ({ children }: { children: string }) => <code className="font-mono break-words text-text">{children}</code>;
 
-type Props = { line: GeneralLine & { problem: null }; title: ReactNode; intro: ReactNode; locked: (keyof Settings)[]; load: () => Promise<void> };
-export function GeneralForm({ line, title, intro, locked, load }: Props) {
+type Props = { line: GeneralLine & { problem: null }; title: ReactNode; intro: ReactNode; teams: SettingsAnswer['teams']; locked: (keyof Settings)[]; load: () => Promise<void> };
+export function GeneralForm({ line, title, intro, teams, locked, load }: Props) {
   const form = useForm({ place: null, saved: { text: settingsText(line.settings), version: line.version }, read: readSettingsText, path: '/api/settings/general', bodyOf, load });
   const { text } = form;
-  const field = (at: Exclude<keyof SettingsText, 'tailscale'>) => ({ at, value: text[at], onChange: (value: string) => form.edit((now) => ({ ...now, [at]: value }), at) });
+  const set = <K extends keyof SettingsText>(at: K, value: SettingsText[K]) => form.edit((now) => ({ ...now, [at]: value }), at);
+  const field = (at: 'agents_at_once' | 'open_tasks_per_project' | 'silent_minutes' | 'wiki' | 'lessons_after') => ({ at, value: text[at], onChange: (value: string) => set(at, value) });
   return (
-    <FormFrame form={form} title={title} intro={<><p>For all projects. What you save counts from now on.</p>{intro}</>} locked={locked} counts={COUNTS}>
-      <div className="grid gap-x-6 gap-y-5 sm:grid-cols-3">
-        <TextField {...field('agents_at_once')} kind="whole" label="Agents at once" help="How many agents work at the same time, over all projects." />
-        <TextField {...field('open_tasks_per_project')} kind="whole" label="Open tasks per project" help="No new task starts in a project that has this many." />
-        <TextField {...field('silent_minutes')} kind="number" label="Silent minutes" help="A task turns red when lgtm heard nothing from it for longer." />
-      </div>
-      <TextField {...field('wiki')} label="Wiki folder (optional)" help="The folder that has the index.md of your wiki. New tasks get the pages that fit, and the adviser adds lessons to it." />
-      <TextField {...field('lessons_after')} kind="whole" label="Lessons after (optional)" help="The adviser reads ended tasks by itself once this many wait. Leave it empty, and it reads them only when you ask." />
+    <FormFrame form={form} title={title} intro={<><p>Every project follows these, also a new one, until it has a value of its own.</p>{intro}</>} locked={locked} counts={COUNTS}>
+      <Part at="merge" title="Merge strategy" info={MEANS.merge}>
+        <OneOf at="merge" label="Merge strategy" value={text.merge} options={MERGE} onChange={(merge) => set('merge', merge)} />
+      </Part>
+      <Part at="team" title="Team" info={MEANS.team}>
+        <TeamField team={text.team} teams={teams} onChange={(team) => set('team', team)} />
+      </Part>
+      <NumberField {...field('open_tasks_per_project')} to={MOST.tasks} label="Open tasks per project" info={MEANS.open_tasks_per_project} />
+      <NumberField {...field('silent_minutes')} to={MOST.minutes} part label="Silent minutes" info={MEANS.silent_minutes} />
+      <Part at="env_files" title=".env files" info={MEANS.env_files}>
+        <OneOf at="env_files" label=".env files" value={text.env_files} options={ENV_FILES} onChange={(files) => set('env_files', files)} />
+      </Part>
+      <section aria-label="Only here">
+        <h3 className="text-lead">Only here</h3>
+        <p className="text-label font-normal text-soft">These are for lgtm as a whole, so a project can't have its own.</p>
+      </section>
+      <NumberField {...field('agents_at_once')} to={MOST.agents} label="Agents at once" info="How many agents work at the same time, over all projects." />
+      <TextField {...field('wiki')} label="Wiki folder (optional)" info="The folder that has the index.md of your wiki. New tasks get the pages that fit, and the adviser adds lessons to it." />
+      <NumberField
+        {...field('lessons_after')} from={0} to={MOST.lessons} label="Lessons after (optional)" empty={{ value: 0, text: 'Only when you ask' }} clear="Only when I ask"
+        info="The adviser reads ended tasks by itself once this many wait. Leave it empty, and it reads them only when you ask."
+      />
       <SwitchRow
-        at="tailscale" label="Open lgtm from your other devices with Tailscale" on={text.tailscale} onChange={(tailscale) => form.edit((now) => ({ ...now, tailscale }), 'tailscale')}
-        help={
-          <>
-            <p>Lets in the Tailscale account of this computer and nobody else. It also needs <Code>tailscale serve --bg 4517</Code> once in a terminal. When it is off, lgtm opens only on the computer that it runs on.</p>
-            {!isHere() && line.settings.tailscale && !text.tailscale && <p role="status" className="mt-1 text-amber">This device then can't open lgtm any more, and you can turn it on again only on the computer.</p>}
-          </>
-        }
+        at="tailscale" label="Open lgtm from your other devices with Tailscale" on={text.tailscale} onChange={(tailscale) => set('tailscale', tailscale)}
+        info={<>Lets in the Tailscale account of this computer and nobody else. It also needs <Code>tailscale serve --bg 4517</Code> once in a terminal. When it is off, lgtm opens only on the computer that it runs on.</>}
+        warning={!isHere() && line.settings.tailscale && !text.tailscale && <p role="status" className="mt-1 text-amber">This device then can't open lgtm any more, and you can turn it on again only on the computer.</p>}
       />
     </FormFrame>
   );

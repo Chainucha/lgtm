@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
-import type { Project, Settings } from '../../server/settings.ts';
+import type { ProjectFile, Settings } from '../../server/settings.ts';
 import { onTopOf, projectText, readProjectText, readSettingsText, sameText, settingsText, without, wrongIn } from './forms.ts';
 
-const settings: Settings = { agents_at_once: 2, open_tasks_per_project: 3, silent_minutes: 7.5, wiki: 'C:/wiki', lessons_after: 4, tailscale: true };
-const project: Project = {
+const settings: Settings = { agents_at_once: 2, open_tasks_per_project: 3, silent_minutes: 7.5, wiki: 'C:/wiki', lessons_after: 4, tailscale: true, team: 'build', merge: 'lgtm', env_files: 'leave' };
+const project: ProjectFile = {
   name: 'shop', folder: 'C:/code/shop', team: 'build', merge: 'hand', env_files: 'leave',
   checks: [{ name: 'Types', run: 'npx tsc', minutes: 10 }, { name: 'Browser', run: 'npm run e2e', minutes: 0.5, once: true }],
   site: { run: 'npm run dev -- --port {port}', address: 'http://localhost:3000' },
@@ -17,10 +17,23 @@ test('what a form shows and gives back is what the file says', () => {
 });
 
 test('an empty optional field is left out of the file', () => {
-  expect(readSettingsText({ ...settingsText(settings), wiki: ' ', lessons_after: '' }).value).toEqual({ agents_at_once: 2, open_tasks_per_project: 3, silent_minutes: 7.5, tailscale: true });
+  expect(readSettingsText({ ...settingsText(settings), wiki: ' ', lessons_after: '' }).value).toEqual({ agents_at_once: 2, open_tasks_per_project: 3, silent_minutes: 7.5, tailscale: true, team: 'build', merge: 'lgtm', env_files: 'leave' });
   const text = projectText(project);
   const { value } = readProjectText({ ...text, site: { ...text.site, on: false }, scripts: [], risky: [{ ...text.risky[0]!, lines: '' }], checks: [] });
   expect(value).toEqual({ name: 'shop', folder: 'C:/code/shop', team: 'build', merge: 'hand', env_files: 'leave', checks: [], risky: [{ name: 'Database', files: ['db/**', 'src/{a,b}.ts'], database: true }] });
+});
+
+test('a project says only what it has of its own, and an empty field means General', () => {
+  const bare: ProjectFile = { name: 'shop', folder: 'C:/code/shop', checks: [] };
+  const text = projectText(bare);
+  expect(text).toMatchObject({ merge: '', team: '', env_files: '', open_tasks_per_project: '', silent_minutes: '' });
+  expect(readProjectText(text)).toEqual({ value: bare, problems: [] });
+  expect(readProjectText({ ...text, merge: 'hand', silent_minutes: '30' }).value).toEqual({ ...bare, merge: 'hand', silent_minutes: 30 });
+  expect(readProjectText({ ...text, open_tasks_per_project: '0' }).problems.map(({ path }) => path)).toEqual([['open_tasks_per_project']]);
+});
+
+test('the quotes that Windows puts around a copied path are not part of it', () => {
+  expect(readSettingsText({ ...settingsText(settings), wiki: ' "C:\\my notes\\wiki" ' }).value.wiki).toBe('C:\\my notes\\wiki');
 });
 
 test('files of a risky change stand on lines of their own, and empty lines count for nothing', () => {

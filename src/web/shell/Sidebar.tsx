@@ -62,7 +62,7 @@ export function Sidebar({ page, pageHasAll, work, needs, alert, atWork, tasks, s
         })}
       </nav>
       {open && !pageHasAll && <YourWork tasks={tasks} sessions={sessions} task={task} onWork={page === 'board' || page === 'graph'} byKey={page === 'board'} />}
-      <nav aria-label="Settings" className="mt-auto shrink-0 border-t border-line p-2">
+      <nav aria-label="Settings" className="mt-auto flex h-14 shrink-0 flex-col justify-center border-t border-input/60 px-2">
         <a href={SETTINGS.to} title={open ? undefined : SETTINGS.name} aria-current={currentOf(SETTINGS, page)} className={linkIn(open)}>
           <SETTINGS.Icon aria-hidden className="size-4 shrink-0" />
           <span className={open ? '' : 'sr-only'}>{SETTINGS.name}</span>

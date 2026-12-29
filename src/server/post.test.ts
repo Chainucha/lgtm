@@ -16,7 +16,7 @@ let post: Post;
 
 const connect = () => (post = createPost({ store, host: orca.host, runs: orca.runs }));
 beforeEach(() => {
-  store = openStore(join(mkdtempSync(join(tmpdir(), 'lgtm-post-')), 'lgtm.db'), { limits: { agentsAtOnce: 2, openTasksPerProject: 9 }, secretsOf: () => [] });
+  store = openStore(join(mkdtempSync(join(tmpdir(), 'lgtm-post-')), 'lgtm.db'), { limits: { agentsAtOnce: 2, openTasksPerProject: () => 9 }, secretsOf: () => [] });
   orca = fakeHost();
   connect();
 });

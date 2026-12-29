@@ -15,7 +15,7 @@ import { openStore, type Store } from '../store/store.ts';
 import { readPictures } from './pictures.ts';
 import { createReviews, type Reviews } from './review.ts';
 
-const limits = { agentsAtOnce: 2, openTasksPerProject: 3 };
+const limits = { agentsAtOnce: 2, openTasksPerProject: () => 3 };
 const patch = (path: string, line: number) =>
   readPatch(`diff --git a/${path} b/${path}\nindex 1..2\n--- a/${path}\n+++ b/${path}\n@@ -${line},2 +${line},2 @@\n same\n-old\n+new`);
 const LOW: Part = { id: 'p1', name: 'button', risk: 'low', changesDatabase: false };
@@ -52,7 +52,7 @@ beforeEach(() => {
   proofFolder = mkdtempSync(join(tmpdir(), 'lgtm-proof-'));
   reviews = createReviews({
     proofFolder, store, limits, silentAfterMs: () => 60_000,
-    projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave', merge: 'hand', risky }),
+    projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave', merge: 'hand', risky, open_tasks_per_project: 3, silent_minutes: 10 }),
     teamOf: () => 'Build',
     mergeStateOf: async () => ({ state: merge, into: 'main' }),
     newestCommit: async () => commit,

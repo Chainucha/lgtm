@@ -217,7 +217,7 @@ While you check, the page already says when a merge would clash with your main b
 
 Your yes covers the commit you looked at. What is committed later is not merged. When files are in no commit, `lgtm done` refuses and lists them. Claude commits them, or leaves them out on purpose with `--leave`, and then the page still names them.
 
-To merge a project by hand, choose **By hand** as its merge strategy in Settings, or put this in `.lgtm/projects/<name>.yaml`. It counts for tasks you start from then on. A done task then stays under "Needs you" until its work is in your main branch, or until you delete the branch.
+To merge a project by hand, choose **By hand** as its merge strategy in Settings, or put this in `.lgtm/projects/<name>.yaml`. In `.lgtm/settings.yaml` it is for every project that has no merge strategy of its own. It counts for tasks you start from then on. A done task then stays under "Needs you" until its work is in your main branch, or until you delete the branch.
 
 ```yaml
 merge: hand
@@ -278,7 +278,11 @@ risky:
 
 ### Settings
 
-**Settings** has all of this on one page: **General** for all projects, and each project with its merge strategy, team, checks, site, scripts, `.env` files and risky changes. The team and the merge strategy count for tasks that start after you save, and everything else counts at once, except that a copy which a task has already keeps its `.env` files. What you type stays in your browser until you save or undo it.
+**Settings** stands at the bottom of the sidebar and has all of this on one page. **General** is for all projects, and each project has its own settings below it. Press or rest on an **i** to read what something means.
+
+A value of the project comes first, then the one under **General**. That goes for the merge strategy, the team, the open tasks, the silent minutes and the `.env` files. A new project has no such values of its own, so it follows **General** until you choose something else for it, and **Same as General** brings it back. A project file that lgtm wrote before this names its team, `merge` and `env_files` itself, so it keeps those until you choose **Same as General**. Checks, site, scripts and risky changes are only of a project. Agents at once, the wiki, lessons and Tailscale are only under **General**.
+
+The team and the merge strategy count for tasks that start after you save, and everything else counts at once, except that a copy which a task has already keeps its `.env` files. What you type stays in your browser until you save or undo it.
 
 Your teams, projects and settings are YAML files in `.lgtm` in your user folder, and you can change them in an editor too. The page changes only the values that differ and keeps your comments. A comment goes when you remove what it stands above, or when you give something another name and another command in one save. When a file changed after the page read it, the page doesn't write over it and lets you load it again. When `settings.yaml` has a mistake, lgtm goes on with the last good values, shows the mistake and lets no other device in until you correct it. A start with a mistake in it stops.
 

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, expect, test } from 'vitest';
-import { FileMistake, findProject, type Project, readSettings, type Settings } from './files.ts';
+import { FileMistake, findProject, type ProjectFile, readSettings, type Settings, withGeneral } from './files.ts';
 import { followSettings, readGeneralFile, readProjectFile, saveGeneral, saveProject } from './settings.ts';
 import { FileChanged, WrongValues } from './whole-file.ts';
 
@@ -49,12 +49,12 @@ const shopFile = () => join(home, 'projects/shop.yaml');
 const generalFile = () => join(home, 'settings.yaml');
 const anything = () => {};
 /** Saves a changed copy of the project and gives back the new file. */
-function change(edit: (project: Project) => void): string {
+function change(edit: (project: ProjectFile) => void): string {
   const { version, project } = readProjectFile(home, 'shop');
   const wanted = structuredClone(project!);
   edit(wanted);
   saveProject(home, 'shop', version, wanted, anything);
-  expect(findProject(home, 'shop')).toEqual(wanted);
+  expect(findProject(home, 'shop')).toEqual(withGeneral(wanted, readSettings(home)));
   return readFileSync(shopFile(), 'utf8');
 }
 function changeGeneral(edit: (settings: Settings) => void): string {

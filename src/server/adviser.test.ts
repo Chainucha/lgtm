@@ -45,7 +45,7 @@ const INDEX = `# Wiki index
 `;
 
 function connect() {
-  const limits: Limits = { agentsAtOnce, openTasksPerProject: 5, otherAgents: () => {
+  const limits: Limits = { agentsAtOnce, openTasksPerProject: () => 5, otherAgents: () => {
     const run = store.lessons.learning();
     return run?.kind === 'running' && run.agent ? 1 : 0;
   } };
@@ -60,7 +60,7 @@ function connect() {
   driver = createDriver({ store, host: orca.host, post, limits, makePlace: async () => {}, check, versionOf: async () => 'v1', commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: async () => ({ state: 'nothing', into: 'main' }), merge: async () => ({ state: 'merged', into: 'main' }), knownFor: knowledge.for });
   const command = createCommands({
     home, store, post, limits, stopWork: driver.stop, versionOf: async () => 'v1', leftOut: async () => [], removeCopy: async () => {},
-    findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: 'hand' as const }, isNew: false }),
+    findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: 'hand' as const, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
     choosePlace: async () => ({ kind: 'normal', folder: 'C:/shop' }),
     knownFor: knowledge.for, askAdviser: adviser.ask, readTasks: adviser.readTasks,
   });

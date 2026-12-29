@@ -278,7 +278,7 @@ export async function seed(demo: string) {
   const folders = Object.fromEntries(PROJECTS.map((name) => [name, makeProject(name, home, code)]));
   const lists = createTestLists(home);
   const shoot = camera(join(demo, 'pictures'));
-  const store = openStore(join(home, 'lgtm.db'), { limits: { agentsAtOnce: 99, openTasksPerProject: 99 }, secretsOf: () => [] });
+  const store = openStore(join(home, 'lgtm.db'), { limits: { agentsAtOnce: 99, openTasksPerProject: () => 99 }, secretsOf: () => [] });
 
   // Each task has its number at once, and what happens to it goes on beside the others.
   const running: (Promise<void> | void)[] = [];

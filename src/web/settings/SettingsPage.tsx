@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
-import type { ProjectLine, SettingsAnswer } from '../../server/settings.ts';
+import type { ProjectFile, ProjectLine, SettingsAnswer } from '../../server/settings.ts';
 import { useRepeated } from '../api.ts';
 import { EmptyState, GhostCards } from '../shell/EmptyState.tsx';
 import { nameInAddress } from '../shell/pages.ts';
@@ -32,11 +32,12 @@ export function SettingsPage() {
   }, []);
   if (!value) return problem ? <EmptyState title="Nothing to show">{problem.message}</EmptyState> : <GhostCards />;
 
-  const { general, projects, teams, locked } = value;
+  const { general, inUse, projects, teams, locked } = value;
   // Their address is also their name here, because a project may be called "general".
+  const mergeOf = ({ merge = inUse.merge }: ProjectFile) => MERGE[merge].name;
   const picks: PickRow[] = [
     { id: addressOf(null), to: addressOf(null), name: 'General', state: stateOf(general.problem, hasDraft(null), 'For all projects') },
-    ...projects.map((line: ProjectLine) => ({ id: addressOf(line.id), to: addressOf(line.id), name: line.project?.name ?? line.id, state: stateOf(line.problem, hasDraft(line.id), line.project ? MERGE[line.project.merge].name : '') })),
+    ...projects.map((line: ProjectLine) => ({ id: addressOf(line.id), to: addressOf(line.id), name: line.project?.name ?? line.id, state: stateOf(line.problem, hasDraft(line.id), line.project ? mergeOf(line.project) : '') })),
   ];
   const picked = addressOf(asked);
   const name = picks.find(({ id }) => id === picked)?.name ?? 'Choose a project';
@@ -46,11 +47,11 @@ export function SettingsPage() {
   const form = () => {
     if (asked === null) {
       if (general.problem !== null) return broken(general.problem);
-      return <GeneralForm line={general} title={title} locked={locked.general} load={load} intro={!projects.length && <p>No projects yet. One appears here when the first task starts in its folder.</p>} />;
+      return <GeneralForm line={general} title={title} teams={teams} locked={locked.general} load={load} intro={!projects.length && <p>No projects yet. One appears here when the first task starts in its folder.</p>} />;
     }
     if (!project) return <main className="p-4 sm:p-6">{title}<p className="mt-2">There is no project "{asked}".</p></main>;
     if (project.problem !== null) return broken(project.problem);
-    return <ProjectForm key={project.id} line={project} title={title} teams={teams} locked={locked.project} load={load} />;
+    return <ProjectForm key={project.id} line={project} title={title} general={inUse} teams={teams} locked={locked.project} load={load} />;
   };
   return (
     <>

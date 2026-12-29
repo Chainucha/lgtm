@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { beforeEach, expect, test } from 'vitest';
 import type { Team } from '../core/loop.ts';
 import { READY_MADE } from '../core/ready-made.ts';
-import { addReadyMadeTeams, readProjects } from '../store/files.ts';
+import { addReadyMadeTeams, defaultSettings, readProjects, type Settings } from '../store/files.ts';
 import { createApp, type Service } from './app.ts';
 import { createTeams, type TeamLine, type TeamsAnswer } from './teams.ts';
 
@@ -14,9 +14,11 @@ const fromPage = { host: page, cookie: `lgtm=${token}`, origin: `http://${page}`
 const fromCommand = { host: '127.0.0.1:4517', authorization: `Bearer ${token}` };
 
 let home: string;
+let general: Settings;
 let app: ReturnType<typeof createApp>;
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'lgtm-teams-'));
+  general = defaultSettings();
   addReadyMadeTeams(home);
   mkdirSync(join(home, 'projects'));
   mkdirSync(join(home, 'claude/agents'), { recursive: true });
@@ -24,7 +26,7 @@ beforeEach(() => {
   mkdirSync(join(home, 'shop/.claude/agents'), { recursive: true });
   writeFileSync(join(home, 'shop/.claude/agents/db.md'), '---\nname: db\ndescription: Knows the tables\n---\n');
   writeFileSync(join(home, 'projects/shop.yaml'), `name: Shop\nfolder: ${JSON.stringify(join(home, 'shop'))}\nteam: build\n`);
-  const teams = createTeams({ home, projects: () => readProjects(home), claude: join(home, 'claude') });
+  const teams = createTeams({ home, projects: () => readProjects(home), general: () => general, claude: join(home, 'claude') });
   app = createApp({ token, port: 4517, tailscale: async () => null, webDir: home, proofDir: home, service: () => ({ teams }) as unknown as Service });
 });
 
@@ -140,4 +142,14 @@ test('a body that does not fit is refused', async () => {
   expect((await send('PUT', '/api/teams/build', { team: renamed })).status).toBe(400);
   expect((await send('POST', '/api/teams/build/reset', {})).status).toBe(400);
   expect(await get('build')).toMatchObject({ team: build });
+});
+
+test('the team that new projects get can not be removed', async () => {
+  await put('ours', null, renamed);
+  general = { ...general, team: 'ours' };
+  const refused = await send('DELETE', '/api/teams/ours');
+  expect(refused.status).toBe(400);
+  expect(await refused.text()).toContain('Choose another one under General in Settings first');
+  general = defaultSettings();
+  expect((await send('DELETE', '/api/teams/ours')).status).toBe(204);
 });

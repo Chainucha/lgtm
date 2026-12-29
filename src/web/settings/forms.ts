@@ -1,31 +1,40 @@
-import type { Problem, Project, Settings } from '../../server/settings.ts';
+import type { Problem, ProjectFile, Settings } from '../../server/settings.ts';
 
 /** What stands in the fields. A number is text while you type it. */
-export type SettingsText = { agents_at_once: string; open_tasks_per_project: string; silent_minutes: string; wiki: string; lessons_after: string; tailscale: boolean };
+export type SettingsText = Pick<Settings, 'team' | 'merge' | 'env_files'> & { agents_at_once: string; open_tasks_per_project: string; silent_minutes: string; wiki: string; lessons_after: string; tailscale: boolean };
 export type CheckText = { name: string; run: string; minutes: string; once: boolean };
-export type ScriptText = NonNullable<Project['scripts']>[number];
+export type ScriptText = NonNullable<ProjectFile['scripts']>[number];
 /** `files` has one on each line. */
 export type RiskyText = { name: string; files: string; lines: string; database: boolean };
 /** A site that is off keeps its text until you save. */
 export type SiteText = { on: boolean; run: string; address: string };
-export type ProjectText = Omit<Project, 'checks' | 'site' | 'scripts' | 'risky'> & { checks: CheckText[]; site: SiteText; scripts: ScriptText[]; risky: RiskyText[] };
+/** Empty where the project has no value of its own, so the one under General counts. */
+type OwnText = { team: string; merge: Settings['merge'] | ''; env_files: Settings['env_files'] | ''; open_tasks_per_project: string; silent_minutes: string };
+export type ProjectText = OwnText & Pick<ProjectFile, 'name' | 'folder'> & { checks: CheckText[]; site: SiteText; scripts: ScriptText[]; risky: RiskyText[] };
 
-export type Option = { name: string; text: string; danger?: true };
+export type Option = { name: string; text: string; danger?: string };
 /** What happens after your yes. A new way needs only its line here. */
-export const MERGE: Record<Project['merge'], Option> = {
+export const MERGE: Record<Settings['merge'], Option> = {
   lgtm: { name: 'Merge on this computer', text: "After your yes, lgtm tests the work with main and merges it here. It doesn't push." },
   hand: { name: 'By hand', text: 'After your yes, lgtm does nothing more. You merge the branch.' },
 };
-export const ENV_FILES: Record<Project['env_files'], Option> = {
+export const ENV_FILES: Record<Settings['env_files'], Option> = {
   leave: { name: 'Leave them out', text: 'A copy of the project gets no .env files. This is the safe choice.' },
-  copy: { name: 'Copy them', text: 'The copy may then use the real database.', danger: true },
+  copy: { name: 'Copy them', text: 'A copy of the project gets the .env files of the project.', danger: 'A copy may then use the real database.' },
+};
+
+/** The first way for a project: it has no value of its own. */
+export const sameAsGeneral = <T extends string>(options: Record<T, Option>, general: T): Record<T | '', Option> => {
+  const { name, danger } = options[general];
+  return { '': { name: `Same as General: ${name}`, text: 'It changes along when you change General.', ...(danger && { danger }) }, ...options } as Record<T | '', Option>;
 };
 
 export const NEW_CHECK: CheckText = { name: '', run: '', minutes: '10', once: false };
 export const NEW_SCRIPT: ScriptText = { name: '', run: '', for: '' };
 export const NEW_RISKY: RiskyText = { name: '', files: '', lines: '', database: false };
 
-export const settingsText = ({ agents_at_once, open_tasks_per_project, silent_minutes, wiki, lessons_after, tailscale }: Settings): SettingsText => ({
+export const settingsText = ({ agents_at_once, open_tasks_per_project, silent_minutes, wiki, lessons_after, tailscale, team, merge, env_files }: Settings): SettingsText => ({
+  team, merge, env_files,
   agents_at_once: String(agents_at_once),
   open_tasks_per_project: String(open_tasks_per_project),
   silent_minutes: String(silent_minutes),
@@ -34,8 +43,15 @@ export const settingsText = ({ agents_at_once, open_tasks_per_project, silent_mi
   tailscale,
 });
 
-export const projectText = (project: Project): ProjectText => ({
-  ...project,
+const numberText = (value: number | undefined) => (value === undefined ? '' : String(value));
+export const projectText = (project: ProjectFile): ProjectText => ({
+  name: project.name,
+  folder: project.folder,
+  team: project.team ?? '',
+  merge: project.merge ?? '',
+  env_files: project.env_files ?? '',
+  open_tasks_per_project: numberText(project.open_tasks_per_project),
+  silent_minutes: numberText(project.silent_minutes),
   checks: project.checks.map(({ name, run, minutes, once }) => ({ name, run, minutes: String(minutes), once: once ?? false })),
   site: { on: !!project.site, run: project.site?.run ?? '', address: project.site?.address ?? '' },
   scripts: project.scripts ?? [],
@@ -56,13 +72,16 @@ function numbers() {
   return { problems, read };
 }
 
-export function readSettingsText({ wiki, lessons_after, tailscale, ...text }: SettingsText): Read<Settings> {
+export function readSettingsText({ wiki, lessons_after, tailscale, team, merge, env_files, ...text }: SettingsText): Read<Settings> {
   const { problems, read } = numbers();
+  // Windows copies a path with quotes around it.
+  const folder = wiki.trim().replace(/^"(.*)"$/, '$1').trim();
   const value: Settings = {
+    team, merge, env_files,
     agents_at_once: read(['agents_at_once'], text.agents_at_once, true),
     open_tasks_per_project: read(['open_tasks_per_project'], text.open_tasks_per_project, true),
     silent_minutes: read(['silent_minutes'], text.silent_minutes, false),
-    ...(wiki.trim() && { wiki }),
+    ...(folder && { wiki: folder }),
     ...(lessons_after.trim() && { lessons_after: read(['lessons_after'], lessons_after, true) }),
     tailscale,
   };
@@ -71,10 +90,15 @@ export function readSettingsText({ wiki, lessons_after, tailscale, ...text }: Se
 
 export const linesOf = (text: string) => text.split('\n').map((line) => line.trim()).filter(Boolean);
 
-export function readProjectText({ checks, site, scripts, risky, ...rest }: ProjectText): Read<Project> {
+export function readProjectText({ name, folder, team, merge, env_files, open_tasks_per_project, silent_minutes, checks, site, scripts, risky }: ProjectText): Read<ProjectFile> {
   const { problems, read } = numbers();
-  const value: Project = {
-    ...rest,
+  const value: ProjectFile = {
+    name, folder,
+    ...(team && { team }),
+    ...(merge && { merge }),
+    ...(env_files && { env_files }),
+    ...(open_tasks_per_project.trim() && { open_tasks_per_project: read(['open_tasks_per_project'], open_tasks_per_project, true) }),
+    ...(silent_minutes.trim() && { silent_minutes: read(['silent_minutes'], silent_minutes, false) }),
     checks: checks.map(({ name, run, minutes, once }, i) => ({ name, run, minutes: read(['checks', i, 'minutes'], minutes, false), ...(once && { once }) })),
     ...(site.on && { site: { run: site.run, address: site.address } }),
     ...(scripts.length && { scripts }),

@@ -51,15 +51,13 @@ function start(): Service {
     get agentsAtOnce() {
       return settings.now().agents_at_once;
     },
-    get openTasksPerProject() {
-      return settings.now().open_tasks_per_project;
-    },
+    openTasksPerProject: (project) => projects.get(project).open_tasks_per_project,
     otherAgents: () => {
       const run = store.lessons.learning();
       return run?.kind === 'running' && run.agent ? 1 : 0;
     },
   };
-  const projects = createProjects(HOME, () => store.openTasks());
+  const projects = createProjects(HOME, () => store.openTasks(), settings.now);
   const store = openStore(join(HOME, 'lgtm.db'), { limits, secretsOf: projects.secretsOf });
   const wiki = () => settings.now().wiki ?? null;
   const model = process.env.LGTM_MODEL;
@@ -159,7 +157,7 @@ function start(): Service {
     proofFolder: PROOF,
     store,
     limits,
-    silentAfterMs: () => settings.now().silent_minutes * 60_000,
+    silentAfterMs: (project) => projects.silentMinutes(project) * 60_000,
     projectOf: projects.get,
     teamOf(project) {
       try {
@@ -205,8 +203,8 @@ function start(): Service {
     task: store.task,
     board: store.board,
     adviser,
-    teams: createTeams({ home: HOME, projects: projects.all, claude: claudeFolder() }),
-    settings: createSettings(HOME),
+    teams: createTeams({ home: HOME, projects: projects.all, general: settings.now, claude: claudeFolder() }),
+    settings: createSettings(HOME, settings.now),
     messages,
     reviews,
   };

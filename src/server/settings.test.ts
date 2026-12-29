@@ -40,8 +40,11 @@ beforeEach(() => {
   mkdirSync(join(home, 'projects'));
   writeFileSync(fileOf('shop'), SHOP);
   writeFileSync(generalFile(), '# My devices\ntailscale: true\n');
+  const follow = followSettings(home);
+  // lgtm reads them when it starts.
+  follow.now();
   const status = async () => JSON.stringify({ Self: { DNSName: `${device}.`, UserID: 7 }, User: { 7: { LoginName: 'me@example.com' } } });
-  app = createApp({ token, port: 4517, tailscale: createTailscale(followSettings(home).tailscale, status), webDir: home, proofDir: home, service: () => ({ settings: createSettings(home) }) as unknown as Service });
+  app = createApp({ token, port: 4517, tailscale: createTailscale(follow.tailscale, status), webDir: home, proofDir: home, service: () => ({ settings: createSettings(home, follow.now) }) as unknown as Service });
 });
 
 const send = (method: string, path: string, body?: unknown, headers: Record<string, string> = fromPage) =>
@@ -53,8 +56,8 @@ const putProject = (id: string, body: unknown, headers?: Record<string, string>)
 
 test('the page gets the general settings, every project and the teams to choose from', async () => {
   const { general, projects, teams, locked } = await all();
-  expect(general).toEqual({ version: expect.stringMatching(/./), settings: { agents_at_once: 2, open_tasks_per_project: 3, silent_minutes: 10, tailscale: true }, problem: null });
-  expect(projects).toEqual([{ id: 'shop', version: expect.stringMatching(/./), project: expect.objectContaining({ name: 'shop', merge: 'lgtm', env_files: 'leave' }), problem: null }]);
+  expect(general).toEqual({ version: expect.stringMatching(/./), settings: { agents_at_once: 2, open_tasks_per_project: 3, silent_minutes: 10, team: 'build', merge: 'lgtm', env_files: 'leave', tailscale: true }, problem: null });
+  expect(projects).toEqual([{ id: 'shop', version: expect.stringMatching(/./), project: { name: 'shop', folder: 'C:/code/shop', team: 'build', checks: expect.anything(), risky: expect.anything() }, problem: null }]);
   expect(teams.map(({ id }) => id)).toEqual(['build', 'design', 'research']);
   expect(teams[0]!.name).toBe('Build');
   expect(locked).toEqual({ general: [], project: [] });
@@ -224,4 +227,46 @@ test('a body that does not fit is refused', async () => {
   }
   expect(readFileSync(fileOf('shop'), 'utf8')).toBe(SHOP);
   expect(existsSync(join(home, 'projects/general.yaml'))).toBe(false);
+});
+
+test('a project goes back to General when its own value is taken away', async () => {
+  const { version, project } = await get('shop');
+  const own = (await (await putProject('shop', { version, project: { ...project, merge: 'hand', silent_minutes: 30 } })).json()) as ProjectLine;
+  expect(own.project).toMatchObject({ merge: 'hand', silent_minutes: 30 });
+  expect((await putProject('shop', { version: own.version, project })).status).toBe(200);
+  expect(readFileSync(fileOf('shop'), 'utf8')).toBe(SHOP.replace(']   #', '] #'));
+});
+
+test('while settings.yaml has a mistake, the page still gets the values that a project follows', async () => {
+  await all();
+  writeFileSync(generalFile(), 'merge: maybe\n');
+  const { general, inUse } = await all();
+  expect(general).toMatchObject({ settings: null, problem: expect.stringContaining('merge') });
+  expect(inUse).toMatchObject({ merge: 'lgtm', team: 'build' });
+});
+
+test('a wiki folder without an index.md is refused at its field, and one that was there already is not', async () => {
+  const save = async (wiki: string) => {
+    const { general } = await all();
+    return putGeneral({ version: general.version, settings: { ...general.settings, wiki } });
+  };
+  const wrong = await save(join(home, 'nowhere'));
+  expect(wrong.status).toBe(400);
+  expect(await wrong.json()).toEqual({ problems: [{ path: ['wiki'], message: expect.stringContaining('there is no index.md') }] });
+  const wiki = join(home, 'wiki');
+  mkdirSync(wiki);
+  writeFileSync(join(wiki, 'index.md'), '');
+  expect((await save(wiki)).status).toBe(200);
+  writeFileSync(generalFile(), 'wiki: C:/gone\n');
+  const { general } = await all();
+  expect((await putGeneral({ version: general.version, settings: { ...general.settings, agents_at_once: 4 } })).status).toBe(200);
+});
+
+test('General needs a team that exists, and two checks can not get the same name', async () => {
+  const { general, projects: [shop] } = await all();
+  const gone = await putGeneral({ version: general.version, settings: { ...general.settings, team: 'gone' } });
+  expect(await gone.json()).toEqual({ problems: [{ path: ['team'], message: 'there is no team "gone"' }] });
+  const { checks } = shop!.project!;
+  const twice = await putProject('shop', { version: shop!.version, project: { ...shop!.project, checks: [...checks, ...checks] } });
+  expect(await twice.json()).toEqual({ problems: [{ path: ['checks'], message: 'two of them have the same name' }] });
 });

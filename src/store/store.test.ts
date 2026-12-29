@@ -10,7 +10,7 @@ import { addReadyMadeTeams, FileMistake, readProjects, readSettings, readTeam } 
 import { readSecrets } from './secrets.ts';
 import { openStore, type Store } from './store.ts';
 
-const limits = { agentsAtOnce: 2, openTasksPerProject: 3 };
+const limits = { agentsAtOnce: 2, openTasksPerProject: () => 3 };
 const input: NewTask = { project: 'shop', title: 'Filter', decisions: [], parts: [], loop: READY_MADE.build!, terminal: 'term', place: { kind: 'normal', folder: 'C:/shop' } };
 let home: string;
 let store: Store;
@@ -158,7 +158,7 @@ test.each([
 });
 
 test('settings and projects have safe defaults', () => {
-  expect(readSettings(home)).toEqual({ agents_at_once: 2, tailscale: false, open_tasks_per_project: 3, silent_minutes: 10 });
+  expect(readSettings(home)).toEqual({ agents_at_once: 2, tailscale: false, open_tasks_per_project: 3, silent_minutes: 10, team: 'build', merge: 'lgtm', env_files: 'leave' });
   expect(readProjects(home)).toEqual({});
   writeFileSync(join(home, 'projects/shop.yaml'), 'name: Shop\nfolder: C:/project-code/shop\nteam: build\n');
   expect(readProjects(home).shop).toMatchObject({ name: 'Shop', team: 'build' });
@@ -188,7 +188,7 @@ test('a check can be for lgtm only, and a project can list its scripts', () => {
   readProjects(home);
   const write = (...lines: string[]) => writeFileSync(join(home, 'projects/shop.yaml'), ['name: Shop', 'folder: C:/shop', 'team: build', ...lines].join('\n'));
   write('checks:', '  - name: Tests', '    run: npm test');
-  expect(readProjects(home).shop).toEqual({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [{ name: 'Tests', run: 'npm test', minutes: 10 }], env_files: 'leave', merge: 'lgtm' });
+  expect(readProjects(home).shop).toEqual({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [{ name: 'Tests', run: 'npm test', minutes: 10 }], env_files: 'leave', merge: 'lgtm', open_tasks_per_project: 3, silent_minutes: 10 });
   write('checks:', '  - name: Browser', '    run: npm run e2e', '    once: true', 'scripts:', '  - name: seed', '    run: npm run seed', '    for: made-up data');
   expect(readProjects(home).shop).toMatchObject({ checks: [{ once: true }], scripts: [{ name: 'seed', run: 'npm run seed', for: 'made-up data' }] });
   for (const [lines, message] of [

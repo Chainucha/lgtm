@@ -1625,7 +1625,7 @@ async function importance(demo) {
 
 // Slice 16: the settings. What it saves it puts back.
 async function settings(demo) {
-  await Promise.all([saving, wrongValues, twoAtOnce, twoTabs, oddWays, onPhones, otherAnswers].map((one) => one(demo)));
+  await Promise.all([saving, ownFirst, theI, wrongValues, twoAtOnce, twoTabs, oddWays, onPhones, otherAnswers].map((one) => one(demo)));
 }
 const saveButton = (page) => page.getByRole('button', { name: 'Save', exact: true });
 const canSave = async (page) => (await saveButton(page).getAttribute('aria-disabled')) === null;
@@ -1658,14 +1658,14 @@ async function saving(demo) {
   check((await added.getByLabel('Command').inputValue()) === 'npm run links', 'The check that you saved is gone after the page loads again');
   const { project } = await inFile(page, 'shop');
   check(project.merge === 'hand' && project.checks.at(-1).run === 'npm run links', `The file says ${JSON.stringify(project)}`);
-  await merge.getByRole('radio', { name: 'Merge on this computer' }).check();
+  await merge.getByRole('radio', { name: /^Same as General/ }).check();
   await page.getByRole('button', { name: 'Remove Links' }).click();
   await saveButton(page).click();
   await saved(page);
   check(JSON.stringify((await inFile(page, 'shop')).project) === JSON.stringify(old), 'The settings are not what they were before the check');
 
   await page.go('#/settings');
-  const agents = page.getByLabel('Agents at once');
+  const agents = page.getByRole('textbox', { name: 'Agents at once' });
   const before = await agents.inputValue();
   for (const number of ['4', before]) {
     await agents.fill(number);
@@ -1678,14 +1678,93 @@ async function saving(demo) {
   await page.context().close();
 }
 
+/** A project follows General, until it has a value of its own. */
+async function ownFirst(demo) {
+  const page = await openPage(demo, WIDE);
+  const answer = await page.answer('/api/settings', (all) => all);
+  answer((all) => ({ ...all, inUse: { ...all.inUse, merge: 'hand', silent_minutes: 25 }, projects: all.projects.map(({ project: { merge: _, silent_minutes: __, ...project }, ...one }) => ({ ...one, project })) }));
+  let sent;
+  await page.route('**/api/settings/projects/gamerank', async (route) => {
+    sent = route.request().postDataJSON().project;
+    await route.fulfill({ status: 400, body: 'Not now' });
+  });
+  const save = async () => {
+    sent = undefined;
+    await saveButton(page).click();
+    await page.getByText('Not now').waitFor({ timeout: 10_000 });
+    return sent;
+  };
+  await page.go('#/settings/gamerank');
+  const merge = page.getByRole('radiogroup', { name: 'Merge strategy' });
+  const silent = page.getByRole('textbox', { name: 'Silent minutes' });
+  const slider = page.getByRole('slider', { name: 'Silent minutes, slider' });
+  check(await merge.getByRole('radio', { name: 'Same as General: By hand' }).isChecked(), 'A project without a merge strategy does not say that it follows General');
+  check((await silent.inputValue()) === '' && (await slider.getAttribute('aria-valuenow')) === '25', 'A project without silent minutes does not show those of General');
+  await slider.press('ArrowRight');
+  check((await silent.inputValue()) === '26', `The slider puts ${await silent.inputValue()} in the field`);
+  await silent.fill('40');
+  check((await slider.getAttribute('aria-valuenow')) === '40', 'The slider does not follow the field');
+  await silent.fill('90');
+  check((await slider.getAttribute('aria-valuenow')) === '60' && (await silent.inputValue()) === '90', 'You can not type more than the slider goes');
+  await merge.getByRole('radio', { name: 'Merge on this computer', exact: true }).check();
+  const own = await save();
+  check(own.merge === 'lgtm' && own.silent_minutes === 90, `The own values of a project are sent as ${JSON.stringify(own)}`);
+  await merge.getByRole('radio', { name: 'Same as General: By hand' }).check();
+  await page.getByRole('button', { name: 'Use General' }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).first().fill('Games');
+  const back = await save();
+  check(!('merge' in back) && !('silent_minutes' in back), `A project that goes back to General is sent as ${JSON.stringify(back)}`);
+  await page.context().close();
+}
+
+/** What something means is behind an i, for a mouse, a finger and the keyboard. */
+async function theI(demo) {
+  const TEXT = 'No new task starts in a project that has this many open.';
+  for (const size of [WIDE, PHONE]) {
+    const page = await openPage(demo, size);
+    const where = sizeName(size);
+    await page.go('#/settings');
+    const i = page.getByRole('button', { name: 'About Open tasks per project' });
+    const said = page.getByRole('dialog').getByText(TEXT);
+    const isOpen = async (open, what) => said.waitFor({ state: open ? 'visible' : 'detached', timeout: 3_000 }).catch(() => check(false, `${where}: ${what}`));
+    check((await page.getByRole('textbox', { name: 'Open tasks per project' }).evaluate((one) => document.getElementById(one.getAttribute('aria-describedby'))?.textContent)) === TEXT, `${where}: a screen reader does not hear what the field means`);
+    if (size === WIDE) {
+      await i.hover();
+      await isOpen(true, 'a mouse on the i shows nothing');
+      await page.mouse.move(5, 5);
+      await isOpen(false, 'what the i says stays after the mouse has gone');
+      await i.click();
+      await page.mouse.move(5, 5);
+      await page.waitForTimeout(400);
+      await isOpen(true, 'what the i says goes away after a click');
+    } else {
+      await i.tap();
+      await isOpen(true, 'a tap on the i shows nothing');
+      await page.getByRole('heading', { name: 'Merge strategy' }).tap();
+    }
+    await page.keyboard.press('Escape');
+    await isOpen(false, 'what the i says does not close');
+    await i.focus();
+    await page.keyboard.press('Enter');
+    await isOpen(true, 'Enter on the i shows nothing');
+    await page.keyboard.press('Escape');
+    await isOpen(false, 'Escape does not close what the i says');
+    // The i of a choice must not choose it.
+    await page.getByRole('button', { name: 'About By hand' }).click();
+    check(!(await page.getByRole('radio', { name: 'By hand' }).isChecked()), `${where}: the i of a choice also chooses it`);
+    check(!page.errors.length, `${where} i errors: ${page.errors.join(' | ')}`);
+    await page.context().close();
+  }
+}
+
 async function wrongValues(demo) {
   const page = await openPage(demo, WIDE);
   const besideOf = (field) => field.evaluate((one) => one.getAttribute('aria-invalid') === 'true' && one.getAttribute('aria-describedby').split(' ').map((id) => document.getElementById(id).textContent).join(' '));
   await page.go('#/settings/gamerank');
-  const minutes = page.getByRole('listitem', { name: 'Tests' }).getByLabel('Minutes');
+  const minutes = page.getByRole('listitem', { name: 'Tests' }).getByLabel('Minutes', { exact: true });
   await minutes.fill('two');
   await saveButton(page).click();
-  check((await besideOf(minutes)) === 'Use a number above 0.', `Beside wrong minutes stands ${await besideOf(minutes)}`);
+  check(String(await besideOf(minutes)).endsWith('Use a number above 0.'), `Beside wrong minutes stands ${await besideOf(minutes)}`);
   check(await minutes.evaluate((one) => one === document.activeElement), 'A save that did not work does not go to the field');
   await minutes.fill('1');
   check(!(await besideOf(minutes)), 'A field that you corrected still says that it is wrong');
@@ -1704,7 +1783,7 @@ async function wrongValues(demo) {
   check((await name.inputValue()) === 'My games', 'New data takes away what you typed');
   const list = page.getByRole('complementary', { name: 'Settings of' });
   await list.getByRole('link', { name: /^General/ }).click();
-  await page.getByLabel('Agents at once').waitFor();
+  await page.getByRole('textbox', { name: 'Agents at once' }).waitFor();
   check((await list.getByRole('link', { name: /^gamerank/ }).textContent()).includes('Not saved'), 'The list does not say which project is not saved');
   await list.getByRole('link', { name: /^gamerank/ }).click();
   check((await name.inputValue()) === 'My games', 'What you typed is lost when you go to other settings and back');
@@ -1749,7 +1828,7 @@ async function twoTabs(demo) {
   await one.go('#/settings');
   const other = await one.context().newPage();
   await other.goto(`${demo.base}/#/settings`);
-  const wiki = (page) => page.getByLabel('Wiki folder (optional)');
+  const wiki = (page) => page.getByRole('textbox', { name: 'Wiki folder (optional)' });
   await wiki(other).waitFor();
   // Chrome slows a tab down while another one is in front.
   await one.bringToFront();
@@ -1781,7 +1860,7 @@ async function oddWays(demo) {
   check(await menu.evaluate((one) => one === document.activeElement), 'Choosing a project with the keyboard loses your place');
 
   await page.go('#/settings');
-  const [wiki, silent] = [page.getByLabel('Wiki folder (optional)'), page.getByLabel('Silent minutes')];
+  const [wiki, silent] = [page.getByRole('textbox', { name: 'Wiki folder (optional)' }), page.getByRole('textbox', { name: 'Silent minutes' })];
   await wiki.fill('C:/old words');
   await page.getByRole('button', { name: 'Undo changes' }).click();
   await silent.fill('77');
@@ -1799,7 +1878,7 @@ async function oddWays(demo) {
   await page.waitForTimeout(200);
   await undo.click({ force: true });
   check((await silent.inputValue()) === '77', 'You can undo changes while they are being saved');
-  await page.getByText('Not now').waitFor({ timeout: 5_000 });
+  await page.getByText('Not now').waitFor({ timeout: 10_000 });
   check(sent === 1, `Ctrl+S on a Thai keyboard sent ${sent} saves`);
   await undo.click();
   check(!page.errors.filter((one) => !one.includes('400')).length, `Settings errors: ${page.errors.join(' | ')}`);
@@ -1831,7 +1910,7 @@ async function onPhones(demo) {
     check((await page.getByRole('button', { name: 'Remove the new script' }).count()) === 1, 'Undo does not bring back what you removed');
     await page.getByRole('heading', { name: 'shop' }).getByRole('button').tap();
     await page.getByRole('menuitem', { name: /^General/ }).tap();
-    await page.getByLabel('Agents at once').waitFor();
+    await page.getByRole('textbox', { name: 'Agents at once' }).waitFor();
     check(!page.errors.length, `Settings on a phone errors: ${page.errors.join(' | ')}`);
     await page.context().close();
   }
@@ -1848,7 +1927,7 @@ async function otherAnswers(demo) {
   const change = await page.answer('/api/settings', (all) => ({ ...all, locked: { general: ['wiki'], project: ['risky'] }, projects: all.projects.map((one) => ({ ...one, project: { ...one.project, risky: [risky] } })) }));
   await page.go('#/settings/shop');
   check(await page.getByText(LOCK).isVisible(), 'Nothing says where you can change what is locked');
-  check((await part('Risky changes').getByText('db/**').isVisible()) && !(await part('Risky changes').locator('input:enabled, textarea, button').count()), 'What is locked is not shown, or can be changed');
+  check((await part('Risky changes').getByText('db/**').isVisible()) && !(await part('Risky changes').locator('input:enabled, textarea, button:not([aria-label^="About "])').count()), 'What is locked is not shown, or can be changed');
   check((await part('Checks').getByRole('button', { name: 'Add a check' }).count()) === 1, 'What is not locked can not be changed');
 
   const mistake = { version: 'x', problem: 'settings.yaml, line 2: agents_at_once: use a whole number, 1 or more' };

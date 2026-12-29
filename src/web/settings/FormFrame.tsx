@@ -33,13 +33,13 @@ export function FormFrame<T extends object>({ form, title, intro, locked, counts
     <main className="flex min-w-0 flex-1 flex-col">
       <form ref={fields} noValidate className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => (event.preventDefault(), void save())}>
         <div className="relative min-h-0 flex-1 overflow-y-auto">
-          <div className="max-w-3xl space-y-8 px-4 pt-3 pb-8 sm:px-6">
+          <div className="max-w-3xl space-y-4 px-4 pt-3 pb-4 sm:px-6">
             <header className="space-y-1">
               {title}
               <div className="space-y-1 text-soft">{intro}</div>
               {locked.length > 0 && <p className="text-soft"><LockMark /> What has a lock can be changed only on the computer that lgtm runs on.</p>}
             </header>
-            <FormContext value={{ wrong: form.wrong, locked }}>{children}</FormContext>
+            <FormContext value={{ wrong: form.wrong, locked }}><div className="divide-y divide-line border-t border-line *:py-6">{children}</div></FormContext>
           </div>
         </div>
         {/* A toast stands above it, so that you can still save. */}

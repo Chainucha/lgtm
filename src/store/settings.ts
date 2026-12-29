@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { stringify } from 'yaml';
 import type { z } from 'zod';
 import { withValue } from './change-yaml.ts';
-import { defaultSettings, FileMistake, parseProject, parseSettings, type Project, projectFile, projectIds, projectPath, readSettings, type Settings, settingsFile, settingsPath } from './files.ts';
+import { defaultSettings, FileMistake, parseProject, parseSettings, type ProjectFile, projectFile, projectIds, projectPath, readSettings, type Settings, settingsFile, settingsPath } from './files.ts';
 import { create, FileChanged, readUnchanged, replace, versionOf, WrongValues } from './whole-file.ts';
 
 /** Refuses a change by an error. Both values are checked already. */
@@ -57,7 +57,7 @@ export function saveGeneral(home: string, version: string | null, input: unknown
   replace(file, content, withValue(file, content, settings, { schema: settingsFile, parse: parseSettings }));
 }
 
-export function saveProject(home: string, id: string, version: string, input: unknown, allow: Rule<Project>): void {
+export function saveProject(home: string, id: string, version: string, input: unknown, allow: Rule<ProjectFile>): void {
   // The id comes from an address. Only the name of a file that is there leads to a file.
   if (!projectIds(home).includes(id)) throw new FileChanged(`There is no project "${id}" any more. Load the page again`);
   const file = projectPath(home, id);

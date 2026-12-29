@@ -31,7 +31,7 @@ export const teamFile = z.strictObject({
 const checkFile = z.strictObject({ name: text, run: text, minutes: minutes.default(10), once: z.boolean().optional() });
 /** A small program of the project that agents use before they write their own. */
 const scriptFile = z.strictObject({ name: text, run: text, for: text });
-const namedOnce = (all: { name: string }[]) => new Set(all.map(({ name }) => name)).size === all.length;
+export const namedOnce = (all: { name: string }[]) => new Set(all.map(({ name }) => name)).size === all.length;
 const isPattern = (value: string) => {
   try {
     return !!new RegExp(value);
@@ -46,24 +46,34 @@ const riskyFile = z.strictObject({
   database: z.boolean().default(false),
 });
 const siteFile = z.strictObject({ run: text, address: z.url({ protocol: /^https?$/, error: 'write a whole address, like http://localhost:3000' }) });
+/** What a project can set for itself. When its file leaves one out, the value of the general settings counts. */
+const shared = {
+  team: id,
+  /** "lgtm": your yes also merges the work into the main branch on this computer. "hand": you merge it yourself. lgtm never pushes. */
+  merge: z.enum(['lgtm', 'hand']),
+  /** "leave" is the safe choice, because .env files often hold the keys of the real site. */
+  env_files: z.enum(['leave', 'copy']),
+  open_tasks_per_project: wholeNumber,
+  silent_minutes: minutes,
+};
+export const SHARED = Object.keys(shared) as (keyof typeof shared)[];
 export const projectFile = z.strictObject({
   name: text,
   folder: text,
-  team: id,
   checks: z.array(checkFile).default([]),
   site: siteFile.optional(),
   scripts: z.array(scriptFile).refine(namedOnce, 'two of them have the same name').optional(),
   /** Changes that need a yes of their own, whatever the plan says. This file is outside the project, so no task can change it. */
   risky: z.array(riskyFile).refine(namedOnce, 'two of them have the same name').optional(),
-  /** "leave" is the safe choice, because .env files often hold the keys of the real site. */
-  env_files: z.enum(['leave', 'copy']).default('leave'),
-  /** "lgtm": your yes also merges the work into the main branch on this computer. "hand": you merge it yourself. lgtm never pushes. */
-  merge: z.enum(['lgtm', 'hand']).default('lgtm'),
+  ...z.object(shared).partial().shape,
 });
 export const settingsFile = z.strictObject({
   agents_at_once: wholeNumber.default(2),
-  open_tasks_per_project: wholeNumber.default(3),
-  silent_minutes: minutes.default(10),
+  team: shared.team.default('build'),
+  merge: shared.merge.default('lgtm'),
+  env_files: shared.env_files.default('leave'),
+  open_tasks_per_project: shared.open_tasks_per_project.default(3),
+  silent_minutes: shared.silent_minutes.default(10),
   /** The folder with the wiki's index.md. lgtm only reads it. */
   wiki: text.optional(),
   /** The adviser reads ended tasks by itself once this many wait. Without it, only when you ask. */
@@ -74,8 +84,12 @@ export const settingsFile = z.strictObject({
 
 export type Check = z.infer<typeof checkFile>;
 export type Site = z.infer<typeof siteFile>;
-export type Project = z.infer<typeof projectFile>;
 export type Settings = z.infer<typeof settingsFile>;
+/** What the file of a project says. */
+export type ProjectFile = z.infer<typeof projectFile>;
+/** What counts for a project: its own values, and the general ones for the rest. */
+export type Project = ProjectFile & Pick<Settings, (typeof SHARED)[number]>;
+export const withGeneral = (own: ProjectFile, { team, merge, env_files, open_tasks_per_project, silent_minutes }: Settings): Project => ({ team, merge, env_files, open_tasks_per_project, silent_minutes, ...own });
 
 export class FileMistake extends Error {}
 
@@ -124,7 +138,7 @@ export function addReadyMadeTeams(home: string): void {
 }
 
 export const parseTeam = (file: string, content: string): Team => parseYaml(file, content, teamFile, loopProblems);
-export const parseProject = (file: string, content: string): Project => parseYaml(file, content, projectFile);
+export const parseProject = (file: string, content: string): ProjectFile => parseYaml(file, content, projectFile);
 export const parseSettings = (file: string, content: string): Settings => parseYaml(file, content, settingsFile);
 
 export function readTeam(home: string, team: string): Team {
@@ -138,18 +152,18 @@ export function projectIds(home: string): string[] {
   mkdirSync(projectFolder(home), { recursive: true });
   return readdirSync(projectFolder(home)).filter((file) => file.endsWith('.yaml')).map((file) => basename(file, '.yaml'));
 }
-function readProject(home: string, id: string): Project {
+function readProject(home: string, id: string, general: Settings): Project {
   const file = projectPath(home, id);
-  return parseProject(file, readFileSync(file, 'utf8'));
+  return withGeneral(parseProject(file, readFileSync(file, 'utf8')), general);
 }
 
-export const readProjects = (home: string): Record<string, Project> => Object.fromEntries(projectIds(home).map((id) => [id, readProject(home, id)]));
+export const readProjects = (home: string, general = readSettings(home)): Record<string, Project> => Object.fromEntries(projectIds(home).map((id) => [id, readProject(home, id, general)]));
 
 /** Leaves out the files with a mistake, so that one of them doesn't stop the other projects. */
-export function readableProjects(home: string): Record<string, Project> {
+export function readableProjects(home: string, general = readSettings(home)): Record<string, Project> {
   return Object.fromEntries(projectIds(home).flatMap((id) => {
     try {
-      return [[id, readProject(home, id)]];
+      return [[id, readProject(home, id, general)]];
     } catch (error) {
       if (error instanceof FileMistake) return [];
       throw error;
@@ -158,17 +172,17 @@ export function readableProjects(home: string): Record<string, Project> {
 }
 
 /** Null when there is no such project. A mistake in its file is told. */
-export const findProject = (home: string, id: string): Project | null => (projectIds(home).includes(id) ? readProject(home, id) : null);
+export const findProject = (home: string, id: string, general = readSettings(home)): Project | null => (projectIds(home).includes(id) ? readProject(home, id, general) : null);
 
-/** Adds a project the first time a task starts in its folder. */
-export function addProject(home: string, folder: string, suggested: Pick<Project, 'checks' | 'site' | 'env_files'>): { id: string; project: Project } {
-  const known = readProjects(home);
+/** Adds a project the first time a task starts in its folder. It has no values of its own yet for what General says. */
+export function addProject(home: string, folder: string, suggested: Pick<ProjectFile, 'checks' | 'site'>, general = readSettings(home)): { id: string; project: Project } {
+  const known = readProjects(home, general);
   const base = basename(folder).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'project';
   let id = base;
   for (let n = 2; known[id]; n++) id = `${base}-${n}`;
-  const project: Project = { name: basename(folder), folder, team: 'build', merge: 'lgtm', ...suggested };
-  writeFileSync(projectPath(home, id), stringify(project), { flag: 'wx' });
-  return { id, project };
+  const own: ProjectFile = { name: basename(folder), folder, ...suggested };
+  writeFileSync(projectPath(home, id), stringify(own), { flag: 'wx' });
+  return { id, project: withGeneral(own, general) };
 }
 
 export const settingsPath = (home: string) => join(home, 'settings.yaml');
