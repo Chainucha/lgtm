@@ -1123,13 +1123,12 @@ test('a reminder never takes the place of an answer that nobody read yet', async
 
 test('a task from before lgtm knew its chat turns amber too, when that closes and Orca lists it nowhere', async () => {
   await load({ step: 'do', state: { kind: 'running', run: 1, given: true } });
+  // While the chat is open, one look is enough to learn its id. Here it closed before that.
   orca.lists();
-  await after(5);
-  expect(alert()).toBe('grey');
   orca.closes(orca.pidIn('main-1')!);
   await after(1);
   await after(5);
-  expect(alert()).toBe('amber');
+  expect([alert(), store.task(1).chat]).toEqual(['amber', undefined]);
 });
 
 test('"lgtm history" also counts for a message that may have gone out', async () => {
