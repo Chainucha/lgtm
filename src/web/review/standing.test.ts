@@ -15,6 +15,11 @@ test('work that goes on says who does it, for how long, and that you can leave i
   expect(stands({}, 'lgtm').lead).toBe('lgtm is at work, 19 min');
 });
 
+test('a step that your chat did not read yet is not at work', () => {
+  expect(stands({ waitsForChat: true })).toEqual({ lead: 'Your chat gets this step when it is free', text: 'You don’t need to do anything.', tone: 'grey' });
+  expect(stands({ waitsForChat: true, untold: true, alert: 'amber' }).lead).toBe('Your chat was not told yet');
+});
+
 test('what needs you never says that you can leave it', () => {
   expect(stands({ alert: 'red', heardAt: NOW - 22 * MINUTE }, 'tech-lead')).toEqual({ lead: 'Gone silent', text: 'Do, done by tech-lead, no sign of life for 22 min.', tone: 'red' });
   expect(stands({ alert: 'amber' }, 'code-reviewer')).toEqual({ lead: 'Waits in the terminal', text: '', tone: 'amber' });

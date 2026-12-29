@@ -624,6 +624,17 @@ test.each([
   expect(store.task(id).decisions.at(-1)).toMatchObject({ text: 'Bangkok\nYour answer to: Which place?' });
 });
 
+test('a step that your chat did not read yet waits for it, and is at work after that', async () => {
+  const id = toYourTurn();
+  reviews.comment(id, null, 'more room');
+  reviews.askForChanges(id);
+  store.recordAndTell(id, { kind: 'started' }, stepWords);
+  expect(await reviews.read(id)).toMatchObject({ alert: 'grey', now: 'Do waits until your chat is free', waitsForChat: true });
+  store.told(id, store.task(id).message!);
+  const { now, waitsForChat } = await reviews.read(id);
+  expect([now, waitsForChat]).toEqual(['Do, done by your terminal', undefined]);
+});
+
 test('a step that your chat was not told of turns the card amber and says why', async () => {
   const id = toYourTurn();
   reviews.comment(id, null, 'more room');

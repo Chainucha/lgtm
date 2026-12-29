@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type Alert, alertOf } from '../core/alert.ts';
+import { type Alert, alertOf, showsUntold } from '../core/alert.ts';
 import { type FileChange, sameLines } from '../core/changes.ts';
 import { branchOf } from '../core/place.ts';
 import { circleProblem } from '../core/links.ts';
@@ -15,7 +15,7 @@ import { fixStep, isOpen, NotAllowed, type Part, type PartWork, retryStep, stepO
 import { compareTests, type TestChange, type TestList } from '../core/test-list.ts';
 import { type Times, timesOf } from '../core/times.ts';
 import type { MergeTrouble } from '../folders/merge.ts';
-import { answerWords, isUntold, type MessageView, viewMessage, whyUntold } from '../core/message.ts';
+import { answerWords, type MessageView, viewMessage, waitsForChat, whyUntold } from '../core/message.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type AdviceView, viewAdvice } from './adviser.ts';
 import { type Picture, readPictures } from './pictures.ts';
@@ -35,6 +35,8 @@ export type TaskLine = {
   asks: boolean;
   /** Your chat did not get what it has to hear, and `now` says why. */
   untold: boolean;
+  /** Your chat has this step to do, but did not read that yet. */
+  waitsForChat?: true;
   changedAt: number;
   state: Task['state']['kind'];
   steps: StepLine[];
@@ -165,6 +167,8 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     return state;
   }
 
+  const isUntold = (task: Task) => showsUntold(task, silentAfterMs, Date.now(), store.tasksInPlay());
+
   function now(task: Task, merge: MergeState | null): string {
     const { state } = task;
     const step = stepOf(task);
@@ -178,6 +182,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         return 'Ready for you to check';
       case 'running':
         if (stoppedTerminal(task)) return stoppedTerminal(task)!;
+        if (waitsForChat(task)) return `${step.name} waits until your chat is free`;
         return state.waiting ? `${step.who} asks for a permission in the terminal` : `${step.name}, done by ${step.who === 'main' ? 'your terminal' : step.who}`;
       case 'paused':
       case 'ready': {
@@ -224,6 +229,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       open: isOpen(task),
       asks: isOpen(task) && task.question !== undefined,
       untold: isUntold(task),
+      ...(waitsForChat(task) && { waitsForChat: true }),
       changedAt,
     };
   }

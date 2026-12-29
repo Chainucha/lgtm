@@ -5,13 +5,13 @@ import { ago, whoIs } from '../words.ts';
 
 /** How a task stands that you can't say yes to now: one sentence to read first, and the rest. */
 export type Standing = { lead: string; text: string; tone: Alert };
-type Stood = Pick<Review, 'untold' | 'now' | 'alert' | 'state' | 'steps' | 'heardAt' | 'path'>;
+type Stood = Pick<Review, 'untold' | 'waitsForChat' | 'now' | 'alert' | 'state' | 'steps' | 'heardAt' | 'path'>;
 
 const NOTHING_TO_DO = 'You don’t need to do anything.';
 const ADVISED = '. The adviser answered';
 
 /** `asks` is true when a chat of the task waits, which the task itself may not know. */
-export function standingOf({ untold, now, alert, state, steps, heardAt, path }: Stood, asks: boolean, at: number): Standing {
+export function standingOf({ untold, waitsForChat, now, alert, state, steps, heardAt, path }: Stood, asks: boolean, at: number): Standing {
   const step = steps.find((one) => one.state === 'now');
   if (asks) return { lead: 'Waits in the terminal', text: '', tone: 'amber' };
   // The line about the message stands right below, with what you can do.
@@ -27,6 +27,7 @@ export function standingOf({ untold, now, alert, state, steps, heardAt, path }: 
     const since = path.findLast(({ go, what }) => !go && what === now)?.at;
     return { lead: now, text: since === undefined ? '' : `That was ${ago(since, at)} ago.`.replace('now ago', 'just now'), tone: 'amber' };
   }
+  if (waitsForChat) return { lead: 'Your chat gets this step when it is free', text: NOTHING_TO_DO, tone: 'grey' };
   const since = path.at(-1)?.go?.from;
   const long = since === undefined ? 'now' : ago(since, at);
   return { lead: `${step.who === LGTM ? 'lgtm' : whoIs(step.who)} is at work${long === 'now' ? '' : `, ${long}`}`, text: NOTHING_TO_DO, tone: 'grey' };

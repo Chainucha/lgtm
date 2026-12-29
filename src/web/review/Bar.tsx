@@ -56,7 +56,7 @@ export function WalkBar({ review, walk, stop, sending, changes, known, looks, on
   });
   const sendAll = () => walk.press(() => {
     walk.look();
-    void run(() => sendChanges(review, changes)).then((went) => went && onSaid({ text: 'Sent. Your terminal makes the changes.', yes: false }));
+    void run(() => sendChanges(review, changes)).then((went) => went && onSaid({ text: 'Saved. Your changes go to your chat.', yes: false }));
   });
   const use = (one: Judged, look: Look) => walk.press(() => {
     void run(() => savePick(review, one, pickText(look))).then((went) => went && onAsk({ about: [one.decision.id], label: `Anything to change in ${look.key}?` }));
@@ -111,11 +111,14 @@ function sinceThen({ steps, state, canRetry, mergedByLgtm }: Review, { text, yes
   return isBack ? `It did not pass, so it is back at ${steps.find((step) => step.state === 'now')?.name}. You check it once more when it is ready.` : text;
 }
 
+/** After your yes the bar says what comes next. After an answer or a change it says whether your chat was told. */
+export const saysMessage = ({ message }: Review, { yes, isAnswer }: Said): boolean => !!message && (!!isAnswer || (!yes && message.state === 'problem'));
+
 /** What you said, and the next thing that needs you. */
 export const SaidBar = ({ review, said, next }: { review: Review; said: Said; next: TaskLine | null }) => (
   <section aria-label="What you said" data-bar="action" className="@container sticky bottom-0 z-20 shrink-0 border-t border-line bg-header pb-[env(safe-area-inset-bottom)]">
     <div className="mx-auto max-w-180 space-y-3 px-4 py-3 @2xl:px-6">
-      <p role="status" className="break-words">{said.isAnswer && review.message ? <MessageWords message={review.message} /> : sinceThen(review, said)}{!next && ' Nothing else needs you.'}</p>
+      <p role="status" className="break-words">{review.message && saysMessage(review, said) ? <MessageWords message={review.message} /> : sinceThen(review, said)}{!next && ' Nothing else needs you.'}</p>
       <Button asChild size="lg" className="w-full"><a href={next ? `#/task/${next.id}` : '#/'}><span className="truncate">{next ? `Next: ${next.title}` : 'Work'}</span></a></Button>
     </div>
   </section>

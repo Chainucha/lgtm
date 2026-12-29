@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { alertOf } from './alert.ts';
+import { alertOf, showsUntold } from './alert.ts';
 import { circleProblem } from './links.ts';
 import { READY_MADE } from './ready-made.ts';
 import { waitsFor } from './schedule.ts';
@@ -46,6 +46,18 @@ test('a task after an abandoned one needs you and says how to go on', () => {
   const free = play(task, { kind: 'unlinked', after: [3] });
   expect(wait(free, ...others)).toBe('task 2');
   expect(alertOf(free, 1000, 0, [free, ...others])).toBe('grey');
+});
+
+test('that your chat was not told never hides what really holds the task up', () => {
+  const untold = (task: Task): Task => ({ ...task, message: { subject: '', body: '', at: 0, problem: 'closed' } });
+  const stands = (task: Task, ...others: Task[]) => [alertOf(task, 1000, 5000, [task, ...others]), showsUntold(task, 1000, 5000, [task, ...others])];
+  const agent = play(make(5), start);
+  const heard = (heardAt: number, more = {}): Task => untold({ ...agent, state: { ...agent.state, heardAt, ...more } as Task['state'] });
+  expect(stands(heard(4500))).toEqual(['amber', true]);
+  expect(stands(heard(0))).toEqual(['red', false]);
+  expect(stands(heard(4500, { waiting: true }))).toEqual(['amber', false]);
+  expect(stands(untold(make(5, [3])), abandoned(3))).toEqual(['amber', false]);
+  expect(stands(untold(make(5, [3])), make(3))).toEqual(['amber', true]);
 });
 
 test('a link added while a step runs holds only the next step', () => {

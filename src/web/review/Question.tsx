@@ -89,7 +89,7 @@ export const AnswerBar = ({ question, answer, sending }: { question: string; ans
   </Bar>
 );
 
-export const ElsewhereNote = () => <p role="status" className="text-soft">This question was already answered in the terminal.</p>;
+export const ElsewhereNote = () => <p role="status" className="text-soft">This question was already answered.</p>;
 
 /** Whether your chat was told. What stands between backticks is for you to copy. */
 export const MessageWords = ({ message: { state, text } }: { message: NonNullable<Review['message']> }) => (

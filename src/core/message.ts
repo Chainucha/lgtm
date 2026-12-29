@@ -1,3 +1,4 @@
+import { MAIN } from './loop.ts';
 import { type Message, stepOf, type Task } from './task.ts';
 
 /** What lgtm tells your chat. Each one only says where to read on, so the newest can always replace an older one. */
@@ -18,6 +19,9 @@ export function reminderWords(task: Task): Words {
 
 /** The step it is about has ended meanwhile, so there is nothing to tell any more. */
 export const isOver = ({ state }: Task, { run }: Message) => run !== undefined && !(state.kind === 'running' && state.run === run);
+
+/** The step is your chat's, but it did not read the message about it yet. */
+export const waitsForChat = (task: Task) => task.state.kind === 'running' && !task.state.given && stepOf(task).who === MAIN;
 
 /** Why your chat was not told, with what you can do. Code stands between backticks. */
 function problemOf({ id, chat, message }: Task): string | null {

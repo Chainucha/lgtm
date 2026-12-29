@@ -167,3 +167,8 @@ test('lanes get higher when that fills the window better', () => {
   expect(shape.most).toBe(2);
   expect(zoom(shape)).toBeGreaterThan(1.1 * Math.max(...[1080, 1448, 1816, 2184].map((row) => zoom({ row, most: 3 }))));
 });
+
+test('a step that your chat did not read yet does not say that it works', () => {
+  const [card] = cardsOf(groupWork([task(1, { waitsForChat: true })], [], NOW));
+  expect(card).toMatchObject({ status: 'Waits for your chat', alert: 'grey' });
+});

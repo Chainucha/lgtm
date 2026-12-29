@@ -5,17 +5,24 @@ import { isOpen, stoppedTerminal, type Task } from './task.ts';
 /** Red needs you now, amber is ready for you, grey is normal. */
 export type Alert = 'red' | 'amber' | 'grey';
 
+const isSilent = ({ state }: Task, silentAfterMs: number, at: number) =>
+  state.kind === 'running' && state.heardAt !== undefined && at - state.heardAt > silentAfterMs;
+
+/** That your chat was not told comes after what really holds the task up. Its page still has a line about the message. */
+export const showsUntold = (task: Task, silentAfterMs: number, at: number, all: Task[]): boolean =>
+  isUntold(task) && !neverReady(task, all).length && !(task.state.kind === 'running' && task.state.waiting) && !isSilent(task, silentAfterMs, at);
+
 export function alertOf(task: Task, silentAfterMs: number, at: number, all: Task[]): Alert {
   if (task.state.kind === 'needs-you') return 'red';
   if (neverReady(task, all).length || (task.question !== undefined && isOpen(task))) return 'amber';
-  if (isUntold(task)) return 'amber';
+  if (showsUntold(task, silentAfterMs, at, all)) return 'amber';
   switch (task.state.kind) {
     case 'your-turn':
     case 'remarks':
       return 'amber';
     case 'running':
       if (task.state.waiting || stoppedTerminal(task)) return 'amber';
-      return task.state.heardAt !== undefined && at - task.state.heardAt > silentAfterMs ? 'red' : 'grey';
+      return isSilent(task, silentAfterMs, at) ? 'red' : 'grey';
     default:
       return 'grey';
   }

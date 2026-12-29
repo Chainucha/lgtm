@@ -61,7 +61,7 @@ Ordered by how much load each fix removes. Files are under `src/web/`.
 
 ### 1.6 After your yes, say what is next
 **Now:** the bar disappears. Nothing says it worked, and you go home to look for the next thing.
-- The bar stays with one line, `role="status"`: `Approved. Code review starts next.` / `Approved. Ready for you to merge.` / `Sent. Your terminal makes the changes.`
+- The bar stays with one line, `role="status"`: `Approved. Code review starts next.` / `Approved. Ready for you to merge.` / `Saved. Your changes go to your chat.`
 - Right: `Next: <title of the next task that needs you>` (`outline`, link), or `Nothing else needs you.` with a link `All work`.
 - Browser tab title: `2 need you, lgtm`, or `lgtm` when nothing does. So you can stop looking at the page.
 - Files: `review/Decide.tsx`, `App.tsx` (passes `tasks` down)

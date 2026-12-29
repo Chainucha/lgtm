@@ -485,6 +485,38 @@ async function states(demo) {
     }
   }
 
+  // Changes that your chat was not told of never say that they were sent.
+  for (const size of [PHONE, DESK]) {
+    const asked = await openPage(demo, size);
+    let isSent = false;
+    let problem;
+    await asked.route(/\/api\/tasks\/12\/(comments|changes)$/, async (route) => {
+      isSent ||= route.request().url().endsWith('/changes');
+      await route.fulfill({ status: 200, body: '{}' });
+    });
+    const back = (review) => {
+      const at = review.steps.findIndex(({ who }) => who === 'main');
+      return { ...review, yourTurn: false, state: 'running', alert: problem ? 'amber' : 'grey', untold: !!problem, waitsForChat: true, now: 'Do waits until your chat is free',
+        steps: review.steps.map((step, i) => ({ ...step, state: i < at ? 'past' : i === at ? 'now' : 'next' })), message: problem ? { state: 'problem', text: 'Your chat is not open.' } : null };
+    };
+    await asked.answer('/api/tasks/12', (review) => (isSent ? back(review) : review));
+    await asked.go('#/task/12');
+    await asked.waitForTimeout(850);
+    await bar(asked).getByRole('button', { name: 'Ask for a change' }).click();
+    await asked.getByRole('dialog').getByRole('textbox').fill('Larger still');
+    await asked.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+    // Long enough on the screen, or the press counts for nothing.
+    await asked.waitForTimeout(900);
+    await bar(asked).getByRole('button', { name: 'Send this change' }).click();
+    await bar(asked).getByText('Saved. Your changes go to your chat.').waitFor({ timeout: 5_000 }).catch(() => check(false, `${sizeName(size)} the bar does not say that your changes are saved`));
+    check(await asked.getByText('Your chat gets this step when it is free').first().isVisible(), `${sizeName(size)} a step that your chat did not read yet says that it is at work`);
+    problem = 'closed';
+    await asked.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await bar(asked).getByText('Your chat is not open.').waitFor({ timeout: 5_000 }).catch(() => check(false, `${sizeName(size)} the bar hides that your changes did not arrive`));
+    check((await asked.getByText('Your chat is not open.').count()) === 1, `${sizeName(size)} that your changes did not arrive stands there twice`);
+    await asked.context().close();
+  }
+
   sent.length = 0;
   message = { problem: 'closed' };
   await page.go('#/task/7');
@@ -498,7 +530,7 @@ async function states(demo) {
   await page.go('#/task/7');
   change((review) => ({ ...review, question: null, asks: false }));
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await page.getByText('This question was already answered in the terminal.').waitFor();
+  await page.getByText('This question was already answered.').waitFor();
   await page.context().close();
 
   for (const size of [PHONE, SHORT]) {
