@@ -18,6 +18,31 @@ export type Decision = { id: string; text: string; after?: string; at?: number }
 /** Where an agent runs, in the words of the host. The core only keeps it. */
 export type AgentRef = { terminal: string; pane: string };
 
+/** `id` is Claude's own and stays the same when you open the chat again. `pid` is the process that gave the last command or got the last message. */
+export type ChatRef = { id: string; pid: number };
+
+/**
+ * Why nobody got it yet. `closed`: the chat runs nowhere. `unsure`: more than one place could be it, and lgtm never guesses.
+ * `held`: the chat is idle and still did not take it.
+ */
+export type MessageProblem = 'closed' | 'unsure' | 'held' | 'no orca';
+
+/**
+ * What your chat must hear. `run` is there when it is about a step, which can be over before it is read.
+ * `sent` holds Orca's id of it. Sent is not read: Orca also takes messages for a chat that is gone.
+ */
+export type Message = {
+  subject: string;
+  body: string;
+  at: number;
+  run?: number;
+  sent?: { id: string; terminal: string; pid: number; at: number };
+  /** Sending it failed, but Orca may have taken it all the same. */
+  maybeSent?: true;
+  readAt?: number;
+  problem?: MessageProblem;
+};
+
 /** You don't wait longer than this for advice. A later answer still shows, marked as late. */
 export const ADVICE_LATE_MS = 2 * 60_000;
 /** The adviser is asked by itself only after this many failed tries of the work. */
@@ -82,6 +107,10 @@ export type Task = {
   databaseSince?: number;
   /** The terminal where you decide and the coding happens. */
   terminal: string;
+  /** The chat in that terminal. Tasks from before 29 December 2026 get it with the first command or message. */
+  chat?: ChatRef;
+  /** The last thing your chat had to hear. */
+  message?: Message;
   place: Place;
   /** False while the task's own copy of the folder is being made. */
   placeReady: boolean;
@@ -106,7 +135,7 @@ export type Task = {
   asks?: number;
 };
 
-export type NewTask = Pick<Task, 'project' | 'title' | 'decisions' | 'parts' | 'loop' | 'terminal' | 'place' | 'team'>;
+export type NewTask = Pick<Task, 'project' | 'title' | 'decisions' | 'parts' | 'loop' | 'terminal' | 'chat' | 'place' | 'team'>;
 
 type Outcome = { why: string; proof: string[] };
 

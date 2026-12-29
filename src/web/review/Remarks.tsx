@@ -25,7 +25,7 @@ export function RemarksBar({ review, remarks: { run, list, back }, sending: { bu
   const choose = (fix: boolean) => {
     if (performance.now() - cameAt < STILL_MS) return;
     void work(() => send('POST', `/api/tasks/${review.id}/remarks`, { run, fix })).then((went) => went && onSaid(
-      fix ? { text: `Sent. It is back at ${back}, and you check the result once more.`, yes: false } : { text: saidYes(review, 'You left it as it is.'), yes: true },
+      fix ? { text: `Saved. It is back at ${back}, and you check the result once more.`, yes: false } : { text: saidYes(review, 'You left it as it is.'), yes: true },
     ));
   };
   const look = 'px-3 @max-2xl:min-w-0 @max-2xl:flex-1';

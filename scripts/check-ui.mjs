@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { freePort } from '../src/checks/pictures.ts';
 import { openDemo, openElsewhere, openPage } from './demo/browser.mjs';
 import { clearLeftDemos, startDemo, stopDemo } from './demo/demo.ts';
+import { viewMessage } from '../src/core/message.ts';
 
 /**
  * Opens a demo in Chrome and checks what the specification asks of a slice: `node scripts/check-ui.mjs 5`, or `5,12` for two.
@@ -410,13 +411,15 @@ async function states(demo) {
   await stepTimes(demo);
   const page = await openPage(demo, PHONE);
   const sent = [];
-  let told = true;
+  // How far the message about the answer got, in lgtm's own words.
+  let message = {};
+  const says = (more) => viewMessage({ id: 7, chat: { id: 'abc-123', pid: 1 }, message: { subject: '', body: '', at: 1, ...more } });
   await page.route('**/api/tasks/7/answer', async (route) => {
     sent.push(route.request().postDataJSON().text);
     await new Promise((done) => setTimeout(done, 400));
-    await route.fulfill({ json: { told } });
+    await route.fulfill({ status: 204 });
   });
-  const asks = (review) => (sent.length ? { ...review, question: null, asks: false, alert: 'grey' } : review);
+  const asks = (review) => (sent.length ? { ...review, question: null, asks: false, alert: message.problem ? 'amber' : 'grey', untold: !!message.problem, message: says(message) } : review);
   const change = await page.answer('/api/tasks/7', asks);
   const button = bar(page).getByRole('button', { name: 'Send answer' });
   await page.go('#/task/7');
@@ -429,24 +432,105 @@ async function states(demo) {
   const small = await smallTargets(page);
   check(!small.length, `The question has small targets: ${small.join(' | ')}`);
   await button.dblclick();
-  await page.getByText('Sent. Your terminal goes on.').waitFor();
+  await bar(page).getByText('Saved. lgtm is telling your chat.').waitFor();
   check(sent.join('|') === 'The last prices, with their time', `The answer that went out is ${sent.join('|')}`);
   check(await bar(page).getByRole('link', { name: /^Next: / }).isVisible(), 'After an answer there is no way on');
 
+  const again = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const wentOut = { sent: { id: 'm1', pid: 1, at: 1 } };
+  const rows = [[wentOut, 'Saved. Your chat gets it when it is free.'], [{ problem: 'closed' }, 'Saved, but your chat is not open. Open it in Orca with claude --resume abc-123, and lgtm tells it by itself.'],
+    [{ problem: 'unsure' }, "Saved, but lgtm can't tell which terminal has your chat. Tell the right chat to run lgtm here 7."],
+    [{ ...wentOut, problem: 'held' }, 'Saved, but your chat did not take the message. Look in its terminal for typed text that you did not send.'],
+    [{ problem: 'no orca' }, 'Saved, but Orca did not pass the message on. See if Orca is open, with a project in it. lgtm keeps trying.'], [{ ...wentOut, readAt: 1 }, 'Your chat got your answer.']];
+  const line = page.locator('main p[role=status]', { hasText: /Saved|Your chat got/ });
+  for (const [now, words] of rows) {
+    message = now;
+    await again();
+    await bar(page).getByText(words).waitFor({ timeout: 5_000 }).catch(() => check(false, `Right after the answer the bar does not say: ${words}`));
+    check(!(await line.count()), `Right after the answer it stands on the page twice: ${words}`);
+  }
+  // Somebody who comes back later has no bar.
+  for (const size of [PHONE, DESK]) {
+    const back = await openPage(demo, size);
+    await back.answer('/api/tasks/7', asks);
+    for (const [now, words] of rows) {
+      message = now;
+      await back.go('#/task/7');
+      const there = back.locator('main p[role=status]', { hasText: /Saved|Your chat got/ });
+      if (now.readAt) check(!(await there.count()), 'A message that arrived still has a line');
+      else check((await there.textContent({ timeout: 5_000 }).catch(() => '')) === words, `${sizeName(size)} the page does not say: ${words}`);
+      if (now.problem) check(await back.getByText('Your chat was not told yet').first().isVisible(), `${sizeName(size)} "${now.problem}" does not stand out`);
+      check(await back.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${sizeName(size)} "${words}" is wider than the page`);
+    }
+    check(!back.errors.length, `Message errors: ${back.errors.join(' | ')}`);
+    await back.context().close();
+  }
+
+  // Where the bar has other buttons, the page has to say it right away.
+  for (const [id, what] of [[6, 'stopped'], [12, 'waits for your check'], [18, 'would fix something first']]) {
+    for (const size of [PHONE, DESK]) {
+      const other = await openPage(demo, size);
+      let isAnswered = false;
+      await other.route(`**/api/tasks/${id}/answer`, async (route) => {
+        isAnswered = true;
+        await route.fulfill({ status: 204 });
+      });
+      await other.answer(`/api/tasks/${id}`, (review) => (isAnswered ? { ...review, message: says({ problem: 'closed' }) } : { ...review, question: 'Which one?', options: ['This one', 'That one'], asks: true }));
+      await other.go(`#/task/${id}`);
+      await other.getByRole('radio', { name: 'This one' }).click();
+      await bar(other).getByRole('button', { name: 'Send answer' }).click();
+      await other.getByText('Saved, but your chat is not open.').waitFor({ timeout: 5_000 }).catch(() => check(false, `${sizeName(size)} a task that ${what} does not say that the answer did not arrive`));
+      check((await other.getByText('Saved, but your chat is not open.').count()) === 1, `${sizeName(size)} a task that ${what} says it more than once`);
+      await other.context().close();
+    }
+  }
+
+  // Changes that your chat was not told of never say that they were sent.
+  for (const size of [PHONE, DESK]) {
+    const asked = await openPage(demo, size);
+    let isSent = false;
+    let problem;
+    await asked.route(/\/api\/tasks\/12\/(comments|changes)$/, async (route) => {
+      isSent ||= route.request().url().endsWith('/changes');
+      await route.fulfill({ status: 200, body: '{}' });
+    });
+    const back = (review) => {
+      const at = review.steps.findIndex(({ who }) => who === 'main');
+      return { ...review, yourTurn: false, state: 'running', alert: problem ? 'amber' : 'grey', untold: !!problem, waitsForChat: true, now: 'Do waits until your chat is free',
+        steps: review.steps.map((step, i) => ({ ...step, state: i < at ? 'past' : i === at ? 'now' : 'next' })), message: problem ? { state: 'problem', text: 'Your chat is not open.' } : null };
+    };
+    await asked.answer('/api/tasks/12', (review) => (isSent ? back(review) : review));
+    await asked.go('#/task/12');
+    await asked.waitForTimeout(850);
+    await bar(asked).getByRole('button', { name: 'Ask for a change' }).click();
+    await asked.getByRole('dialog').getByRole('textbox').fill('Larger still');
+    await asked.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+    // Long enough on the screen, or the press counts for nothing.
+    await asked.waitForTimeout(900);
+    await bar(asked).getByRole('button', { name: 'Send this change' }).click();
+    await bar(asked).getByText('Saved. Your changes go to your chat.').waitFor({ timeout: 5_000 }).catch(() => check(false, `${sizeName(size)} the bar does not say that your changes are saved`));
+    check(await asked.getByText('Your chat gets this step when it is free').first().isVisible(), `${sizeName(size)} a step that your chat did not read yet says that it is at work`);
+    problem = 'closed';
+    await asked.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await bar(asked).getByText('Your chat is not open.').waitFor({ timeout: 5_000 }).catch(() => check(false, `${sizeName(size)} the bar hides that your changes did not arrive`));
+    check((await asked.getByText('Your chat is not open.').count()) === 1, `${sizeName(size)} that your changes did not arrive stands there twice`);
+    await asked.context().close();
+  }
+
   sent.length = 0;
-  told = false;
+  message = { problem: 'closed' };
   await page.go('#/task/7');
   await page.getByRole('radio', { name: 'Something else' }).click();
   await page.getByRole('textbox').fill('An empty page');
   await button.click();
-  await page.getByText('Saved, but your terminal did not get it.').waitFor();
-  check(await page.locator('[data-bar=tab]').isVisible(), 'After an answer that did not arrive the pages are not back');
+  await bar(page).getByText('Saved, but your chat is not open.').waitFor();
+  check(sent.join('|') === 'An empty page', `Your own words went out as ${sent.join('|')}`);
 
   sent.length = 0;
   await page.go('#/task/7');
   change((review) => ({ ...review, question: null, asks: false }));
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await page.getByText('This question was already answered in the terminal.').waitFor();
+  await page.getByText('This question was already answered.').waitFor();
   await page.context().close();
 
   for (const size of [PHONE, SHORT]) {
@@ -1367,6 +1451,9 @@ async function importance(demo) {
       tiles: all.querySelectorAll('[data-area] li[data-row] article').length,
       cut: [...all.querySelectorAll('li[data-row] article > div:last-child')].filter((words) => words.scrollHeight > words.clientHeight + 1).map((words) => words.textContent.slice(0, 40)),
       aside: all.scrollWidth > all.clientWidth || [...all.querySelectorAll('[data-area], [data-area] > ul')].some((part) => part.scrollWidth > part.clientWidth + 1),
+      // The picture at the top is wide, so a phone page would show only its top there.
+      phones: [...all.querySelectorAll('img[data-picture]')].filter((picture) => picture.getBoundingClientRect().width > 250 && !picture.src.includes('desktop')).length,
+      gaps: [...new Set([...all.querySelectorAll('li[data-row] article h3')].map((title) => Math.round(title.nextElementSibling.getBoundingClientRect().top - title.querySelector('span').getBoundingClientRect().bottom)))],
       faceless: [...all.querySelectorAll('li[data-row] article')].filter((tile) => tile.querySelector('a') && ![...tile.querySelectorAll('[data-picture]')].some((picture) => picture.getBoundingClientRect().height > 40)).length,
     }));
     check(n === 0 ? found.tiles > 3 : found.tiles === n, `${what}: there are ${found.tiles} tiles`);
@@ -1374,10 +1461,27 @@ async function importance(demo) {
     check(!found.aside, `${what}: something is wider than its area`);
     const missed = await deaf(on);
     check(!missed.length, `${what}: parts of these can't be pressed: ${missed.join(' | ')}`);
+    check(!found.phones, `${what}: ${found.phones} large tiles show the page of a phone`);
+    check(found.gaps.length === 1, `${what}: the space below the titles is not the same: ${found.gaps.join(', ')} px`);
     check(!found.faceless, `${what}: ${found.faceless} tasks have no picture and no steps`);
   }
   check(!narrow.page.errors.length, `Importance errors in a narrow window: ${narrow.page.errors.join(' | ')}`);
   await narrow.page.context().close();
+
+  // Where the tiles change from low to high, long words have the least room.
+  for (const n of [5, 6]) {
+    only(n);
+    tasks((all) => all.filter(({ alert }) => alert !== 'grey').slice(0, n).map((task) => ({ ...task, title: 'A title that is so long that it needs two whole lines in a tile of this width, whatever happens to it', now: `Question for you: ${'Which one of these do you want, and why? '.repeat(6)}`, asks: true, alert: 'amber' })));
+    await page.go('');
+    await area('needs').getByText('two whole lines').first().waitFor();
+    for (const height of [800, 814, 817, 820, 840, 860]) {
+      await page.setViewportSize({ width: 1440, height });
+      await page.waitForTimeout(150);
+      const over = await main.evaluate((all) => Math.max(...[...all.querySelectorAll('[data-area=needs] article > div:last-child')].map((words) => words.scrollHeight - words.clientHeight)));
+      check(over <= 1, `${n} tiles in a window of ${height} px: the words are ${over} px higher than the tile`);
+    }
+  }
+  await page.setViewportSize(WIDE);
 
   // With a real mouse, on the button itself.
   await fresh();

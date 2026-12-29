@@ -1,5 +1,7 @@
 # UI spec: the Board, and the shell that all pages share
 
+> Since 29 December 2026 the board opens by **Importance**, a bento of tiles that is described in the README. It took the place of **Overall**, which this spec still drew. Project and Team are as below.
+
 For one person who runs 2 or 3 projects alone. The Board answers **what needs me now?** and leads to one action: open the review, or show the terminal.
 
 - Paths are under `src/web/`. **(new)** means it does not exist yet. All other names are in the code today.
@@ -83,7 +85,7 @@ All **(new)**, in `shell/`. Add with `npm install lucide-react` and `npx shadcn@
     +--------------------------------------------------------------------------+
     | lgtm   Board 1   List   Graph   Teams                                 56 |
     +--------------------------------------------------------------------------+
-    | Group by [Project|Team|Overall]             Undo  Put 2 cards back  Note |48
+    | Group by [Importance|Project|Team]          Undo  Put 2 cards back  Note |48
     +--------------+-----------------------------------------------------------+
     | Needs you  1 |  +- ranking-site  1 needs you -+ +- gamerank  3 older ---+|
     | +----------+ |  | +---------+                 | | +--------+ +--------+ ||
@@ -163,7 +165,7 @@ Close, `p-5`. Title 20 px on 2 lines, `about` 3 lines, steps with names, buttons
     | [eye Open review] [>_ Show terminal]  Heard from 2 min ago |
     +----------------------------------------------------------+
 - Time: `<Time at={item.at} now={now} />` from `SessionRow.tsx`, in `dim`. Its class is fixed to `text-soft` today, so let it take a class.
-- Place: the lane already says part of it. Project view `task 3`, Team and Overall `shop, task 3`.
+- Place: the lane already says part of it. Project view `task 3`, Team `shop, task 3`.
 - `StepTrack` reads `task.steps`. Past `bg-dim`, now `bg-text` and 6 px high, next `bg-line`. `role="img"`, `aria-label="Step 4 of 5, You check"`. More than 6 steps at Close: only the name of the step it is on.
 - Right of the buttons, one line: `Heard from 2 min ago` when `task.heardAt` is set (`Heard from just now` below a minute), else `4 of 6 decisions proven` when `task.proven` is set and `about` doesn't say it already.
 
@@ -266,7 +268,7 @@ A click opens `Details` over the card, at any zoom. It doesn't jump to Orca at o
 
 ### 4.5 Toolbar, zoom, undo, toast
 `PageToolbar`: `flex h-12 shrink-0 items-center gap-3 border-b border-faint px-4`.
-- Left: `Group by` in `dim`, then `Choice` with `Project`, `Team`, `Overall`, kept with `useKept('board.view', 'project')`.
+- Left: `Group by` in `dim`, then `Choice` with `Importance`, `Project`, `Team`, kept with `useLook`. The first is Importance.
 - Right: `Undo` (`Undo2`, only when there is something to undo, tooltip `Undo move` or `Undo remove`, then `Ctrl+Z`), `Put 2 cards back` (`ghost`, only when cards were moved in this view, then a toast `Cards are back in their lanes.` with `Undo`), `Add note` (`StickyNote`, `outline`, `size="sm"`).
 - Undo keeps the last 20 moves and removals of this visit. A move shows no toast, or you would see one all day.
 - Zoom: floating, `absolute right-4 bottom-4 flex gap-2 rounded-lg border border-line bg-header p-1 shadow-float`. `Choice` with `Far`, `Middle`, `Close`, then `Show all` (`Maximize`), which fits all lanes in the window but never goes below 0.4, where titles stop being readable.

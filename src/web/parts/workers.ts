@@ -59,9 +59,9 @@ export function agentWorkers({ loop, path, state, alert }: Pick<Review, 'loop' |
 }
 
 /** Whether your terminal goes on with its step. A question may be about any part, so this never says which one needs you. */
-export function terminalState({ question, inShort }: Pick<Review, 'question' | 'inShort'>, chat: SessionLine | undefined): 'working' | 'needs' | 'waiting' {
+export function terminalState({ question, inShort, waitsForChat }: Pick<Review, 'question' | 'inShort' | 'waitsForChat'>, chat: SessionLine | undefined): 'working' | 'needs' | 'waiting' {
   if (chat?.state === 'waiting' || (question !== null && chat?.state !== 'working')) return 'needs';
-  return inShort.needed.kind === 'look' ? 'waiting' : 'working';
+  return waitsForChat || inShort.needed.kind === 'look' ? 'waiting' : 'working';
 }
 
 /** `to` is now while it is not finished. */

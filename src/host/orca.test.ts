@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { HostError } from './host.ts';
+import { HostError, TerminalClosed } from './host.ts';
 import { orcaHost } from './orca.ts';
 
 // Recorded from Orca 1.4.321 on 26 December 2026, with ids changed and unused fields left out.
@@ -49,8 +49,8 @@ test('without any workspace it says what to do', async () => {
 });
 
 test('a message to your terminal comes from a terminal of its own, which closes again', async () => {
-  const { orca, calls } = host({ 'worktree ps': places, 'terminal create': created, 'orchestration send': {}, 'terminal close': {} });
-  await orca.wake('main-1', 'lgtm task 3: Do', 'Run: lgtm history 3');
+  const { orca, calls } = host({ 'worktree ps': places, 'terminal create': created, 'orchestration send': { messageId: 'msg_1' }, 'terminal close': {} });
+  expect(await orca.wake('main-1', 'lgtm task 3: Do', 'Run: lgtm history 3')).toBe('msg_1');
   expect(calls.map((args) => args.slice(0, 2).join(' '))).toEqual(['worktree ps', 'terminal create', 'orchestration send', 'terminal close']);
   expect(calls[1]).toContain('--worktree=id:w-old');
   expect(calls[2]).toEqual(expect.arrayContaining([`--from=${agent.terminal}`, '--to=main-1', '--subject=lgtm task 3: Do']));
@@ -135,8 +135,22 @@ test.each([
 test('says in plain words that the terminal to wake is closed', async () => {
   const refused = JSON.stringify({ ok: false, error: { code: 'x', message: 'Terminal t1 has no live pane or durable mailbox.' } });
   const { orca, calls } = host({ 'worktree ps': places, 'terminal create': created, 'orchestration send': refused, 'terminal close': {} });
-  await expect(orca.wake('t1', 'lgtm task 3: Do', '')).rejects.toThrow('The terminal of this task is closed');
+  await expect(orca.wake('t1', 'lgtm task 3: Do', '')).rejects.toThrow(TerminalClosed);
   expect(calls.at(-1)!.slice(0, 2)).toEqual(['terminal', 'close']);
+});
+
+test('a message counts as read only when Orca says so, also when Orca does not know it any more', async () => {
+  const { orca } = host({ 'orchestration inbox': { messages: [{ id: 'm1', handled: true }, { id: 'm2', handled: false }] } });
+  expect(await Promise.all(['m1', 'm2', 'm3'].map(orca.isRead))).toEqual([true, false, false]);
+});
+
+test('gives the process of each open terminal', async () => {
+  const pane = (handle: string, connected = true) => ({ handle, tabId: 'tab', leafId: handle, connected });
+  const { orca } = host({
+    'terminal list': { terminals: [pane('t1'), pane('closed', false), pane('unknown'), { handle: 'no tab', connected: true }] },
+    'diagnostics memory': { worktrees: [{ sessions: [{ paneKey: 'tab:t1', pid: 11 }, { paneKey: 'tab:closed', pid: 12 }] }, { sessions: [{ paneKey: null, pid: 13 }] }] },
+  });
+  expect(await orca.terminals()).toEqual([{ terminal: 't1', pid: 11 }]);
 });
 
 test('lists every chat with what it needs from you', async () => {

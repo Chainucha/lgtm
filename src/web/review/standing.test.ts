@@ -7,12 +7,17 @@ const MINUTE = 60_000;
 const NOW = 100 * MINUTE;
 const line = (what: string, from: number, isNow = false): PathLine => ({ at: from, what, why: '', proof: [], go: isNow ? { step: 'do', from, went: 'now' } : null });
 const stands = (more: Partial<Review>, who = 'main', asks = false) =>
-  standingOf({ now: '', alert: 'grey', state: 'running', heardAt: null, path: [line('', NOW - 19 * MINUTE, true)], steps: [{ name: 'Do', who, state: 'now' }], ...more }, asks, NOW);
+  standingOf({ untold: false, now: '', alert: 'grey', state: 'running', heardAt: null, path: [line('', NOW - 19 * MINUTE, true)], steps: [{ name: 'Do', who, state: 'now' }], ...more }, asks, NOW);
 
 test('work that goes on says who does it, for how long, and that you can leave it', () => {
   expect(stands({})).toEqual({ lead: 'Your terminal is at work, 19 min', text: 'You don’t need to do anything.', tone: 'grey' });
   expect(stands({}, 'tech-lead').lead).toBe('tech-lead is at work, 19 min');
   expect(stands({}, 'lgtm').lead).toBe('lgtm is at work, 19 min');
+});
+
+test('a step that your chat did not read yet is not at work', () => {
+  expect(stands({ waitsForChat: true })).toEqual({ lead: 'Your chat gets this step when it is free', text: 'You don’t need to do anything.', tone: 'grey' });
+  expect(stands({ waitsForChat: true, untold: true, alert: 'amber' }).lead).toBe('Your chat was not told yet');
 });
 
 test('what needs you never says that you can leave it', () => {
