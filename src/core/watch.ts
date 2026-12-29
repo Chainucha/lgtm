@@ -14,7 +14,9 @@ function whyStopped(task: Task, look: Look): string {
 
 /** Counts how long your terminal has done nothing at a step that is its turn. */
 export function watchNext(task: Task, chat: Watch['chat'], look: Look, at: number): Watch {
-  const { stopped: _, ...old }: Watch = (task.state.kind === 'running' && task.state.watch) || { chat, from: at };
+  const last = task.state.kind === 'running' ? task.state.watch : undefined;
+  // In a new terminal it all begins again, because a reminder in the old one never got there.
+  const { stopped: _, ...old }: Watch = last?.chat.terminal === chat.terminal ? last : { chat, from: at };
   // It waits for you on purpose.
   if (task.question !== undefined) return { ...old, chat, from: null };
   const watch = { ...old, chat, from: old.from ?? at };

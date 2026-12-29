@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { HOME, PORT } from '../config.ts';
-import { thisTerminal } from '../host/this-terminal.ts';
+import { thisChat, thisTerminal } from '../host/this-terminal.ts';
 
 const NOT_RUNNING = 'lgtm is not running. Start it with "lgtm restart".';
 
@@ -12,7 +12,7 @@ async function run(args: string[]): Promise<{ ok: boolean; text: string }> {
     const res = await fetch(`http://127.0.0.1:${PORT}/api/command`, {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ args, cwd: process.cwd(), terminal: thisTerminal() }),
+      body: JSON.stringify({ args, cwd: process.cwd(), terminal: thisTerminal(), claude: thisChat() }),
     });
     return { ok: res.ok, text: await res.text() };
   } catch (error) {

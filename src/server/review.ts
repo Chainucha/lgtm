@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type Alert, alertOf } from '../core/alert.ts';
+import { type Alert, alertOf, showsUntold } from '../core/alert.ts';
 import { type FileChange, sameLines } from '../core/changes.ts';
 import { branchOf } from '../core/place.ts';
 import { circleProblem } from '../core/links.ts';
@@ -15,7 +15,7 @@ import { fixStep, isOpen, NotAllowed, type Part, type PartWork, retryStep, stepO
 import { compareTests, type TestChange, type TestList } from '../core/test-list.ts';
 import { type Times, timesOf } from '../core/times.ts';
 import type { MergeTrouble } from '../folders/merge.ts';
-import { type Host, TERMINAL_CLOSED } from '../host/host.ts';
+import { answerWords, type MessageView, viewMessage, waitsForChat, whyUntold } from '../core/message.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type AdviceView, viewAdvice } from './adviser.ts';
 import { type Picture, readPictures } from './pictures.ts';
@@ -33,6 +33,10 @@ export type TaskLine = {
   open: boolean;
   /** A question waits for your answer. */
   asks: boolean;
+  /** Your chat did not get what it has to hear, and `now` says why. */
+  untold: boolean;
+  /** Your chat has this step to do, but did not read that yet. */
+  waitsForChat?: true;
   changedAt: number;
   state: Task['state']['kind'];
   steps: StepLine[];
@@ -45,6 +49,8 @@ export type TaskLine = {
   after: number[];
   /** How its work looks, small enough for a list. Lists are mostly read on a phone, so a picture at that width comes first. */
   picture: Picture | null;
+  /** The same at the width of a computer, for a large place. */
+  wide: Picture | null;
 };
 
 /** How the same page looked earlier, at each width, and what is different now. `note` says why there is no picture. */
@@ -65,7 +71,8 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   changeStep: string;
   /** The task waits for you in a terminal, not on this page. */
   asksInTerminal: boolean;
-  terminalClosed: boolean;
+  /** What became of your last answer, or why your chat was not told of its step. */
+  message: MessageView | null;
   question: string | null;
   /** Answers to choose from, or none. */
   options: string[];
@@ -138,7 +145,6 @@ type Options = {
   changesBetween: (folder: string, from: string, to: string) => Promise<FileChange[]>;
   versionsUpTo: (folder: string, commit: string) => Promise<string[]>;
   testsIn: (project: string, version: string) => TestList | null;
-  wake: Host['wake'];
 };
 
 /** The page asks for the list every few seconds. Git doesn't have to answer each time. */
@@ -149,7 +155,7 @@ const shorten = (file: FileChange): FileChange =>
 
 export type Reviews = ReturnType<typeof createReviews>;
 
-export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, changesBetween, versionsUpTo, testsIn, mergeStateOf, newestCommit, leftOut, mergeTrouble, wake }: Options) {
+export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, changesBetween, versionsUpTo, testsIn, mergeStateOf, newestCommit, leftOut, mergeTrouble }: Options) {
   const merges = new Map<number, { at: number; state: Promise<MergeState | null> }>();
   /** Null when git can't tell, for example because the project folder is gone. */
   function mergeOf(task: Task): Promise<MergeState | null> {
@@ -161,9 +167,12 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     return state;
   }
 
+  const isUntold = (task: Task) => showsUntold(task, silentAfterMs, Date.now(), store.tasksInPlay());
+
   function now(task: Task, merge: MergeState | null): string {
     const { state } = task;
     const step = stepOf(task);
+    if (isUntold(task)) return whyUntold(task)!.replaceAll('`', '');
     switch (state.kind) {
       case 'needs-you':
         return `Stopped at ${step.name}. ${state.why}${task.advice?.kind === 'given' ? '. The adviser answered' : ''}`;
@@ -173,6 +182,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         return 'Ready for you to check';
       case 'running':
         if (stoppedTerminal(task)) return stoppedTerminal(task)!;
+        if (waitsForChat(task)) return `${step.name} waits until your chat is free`;
         return state.waiting ? `${step.who} asks for a permission in the terminal` : `${step.name}, done by ${step.who === 'main' ? 'your terminal' : step.who}`;
       case 'paused':
       case 'ready': {
@@ -191,10 +201,11 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     }
   }
 
-  function pictureOf(id: number, { run, shows }: Evidence): Picture | null {
-    const files = shows.flatMap(({ pictures }) => pictures);
-    const file = files.find((name) => name.includes('phone')) ?? files[0];
-    return file === undefined ? null : (readPictures(proofFolder, id, run, [file])[0] ?? null);
+  function picturesOf(id: number, evidence: Evidence | null): Pick<TaskLine, 'picture' | 'wide'> {
+    const files = evidence?.shows.flatMap(({ pictures }) => pictures) ?? [];
+    const read = (file: string | undefined) => (evidence && file !== undefined ? (readPictures(proofFolder, id, evidence.run, [file])[0] ?? null) : null);
+    const isPhone = (name: string) => name.includes('phone');
+    return { picture: read(files.find(isPhone) ?? files[0]), wide: read(files.find((name) => !isPhone(name))) };
   }
 
   async function lineOf(task: Task, changedAt: number): Promise<TaskLine> {
@@ -212,11 +223,13 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       proven: evidence && judge(task.decisions, evidence, evidence.version).filter(({ verdict }) => verdict === 'proven').length,
       decisions: task.decisions.length,
       after: task.after,
-      picture: evidence && pictureOf(task.id, evidence),
+      ...picturesOf(task.id, evidence),
       now: task.question ? `Question for you: ${task.question}` : now(task, merge),
       alert: merge?.state === 'waiting' ? 'amber' : alertOf(task, silentAfterMs, Date.now(), store.tasksInPlay()),
       open: isOpen(task),
       asks: isOpen(task) && task.question !== undefined,
+      untold: isUntold(task),
+      ...(waitsForChat(task) && { waitsForChat: true }),
       changedAt,
     };
   }
@@ -365,7 +378,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         retryStep: retryStep(task).id,
         changeStep: retryStep(task, true).id,
         asksInTerminal: !!task.question || !!stoppedTerminal(task) || neverReady(task, store.tasksInPlay()).length > 0 || task.state.kind === 'needs-you' || (task.state.kind === 'running' && !!task.state.waiting),
-        terminalClosed: task.state.kind === 'needs-you' && task.state.why === TERMINAL_CLOSED,
+        message: isOpen(task) ? viewMessage(task) : null,
         question: task.question ?? null,
         options: task.options ?? [],
         version,
@@ -414,14 +427,12 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       store.looks.save(id, decision, look);
     },
 
-    /** Saves your answer and wakes the terminal that asked. `told` is false when the terminal could not be reached. */
-    async answer(id: number, question: string, text: string): Promise<{ told: boolean }> {
+    /** Saves your answer, and the message about it for the chat that asked. The page then shows how far that message got. */
+    answer(id: number, question: string, text: string): void {
       const task = store.task(id);
       if (task.question !== question) throw new NotAllowed('This question was answered already, or there is a newer one. Load the page again');
       // An answer such as "No" says nothing without its question.
-      store.record(id, { kind: 'decided', text: `${text}\nYour answer to: ${question}` });
-      const told = await wake(task.terminal, `lgtm task ${id}: your question is answered`, `Run: lgtm history ${id}`).then(() => true, () => false);
-      return { told };
+      store.recordAndTell(id, { kind: 'decided', text: `${text}\nYour answer to: ${question}` }, answerWords);
     },
 
     comment(id: number, decision: string | null, text: string): void {

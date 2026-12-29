@@ -10,11 +10,11 @@ import { useWidth } from './useWidth.ts';
 /** What a drawing needs of the work on a card. Its chat can need you while the task itself doesn't know that yet. */
 export const steppedOf = ({ item, alert, mark }: Card): Stepped | null => (item.kind === 'task' ? { steps: item.task.steps, alert, asks: mark === 'asks' } : null);
 
-/** `strip` is the left edge of a card that is seen from far away. */
-type Size = 'large' | 'small' | 'strip';
+/** `strip` is the left edge of a card that is seen from far away. `top` and `side` fill the place that a tile has for them. */
+type Size = 'large' | 'small' | 'strip' | 'top' | 'side';
 /** `flow` draws the steps, also where there is a picture. */
 type Props = { card: Card; size: Size; flow?: boolean };
-const BOX = { large: 'h-44 w-full', small: 'h-12 w-16 rounded-md', strip: 'h-full w-10' };
+const BOX = { large: 'h-44 w-full', small: 'h-12 w-16 rounded-md', strip: 'h-full w-10', top: 'size-full', side: 'size-full' };
 /** A row of blocks says all it has to say in less room than a page. */
 const DRAWN = { ...BOX, large: 'h-32 w-full' };
 
@@ -22,7 +22,7 @@ const DRAWN = { ...BOX, large: 'h-32 w-full' };
 export function WorkPicture({ card, size, flow = false }: Props) {
   const steps = steppedOf(card);
   const [broken, setBroken] = useState<string | null>(null);
-  const picture = flow || card.item.kind !== 'task' ? null : card.item.task.picture;
+  const picture = flow || card.item.kind !== 'task' ? null : size === 'top' ? card.item.task.wide : card.item.task.picture;
   if (picture && picture.src !== broken) {
     return (
       <img
@@ -32,8 +32,8 @@ export function WorkPicture({ card, size, flow = false }: Props) {
     );
   }
   return (
-    <span aria-hidden data-picture className={`${DRAWN[size]} flex shrink-0 items-center justify-center overflow-hidden bg-well`}>
-      {!steps ? <Mark card={card} /> : size === 'large' ? <AllSteps task={steps} /> : <ThisStep task={steps} arrows={size === 'small'} />}
+    <span aria-hidden data-picture className={`${DRAWN[size]} flex shrink-0 items-center justify-center overflow-hidden ${size === 'top' || size === 'side' ? 'bg-quiet' : 'bg-well'}`}>
+      {!steps ? <Mark card={card} /> : size === 'large' || size === 'top' ? <AllSteps task={steps} /> : <ThisStep task={steps} arrows={size === 'small'} />}
     </span>
   );
 }

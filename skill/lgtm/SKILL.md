@@ -38,10 +38,12 @@ A message arrives in this terminal with a subject such as "lgtm task 3: Do". It 
 
 A subject such as "lgtm task 3: Do is not finished" is a reminder. You stopped without `lgtm done`. Go on with the step, or run `lgtm ask` when only the user can help.
 
+When the user asks this chat to run `lgtm here 3`, run it. lgtm could not tell which chat works on task 3, for example after `/clear`. From then on it tells this one, and the command prints the step to do.
+
 ## Rules
 
 - You may use your own helper agents inside a step. Keep to two at once, because lgtm runs agents too. When the task has parts, start the description of each helper with its task and part, such as `lgtm 3/1: Write the form`, or `lgtm 3/1,2: Write the form` for two parts. lgtm then shows the helper on those parts, and leaves the mark out.
-- When only the user can decide, run `lgtm ask 3 "question"` and ask it here as well. Add `--option "answer"` for each answer when there are a few clear ones, because the user often answers on a phone. Save an answer they give here with `lgtm decide 3 "answer"`. An answer from the page is saved already, and lgtm wakes this terminal with "your question is answered". Run `lgtm history 3` and go on. When the answer follows from a decision in `lgtm history 3`, add its number: `lgtm decide 3 "answer" --under 2`.
+- When only the user can decide, run `lgtm ask 3 "question"` and ask it here as well. Add `--option "answer"` for each answer when there are a few clear ones, because the user often answers on a phone. Save an answer they give here with `lgtm decide 3 "answer"`. An answer from the page is saved already, and lgtm wakes this terminal with "your question is answered", also when the user opened this chat again in another terminal. Run `lgtm history 3` and go on. When the answer follows from a decision in `lgtm history 3`, add its number: `lgtm decide 3 "answer" --under 2`.
 - Never approve the result for the user, and never start code review yourself.
 - Don't merge into the main branch, and never push. After the user's yes, lgtm tests the work together with the main branch and merges it on this computer. In a project with `merge: hand` the user merges.
 - lgtm merges only what is in a commit on the task's branch. `lgtm done` refuses while files are in no commit, and lists them. Commit the ones that belong to the task and run it again. Add `--leave` only when the rest belongs to something else, and tell the user which files you left out.

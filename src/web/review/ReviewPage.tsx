@@ -12,7 +12,7 @@ import { useMedia } from '../shell/useMedia.ts';
 import { LetterKeys, ViewMenu } from '../shell/ViewMenu.tsx';
 import { count } from '../words.ts';
 import { AtWork } from './AtWork.tsx';
-import { type Said, SaidBar, WalkBar } from './Bar.tsx';
+import { type Said, SaidBar, saysMessage, WalkBar } from './Bar.tsx';
 import { type Asking, ChangeSheet, useChanges } from './Comments.tsx';
 import { DecisionsMap, DecisionsSheet } from './DecisionsSheet.tsx';
 import { Desk } from './Desk.tsx';
@@ -21,7 +21,7 @@ import { InShort } from './InShort.tsx';
 import { thingsToKnow } from './know.ts';
 import { DeskMore, More } from './More.tsx';
 import { StepsSheet } from './Path.tsx';
-import { AnswerBar, GoneNote, Question, useAnswer } from './Question.tsx';
+import { AnswerBar, ElsewhereNote, MessageWords, Question, useAnswer } from './Question.tsx';
 import { Again, AgainRow, TimesLine } from './Since.tsx';
 import { Remarks, RemarksBar } from './Remarks.tsx';
 import { Decided, Stands } from './Standing.tsx';
@@ -98,7 +98,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
   const [open, setOpen] = useState<Open>(null);
   const [said, setSaid] = useState<Said | null>(null);
   const [told, setTold] = useState('');
-  const answer = useAnswer(review, sending, () => setSaid({ text: 'Sent. Your terminal goes on.', yes: false }));
+  const answer = useAnswer(review, sending, () => setSaid({ text: 'Saved.', yes: false, isAnswer: true }));
   const retry = useRetry(review, sending, setSaid);
   const { stops } = walk;
   // There is something to look at while it is your turn, and after the end.
@@ -120,6 +120,8 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
   const parts = useParts(review.id, inParts);
   const isUnderWay = !review.yourTurn && !review.question && !review.canRetry && !review.remarks;
   const showsWork = review.state === 'running' && !review.question;
+  // What you said has the last place in the bar. Where a button needs it, the page itself says what became of your answer.
+  const showsSaid = !review.question && !review.canRetry && !review.remarks && !(review.yourTurn && stop);
   // Until something is handed over or checked, all four lines would say so.
   const hasNews = review.inShort.done.by !== null || review.inShort.checked.went !== null;
   const inBrief = <div className="space-y-2 empty:hidden">{(!showsWork || hasNews) && <InShort review={review} />}{!showsWork && review.parts.length > 0 && <PartsRow review={review} sessions={sessions} />}</div>;
@@ -129,9 +131,11 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
     <>
       <p role="status" className="sr-only">{told}</p>
       {problem && <p role="alert" className="text-red">{problem}</p>}
-      {answer.gone && !review.question && <GoneNote gone={answer.gone} />}
+      {answer.isElsewhere && !review.question && <ElsewhereNote />}
       {review.question && <Question key={review.question} review={review} question={review.question} answer={answer} hasTerminal={hasTerminal} />}
       {!review.yourTurn && !review.question && <Stands review={review} standing={standingOf(review, !!asker, Date.now())} tasks={tasks} asker={asker} hasTerminal={hasTerminal} />}
+      {/* Right after what you said the bar says it, when it can. A message that arrived needs no line. */}
+      {review.message && review.message.state !== 'read' && !review.question && !(said && showsSaid && saysMessage(review, said)) && <p role="status" className="break-words text-soft"><MessageWords message={review.message} /></p>}
       {showsWork && <AtWork review={review} tasks={tasks} sessions={sessions} missing={missing} asks={!!asker} />}
       {review.remarks && <Remarks remarks={review.remarks} />}
       {!desk && isUnderWay && inBrief}
@@ -146,7 +150,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
     : review.canRetry ? <RetryBar retry={retry} sending={sending} onHint={() => setOpen('hint')} />
       : review.remarks ? <RemarksBar key={review.remarks.run} review={review} remarks={review.remarks} sending={sending} onSaid={setSaid} />
       : review.yourTurn && stop ? <WalkBar {...props} stop={stop} reload={reload} onSaid={setSaid} tell={setTold} />
-        : said && <SaidBar review={review} said={said} next={next} />;
+        : showsSaid && said && <SaidBar review={review} said={said} next={next} />;
   const sheets = (
     <>
       {open === 'steps' && <StepsSheet review={review} onClose={close} />}

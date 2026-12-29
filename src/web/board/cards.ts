@@ -16,7 +16,6 @@ export type Card = { key: string; item: Item; group: Group; alert: Alert; mark: 
 export type Lane = { key: string; name: string; note: string; cards: Card[]; hidden: number; canFold: boolean };
 
 const GROUPS: Group[] = ['needsYou', 'finished', 'working', 'older'];
-const STAGES = ['Needs you', 'Finished', 'Working', 'Code review', 'Waiting', 'Older'];
 export const NO_TEAM = 'No team';
 const NO_PROJECT = 'No project';
 /** A lane shows this much older work until you ask for the rest. */
@@ -105,8 +104,10 @@ function read(item: Item, group: Group, tasks: ReadonlyMap<number, TaskLine>): C
   if (task.state === 'remarks') return { ...base, alert, mark: 'ready', status: 'Fix something first?', short: 'Fix first?', title, about };
   if (alert === 'amber' && task.state === 'done') return { ...base, alert, mark: 'merge', status: 'Ready to merge', title, about: after('Done. ') };
   // lgtm watches your terminal only while it does the step itself. Of an agent it knows that it waits.
+  if (task.untold) return { ...base, alert, mark: 'halfway', status: 'Your chat was not told', short: 'Not told', title, about };
   if (alert === 'amber' && task.state !== 'running') return { ...base, alert, mark: 'waiting', status: 'Waits for you', title, about };
   if (alert === 'amber') return step?.who === MAIN ? { ...base, alert, mark: 'halfway', status: 'Your terminal stopped', title, about } : { ...base, alert, mark: 'asks', status: 'Waits in the terminal', short: 'Waits for you', title, about };
+  if (task.waitsForChat) return { ...base, alert, mark: 'working', status: 'Waits for your chat', title, about };
   const [mark, status] = STATE[task.state];
   return { ...base, ...withHelpers(item, { alert, mark, status }), title, about };
 }
@@ -117,23 +118,7 @@ export function cardsOf(groups: Groups): Card[] {
   return all.map(({ item, group }) => read(item, group, tasks));
 }
 
-function stageOf({ item, group }: Card): string {
-  if (group === 'needsYou') return STAGES[0]!;
-  if (group === 'finished') return STAGES[1]!;
-  if (group === 'older') return STAGES[5]!;
-  if (item.kind === 'session') return STAGES[2]!;
-  if (item.task.state !== 'running') return STAGES[4]!;
-  const { steps } = item.task;
-  // After your yes lgtm also tests and merges, and that is no review.
-  const isReview = steps.some(({ who, state }) => who === 'you' && state === 'past') && steps.find(({ state }) => state === 'now')?.who !== 'lgtm';
-  return isReview ? STAGES[3]! : STAGES[2]!;
-}
-
-const laneOf = (card: Card, view: BoardView) => {
-  if (view === 'overall') return stageOf(card);
-  if (view === 'project') return card.item.project;
-  return card.item.kind === 'task' ? card.item.task.team : NO_TEAM;
-};
+const laneOf = ({ item }: Card, view: BoardView) => (view === 'project' ? item.project : item.kind === 'task' ? item.task.team : NO_TEAM);
 
 function noteOf(cards: Card[]): string {
   const count = (group: Group) => cards.filter((card) => card.group === group).length;
@@ -154,11 +139,10 @@ export function lanesOf(cards: Card[], view: BoardView, unfolded: ReadonlySet<st
     const older = all.filter(({ small }) => small).sort((a, b) => b.item.at - a.item.at);
     const shown = unfolded.has(name) ? older : older.filter(({ key }, i) => i < OLDER_SHOWN || moved.has(key));
     return {
-      key: name, name, note: view === 'overall' ? String(all.length) : noteOf(all),
+      key: name, name, note: noteOf(all),
       cards: [...live, ...shown], hidden: older.length - shown.length, canFold: older.length > OLDER_SHOWN,
     };
   });
-  if (view === 'overall') return lanes.sort((a, b) => STAGES.indexOf(a.name) - STAGES.indexOf(b.name));
   const last = (name: string) => Number(name === NO_TEAM || name === NO_PROJECT);
   const quiet = (name: string) => Number(byLane.get(name)!.every(({ group }) => group === 'older'));
   return lanes.sort((a, b) => last(a.name) - last(b.name) || quiet(a.name) - quiet(b.name) || a.name.localeCompare(b.name));

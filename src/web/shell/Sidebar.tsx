@@ -4,7 +4,7 @@ import type { Alert } from '../../core/alert.ts';
 import type { SessionLine, TaskLine } from '../api.ts';
 import { type Card, cardsOf } from '../board/cards.ts';
 import { useHeld } from '../board/useHeld.ts';
-import { usePageKeys } from '../board/useKeys.ts';
+import { useNeedsKey } from '../board/useKeys.ts';
 import { graphOf, heldBy } from '../graph/links.ts';
 import { heldWords, HowMany } from '../Needs.tsx';
 import { Opens, Time, WHOLE } from '../SessionRow.tsx';
@@ -17,6 +17,8 @@ import { ICON } from './StatusMark.tsx';
 
 type Props = {
   page: Page;
+  /** The page itself shows all your work, so it does not stand here too. */
+  pageHasAll: boolean;
   /** The address of the form that Work opens in. */
   work: string;
   needs: number;
@@ -35,7 +37,7 @@ type Props = {
 const LINK = 'relative flex items-center rounded-md text-label text-soft hover:bg-frame-lift hover:text-text focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-[current]:text-text aria-[current=page]:bg-frame-lift';
 
 /** Beside every page on a computer: the pages, and all work that needs you or goes on. */
-export function Sidebar({ page, work, needs, alert, atWork, tasks, sessions, task, open, onOpen }: Props) {
+export function Sidebar({ page, pageHasAll, work, needs, alert, atWork, tasks, sessions, task, open, onOpen }: Props) {
   const Toggle = open ? PanelLeftClose : PanelLeftOpen;
   return (
     <div className={`flex shrink-0 flex-col bg-frame ${open ? 'w-64' : 'w-13'}`}>
@@ -57,8 +59,7 @@ export function Sidebar({ page, work, needs, alert, atWork, tasks, sessions, tas
           );
         })}
       </nav>
-      {/* The list has all of it already. */}
-      {open && page !== 'list' && <YourWork tasks={tasks} sessions={sessions} task={task} onWork={page === 'board' || page === 'graph'} byKey={page === 'board'} />}
+      {open && !pageHasAll && <YourWork tasks={tasks} sessions={sessions} task={task} onWork={page === 'board' || page === 'graph'} byKey={page === 'board'} />}
     </div>
   );
 }
@@ -73,11 +74,7 @@ function YourWork({ tasks, sessions, task, onWork, byKey }: Pick<Props, 'tasks' 
   const list = useRef<HTMLElement>(null);
   const loaded = tasks.length > 0;
   useEffect(() => void list.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' }), [task, loaded]);
-  usePageKeys((event) => {
-    if (!byKey || event.key.toLowerCase() !== 'n' || event.ctrlKey || event.metaKey || event.altKey || (event.target as HTMLElement).closest?.('textarea, input, select')) return;
-    const rows = [...(list.current?.querySelectorAll<HTMLElement>('[data-needs] :is(a, button)') ?? [])];
-    rows[(rows.indexOf(document.activeElement as HTMLElement) + 1) % rows.length]?.focus();
-  });
+  useNeedsKey(list, byKey);
   const cards = useHeld(cardsOf(groupWork(tasks, sessions, now)), ({ group }) => group === 'needsYou' || (group === 'working' && !onWork), list);
   const needs = cards.filter(({ group }) => group === 'needsYou');
   const working = onWork ? [] : cards.filter(({ group }) => group === 'working');
@@ -96,8 +93,11 @@ function YourWork({ tasks, sessions, task, onWork, byKey }: Pick<Props, 'tasks' 
   );
 }
 
-/** Moves the keyboard to a card in the list. */
-export const focusRow = (key: string) => document.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"] :is(a, button)`)?.focus();
+/** Moves the keyboard to the row of a card, or to the line that hides it. */
+export function focusRow(key: string) {
+  const row = document.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`);
+  (row?.closest('details:not([open])')?.querySelector('summary') ?? row?.querySelector<HTMLElement>('a, button'))?.focus();
+}
 
 function Row({ card, now, held, isOpen }: { card: Card; now: number; held: string; isOpen: boolean }) {
   const { item, title, alert, mark, status } = card;

@@ -6,16 +6,19 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { NOTHING_KNOWN } from '../core/brief.ts';
 import { alertOf } from '../core/alert.ts';
 import { quick, workStep } from '../core/loop.ts';
+import { answerWords } from '../core/message.ts';
 import type { CheckResult, Evidence, ShowsResult } from '../core/proof.ts';
 import { RETRY_AFTER_MS, type Task } from '../core/task.ts';
 import type { Place } from '../core/place.ts';
 import type { Merged } from '../folders/merge.ts';
 import { fakeHost } from '../host/fake.ts';
+import { HostError } from '../host/host.ts';
 import { addReadyMadeTeams, readTeam } from '../store/files.ts';
 import { openStore, type Store } from '../store/store.ts';
 import { readTeamFiles, saveTeam } from '../store/teams.ts';
 import { createCommands } from './commands.ts';
 import { createDriver, type TestedTogether } from './driver.ts';
+import { createPost } from './post.ts';
 
 const limits = { agentsAtOnce: 2, openTasksPerProject: 3 };
 const PLAN = 'Use a query parameter.\n\nPART: low | Filter button\nPART: medium, database | Saved filters\n\n**LGTM: passed - covers both decisions**';
@@ -37,22 +40,28 @@ let removeCopy: () => void;
 let round: () => Promise<void>;
 let lgtm: (...args: string[]) => Promise<string>;
 let from: (terminal: string, ...args: string[]) => Promise<string>;
+/** What the post does in one round of the server. */
+let deliver: () => Promise<void>;
 
 function connect() {
   store = openStore(join(home, 'lgtm.db'), { limits, secretsOf: () => [] });
-  const driver = createDriver({ store, host: orca.host, limits, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), knownFor: () => NOTHING_KNOWN });
-  // One round launches an agent and the next one gives it the work.
+  const post = createPost({ store, host: orca.host, runs: orca.runs });
+  deliver = post.round;
+  const driver = createDriver({ store, host: orca.host, post, limits, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), knownFor: () => NOTHING_KNOWN });
+  // One round launches an agent and the next one gives it the work. A message goes out in one round, and the next one sees that it was read.
   round = async () => {
     await driver.round();
     if (store.openTasks().some(({ state }) => state.kind === 'running' && state.agent && !state.given)) await driver.round();
+    await post.round();
+    await post.round();
   };
   const command = createCommands({
-    home, store, limits, stopWork: driver.stop, versionOf: async () => version, leftOut: async () => leftOut, removeCopy: async () => removeCopy(),
+    home, store, post, limits, stopWork: driver.stop, versionOf: async () => version, leftOut: async () => leftOut, removeCopy: async () => removeCopy(),
     findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: mergeBy }, isNew: false }),
     choosePlace: async () => place,
     knownFor: () => NOTHING_KNOWN, askAdviser: (id) => store.record(id, { kind: 'advice-asked' }), readTasks: () => '',
   });
-  from = (terminal, ...args) => command({ args, cwd: 'C:/shop', terminal });
+  from = (terminal, ...args) => command({ args, cwd: 'C:/shop', terminal, claude: orca.pidIn(terminal) });
   lgtm = (...args) => from('main-1', ...args);
 }
 
@@ -60,6 +69,7 @@ beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'lgtm-loop-'));
   addReadyMadeTeams(home);
   orca = fakeHost();
+  for (const terminal of ['main-1', 'other', 'new-terminal']) orca.opens(terminal);
   place = { kind: 'normal', folder: 'C:/shop' };
   makePlace = async () => {};
   version = 'v1';
@@ -314,16 +324,15 @@ test('looking at a task from another terminal does not move it there', async () 
 });
 
 test('trying again from another terminal moves the task there', async () => {
-  await lgtm('start', 'Fix a typo', '--quick');
-  orca.breaks('That terminal is closed');
+  await untilCheck();
+  check = async () => Promise.reject(new Error('The disk is full'));
   await round();
   later(RETRY_AFTER_MS);
   await round();
   expect(store.task(1).state.kind).toBe('needs-you');
-  orca.breaks(null);
-  await from('other', 'retry', '1');
+  await from('other', 'retry', '1', '--why', 'use less');
   await round();
-  expect(orca.wakes.map((wake) => wake.terminal)).toEqual(['other']);
+  expect(orca.wakes.at(-1)).toMatchObject({ terminal: 'other', subject: 'lgtm task 1: Do' });
 });
 
 test('abandoning a task closes the agent that works on it', async () => {
@@ -404,19 +413,21 @@ test('only the folder of an ended task can be removed, and unsaved work keeps it
   expect(await lgtm('remove', '1')).toContain('Its branch lgtm/task-1 is kept');
 });
 
-test('a change request reaches the terminal, also when it was closed at first', async () => {
+test('a change request reaches a chat that was closed at first, without another try from you', async () => {
   await untilCheck();
   await round();
   store.record(1, { kind: 'changes-requested', why: 'make it blue' });
-  orca.breaks('The terminal of this task is closed');
+  orca.closes(orca.pidIn('main-1')!);
   await round();
-  later(RETRY_AFTER_MS);
+  expect(store.task(1)).toMatchObject({ state: { kind: 'running', given: false }, message: { problem: 'closed' }, fails: {} });
+  expect(alert()).toBe('amber');
+  orca.closes(orca.pidIn('new-terminal')!);
+  orca.opens('new-terminal', 'chat of main-1');
+  later(30_000);
   await round();
-  expect(store.task(1).state).toMatchObject({ kind: 'needs-you', why: 'The terminal of this task is closed' });
-  orca.breaks(null);
-  await from('new-terminal', 'retry', '1');
-  await round();
-  expect(orca.wakes.at(-1)!.terminal).toBe('new-terminal');
+  expect(orca.wakes.at(-1)).toMatchObject({ terminal: 'new-terminal', subject: 'lgtm task 1: Do' });
+  expect(store.task(1)).toMatchObject({ terminal: 'new-terminal', state: { kind: 'running', given: true } });
+  expect(alert()).toBe('grey');
   expect(await from('new-terminal', 'history', '1')).toContain('make it blue');
 });
 
@@ -1041,11 +1052,163 @@ test('a closed terminal turns the card amber, also when it closed while lgtm was
   connect();
   // Orca no longer tells which terminal it was, only which chat.
   orca.lists({ terminal: null, state: 'stopped' });
+  orca.closes(orca.pidIn('main-1')!);
   await after(1);
+  expect(alert()).toBe('grey');
   await after(5);
   expect(alert()).toBe('amber');
   expect(reminders()).toBe(0);
   expect(await lgtm('history', '1', '--all')).toContain('Your terminal was closed before Do was finished');
+  orca.opens('later', 'chat of main-1');
+  await after(1);
+  expect(orca.wakes.at(-1)).toMatchObject({ terminal: 'later', subject: 'lgtm task 1: Do is not finished' });
+});
+
+test('a chat that goes on in a new terminal is watched there, and gets no reminder while it works', async () => {
+  await atDo();
+  orca.closes(orca.pidIn('main-1')!);
+  orca.opens('later', 'chat of main-1');
+  orca.lists({ since: 0 }, { id: 'pane-2', terminal: 'later', state: 'working' });
+  for (let i = 0; i < 4; i++) await after(5);
+  expect([reminders(), alert(), store.task(1).terminal]).toEqual([0, 'grey', 'later']);
+});
+
+test('a chat that closed turns the card amber, also when Orca lists it nowhere any more', async () => {
+  await atDo();
+  orca.lists();
+  await after(5);
+  expect(alert()).toBe('grey');
+  orca.closes(orca.pidIn('main-1')!);
+  await after(1);
+  await after(5);
+  expect(alert()).toBe('amber');
+  expect(await lgtm('history', '1', '--all')).toContain('Your terminal was closed before Do was finished');
+});
+
+test('a chat that is opened again within five minutes, and then stops, still gets its reminder', async () => {
+  await atDo();
+  orca.lists({ terminal: null, state: 'stopped' });
+  orca.closes(orca.pidIn('main-1')!);
+  await after(1);
+  orca.opens('later', 'chat of main-1');
+  orca.lists({ id: 'pane-2', terminal: 'later', since: Date.now() });
+  await after(1);
+  expect(reminders()).toBe(0);
+  await after(1);
+  await after(5);
+  expect([reminders(), orca.wakes.at(-1)!.terminal]).toEqual([1, 'later']);
+});
+
+test('a reminder never takes the place of an answer that nobody read yet', async () => {
+  await atDo();
+  orca.lists({ since: Date.now() });
+  await lgtm('ask', '1', 'Which colour?');
+  orca.readsNothing();
+  orca.idles(orca.pidIn('main-1')!);
+  store.recordAndTell(1, { kind: 'decided', text: 'Blue' }, answerWords);
+  await round();
+  await after(1);
+  await after(5);
+  await after(5);
+  expect(store.task(1).message).toMatchObject({ subject: 'lgtm task 1: your question is answered', problem: 'held' });
+  expect([reminders(), alert()]).toEqual([0, 'amber']);
+  // The reminder that was held back can still follow.
+  orca.readsNow();
+  await round();
+  orca.lists({ since: Date.now() });
+  await after(1);
+  await after(5);
+  expect(reminders()).toBe(1);
+});
+
+test('a task from before lgtm knew its chat turns amber too, when that closes and Orca lists it nowhere', async () => {
+  await load({ step: 'do', state: { kind: 'running', run: 1, given: true } });
+  // While the chat is open, one look is enough to learn its id. Here it closed before that.
+  orca.lists();
+  orca.closes(orca.pidIn('main-1')!);
+  await after(1);
+  await after(5);
+  expect([alert(), store.task(1).chat]).toEqual(['amber', undefined]);
+});
+
+test('"lgtm history" also counts for a message that may have gone out', async () => {
+  orca.host.wake = async () => Promise.reject(new HostError('Orca answered in a way lgtm does not know'));
+  await lgtm('start', 'Filter the list', '--quick');
+  await round();
+  await lgtm('history', '1');
+  expect(store.task(1)).toMatchObject({ state: { given: true }, message: { readAt: expect.any(Number) } });
+});
+
+test('an agent of a step never takes the task over, and neither does a chat that yours started inside itself', async () => {
+  await begin();
+  await round();
+  const { terminal } = store.task(1).state.kind === 'running' ? (store.task(1).state as { agent: { terminal: string } }).agent : { terminal: '' };
+  orca.opens(terminal, 'chat of tech-lead');
+  await from(terminal, 'decide', '1', 'Blue');
+  await expect(from(terminal, 'here', '1')).rejects.toThrow('lgtm sees no Claude chat here');
+  expect(store.task(1)).toMatchObject({ terminal: 'main-1', chat: { id: 'chat of main-1' } });
+
+  const outer = orca.pidIn('main-1')!;
+  const { all, chatOf } = orca.runs;
+  orca.runs.all = async () => [{ chat: 'inner', pid: 999, parents: [outer, outer * 10, 1], idleSince: null }, ...(await all())];
+  orca.runs.chatOf = async (pid) => (pid === 999 ? 'inner' : chatOf(pid));
+  orca.pidIn = () => 999;
+  await lgtm('decide', '1', 'Dark blue');
+  expect(store.task(1).chat).toEqual({ id: 'chat of main-1', pid: outer });
+});
+
+test('another try that is not possible does not move the task', async () => {
+  await begin();
+  expect(await from('other', 'retry', '1')).toContain('Nothing changed.');
+  expect(store.task(1).terminal).toBe('main-1');
+});
+
+test('a step counts as given only when the chat has read the message, or looked at the task after it', async () => {
+  orca.readsNothing();
+  await lgtm('start', 'Filter the list', '--quick');
+  const given = () => (store.task(1).state as { given: boolean }).given;
+  orca.breaks('Orca gave no answer');
+  await round();
+  await lgtm('history', '1');
+  expect(given()).toBe(false);
+  orca.breaks(null);
+  later(30_000);
+  await round();
+  expect(given()).toBe(false);
+  await from('other', 'history', '1');
+  await lgtm('history', '1', '--line', '1');
+  await lgtm('part', '1', '1').catch(() => {});
+  expect(given()).toBe(false);
+  await lgtm('history', '1');
+  expect(given()).toBe(true);
+  expect(store.task(1).message!.readAt).toBeDefined();
+});
+
+test('"lgtm here" gives the task to the chat that says it, and shows it the step', async () => {
+  await lgtm('start', 'Filter the list', '--quick');
+  orca.closes(orca.pidIn('main-1')!);
+  await round();
+  expect(alert()).toBe('amber');
+  expect(await from('other', 'here', '1')).toMatch(/^lgtm tells this chat from now on\.[\s\S]*lgtm done 1 --run 1/);
+  expect(store.task(1)).toMatchObject({ terminal: 'other', chat: { id: 'chat of other' }, state: { given: true } });
+  expect(alert()).toBe('grey');
+  await expect(from('no chat here', 'here', '1')).rejects.toThrow('lgtm sees no Claude chat here');
+  expect(store.task(1).terminal).toBe('other');
+});
+
+test('a command from a terminal without a chat does its work, but lgtm keeps telling the chat', async () => {
+  await lgtm('start', 'Filter the list', '--quick');
+  expect(await from('plain', 'decide', '1', 'Blue')).toContain('Saved.');
+  await round();
+  expect(orca.wakes.map(({ terminal }) => terminal)).toEqual(['main-1']);
+});
+
+test('a chat that Claude gives no process number for is found by its terminal', async () => {
+  const pidIn = orca.pidIn;
+  orca.pidIn = () => null;
+  await lgtm('start', 'Filter the list', '--quick');
+  await from('other', 'decide', '1', 'Blue');
+  expect(store.task(1)).toMatchObject({ terminal: 'other', chat: { id: 'chat of other', pid: pidIn('other') } });
 });
 
 test('the card says so when the terminal reached the usage limit', async () => {

@@ -6,22 +6,21 @@ import { cardsOf, type Drawn, holdStill, keepLanes, type Lane, lanesOf, layOut, 
 const NOW = 100 * 24 * 3_600_000;
 const steps = (at: number): TaskLine['steps'] => ['main', 'you', 'code-reviewer'].map((who, i) => ({ name: who, who, state: i < at ? 'past' : i === at ? 'now' : 'next' }));
 const task = (id: number, more: Partial<TaskLine> = {}): TaskLine => ({
-  id, title: `t${id}`, project: 'shop', team: 'Build', now: 'Do, done by your terminal', alert: 'grey', open: true, changedAt: NOW - id, state: 'running', steps: steps(0), heardAt: null, asks: false, proven: null, decisions: 2, after: [], picture: null, ...more,
+  id, title: `t${id}`, project: 'shop', team: 'Build', now: 'Do, done by your terminal', alert: 'grey', open: true, changedAt: NOW - id, state: 'running', steps: steps(0), heardAt: null, asks: false, untold: false, proven: null, decisions: 2, after: [], picture: null, wide: null, ...more,
 });
 const chat = (id: string, more: Partial<SessionLine> = {}): SessionLine => ({
   id, project: 'shop', workspace: '', branch: '', title: id, asked: '', said: '', doing: '', state: 'idle', since: NOW - 1000, open: true, task: null, step: null, where: 'orca', folder: '', private: false, helpersPrivate: false, helpers: [], helperCount: { working: 0, done: 0 }, helpersUnreadable: false, ...more,
 });
-const board = (tasks: TaskLine[], sessions: SessionLine[], view: 'project' | 'team' | 'overall' = 'project', unfolded: string[] = []) =>
+const board = (tasks: TaskLine[], sessions: SessionLine[], view: 'project' | 'team' = 'project', unfolded: string[] = []) =>
   lanesOf(cardsOf(groupWork(tasks, sessions, NOW)), view, new Set(unfolded));
 const names = (lanes: ReturnType<typeof board>) => Object.fromEntries(lanes.map((lane) => [lane.name, lane.cards.map(({ key }) => key)]));
 
 const mixed = [task(1), task(2, { project: 'blog', team: 'Design', alert: 'amber', state: 'your-turn', steps: steps(1), proven: 1 }), task(3, { steps: steps(2) }), task(4, { state: 'ready' })];
 
-test('one set of work in three groupings', () => {
+test('one set of work in two groupings', () => {
   const chats = [chat('a', { state: 'working' })];
   expect(names(board(mixed, chats, 'project'))).toEqual({ blog: ['task 2'], shop: ['a', 'task 1', 'task 3', 'task 4'] });
   expect(names(board(mixed, chats, 'team'))).toEqual({ Build: ['task 1', 'task 3', 'task 4'], Design: ['task 2'], 'No team': ['a'] });
-  expect(names(board(mixed, chats, 'overall'))).toEqual({ 'Needs you': ['task 2'], Working: ['a', 'task 1'], 'Code review': ['task 3'], Waiting: ['task 4'] });
 });
 
 test('every card says its status in words, and only what needs you has colour', () => {
@@ -167,4 +166,9 @@ test('lanes get higher when that fills the window better', () => {
   const shape = shapeFor(lanes, SCREEN, null);
   expect(shape.most).toBe(2);
   expect(zoom(shape)).toBeGreaterThan(1.1 * Math.max(...[1080, 1448, 1816, 2184].map((row) => zoom({ row, most: 3 }))));
+});
+
+test('a step that your chat did not read yet does not say that it works', () => {
+  const [card] = cardsOf(groupWork([task(1, { waitsForChat: true })], [], NOW));
+  expect(card).toMatchObject({ status: 'Waits for your chat', alert: 'grey' });
 });

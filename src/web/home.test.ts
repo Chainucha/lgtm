@@ -7,7 +7,7 @@ import { groupWork } from './work.ts';
 const NOW = 100 * 24 * 3_600_000;
 const steps = (who: string): TaskLine['steps'] => [{ name: 'Do', who, state: 'now' }, { name: 'You check', who: 'you', state: 'next' }];
 const task = (id: number, more: Partial<TaskLine>): TaskLine => ({
-  id, title: `t${id}`, project: 'shop', team: 'Build', now: '', alert: 'amber', open: true, changedAt: id, state: 'running', steps: steps('main'), heardAt: null, asks: false, proven: null, decisions: 5, after: [], picture: null, ...more,
+  id, title: `t${id}`, project: 'shop', team: 'Build', now: '', alert: 'amber', open: true, changedAt: id, state: 'running', steps: steps('main'), heardAt: null, asks: false, untold: false, proven: null, decisions: 5, after: [], picture: null, wide: null, ...more,
 });
 const chat: SessionLine = {
   id: 'chat', project: 'menu', workspace: '', branch: '', title: 'Chat', asked: '', said: 'Shall I?', doing: '', state: 'waiting', since: 0, open: true, task: null, step: null, where: 'orca', folder: '', private: false, helpersPrivate: false, helpers: [], helperCount: { working: 0, done: 0 }, helpersUnreadable: false,
