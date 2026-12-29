@@ -35,8 +35,11 @@ function problemOf({ id, chat, message }: Task): string | null {
   }
 }
 
+/** Only while the task goes on by itself. Else it waits for you already, and the reason for that comes first. */
+export const isUntold = ({ message, state }: Task) => message?.problem !== undefined && (state.kind === 'running' || state.kind === 'ready' || state.kind === 'paused');
+
 /** The same as a sentence of its own, for the card. */
-export function untold(task: Task): string | null {
+export function whyUntold(task: Task): string | null {
   const problem = problemOf(task);
   return problem && problem[0]!.toUpperCase() + problem.slice(1);
 }
@@ -49,7 +52,7 @@ export function viewMessage(task: Task): MessageView | null {
   if (!message) return null;
   const isAnswer = message.run === undefined;
   const problem = problemOf(task);
-  if (problem) return { state: 'problem', text: isAnswer ? `Saved, but ${problem}.` : `${untold(task)}.` };
+  if (problem) return { state: 'problem', text: isAnswer ? `Saved, but ${problem}.` : `${whyUntold(task)}.` };
   if (!isAnswer) return null;
   if (message.readAt !== undefined) return { state: 'read', text: 'Your chat got your answer.' };
   return { state: 'on its way', text: message.sent ? 'Saved. Your chat gets it when it is free.' : 'Saved. lgtm is telling your chat.' };

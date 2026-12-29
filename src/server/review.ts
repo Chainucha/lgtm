@@ -15,7 +15,7 @@ import { fixStep, isOpen, NotAllowed, type Part, type PartWork, retryStep, stepO
 import { compareTests, type TestChange, type TestList } from '../core/test-list.ts';
 import { type Times, timesOf } from '../core/times.ts';
 import type { MergeTrouble } from '../folders/merge.ts';
-import { answerWords, type MessageView, untold, viewMessage } from '../core/message.ts';
+import { answerWords, isUntold, type MessageView, viewMessage, whyUntold } from '../core/message.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type AdviceView, viewAdvice } from './adviser.ts';
 import { type Picture, readPictures } from './pictures.ts';
@@ -33,6 +33,8 @@ export type TaskLine = {
   open: boolean;
   /** A question waits for your answer. */
   asks: boolean;
+  /** Your chat did not get what it has to hear, and `now` says why. */
+  untold: boolean;
   changedAt: number;
   state: Task['state']['kind'];
   steps: StepLine[];
@@ -166,8 +168,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
   function now(task: Task, merge: MergeState | null): string {
     const { state } = task;
     const step = stepOf(task);
-    const problem = untold(task);
-    if (problem && (state.kind === 'running' || state.kind === 'ready' || state.kind === 'paused')) return problem.replaceAll('`', '');
+    if (isUntold(task)) return whyUntold(task)!.replaceAll('`', '');
     switch (state.kind) {
       case 'needs-you':
         return `Stopped at ${step.name}. ${state.why}${task.advice?.kind === 'given' ? '. The adviser answered' : ''}`;
@@ -222,6 +223,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       alert: merge?.state === 'waiting' ? 'amber' : alertOf(task, silentAfterMs, Date.now(), store.tasksInPlay()),
       open: isOpen(task),
       asks: isOpen(task) && task.question !== undefined,
+      untold: isUntold(task),
       changedAt,
     };
   }

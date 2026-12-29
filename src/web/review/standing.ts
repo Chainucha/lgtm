@@ -5,15 +5,17 @@ import { ago, whoIs } from '../words.ts';
 
 /** How a task stands that you can't say yes to now: one sentence to read first, and the rest. */
 export type Standing = { lead: string; text: string; tone: Alert };
-type Stood = Pick<Review, 'now' | 'alert' | 'state' | 'steps' | 'heardAt' | 'path'>;
+type Stood = Pick<Review, 'untold' | 'now' | 'alert' | 'state' | 'steps' | 'heardAt' | 'path'>;
 
 const NOTHING_TO_DO = 'You don’t need to do anything.';
 const ADVISED = '. The adviser answered';
 
 /** `asks` is true when a chat of the task waits, which the task itself may not know. */
-export function standingOf({ now, alert, state, steps, heardAt, path }: Stood, asks: boolean, at: number): Standing {
+export function standingOf({ untold, now, alert, state, steps, heardAt, path }: Stood, asks: boolean, at: number): Standing {
   const step = steps.find((one) => one.state === 'now');
   if (asks) return { lead: 'Waits in the terminal', text: '', tone: 'amber' };
+  // The line about the message stands right below, with what you can do.
+  if (untold) return { lead: 'Your chat was not told yet', text: '', tone: 'amber' };
   if (state !== 'running' || !step) {
     // lgtm says the most important thing in its first sentence.
     const [lead = '', ...rest] = now.replace(ADVISED, '').split('. ');

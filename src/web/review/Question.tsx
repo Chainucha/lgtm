@@ -6,8 +6,6 @@ import { ShowTaskTerminal } from '../ShowTerminal.tsx';
 import { Bar } from './Bar.tsx';
 import type { Sending } from './useSending.ts';
 
-/** What became of a question that is gone from the page. */
-type Gone = 'not told' | 'elsewhere';
 type Answer = {
   /** The place of an option, or that you write your own words. */
   chosen: number | 'own' | null;
@@ -17,20 +15,20 @@ type Answer = {
   /** What would be sent now. Empty while there is nothing to send. */
   words: string;
   send: (question: string) => void;
-  gone: Gone | null;
+  /** The question went away without an answer from this page. */
+  isElsewhere: boolean;
 };
 
 /** An answer can't be taken back, so you choose first and send with a second press. */
 export function useAnswer({ id, question, options }: Review, { run }: Sending, onSent: () => void): Answer {
   const [chosen, choose] = useState<Answer['chosen']>(null);
   const [typed, type] = useKept(`answer.${id}.${question}`, '');
-  const [gone, setGone] = useState<Gone | null>(null);
+  const [isElsewhere, setElsewhere] = useState(false);
   const last = useRef(question);
   const sent = useRef(false);
   useEffect(() => {
     if (question === last.current) return;
-    if (question) setGone(null);
-    else if (!sent.current) setGone('elsewhere');
+    setElsewhere(!question && !sent.current);
     last.current = question;
     sent.current = false;
     choose(null);
@@ -38,20 +36,18 @@ export function useAnswer({ id, question, options }: Review, { run }: Sending, o
   const own = !options.length || chosen === 'own';
   const words = own ? typed.trim() : typeof chosen === 'number' ? (options[chosen] ?? '') : '';
   return {
-    chosen: own ? 'own' : chosen, choose, typed, type, words, gone,
+    chosen: own ? 'own' : chosen, choose, typed, type, words, isElsewhere,
     send: (about) => void run(async () => {
       sent.current = true;
       try {
-        const saved = await ask(`/api/tasks/${id}/answer`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question: about, text: words }) });
-        const { told } = (await saved.json()) as { told: boolean };
+        await ask(`/api/tasks/${id}/answer`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question: about, text: words }) });
         type('');
-        if (told) onSent();
-        else setGone('not told');
       } catch (error) {
         sent.current = false;
         throw error;
       }
-    }),
+      // Only then the page knows the new message, and not one from an earlier answer.
+    }).then((went) => went && onSent()),
   };
 }
 
@@ -93,8 +89,11 @@ export const AnswerBar = ({ question, answer, sending }: { question: string; ans
   </Bar>
 );
 
-const GONE: Record<Gone, string> = {
-  'not told': 'Saved, but your terminal did not get it. It reads your answer when you tell it to go on.',
-  elsewhere: 'This question was already answered in the terminal.',
-};
-export const GoneNote = ({ gone }: { gone: Gone }) => <p role="status" className={gone === 'elsewhere' ? 'text-soft' : 'text-amber'}>{GONE[gone]}</p>;
+export const ElsewhereNote = () => <p role="status" className="text-soft">This question was already answered in the terminal.</p>;
+
+/** Whether your chat was told. What stands between backticks is for you to copy. */
+export const MessageWords = ({ message: { state, text } }: { message: NonNullable<Review['message']> }) => (
+  <span className={state === 'problem' ? 'text-amber' : ''}>
+    {text.split('`').map((words, i) => (i % 2 ? <code key={i} className="font-mono break-all text-text select-all">{words}</code> : words))}
+  </span>
+);

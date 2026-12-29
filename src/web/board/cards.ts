@@ -104,6 +104,7 @@ function read(item: Item, group: Group, tasks: ReadonlyMap<number, TaskLine>): C
   if (task.state === 'remarks') return { ...base, alert, mark: 'ready', status: 'Fix something first?', short: 'Fix first?', title, about };
   if (alert === 'amber' && task.state === 'done') return { ...base, alert, mark: 'merge', status: 'Ready to merge', title, about: after('Done. ') };
   // lgtm watches your terminal only while it does the step itself. Of an agent it knows that it waits.
+  if (task.untold) return { ...base, alert, mark: 'halfway', status: 'Your chat was not told', short: 'Not told', title, about };
   if (alert === 'amber' && task.state !== 'running') return { ...base, alert, mark: 'waiting', status: 'Waits for you', title, about };
   if (alert === 'amber') return step?.who === MAIN ? { ...base, alert, mark: 'halfway', status: 'Your terminal stopped', title, about } : { ...base, alert, mark: 'asks', status: 'Waits in the terminal', short: 'Waits for you', title, about };
   const [mark, status] = STATE[task.state];

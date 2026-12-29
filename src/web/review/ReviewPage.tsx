@@ -21,7 +21,7 @@ import { InShort } from './InShort.tsx';
 import { thingsToKnow } from './know.ts';
 import { DeskMore, More } from './More.tsx';
 import { StepsSheet } from './Path.tsx';
-import { AnswerBar, GoneNote, Question, useAnswer } from './Question.tsx';
+import { AnswerBar, ElsewhereNote, MessageWords, Question, useAnswer } from './Question.tsx';
 import { Again, AgainRow, TimesLine } from './Since.tsx';
 import { Remarks, RemarksBar } from './Remarks.tsx';
 import { Decided, Stands } from './Standing.tsx';
@@ -98,7 +98,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
   const [open, setOpen] = useState<Open>(null);
   const [said, setSaid] = useState<Said | null>(null);
   const [told, setTold] = useState('');
-  const answer = useAnswer(review, sending, () => setSaid({ text: 'Sent. Your terminal goes on.', yes: false }));
+  const answer = useAnswer(review, sending, () => setSaid({ text: 'Saved.', yes: false, isAnswer: true }));
   const retry = useRetry(review, sending, setSaid);
   const { stops } = walk;
   // There is something to look at while it is your turn, and after the end.
@@ -129,9 +129,11 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
     <>
       <p role="status" className="sr-only">{told}</p>
       {problem && <p role="alert" className="text-red">{problem}</p>}
-      {answer.gone && !review.question && <GoneNote gone={answer.gone} />}
+      {answer.isElsewhere && !review.question && <ElsewhereNote />}
       {review.question && <Question key={review.question} review={review} question={review.question} answer={answer} hasTerminal={hasTerminal} />}
       {!review.yourTurn && !review.question && <Stands review={review} standing={standingOf(review, !!asker, Date.now())} tasks={tasks} asker={asker} hasTerminal={hasTerminal} />}
+      {/* Right after your answer the bar says it. A message that arrived needs no line. */}
+      {review.message && review.message.state !== 'read' && !review.question && !said?.isAnswer && <p role="status" className="break-words text-soft"><MessageWords message={review.message} /></p>}
       {showsWork && <AtWork review={review} tasks={tasks} sessions={sessions} missing={missing} asks={!!asker} />}
       {review.remarks && <Remarks remarks={review.remarks} />}
       {!desk && isUnderWay && inBrief}

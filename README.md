@@ -51,7 +51,9 @@ On a computer lgtm looks like Orca. The sidebar at the left has the four pages, 
 
 **Board** shows your tasks and all your other Claude chats, in Orca and outside it. It opens by **Importance**: what needs you takes two thirds of the board, one tile for each task, and a tile is larger when fewer wait. Beside it stands what is at work, and below that three lines you can open: what waits for its turn, finished chats, and older work. When nothing needs you, what is at work takes the large place. While the mouse is on it nothing moves, and a line at the bottom says what is new. Press N for the next one that needs you.
 
-**View** also has the groups **Project** and **Team**, with your work as cards on a canvas. There, what waits for you is only in the sidebar, so each task shows once. With the sidebar closed it is on the board. A card at work says what its agent does right now, as far as Orca tells it. While the mouse is on the board nothing on it moves. A new card stands below the others until the mouse leaves. Press N for the next one that needs you. Click a card to open it in place. Drag cards where you want them, add notes, and press Ctrl+Z to undo. **View** has the groups and the sizes, with their keys. A chat in your home folder, or in no project, may be private, so lgtm never shows its words. lgtm can't bring a chat outside Orca to the front, so it tells you in which folder to look.
+**View** also has the groups **Project** and **Team**, with your work as cards on a canvas. There, what waits for you is only in the sidebar, so each task shows once. With the sidebar closed it is on the board. A card at work says what its agent does right now, as far as Orca tells it. While the mouse is on the board nothing on it moves. A new card stands below the others until the mouse leaves. Press N for the next one that needs you. Click a card to open it in place. Drag cards where you want them, add notes, and press Ctrl+Z to undo. **View** has the groups and the sizes, with their keys.
+
+In every form, a chat in your home folder, or in no project, may be private, so lgtm never shows its words. lgtm can't bring a chat outside Orca to the front, so it tells you in which folder to look.
 
 **List** is the page from the phone. **Show as list** under **View** switches to it and back. It has all your work, so the sidebar then only has the pages.
 
@@ -101,7 +103,20 @@ The planner says which part needs which. At the start, `--part "low, after 1 | n
 
 ### Questions
 
-When Claude needs a decision from you, the task page shows the question, with answers to choose from when Claude gave some. Choose one and press **Send answer**, or answer in the terminal. lgtm saves an answer from the page as a decision and wakes the terminal. When it can't reach the terminal, the page says so.
+When Claude needs a decision from you, the task page shows the question, with answers to choose from when Claude gave some. Choose one and press **Send answer**, or answer in the terminal. lgtm saves an answer from the page as a decision and tells your chat. The page then follows it: on its way, waiting until your chat is free, or received.
+
+### When your chat can't be told
+
+lgtm knows your chat by Claude's own id, so it finds it again when you open it in another terminal with `claude --resume`. It keeps each message until the chat has read it, also when lgtm itself starts again. Until then the card is amber and the page says what you can do:
+
+| The page says | What to do |
+|---|---|
+| Your chat is not open | Open it in Orca with the command that the page shows. lgtm then tells it by itself |
+| lgtm can't tell which terminal has your chat | Let the right chat run `lgtm here 3`. It then works on task 3 and gets its step. This also happens after `/clear`, because that begins a new chat |
+| Your chat did not take the message | Look in its terminal for typed text that you did not send. Orca never writes into that |
+| Orca does not answer | Start Orca. lgtm keeps trying |
+
+lgtm never guesses which chat it is. `node scripts/check-orca.ts` tries all of this with a real chat, after an update of Orca or Claude.
 
 ### The second look
 
@@ -184,11 +199,11 @@ When task 3 is abandoned, task 5 never starts by itself. It moves to "Needs you"
 
 ### When a program fails
 
-When a terminal closes, or Orca or Git fails, nobody has judged the work. So the task stays at its step, waits half a minute and tries that step once more. The page says what it waits for. The second time the task stops, and **Try again** repeats only that step. It never costs you a second yes. When you write what should be different, the work goes back to Do instead, and you check it again.
+When the terminal of an agent closes, or Orca or Git fails, nobody has judged the work. So the task stays at its step, waits half a minute and tries that step once more. The page says what it waits for. The second time the task stops, and **Try again** repeats only that step. It never costs you a second yes. When you write what should be different, the work goes back to Do instead, and you check it again.
 
 ### When your terminal stops
 
-While a step is your terminal's turn, lgtm looks at its chat. When the chat does nothing for five minutes, lgtm reminds it once. When that doesn't help within five more minutes, or the terminal is closed, the card turns amber and says why. The step is still open, so `lgtm done` counts at any time. A chat that waits for you or for its helpers is left alone, and so is a task with an open question.
+While a step is your terminal's turn, lgtm looks at its chat. When the chat does nothing for five minutes, lgtm reminds it once. When that doesn't help within five more minutes, or the terminal is closed, the card turns amber and says why. A chat that you open again later gets its reminder then. The step is still open, so `lgtm done` counts at any time. A chat that waits for you or for its helpers is left alone, and so is a task with an open question.
 
 ### Test together and merge
 
@@ -293,7 +308,7 @@ Whoever holds an unlocked device of yours can approve work in lgtm.
 
 ## What lgtm reads of Claude
 
-To show chats outside Orca and the helpers inside a chat, lgtm reads three kinds of files in Claude's folders: `sessions/<number>.json` for the chats that run, the end of a chat's transcript in `projects`, and the `subagents` folder beside that transcript. It only reads them, and it never opens the `.key` files there. Values from your `.env` files are hidden in everything it shows. A chat in your home folder, or above it, is private: its title, its words and what its helpers do never leave the server. While its terminal has an open lgtm task, you do see its helpers and what they do, but still not its title or its words. A chat outside Orca that is in none of your projects is private too. The page gets only its state, its times and how many helpers work or are done.
+To show chats outside Orca and the helpers inside a chat, lgtm reads three kinds of files in Claude's folders: `sessions/<number>.json` for the chats that run and their ids, the end of a chat's transcript in `projects`, and the `subagents` folder beside that transcript. It only reads them, and it never opens the `.key` files there. Values from your `.env` files are hidden in everything it shows. A chat in your home folder, or above it, is private: its title, its words and what its helpers do never leave the server. While its terminal has an open lgtm task, you do see its helpers and what they do, but still not its title or its words. A chat outside Orca that is in none of your projects is private too. The page gets only its state, its times and how many helpers work or are done.
 
 ## Check a change
 

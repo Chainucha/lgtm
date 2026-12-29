@@ -7,7 +7,7 @@ const MINUTE = 60_000;
 const NOW = 100 * MINUTE;
 const line = (what: string, from: number, isNow = false): PathLine => ({ at: from, what, why: '', proof: [], go: isNow ? { step: 'do', from, went: 'now' } : null });
 const stands = (more: Partial<Review>, who = 'main', asks = false) =>
-  standingOf({ now: '', alert: 'grey', state: 'running', heardAt: null, path: [line('', NOW - 19 * MINUTE, true)], steps: [{ name: 'Do', who, state: 'now' }], ...more }, asks, NOW);
+  standingOf({ untold: false, now: '', alert: 'grey', state: 'running', heardAt: null, path: [line('', NOW - 19 * MINUTE, true)], steps: [{ name: 'Do', who, state: 'now' }], ...more }, asks, NOW);
 
 test('work that goes on says who does it, for how long, and that you can leave it', () => {
   expect(stands({})).toEqual({ lead: 'Your terminal is at work, 19 min', text: 'You don’t need to do anything.', tone: 'grey' });

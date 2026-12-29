@@ -7,7 +7,7 @@ import { cardsOf } from './cards.ts';
 const NOW = 100 * 24 * 3_600_000;
 const NEEDS = { alert: 'amber', state: 'your-turn' } as const;
 const task = (id: number, more: Partial<TaskLine> = {}): TaskLine => ({
-  id, title: `t${id}`, project: 'shop', team: 'Build', now: '', alert: 'grey', open: true, changedAt: NOW - id, state: 'running', steps: [], heardAt: null, asks: false, proven: null, decisions: 1, after: [], picture: null, wide: null, ...more,
+  id, title: `t${id}`, project: 'shop', team: 'Build', now: '', alert: 'grey', open: true, changedAt: NOW - id, state: 'running', steps: [], heardAt: null, asks: false, untold: false, proven: null, decisions: 1, after: [], picture: null, wide: null, ...more,
 });
 const cards = (...tasks: TaskLine[]) => cardsOf(groupWork(tasks, [], NOW));
 const keys = ({ areas }: Shown) => Object.fromEntries(Object.entries(areas).filter(([, slots]) => slots.length).map(([area, slots]) => [area, slots.map(({ key, card }) => (card ? key : `gap of ${key}`))]));

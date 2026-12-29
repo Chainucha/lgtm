@@ -1075,7 +1075,12 @@ test('a step counts as given only when the chat has read the message, or looked 
   orca.readsNothing();
   await lgtm('start', 'Filter the list', '--quick');
   const given = () => (store.task(1).state as { given: boolean }).given;
+  orca.breaks('Orca gave no answer');
+  await round();
   await lgtm('history', '1');
+  expect(given()).toBe(false);
+  orca.breaks(null);
+  later(30_000);
   await round();
   expect(given()).toBe(false);
   await from('other', 'history', '1');
