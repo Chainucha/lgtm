@@ -5,7 +5,8 @@ import { beforeEach, expect, test } from 'vitest';
 import { quick, type Team } from '../core/loop.ts';
 import { READY_MADE } from '../core/ready-made.ts';
 import { addReadyMadeTeams, FileMistake, readTeam } from './files.ts';
-import { BrokenTeam, FileChanged, readTeamFiles, removeTeam, resetTeam, saveTeam } from './teams.ts';
+import { readTeamFiles, removeTeam, resetTeam, saveTeam } from './teams.ts';
+import { FileChanged, WrongValues } from './whole-file.ts';
 
 const MINE = `# My way of working
 
@@ -53,7 +54,7 @@ const problemsOf = (work: () => unknown) => {
   try {
     work();
   } catch (error) {
-    if (error instanceof BrokenTeam) return error.problems;
+    if (error instanceof WrongValues) return error.problems;
     throw error;
   }
   return [];

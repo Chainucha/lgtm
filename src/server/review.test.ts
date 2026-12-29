@@ -51,7 +51,7 @@ beforeEach(() => {
   committed = {};
   proofFolder = mkdtempSync(join(tmpdir(), 'lgtm-proof-'));
   reviews = createReviews({
-    proofFolder, store, limits, silentAfterMs: 60_000,
+    proofFolder, store, limits, silentAfterMs: () => 60_000,
     projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave', merge: 'hand', risky }),
     teamOf: () => 'Build',
     mergeStateOf: async () => ({ state: merge, into: 'main' }),

@@ -11,8 +11,9 @@ import { changesBetween, changesSince, commitOf, versionOf, versionsUpTo } from 
 import { claudeChats, claudeRuns } from '../host/claude.ts';
 import { orcaHost } from '../host/orca.ts';
 import { claudeFolder } from '../host/roles.ts';
-import { addReadyMadeTeams, readSettings, readTeam } from '../store/files.ts';
+import { addReadyMadeTeams, readTeam } from '../store/files.ts';
 import { blankOut } from '../store/secrets.ts';
+import { followSettings } from '../store/settings.ts';
 import { openStore } from '../store/store.ts';
 import { createTestLists } from '../store/test-lists.ts';
 import { lastSeen } from '../core/proof.ts';
@@ -29,6 +30,7 @@ import { createPost } from './post.ts';
 import { createReviews } from './review.ts';
 import { createProjects } from './projects.ts';
 import { createSessions } from './sessions.ts';
+import { createSettings } from './settings.ts';
 import { createTailscale } from './tailscale.ts';
 import { createTeams } from './teams.ts';
 import { loadToken } from './token.ts';
@@ -39,13 +41,19 @@ const proofFolder = (task: number, run: number) => join(PROOF, String(task), Str
 
 const token = loadToken(HOME);
 const host = orcaHost();
+const settings = followSettings(HOME);
 
 function start(): Service {
   addReadyMadeTeams(HOME);
-  const settings = readSettings(HOME);
+  // A mistake in the file stops the start. Later the last good values stay.
+  settings.now();
   const limits: Limits = {
-    agentsAtOnce: settings.agents_at_once,
-    openTasksPerProject: settings.open_tasks_per_project,
+    get agentsAtOnce() {
+      return settings.now().agents_at_once;
+    },
+    get openTasksPerProject() {
+      return settings.now().open_tasks_per_project;
+    },
     otherAgents: () => {
       const run = store.lessons.learning();
       return run?.kind === 'running' && run.agent ? 1 : 0;
@@ -53,12 +61,12 @@ function start(): Service {
   };
   const projects = createProjects(HOME, () => store.openTasks());
   const store = openStore(join(HOME, 'lgtm.db'), { limits, secretsOf: projects.secretsOf });
-  const wiki = settings.wiki ?? null;
+  const wiki = () => settings.now().wiki ?? null;
   const model = process.env.LGTM_MODEL;
   const knowledge = createKnowledge({ store, wiki, projects: projects.all, proofFolder });
   const adviser = createAdviser({
     store, host, limits, knowledge, wiki,
-    lessonsAfter: settings.lessons_after ?? null,
+    lessonsAfter: () => settings.now().lessons_after ?? null,
     folderOf: (project) => projects.get(project).folder,
     ...(model && { model }),
   });
@@ -151,7 +159,7 @@ function start(): Service {
     proofFolder: PROOF,
     store,
     limits,
-    silentAfterMs: settings.silent_minutes * 60_000,
+    silentAfterMs: () => settings.now().silent_minutes * 60_000,
     projectOf: projects.get,
     teamOf(project) {
       try {
@@ -198,6 +206,7 @@ function start(): Service {
     board: store.board,
     adviser,
     teams: createTeams({ home: HOME, projects: projects.all, claude: claudeFolder() }),
+    settings: createSettings(HOME),
     messages,
     reviews,
   };
@@ -208,7 +217,7 @@ let service: Service | undefined;
 const app = createApp({
   token,
   port: PORT,
-  tailscale: createTailscale(() => readSettings(HOME).tailscale),
+  tailscale: createTailscale(settings.tailscale),
   webDir: process.env.LGTM_WEB ?? join(import.meta.dirname, '../../dist/web'),
   proofDir: PROOF,
   service: () => (service ??= start()),

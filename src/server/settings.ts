@@ -1,5 +1,10 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { Problem } from '../core/loop.ts';
+import { NotAllowed } from '../core/task.ts';
 import type { Project, Settings } from '../store/files.ts';
+import { readGeneralFile, readProjectFile, readProjectFiles, saveGeneral, saveProject } from '../store/settings.ts';
+import { readTeamFiles } from '../store/teams.ts';
+import { WrongValues } from '../store/whole-file.ts';
 
 export type { Problem, Project, Settings };
 
@@ -18,3 +23,40 @@ export type GeneralToSave = { version: string | null; settings: Settings };
 export type ProjectToSave = { version: string; project: Project };
 /** What a save with wrong values answers, with status 400. Any other refusal is plain text: 409 when the file changed meanwhile. */
 export type SettingsProblems = { problems: Problem[] };
+
+/** What another device can only look at. Everything else you can change from there too. */
+const LOCKED_FAR: Locked = { general: [], project: ['risky'] };
+const NOTHING: Locked = { general: [], project: [] };
+
+/** An empty list says the same as no list. */
+const said = (value: unknown) => (Array.isArray(value) && !value.length ? undefined : value);
+function refuseLocked<T>(fields: (keyof T & string)[], before: T, after: T): void {
+  const changed = fields.filter((field) => !isDeepStrictEqual(said(before[field]), said(after[field])));
+  if (changed.length) throw new NotAllowed(`From another device you can only look at ${changed.join(' and ')}. Change it on the computer that lgtm runs on`);
+}
+
+export type SettingsFiles = ReturnType<typeof createSettings>;
+
+/** `far` means that the request comes from another device. */
+export function createSettings(home: string) {
+  const lockedFor = (far: boolean) => (far ? LOCKED_FAR : NOTHING);
+  const teams = () => readTeamFiles(home).map(({ id, team }) => ({ id, name: team?.name ?? id }));
+
+  return {
+    read: (far: boolean): SettingsAnswer => ({ general: readGeneralFile(home), projects: readProjectFiles(home), teams: teams(), locked: lockedFor(far) }),
+
+    saveGeneral(version: string | null, settings: unknown, far: boolean): GeneralLine {
+      saveGeneral(home, version, settings, (before, after) => refuseLocked(lockedFor(far).general, before, after));
+      return readGeneralFile(home);
+    },
+
+    saveProject(id: string, version: string, project: unknown, far: boolean): ProjectLine {
+      saveProject(home, id, version, project, (before, after) => {
+        refuseLocked(lockedFor(far).project, before, after);
+        if (after.folder !== before.folder) throw new WrongValues([{ path: ['folder'], message: "can't be changed here" }]);
+        if (!teams().some((team) => team.id === after.team)) throw new WrongValues([{ path: ['team'], message: `there is no team "${after.team}"` }]);
+      });
+      return readProjectFile(home, id);
+    },
+  };
+}

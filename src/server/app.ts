@@ -8,13 +8,14 @@ import { z } from 'zod';
 import { NotAllowed, type Task } from '../core/task.ts';
 import { HostError } from '../host/host.ts';
 import { FileMistake } from '../store/files.ts';
-import { BrokenTeam, FileChanged } from '../store/teams.ts';
-import { onlyFromPage, requireToken, type Tailscale } from './access.ts';
+import { FileChanged, WrongValues } from '../store/whole-file.ts';
+import { isFar, onlyFromPage, requireToken, type Tailscale } from './access.ts';
 import type { Adviser } from './adviser.ts';
 import type { Call } from './commands.ts';
 import type { Messages } from './messages.ts';
 import type { Reviews } from './review.ts';
 import type { Sessions } from './sessions.ts';
+import type { SettingsFiles, SettingsProblems } from './settings.ts';
 import type { TeamProblems, Teams } from './teams.ts';
 import { BOARD_VIEWS, type createBoardStore } from '../store/board.ts';
 
@@ -32,10 +33,12 @@ const spot = z.number().min(-1e6).max(1e6).nullable();
 const placesBody = z.object({ view: z.enum(BOARD_VIEWS), moved: z.array(z.object({ card: z.string().min(1).max(200), x: spot, y: spot })).max(500) });
 const versionBody = z.object({ version: z.string().nullable() });
 const teamBody = versionBody.extend({ team: z.unknown() });
+const generalBody = versionBody.extend({ settings: z.unknown() });
+const projectBody = z.object({ version: z.string(), project: z.unknown() });
 const lessonBody = z.object({ state: z.enum(['in use', 'rejected']) });
 const retryBody = z.object({ why: z.string().trim().max(10_000) });
 
-export type Service = { command: (call: Call) => Promise<string>; reviews: Reviews; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore>; teams: Teams; adviser: Adviser; messages: Messages };
+export type Service = { command: (call: Call) => Promise<string>; reviews: Reviews; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore>; teams: Teams; settings: SettingsFiles; adviser: Adviser; messages: Messages };
 type Options = { token: string; port: number; tailscale: () => Promise<Tailscale | null>; webDir: string; proofDir: string; service: () => Service };
 
 const idOf = (c: Context) => Number(c.req.param('id'));
@@ -62,7 +65,7 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
     if (c.req.method === 'GET') c.header('cache-control', 'private, no-cache');
   });
   app.onError((error, c) => {
-    if (error instanceof BrokenTeam) return c.json({ problems: error.problems } satisfies TeamProblems, 400);
+    if (error instanceof WrongValues) return c.json({ problems: error.problems } satisfies TeamProblems & SettingsProblems, 400);
     if (error instanceof FileChanged) return c.text(error.message, 409);
     const expected = error instanceof NotAllowed || error instanceof FileMistake || error instanceof HostError;
     if (!expected) console.error(error);
@@ -112,6 +115,17 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
   app.delete('/api/teams/:team', (c) => {
     service().teams.remove(c.req.param('team'));
     return c.body(null, 204);
+  });
+
+  app.use('/api/settings/*', onlyFromPage());
+  app.get('/api/settings', (c) => c.json(service().settings.read(isFar(c))));
+  app.put('/api/settings/general', async (c) => {
+    const { version, settings } = await readBody(c, generalBody);
+    return c.json(service().settings.saveGeneral(version, settings, isFar(c)));
+  });
+  app.put('/api/settings/projects/:project', async (c) => {
+    const { version, project } = await readBody(c, projectBody);
+    return c.json(service().settings.saveProject(c.req.param('project'), version, project, isFar(c)));
   });
 
   app.use('/api/lessons/*', onlyFromPage());

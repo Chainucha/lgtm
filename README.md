@@ -298,7 +298,7 @@ The server listens on this computer only, and every request needs the token in `
 
 You need Tailscale on both devices, signed in with the same account. lgtm itself keeps listening on this computer only. Tailscale passes the requests on, and lgtm lets in only the account that this computer is signed in with.
 
-1. Add `tailscale: true` to `.lgtm/settings.yaml` and restart lgtm.
+1. Add `tailscale: true` to `.lgtm/settings.yaml`.
 2. Run `tailscale serve --bg 4517`. It stays on after a restart of the computer.
 3. Open the address that `tailscale serve status` shows, on the other device.
 

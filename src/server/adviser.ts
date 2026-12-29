@@ -20,9 +20,9 @@ type Options = {
   limits: Limits;
   knowledge: Knowledge;
   /** The folder of the wiki, or null when you have none. */
-  wiki: string | null;
+  wiki: () => string | null;
   /** Reads by itself once this many ended tasks wait. Null means only when you ask. */
-  lessonsAfter: number | null;
+  lessonsAfter: () => number | null;
   folderOf: (project: string) => string;
   model?: string;
 };
@@ -76,16 +76,17 @@ export function createAdviser({ store, host, limits, knowledge, wiki, lessonsAft
   /** The stage after the lessons, or null when the wiki has nothing new to hear. */
   function toWiki(tasks: number[], agent?: AgentRef): Learning | null {
     const telling = store.lessons.untold().map(({ id, state }) => ({ lesson: id, state }));
-    if (!wiki || (!telling.length && !tasks.some((id) => store.task(id).decisions.length))) return null;
+    if (!wiki() || (!telling.length && !tasks.some((id) => store.task(id).decisions.length))) return null;
     return { kind: 'running', stage: 'wiki', tasks, telling, at: Date.now(), given: false, ...(agent && { agent }) };
   }
 
-  function requestOf(run: Running): string {
+  /** `learn` never comes here for the wiki without a folder. */
+  function requestOf(run: Running, folder: string | null): string {
     const ended = endedOf(run.tasks);
     if (run.stage === 'wiki') {
       const lessons = store.lessons.all();
       const told = run.telling.flatMap(({ lesson, state }) => lessons.filter(({ id }) => id === lesson).map((one) => ({ ...one, state })));
-      return wikiRequest(wiki!, told, ended.map(({ task }) => task));
+      return wikiRequest(folder!, told, ended.map(({ task }) => task));
     }
     const projects = new Set(ended.map(({ task }) => task.project));
     return lessonRequest(ended, store.lessons.all().filter(({ project, state }) => state === 'in use' && projects.has(project)));
@@ -118,15 +119,22 @@ export function createAdviser({ store, host, limits, knowledge, wiki, lessonsAft
   async function learn(): Promise<void> {
     const run = store.lessons.learning();
     if (run?.kind !== 'running') {
-      const due = lessonsAfter !== null && store.lessons.waiting().length >= lessonsAfter && (run?.notBefore ?? 0) <= Date.now();
+      const enough = lessonsAfter();
+      const due = enough !== null && store.lessons.waiting().length >= enough && (run?.notBefore ?? 0) <= Date.now();
       if (due) store.lessons.setLearning(begin());
       return;
     }
-    if (!run.agent && isFull()) return;
     if (run.agent) following.set('lessons', run.agent);
+    const folder = wiki();
+    // You took the wiki out of the settings meanwhile. What it didn't hear stays untold.
+    if (run.stage === 'wiki' && !folder) {
+      store.lessons.setLearning(null);
+      return stop('lessons');
+    }
+    if (!run.agent && isFull()) return;
     const news = await moveErrand(host, run, {
-      role: ROLE, folder: wiki ? dirname(wiki) : folderOf(store.task(run.tasks[0]!).project), title: 'lgtm lessons', ...(model && { model }),
-      text: () => requestOf(run),
+      role: ROLE, folder: folder ? dirname(folder) : folderOf(store.task(run.tasks[0]!).project), title: 'lgtm lessons', ...(model && { model }),
+      text: () => requestOf(run, folder),
     });
     if (!news) return;
     if (news.kind === 'moved') return store.lessons.setLearning({ ...run, ...news.errand });
@@ -179,9 +187,9 @@ export function createAdviser({ store, host, limits, knowledge, wiki, lessonsAft
         lessons: store.lessons.all().map((lesson) => ({ ...lesson, shownBy: linesOf(lesson.task).lines.find(({ id }) => id === lesson.line)?.what ?? null })),
         waiting: store.lessons.waiting().map(({ id, title }) => ({ id, title })),
         now: !run ? { kind: 'idle' } : run.kind === 'failed' ? { kind: 'failed', why: run.why } : { kind: run.stage === 'wiki' ? 'writing' : 'reading', asksInTerminal: !!run.waiting },
-        untold: wiki ? store.lessons.untold().length : 0,
-        wiki: wiki !== null,
-        lessonsAfter,
+        untold: wiki() ? store.lessons.untold().length : 0,
+        wiki: wiki() !== null,
+        lessonsAfter: lessonsAfter(),
       };
     },
   };

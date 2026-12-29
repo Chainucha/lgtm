@@ -31,7 +31,7 @@ beforeEach(() => {
   mkdirSync(join(home, 'projects'));
   project(...CHECKS);
   store = openStore(join(home, 'lgtm.db'), { limits: { agentsAtOnce: 2, openTasksPerProject: 3 }, secretsOf: () => [] });
-  knowledge = createKnowledge({ store, wiki: null, projects: () => readableProjects(home), proofFolder });
+  knowledge = createKnowledge({ store, wiki: () => null, projects: () => readableProjects(home), proofFolder });
 });
 afterEach(() => store.close());
 

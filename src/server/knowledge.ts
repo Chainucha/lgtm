@@ -33,7 +33,7 @@ export type Knowledge = ReturnType<typeof createKnowledge>;
 
 type Options = {
   store: Store;
-  wiki: string | null;
+  wiki: () => string | null;
   /** Leaves out a project whose file has a mistake, so that the brief still comes. */
   projects: () => Record<string, Project>;
   proofFolder: (task: number, run: number) => string;
@@ -66,7 +66,8 @@ export function createKnowledge({ store, wiki, projects, proofFolder }: Options)
       const lessons = store.lessons.all().filter((lesson) => lesson.state === 'in use' && lesson.task !== id);
       const found = matches(about, lessons, lessonText).map(({ item }) => item);
       const near = lessons.filter((lesson) => lesson.project === project && !found.includes(lesson));
-      const pages = wiki ? matches(about, readIndex(wiki), ({ file, about: text }) => `${file.slice(wiki.length)} ${text}`) : [];
+      const folder = wiki();
+      const pages = folder ? matches(about, readIndex(folder), ({ file, about: text }) => `${file.slice(folder.length)} ${text}`) : [];
       return { lessons: [...found, ...near].slice(0, MOST_LESSONS), pages: pages.slice(0, MOST_PAGES).map(({ item }) => item), ...fromProject({ id, project }) };
     },
   };

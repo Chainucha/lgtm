@@ -9,6 +9,10 @@ const text = z.string('must be text').trim().min(1, 'must not be empty');
 export const id = text.regex(/^[a-z0-9-]+$/, 'use only small letters, numbers and dashes');
 
 const TRIES = 'use a whole number, 1 to 5';
+const WHOLE = 'use a whole number, 1 or more';
+const ABOVE_0 = 'use a number above 0';
+const wholeNumber = z.int(WHOLE).min(1, WHOLE);
+const minutes = z.number(ABOVE_0).positive(ABOVE_0);
 const stepFile = z.strictObject({
   id,
   name: text,
@@ -24,7 +28,7 @@ export const teamFile = z.strictObject({
   steps: z.array(stepFile, 'needs at least one step').min(1, 'needs at least one step'),
 });
 /** `once` means that only lgtm runs all of it, in the Check step. */
-const checkFile = z.strictObject({ name: text, run: text, minutes: z.number().positive().default(10), once: z.boolean().optional() });
+const checkFile = z.strictObject({ name: text, run: text, minutes: minutes.default(10), once: z.boolean().optional() });
 /** A small program of the project that agents use before they write their own. */
 const scriptFile = z.strictObject({ name: text, run: text, for: text });
 const namedOnce = (all: { name: string }[]) => new Set(all.map(({ name }) => name)).size === all.length;
@@ -41,8 +45,8 @@ const riskyFile = z.strictObject({
   lines: text.refine(isPattern, 'is not a pattern that lgtm can read').optional(),
   database: z.boolean().default(false),
 });
-const siteFile = z.strictObject({ run: text, address: z.url({ protocol: /^https?$/ }) });
-const projectFile = z.strictObject({
+const siteFile = z.strictObject({ run: text, address: z.url({ protocol: /^https?$/, error: 'write a whole address, like http://localhost:3000' }) });
+export const projectFile = z.strictObject({
   name: text,
   folder: text,
   team: id,
@@ -56,14 +60,14 @@ const projectFile = z.strictObject({
   /** "lgtm": your yes also merges the work into the main branch on this computer. "hand": you merge it yourself. lgtm never pushes. */
   merge: z.enum(['lgtm', 'hand']).default('lgtm'),
 });
-const settingsFile = z.strictObject({
-  agents_at_once: z.int().min(1).default(2),
-  open_tasks_per_project: z.int().min(1).default(3),
-  silent_minutes: z.number().positive().default(10),
+export const settingsFile = z.strictObject({
+  agents_at_once: wholeNumber.default(2),
+  open_tasks_per_project: wholeNumber.default(3),
+  silent_minutes: minutes.default(10),
   /** The folder with the wiki's index.md. lgtm only reads it. */
   wiki: text.optional(),
   /** The adviser reads ended tasks by itself once this many wait. Without it, only when you ask. */
-  lessons_after: z.int().min(1).optional(),
+  lessons_after: wholeNumber.optional(),
   /** Lets your own Tailscale account in from your other devices. `tailscale serve` must pass the requests on. */
   tailscale: z.boolean().default(false),
 });
@@ -107,8 +111,6 @@ function parseYaml<T>(file: string, content: string, schema: z.ZodType<T>, check
   return problems.length ? fail(problems) : parsed.data;
 }
 
-const readYaml = <T>(file: string, schema: z.ZodType<T>): T => parseYaml(file, readFileSync(file, 'utf8'), schema);
-
 /** Writes the ready-made teams that are missing and leaves the ones you edited alone. */
 export function addReadyMadeTeams(home: string): void {
   mkdirSync(join(home, 'teams'), { recursive: true });
@@ -122,6 +124,8 @@ export function addReadyMadeTeams(home: string): void {
 }
 
 export const parseTeam = (file: string, content: string): Team => parseYaml(file, content, teamFile, loopProblems);
+export const parseProject = (file: string, content: string): Project => parseYaml(file, content, projectFile);
+export const parseSettings = (file: string, content: string): Settings => parseYaml(file, content, settingsFile);
 
 export function readTeam(home: string, team: string): Team {
   const file = join(home, 'teams', `${id.parse(team)}.yaml`);
@@ -129,11 +133,15 @@ export function readTeam(home: string, team: string): Team {
 }
 
 const projectFolder = (home: string) => join(home, 'projects');
-function projectIds(home: string): string[] {
+export const projectPath = (home: string, id: string) => join(projectFolder(home), `${id}.yaml`);
+export function projectIds(home: string): string[] {
   mkdirSync(projectFolder(home), { recursive: true });
   return readdirSync(projectFolder(home)).filter((file) => file.endsWith('.yaml')).map((file) => basename(file, '.yaml'));
 }
-const readProject = (home: string, id: string) => readYaml(join(projectFolder(home), `${id}.yaml`), projectFile);
+function readProject(home: string, id: string): Project {
+  const file = projectPath(home, id);
+  return parseProject(file, readFileSync(file, 'utf8'));
+}
 
 export const readProjects = (home: string): Record<string, Project> => Object.fromEntries(projectIds(home).map((id) => [id, readProject(home, id)]));
 
@@ -159,15 +167,19 @@ export function addProject(home: string, folder: string, suggested: Pick<Project
   let id = base;
   for (let n = 2; known[id]; n++) id = `${base}-${n}`;
   const project: Project = { name: basename(folder), folder, team: 'build', merge: 'lgtm', ...suggested };
-  writeFileSync(join(home, 'projects', `${id}.yaml`), stringify(project), { flag: 'wx' });
+  writeFileSync(projectPath(home, id), stringify(project), { flag: 'wx' });
   return { id, project };
 }
 
+export const settingsPath = (home: string) => join(home, 'settings.yaml');
+export const defaultSettings = (): Settings => settingsFile.parse({});
+
 export function readSettings(home: string): Settings {
+  const file = settingsPath(home);
   try {
-    return readYaml(join(home, 'settings.yaml'), settingsFile);
+    return parseSettings(file, readFileSync(file, 'utf8'));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return settingsFile.parse({});
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return defaultSettings();
     throw error;
   }
 }
