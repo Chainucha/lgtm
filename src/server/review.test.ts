@@ -15,7 +15,7 @@ import { openStore, type Store } from '../store/store.ts';
 import { readPictures } from './pictures.ts';
 import { createReviews, type Reviews } from './review.ts';
 
-const limits = { agentsAtOnce: 2, openTasksPerProject: 3 };
+const limits = { agentsAtOnce: 2, openTasksPerProject: () => 3 };
 const patch = (path: string, line: number) =>
   readPatch(`diff --git a/${path} b/${path}\nindex 1..2\n--- a/${path}\n+++ b/${path}\n@@ -${line},2 +${line},2 @@\n same\n-old\n+new`);
 const LOW: Part = { id: 'p1', name: 'button', risk: 'low', changesDatabase: false };
@@ -51,8 +51,8 @@ beforeEach(() => {
   committed = {};
   proofFolder = mkdtempSync(join(tmpdir(), 'lgtm-proof-'));
   reviews = createReviews({
-    proofFolder, store, limits, silentAfterMs: 60_000,
-    projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave', merge: 'hand', risky }),
+    proofFolder, store, limits, silentAfterMs: (project) => (project === 'patient' ? 3_600_000 : 60_000),
+    projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave', merge: 'hand', risky, open_tasks_per_project: 3, silent_minutes: 10 }),
     teamOf: () => 'Build',
     mergeStateOf: async () => ({ state: merge, into: 'main' }),
     newestCommit: async () => commit,
@@ -642,4 +642,14 @@ test('a step that your chat was not told of turns the card amber and says why', 
   store.recordAndTell(id, { kind: 'started' }, stepWords);
   store.changeMessage(id, store.task(id).message!, { problem: 'closed' });
   expect(await reviews.read(id)).toMatchObject({ alert: 'amber', now: 'Your chat is not open. Open it in Orca, and lgtm tells it by itself', message: { state: 'problem' } });
+});
+
+test('a task turns red after the silent minutes of its own project', async () => {
+  const quietFor = async (project: string) => {
+    const { id } = store.create({ project, title: project, decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal', folder: `C:/${project}` } });
+    store.record(id, { kind: 'started' }, Date.now() - 600_000);
+    store.heard(id, false, Date.now() - 600_000);
+    return (await reviews.list()).find((task) => task.id === id)!.alert;
+  };
+  expect([await quietFor('shop'), await quietFor('patient')]).toEqual(['red', 'grey']);
 });

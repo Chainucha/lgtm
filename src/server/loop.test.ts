@@ -20,7 +20,7 @@ import { createCommands } from './commands.ts';
 import { createDriver, type TestedTogether } from './driver.ts';
 import { createPost } from './post.ts';
 
-const limits = { agentsAtOnce: 2, openTasksPerProject: 3 };
+const limits = { agentsAtOnce: 2, openTasksPerProject: () => 3 };
 const PLAN = 'Use a query parameter.\n\nPART: low | Filter button\nPART: medium, database | Saved filters\n\n**LGTM: passed - covers both decisions**';
 
 const MERGED: Merged = { state: 'merged', into: 'main' };
@@ -57,7 +57,7 @@ function connect() {
   };
   const command = createCommands({
     home, store, post, limits, stopWork: driver.stop, versionOf: async () => version, leftOut: async () => leftOut, removeCopy: async () => removeCopy(),
-    findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: mergeBy }, isNew: false }),
+    findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: mergeBy, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
     choosePlace: async () => place,
     knownFor: () => NOTHING_KNOWN, askAdviser: (id) => store.record(id, { kind: 'advice-asked' }), readTasks: () => '',
   });

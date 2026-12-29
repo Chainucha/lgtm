@@ -33,7 +33,7 @@ beforeAll(() => {
   mkdirSync(join(proofDir, '3', '2'), { recursive: true });
   writeFileSync(join(proofDir, '3', '2', '1-tests.log'), '<b>log</b>');
   writeFileSync(join(proofDir, 'secret.log'), 'no');
-  app = createApp({ token, port: 4517, tailscale: async () => (tailscaleOn ? { host: far, login: 'me@example.com' } : null), webDir, proofDir, service: () => ({ command: async () => 'ran', reviews, sessions, task: () => null as never, board, teams: null as never, adviser: null as never, messages: { add: (phone: { endpoint: string }, page: string) => void phonesAdded.push(`${phone.endpoint} ${page}`) } as never }) });
+  app = createApp({ token, port: 4517, tailscale: async () => (tailscaleOn ? { host: far, login: 'me@example.com' } : null), webDir, proofDir, service: () => ({ command: async () => 'ran', reviews, sessions, task: () => null as never, board, teams: null as never, settings: null as never, adviser: null as never, messages: { add: (phone: { endpoint: string }, page: string) => void phonesAdded.push(`${phone.endpoint} ${page}`) } as never }) });
 });
 
 const get = (path: string, headers: Record<string, string>) =>

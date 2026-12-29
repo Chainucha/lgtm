@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { beforeEach, expect, test } from 'vitest';
 import type { Team } from '../core/loop.ts';
 import { READY_MADE } from '../core/ready-made.ts';
-import { addReadyMadeTeams, readProjects } from '../store/files.ts';
+import { addReadyMadeTeams, defaultSettings, readProjects, type Settings } from '../store/files.ts';
 import { createApp, type Service } from './app.ts';
 import { createTeams, type TeamLine, type TeamsAnswer } from './teams.ts';
 
@@ -14,9 +14,11 @@ const fromPage = { host: page, cookie: `lgtm=${token}`, origin: `http://${page}`
 const fromCommand = { host: '127.0.0.1:4517', authorization: `Bearer ${token}` };
 
 let home: string;
+let general: Settings;
 let app: ReturnType<typeof createApp>;
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'lgtm-teams-'));
+  general = defaultSettings();
   addReadyMadeTeams(home);
   mkdirSync(join(home, 'projects'));
   mkdirSync(join(home, 'claude/agents'), { recursive: true });
@@ -24,7 +26,7 @@ beforeEach(() => {
   mkdirSync(join(home, 'shop/.claude/agents'), { recursive: true });
   writeFileSync(join(home, 'shop/.claude/agents/db.md'), '---\nname: db\ndescription: Knows the tables\n---\n');
   writeFileSync(join(home, 'projects/shop.yaml'), `name: Shop\nfolder: ${JSON.stringify(join(home, 'shop'))}\nteam: build\n`);
-  const teams = createTeams({ home, projects: () => readProjects(home), claude: join(home, 'claude') });
+  const teams = createTeams({ home, projects: () => readProjects(home), general: () => general, claude: join(home, 'claude') });
   app = createApp({ token, port: 4517, tailscale: async () => null, webDir: home, proofDir: home, service: () => ({ teams }) as unknown as Service });
 });
 
@@ -40,7 +42,7 @@ test('the page gets every team and the agents a step can use, but never the word
   const text = await (await send('GET', '/api/teams')).text();
   const { teams, roles } = JSON.parse(text) as TeamsAnswer;
   expect(teams.map(({ id }) => id)).toEqual(['build', 'design', 'research']);
-  expect(teams[0]).toEqual({ id: 'build', version: expect.stringMatching(/./), team: build, mode: 'standard', readyMade: true, usedBy: ['shop'], problem: null });
+  expect(teams[0]).toEqual({ id: 'build', version: expect.stringMatching(/./), team: build, mode: 'standard', readyMade: true, usedBy: ['General in Settings', 'shop'], problem: null });
   expect(roles.slice(0, 2)).toEqual([
     { name: 'boss', description: 'Asks questions', canRunCommands: false, where: 'user' },
     { name: 'db', description: 'Knows the tables', canRunCommands: true, where: 'project', projects: ['shop'] },
@@ -92,7 +94,7 @@ test('a new team is made with version null and never replaces another one', asyn
 test('a broken file is shown with its problem, and a reset repairs it', async () => {
   writeFileSync(join(home, 'teams/build.yaml'), 'name: Build\nsteps:\n  - id: do\n    name: Do: it\n');
   const broken = (await get('build'))!;
-  expect(broken).toMatchObject({ team: null, mode: 'custom', readyMade: true, usedBy: ['shop'], problem: expect.stringContaining('line 4:') });
+  expect(broken).toMatchObject({ team: null, mode: 'custom', readyMade: true, usedBy: ['General in Settings', 'shop'], problem: expect.stringContaining('line 4:') });
   expect((await send('POST', '/api/teams/build/reset', { version: 'old' })).status).toBe(409);
   const reset = await send('POST', '/api/teams/build/reset', { version: broken.version });
   expect(await reset.json()).toMatchObject({ team: build, mode: 'standard', problem: null });
@@ -140,4 +142,16 @@ test('a body that does not fit is refused', async () => {
   expect((await send('PUT', '/api/teams/build', { team: renamed })).status).toBe(400);
   expect((await send('POST', '/api/teams/build/reset', {})).status).toBe(400);
   expect(await get('build')).toMatchObject({ team: build });
+});
+
+test('the team that new projects get can not be removed', async () => {
+  await put('ours', null, renamed);
+  general = { ...general, team: 'ours' };
+  // It only follows General, so to give it another team is no way out.
+  writeFileSync(join(home, 'projects/follower.yaml'), 'name: Follower\nfolder: C:/follower\n');
+  const refused = await send('DELETE', '/api/teams/ours');
+  expect(refused.status).toBe(400);
+  expect(await refused.text()).toContain('Choose another one under General in Settings first');
+  general = defaultSettings();
+  expect((await send('DELETE', '/api/teams/ours')).status).toBe(204);
 });

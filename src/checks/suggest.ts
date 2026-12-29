@@ -10,9 +10,9 @@ const TEST_LIST: [RegExp, string][] = [
 ];
 
 /** Reads the project's own scripts once, when lgtm meets the project. After that the project file counts. */
-export function suggestChecks(folder: string): Pick<Project, 'checks' | 'site' | 'env_files'> {
+export function suggestChecks(folder: string): Pick<Project, 'checks' | 'site'> {
   const file = join(folder, 'package.json');
-  if (!existsSync(file)) return { checks: [], env_files: 'leave' };
+  if (!existsSync(file)) return { checks: [] };
   const { scripts = {}, dependencies = {}, devDependencies = {} } = JSON.parse(readFileSync(file, 'utf8')) as Record<string, Record<string, string> | undefined>;
   const uses = (name: string) => name in dependencies || name in devDependencies;
 
@@ -28,6 +28,6 @@ export function suggestChecks(folder: string): Pick<Project, 'checks' | 'site' |
 
   const port = uses('next') ? 3000 : uses('vite') ? 5173 : null;
   // With .env files, a started site could write to the real database. You add the site yourself when that is safe.
-  if (!scripts.dev || port === null || findEnvFiles(folder).length > 0) return { checks, env_files: 'leave' };
-  return { checks, env_files: 'leave', site: { run: 'npm run dev -- --port {port}', address: `http://localhost:${port}` } };
+  if (!scripts.dev || port === null || findEnvFiles(folder).length > 0) return { checks };
+  return { checks, site: { run: 'npm run dev -- --port {port}', address: `http://localhost:${port}` } };
 }

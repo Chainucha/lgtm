@@ -5,13 +5,13 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { openStore } from './store.ts';
 
-const options = { limits: { agentsAtOnce: 2, openTasksPerProject: 3 }, secretsOf: () => [] };
+const options = { limits: { agentsAtOnce: 2, openTasksPerProject: () => 3 }, secretsOf: () => [] };
 
 // The child works through a task without a pause until it is killed.
 const child = (file: string) => `
   import { openStore } from ${JSON.stringify(new URL('./store.ts', import.meta.url).href)};
   import { READY_MADE } from ${JSON.stringify(new URL('../core/ready-made.ts', import.meta.url).href)};
-  const store = openStore(${JSON.stringify(file)}, { limits: { agentsAtOnce: 2, openTasksPerProject: 3 }, secretsOf: () => [] });
+  const store = openStore(${JSON.stringify(file)}, { limits: { agentsAtOnce: 2, openTasksPerProject: () => 3 }, secretsOf: () => [] });
   const { id } = store.create({ project: 'shop', title: 't', decisions: [], parts: [], loop: READY_MADE.build, terminal: 'term', place: { kind: 'normal', folder: 'x' } });
   console.log('working');
   for (let run = 1; ; ) {

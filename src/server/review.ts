@@ -130,7 +130,7 @@ type Options = {
   proofFolder: string;
   store: Store;
   limits: Limits;
-  silentAfterMs: number;
+  silentAfterMs: (project: string) => number;
   projectOf: (id: string) => Project;
   /** The name of the team a project uses now, for a task that did not keep its own. */
   teamOf: (project: string) => string;
@@ -167,7 +167,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     return state;
   }
 
-  const isUntold = (task: Task) => showsUntold(task, silentAfterMs, Date.now(), store.tasksInPlay());
+  const isUntold = (task: Task) => showsUntold(task, silentAfterMs(task.project), Date.now(), store.tasksInPlay());
 
   function now(task: Task, merge: MergeState | null): string {
     const { state } = task;
@@ -225,7 +225,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       after: task.after,
       ...picturesOf(task.id, evidence),
       now: task.question ? `Question for you: ${task.question}` : now(task, merge),
-      alert: merge?.state === 'waiting' ? 'amber' : alertOf(task, silentAfterMs, Date.now(), store.tasksInPlay()),
+      alert: merge?.state === 'waiting' ? 'amber' : alertOf(task, silentAfterMs(task.project), Date.now(), store.tasksInPlay()),
       open: isOpen(task),
       asks: isOpen(task) && task.question !== undefined,
       untold: isUntold(task),

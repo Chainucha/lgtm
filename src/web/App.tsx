@@ -23,12 +23,13 @@ import { timeOf } from './words.ts';
 
 const BoardPage = later(() => import('./board/Board.tsx').then((file) => file.BoardPage));
 const GraphPage = later(() => import('./graph/GraphPage.tsx').then((file) => file.GraphPage));
+const SettingsPage = later(() => import('./settings/SettingsPage.tsx').then((file) => file.SettingsPage));
 const TeamsPage = later(() => import('./teams/TeamsPage.tsx').then((file) => file.TeamsPage));
 
 type Open = Exclude<Page, 'task'> | number;
-const CANVAS: Open[] = ['board', 'graph', 'teams'];
+const CANVAS: Open[] = ['board', 'graph', 'teams', 'settings'];
 /** Null when the address names no page, as when lgtm has just opened. */
-const pageInAddress = (): Open | null => Number(/^#\/task\/(\d+)(\/parts)?$/.exec(location.hash)?.[1] ?? 0) || (location.hash === '#/list' ? 'list' : location.hash === '#/agents' ? 'agents' : location.hash === '#/lessons' ? 'lessons' : /^#\/graph(\/|$)/.test(location.hash) ? 'graph' : /^#\/teams(\/|$)/.test(location.hash) ? 'teams' : location.hash ? 'board' : null);
+const pageInAddress = (): Open | null => Number(/^#\/task\/(\d+)(\/parts)?$/.exec(location.hash)?.[1] ?? 0) || (location.hash === '#/list' ? 'list' : location.hash === '#/agents' ? 'agents' : location.hash === '#/lessons' ? 'lessons' : /^#\/graph(\/|$)/.test(location.hash) ? 'graph' : /^#\/teams(\/|$)/.test(location.hash) ? 'teams' : /^#\/settings(\/|$)/.test(location.hash) ? 'settings' : location.hash ? 'board' : null);
 const partsInAddress = () => /^#\/task\/\d+\/parts$/.test(location.hash);
 const isForm = (open: Open | Page): open is Form => open in FORMS;
 
@@ -109,6 +110,7 @@ export function App() {
       <Suspense fallback={<Loading />}>
         {open === 'board' && <BoardPage tasks={tasks} sessions={sessions} listed={showsList} />}
         {open === 'teams' && <TeamsPage />}
+        {open === 'settings' && <SettingsPage />}
         {open === 'graph' && <GraphPage tasks={tasks} sessions={sessions} listed={showsList} />}
       </Suspense>
       {open === 'agents' && <AgentsPage tasks={tasks} sessions={sessions} />}

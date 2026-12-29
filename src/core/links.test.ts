@@ -5,7 +5,7 @@ import { READY_MADE } from './ready-made.ts';
 import { waitsFor } from './schedule.ts';
 import { apply, createTask, describe, NotAllowed, type Part, type Task, type TaskEvent } from './task.ts';
 
-const limits = { agentsAtOnce: 2, openTasksPerProject: 3 };
+const limits = { agentsAtOnce: 2, openTasksPerProject: () => 3 };
 const DATABASE: Part = { id: 'p1', name: 'prices', risk: 'high', changesDatabase: true };
 
 const play = (task: Task, ...events: TaskEvent[]) => events.reduce((t, event) => apply(t, event, 0), task);

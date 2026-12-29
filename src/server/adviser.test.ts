@@ -16,6 +16,8 @@ import { createKnowledge } from './knowledge.ts';
 
 let home: string;
 let wiki: string;
+/** What the settings say. A test can take it out while the adviser works. */
+let wikiNow: string | null;
 let store: Store;
 let orca: ReturnType<typeof fakeHost>;
 let adviser: ReturnType<typeof createAdviser>;
@@ -43,13 +45,13 @@ const INDEX = `# Wiki index
 `;
 
 function connect() {
-  const limits: Limits = { agentsAtOnce, openTasksPerProject: 5, otherAgents: () => {
+  const limits: Limits = { agentsAtOnce, openTasksPerProject: () => 5, otherAgents: () => {
     const run = store.lessons.learning();
     return run?.kind === 'running' && run.agent ? 1 : 0;
   } };
   store = openStore(join(home, 'lgtm.db'), { limits, secretsOf: () => ['s3cret'] });
-  const knowledge = createKnowledge({ store, wiki, projects: () => ({}), proofFolder: () => '' });
-  adviser = createAdviser({ store, host: orca.host, limits, knowledge, wiki, lessonsAfter, folderOf: () => 'C:/shop' });
+  const knowledge = createKnowledge({ store, wiki: () => wikiNow, projects: () => ({}), proofFolder: () => '' });
+  adviser = createAdviser({ store, host: orca.host, limits, knowledge, wiki: () => wikiNow, lessonsAfter: () => lessonsAfter, folderOf: () => 'C:/shop' });
   const check = async (_: unknown, run: number): Promise<Evidence> => ({
     run, at: 0, version: 'v1', steady: true, shows: [],
     checks: [{ name: 'Tests', command: 'npm test', ok: testsPass, seconds: 1, log: '', end: testsPass ? '' : 'expected 1, got 2' }],
@@ -58,7 +60,7 @@ function connect() {
   driver = createDriver({ store, host: orca.host, post, limits, makePlace: async () => {}, check, versionOf: async () => 'v1', commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: async () => ({ state: 'nothing', into: 'main' }), merge: async () => ({ state: 'merged', into: 'main' }), knownFor: knowledge.for });
   const command = createCommands({
     home, store, post, limits, stopWork: driver.stop, versionOf: async () => 'v1', leftOut: async () => [], removeCopy: async () => {},
-    findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: 'hand' as const }, isNew: false }),
+    findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: 'hand' as const, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
     choosePlace: async () => ({ kind: 'normal', folder: 'C:/shop' }),
     knownFor: knowledge.for, askAdviser: adviser.ask, readTasks: adviser.readTasks,
   });
@@ -70,6 +72,7 @@ const files = () => readdirSync(wiki, { recursive: true, encoding: 'utf8' }).sor
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'lgtm-adviser-'));
   wiki = join(home, 'vault', 'wiki');
+  wikiNow = wiki;
   for (const page of ['topics/screenshots', 'topics/invoices', 'decisions/old-screenshots', 'sources/screenshot-report']) {
     mkdirSync(join(wiki, page.split('/')[0]!), { recursive: true });
     writeFileSync(join(wiki, `${page}.md`), page);
@@ -308,6 +311,33 @@ test('the wiki never hears about a lesson you rejected before it was saved there
   adviser.choose(1, 'rejected');
   expect(adviser.lessons().untold).toBe(0);
   await expect(lgtm('learn')).rejects.toThrow('No ended task');
+});
+
+test('a wiki that leaves the settings while the adviser writes to it ends the run, and what it did not hear stays untold', async () => {
+  await fail(1);
+  await lgtm('abandon', '1', '--why', 'too big');
+  store.lessons.learned([store.task(1)], { lessons: [{ kind: 'avoid', text: 'One', cause: null, task: 1, line: lineOf(1, 'Check failed') }], changes: [] });
+  expect(await lgtm('learn')).toContain('brings the wiki up to date');
+  await adviser.round();
+  await adviser.round();
+  expect(orca.newest().told[0]).toContain(`bring the wiki in ${wiki} up to date`);
+  wikiNow = null;
+  await adviser.round();
+  expect(adviser.lessons()).toMatchObject({ now: { kind: 'idle' }, wiki: false });
+  expect(running()).toEqual([]);
+  wikiNow = wiki;
+  expect(adviser.lessons()).toMatchObject({ untold: 1, wiki: true });
+});
+
+test('an adviser that did not start writing yet hears about the wiki that the settings name now', async () => {
+  await fail(1);
+  await lgtm('abandon', '1', '--why', 'too big');
+  store.lessons.learned([store.task(1)], { lessons: [{ kind: 'avoid', text: 'One', cause: null, task: 1, line: lineOf(1, 'Check failed') }], changes: [] });
+  await lgtm('learn');
+  await adviser.round();
+  wikiNow = join(home, 'other', 'wiki');
+  await adviser.round();
+  expect(orca.newest().told[0]).toContain(`bring the wiki in ${wikiNow} up to date`);
 });
 
 test('a task without trouble has nothing to teach', async () => {

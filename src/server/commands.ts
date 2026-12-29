@@ -100,6 +100,17 @@ function readId(input: string | undefined, example: string): number {
 
 const readAfter = (after: string[] = []) => after.map((id) => readId(id, '--after 3'));
 
+/** What a new project does after the user's yes, by its merge strategy. */
+const MERGES: Record<Project['merge'], string> = {
+  lgtm: "After the user's yes, lgtm tests the work together with the main branch and merges it on this computer. It never pushes. The user can choose another merge strategy in Settings.",
+  hand: "After the user's yes, the user merges the branch, because General in Settings says so. The user can choose another merge strategy there.",
+};
+/** What happens with the .env files of a new project. lgtm never finds a site by itself where there are any. */
+const ENV_FILES: Record<Project['env_files'], string> = {
+  leave: 'This project has .env files. lgtm does not copy them and does not start the site, because they may belong to the real site. The settings of the project can change that.',
+  copy: 'This project has .env files. A copy of the project gets them too, because General in Settings says so. lgtm does not start the site by itself, because they may belong to the real site. The settings of the project can change that.',
+};
+
 export function createCommands({ home, store, post, limits, stopWork, versionOf, leftOut, removeCopy, findProject, choosePlace, knownFor, askAdviser, readTasks }: Options) {
   const taskFrom = (input: string | undefined) => store.task(readId(input, 'lgtm history 3'));
 
@@ -208,8 +219,8 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
         `Task ${task.id} started in ${project.name}${isNew ? ', a new project for lgtm' : ''}: ${where(task)}.`,
         `Steps: ${task.loop.steps.map((step) => step.name).join(', ')}.`,
         isNew ? `Checks: ${project.checks.map((check) => check.name).join(', ') || 'none found'}. They are in ${join(home, 'projects', `${projectId}.yaml`)}.` : '',
-        isNew ? "After the user's yes, lgtm tests the work together with the main branch and merges it on this computer. It never pushes. Put merge: hand in the project file when the user wants to merge it themselves." : '',
-        isNew && findEnvFiles(project.folder).length ? 'This project has .env files. lgtm does not copy them and does not start the site, because they may belong to the real site. The project file can change that.' : '',
+        isNew ? MERGES[project.merge] : '',
+        isNew && findEnvFiles(project.folder).length ? ENV_FILES[project.env_files] : '',
         task.place.kind === 'copy' ? `Another task uses the normal folder, so this one gets its own copy: ${task.place.folder}` : '',
         'lgtm wakes this terminal when there is something to do here.',
         knownText(knownFor(task)),

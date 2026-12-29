@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Team, TeamLine, TeamsAnswer } from '../../server/teams.ts';
-import { ask, messageOf, Offline, OutOfDate, send, useKept, useOffline } from '../api.ts';
+import { ask, messageOf, Offline, OutOfDate, problemsIn, send, useKept, useOffline } from '../api.ts';
 import { idFor, sameTeam } from './edit.ts';
 
 /** `from` is the saved team it started from, or null for a new team. */
@@ -128,12 +128,5 @@ export function useTeams() {
 }
 export type TeamsState = ReturnType<typeof useTeams>;
 
-/** Broken rules come as a list. The page checks the same rules before, so this is only for a rule it doesn't know. */
-function readProblems(text: string): string {
-  try {
-    const { problems } = JSON.parse(text) as { problems: { message: string }[] };
-    return problems.map(({ message }) => message).join('. ');
-  } catch {
-    return text;
-  }
-}
+/** The page checks the same rules before, so this is only for a rule it doesn't know. */
+const readProblems = (text: string) => problemsIn(text)?.map(({ message }) => message).join('. ') ?? text;
