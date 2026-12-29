@@ -11,6 +11,8 @@ import { viewMessage } from '../src/core/message.ts';
  * Name the port of one that runs already to use that: `node scripts/check-ui.mjs 5 4543`.
  */
 const WEB = join(import.meta.dirname, '../src/web');
+/** The narrowest phone, and a page made four times as large on a computer. */
+const THIN = { width: 320, height: 640 };
 const PHONE = { width: 390, height: 844 };
 const SHORT = { width: 390, height: 660 };
 const MIDDLE = { width: 820, height: 1180 };
@@ -18,7 +20,7 @@ const MIDDLE = { width: 820, height: 1180 };
 const NARROW = { width: 1100, height: 800 };
 const DESK = { width: 1280, height: 800 };
 const WIDE = { width: 1440, height: 900 };
-const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/agents', '#/teams', '#/lessons', ...Array.from({ length: 18 }, (_, i) => `#/task/${i + 1}`), ...[2, 5, 7, 9, 13, 16, 17].map((id) => `#/task/${id}/parts`)];
+const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/agents', '#/teams', '#/lessons', '#/settings', '#/settings/shop', ...Array.from({ length: 18 }, (_, i) => `#/task/${i + 1}`), ...[2, 5, 7, 9, 13, 16, 17].map((id) => `#/task/${id}/parts`)];
 const FINGER = 44;
 
 const failures = [];
@@ -32,13 +34,28 @@ const smallTargets = (page) =>
   page.evaluate((finger) =>
     [...document.querySelectorAll('a, button, summary, input, select, textarea, [role=radio]')].flatMap((element) => {
       const { width, height } = element.getBoundingClientRect();
-      if (!width || !height || element.closest('.sr-only, [inert], .react-flow')) return [];
+      if (!width || !height || element.closest('.sr-only, [inert], .react-flow, input[aria-hidden]')) return [];
       // The whole row or card is the target of its link.
       const after = getComputedStyle(element, '::after');
       if (after.position === 'absolute' && after.content !== 'none' && after.inset === '0px') return [];
       const inSentence = getComputedStyle(element).display === 'inline' && element.closest('p, dd, li');
       return inSentence || Math.min(width, height) >= finger - 0.5 ? [] : [`${element.getAttribute('aria-label') ?? element.textContent.trim().slice(0, 40)} ${Math.round(width)}x${Math.round(height)}`];
     }), FINGER);
+
+/** What is wrong with the way to Settings, or ''. It is one press away on every page, however much work there is. Only a bar with something to do takes the place of the tabs, and a sheet lies over them until you close it. */
+async function wayToSettings(page) {
+  if (await page.locator('[data-bar=action], dialog[open]').count()) return '';
+  const link = page.getByRole('link', { name: 'Settings', exact: true });
+  if ((await link.count()) !== 1) return `there are ${await link.count()} links`;
+  return link.evaluate((one) => {
+    const { left, top, right, bottom } = one.getBoundingClientRect();
+    if (left < 0 || top < 0 || right > innerWidth || bottom > innerHeight) return `it stands at ${[left, top, right, bottom].map(Math.round)}`;
+    if (Math.min(right - left, bottom - top) < 24) return 'it is smaller than 24 px';
+    if (!one.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))) return 'something covers it';
+    const isHere = location.hash.startsWith('#/settings');
+    return (one.getAttribute('aria-current') === 'page') === isHere ? '' : `its aria-current is ${one.getAttribute('aria-current')}`;
+  });
+}
 
 /** Asked on every page and size. */
 async function everyPage(demo) {
@@ -61,6 +78,14 @@ async function everyPage(demo) {
       await page.go(hash);
       const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       check(over <= 0, `${sizeName(size)} ${hash} scrolls sideways by ${over}`);
+      const way = await wayToSettings(page);
+      check(!way, `${sizeName(size)} ${hash} has no way to Settings: ${way}`);
+      if (size.width < 1024) continue;
+      // The list of work is longer than this window.
+      await page.setViewportSize({ ...size, height: 400 });
+      const lowWay = await wayToSettings(page);
+      check(!lowWay, `${size.width}x400 ${hash} has no way to Settings: ${lowWay}`);
+      await page.setViewportSize(size);
     }
     check(!page.errors.length, `${sizeName(size)} errors: ${[...new Set(page.errors)].join(' | ')}`);
     await page.context().close();
@@ -95,7 +120,7 @@ async function theme(demo) {
   }
   for (const ground of ['primary', 'amber', 'red']) check(contrast(colour('primary-foreground'), colour(ground)) >= 4.5, `dark text on ${ground} has too little contrast`);
   const page = await openPage(demo, PHONE);
-  for (const hash of ['#/task/7', '#/task/6', '#/teams']) {
+  for (const hash of ['#/task/7', '#/task/6', '#/teams', '#/settings', '#/settings/shop']) {
     await page.go(hash);
     const small = await page.evaluate(() => [...document.querySelectorAll('input, textarea, select')].filter((field) => parseFloat(getComputedStyle(field).fontSize) < 16).length);
     check(!small, `${hash} has ${small} fields below 16 px, and an iPhone zooms into them`);
@@ -106,10 +131,10 @@ async function theme(demo) {
 // Slice 2: the shell.
 async function shell(demo) {
   const phone = await openPage(demo, PHONE);
-  for (const hash of ['', '#/board', '#/graph', '#/agents', '#/teams', '#/lessons', '#/task/8']) {
+  for (const hash of ['', '#/board', '#/graph', '#/agents', '#/teams', '#/lessons', '#/settings', '#/settings/shop', '#/task/8']) {
     await phone.go(hash);
     const tabs = await phone.locator('[data-bar=tab] a').evaluateAll((all) => all.map((tab) => tab.getBoundingClientRect()).map(({ width, height, bottom }) => ({ width, height, bottom })));
-    check(tabs.length === 4 && tabs.every(({ width, height, bottom }) => Math.min(width, height) >= FINGER && Math.round(bottom) === PHONE.height), `${hash} on a phone has no 4 tabs at the bottom: ${JSON.stringify(tabs)}`);
+    check(tabs.length === 5 && tabs.every(({ width, height, bottom }) => Math.min(width, height) >= FINGER && Math.round(bottom) === PHONE.height), `${hash} on a phone has no 5 tabs at the bottom: ${JSON.stringify(tabs)}`);
     check(!(await phone.getByRole('link', { name: 'lgtm', exact: true }).isVisible()), `${hash} on a phone has the name of the app in it`);
     if (hash === '#/board' || hash === '#/graph') check(!(await phone.locator('.react-flow').count()), `${hash} on a phone is not Home`);
   }
@@ -122,7 +147,7 @@ async function shell(demo) {
   const wide = await openPage(demo, WIDE);
   await wide.go('');
   check(!(await wide.getByRole('button', { name: 'More', exact: true }).count()), 'The menu More is still there');
-  check((await wide.getByRole('navigation', { name: 'Pages' }).getByRole('link').count()) === 4, 'The header has no 4 pages');
+  check((await wide.getByRole('navigation', { name: 'Pages' }).getByRole('link').count()) === 4, 'The sidebar has no 4 pages above your work');
   await wide.getByRole('button', { name: 'View' }).click();
   await wide.getByRole('menuitemcheckbox', { name: 'Show as list' }).click();
   check(wide.url().endsWith('#/list') && !(await wide.locator('.react-flow').count()), 'Show as list does not show the list');
@@ -1598,7 +1623,195 @@ async function importance(demo) {
   await page.context().close();
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, 15: importance, pages: everyPage };
+// Slice 16: the settings. What it saves it puts back.
+async function settings(demo) {
+  await Promise.all([saving, wrongValues, twoAtOnce, onPhones, otherAnswers].map((one) => one(demo)));
+}
+const saveButton = (page) => page.getByRole('button', { name: 'Save', exact: true });
+const canSave = async (page) => (await saveButton(page).getAttribute('aria-disabled')) === null;
+const inFile = (page, id) => page.evaluate(async (wanted) => (await (await fetch('/api/settings')).json()).projects.find((one) => one.id === wanted), id);
+const saved = (page) => page.getByRole('status').filter({ hasText: /^Saved\./ }).waitFor({ timeout: 10_000 });
+/** The page has asked again, and shows the answer. */
+async function refreshed(page) {
+  await page.waitForResponse((answer) => answer.url().endsWith('/api/settings'), { timeout: 15_000 });
+  await page.waitForTimeout(100);
+}
+
+async function saving(demo) {
+  const page = await openPage(demo, WIDE);
+  await page.go('#/settings/shop');
+  check(!(await canSave(page)), 'You can save settings that you did not change');
+  const old = (await inFile(page, 'shop')).project;
+  const merge = page.getByRole('radiogroup', { name: 'Merge strategy' });
+  await merge.getByRole('radio', { name: 'By hand' }).check();
+  await page.getByRole('button', { name: 'Add a check' }).click();
+  await page.waitForTimeout(100);
+  // The first field of the new check has the keyboard.
+  await page.keyboard.type('Links');
+  const added = page.getByRole('listitem', { name: 'Links' });
+  await added.getByLabel('Command').fill('npm run links');
+  await added.getByLabel('Command').press('Enter');
+  await saved(page);
+  check(!(await canSave(page)), 'After a save you can save again');
+  await page.go('#/settings/shop');
+  check(await merge.getByRole('radio', { name: 'By hand' }).isChecked(), 'The merge strategy is not what you saved after the page loads again');
+  check((await added.getByLabel('Command').inputValue()) === 'npm run links', 'The check that you saved is gone after the page loads again');
+  const { project } = await inFile(page, 'shop');
+  check(project.merge === 'hand' && project.checks.at(-1).run === 'npm run links', `The file says ${JSON.stringify(project)}`);
+  await merge.getByRole('radio', { name: 'Merge on this computer' }).check();
+  await page.getByRole('button', { name: 'Remove Links' }).click();
+  await saveButton(page).click();
+  await saved(page);
+  check(JSON.stringify((await inFile(page, 'shop')).project) === JSON.stringify(old), 'The settings are not what they were before the check');
+
+  await page.go('#/settings');
+  const agents = page.getByLabel('Agents at once');
+  const before = await agents.inputValue();
+  for (const number of ['4', before]) {
+    await agents.fill(number);
+    await saveButton(page).click();
+    await saved(page);
+    await page.go('#/settings');
+    check((await agents.inputValue()) === number, `Agents at once is not the ${number} that you saved`);
+  }
+  check(!page.errors.length, `Settings errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+async function wrongValues(demo) {
+  const page = await openPage(demo, WIDE);
+  const besideOf = (field) => field.evaluate((one) => one.getAttribute('aria-invalid') === 'true' && one.getAttribute('aria-describedby').split(' ').map((id) => document.getElementById(id).textContent).join(' '));
+  await page.go('#/settings/gamerank');
+  const minutes = page.getByRole('listitem', { name: 'Tests' }).getByLabel('Minutes');
+  await minutes.fill('two');
+  await saveButton(page).click();
+  check((await besideOf(minutes)) === 'Use a number above 0.', `Beside wrong minutes stands ${await besideOf(minutes)}`);
+  check(await minutes.evaluate((one) => one === document.activeElement), 'A save that did not work does not go to the field');
+  await minutes.fill('1');
+  check(!(await besideOf(minutes)), 'A field that you corrected still says that it is wrong');
+
+  // This rule only the server knows.
+  const command = page.getByRole('listitem', { name: 'Tests' }).getByLabel('Command');
+  const name = page.getByLabel('Name', { exact: true }).first();
+  await name.fill('My games');
+  await command.fill('');
+  await saveButton(page).click();
+  await page.getByText('1 thing to fix.').waitFor({ timeout: 10_000 });
+  check((await besideOf(command)) === 'Must not be empty.', `Beside an empty command stands ${await besideOf(command)}`);
+  check((await name.inputValue()) === 'My games', 'A save that did not work loses what you typed');
+
+  await refreshed(page);
+  check((await name.inputValue()) === 'My games', 'New data takes away what you typed');
+  const list = page.getByRole('complementary', { name: 'Settings of' });
+  await list.getByRole('link', { name: /^General/ }).click();
+  await page.getByLabel('Agents at once').waitFor();
+  check((await list.getByRole('link', { name: /^gamerank/ }).textContent()).includes('Not saved'), 'The list does not say which project is not saved');
+  await list.getByRole('link', { name: /^gamerank/ }).click();
+  check((await name.inputValue()) === 'My games', 'What you typed is lost when you go to other settings and back');
+  await page.go('#/settings/gamerank');
+  check((await name.inputValue()) === 'My games', 'What you typed is lost when the page loads again');
+  await page.getByRole('button', { name: 'Undo changes' }).click();
+  check((await name.inputValue()) === 'gamerank' && !(await canSave(page)), 'Undo changes does not go back to the file');
+  await page.context().close();
+}
+
+/** Somebody else changes the file while you do. */
+async function twoAtOnce(demo) {
+  const page = await openPage(demo, WIDE);
+  await page.go('#/settings/reff-menu');
+  const change = (what) => page.evaluate(async (more) => {
+    const { version, project } = (await (await fetch('/api/settings')).json()).projects.find(({ id }) => id === 'reff-menu');
+    const answer = await fetch('/api/settings/projects/reff-menu', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version, project: { ...project, ...more } }) });
+    if (!answer.ok) throw new Error(await answer.text());
+  }, what);
+  const { name, team } = (await inFile(page, 'reff-menu')).project;
+  // The page must hear of it from its own save, and not from its regular look.
+  await page.getByLabel('Name', { exact: true }).first().fill('Menu');
+  await change({ team: 'research' });
+  await saveButton(page).click();
+  const again = page.getByRole('button', { name: 'Load it again' });
+  await again.waitFor({ timeout: 10_000 });
+  check((await inFile(page, 'reff-menu')).project.name === name, 'A save overwrote what somebody else saved meanwhile');
+  await again.click();
+  check((await page.getByLabel('Name', { exact: true }).first().inputValue()) === 'Menu', 'Loading a changed file again loses what you typed');
+  check((await page.getByRole('combobox').inputValue()) === 'research', 'Loading a changed file again does not show what changed');
+  await saveButton(page).click();
+  await saved(page);
+  const { project } = await inFile(page, 'reff-menu');
+  check(project.name === 'Menu' && project.team === 'research', `After both changes the file says ${project.name} and ${project.team}`);
+  await change({ name, team });
+  await page.context().close();
+}
+
+async function onPhones(demo) {
+  for (const size of [THIN, PHONE]) {
+    const page = await openPage(demo, size);
+    for (const hash of ['#/settings', '#/settings/shop']) {
+      await page.go(hash);
+      if (hash.endsWith('shop')) {
+        for (const add of ['Add a check', 'Add a script', 'Add a risky change']) await page.getByRole('button', { name: add }).tap();
+        await page.getByRole('checkbox', { name: 'lgtm can start the site of this project' }).tap();
+      }
+      const where = `${sizeName(size)} ${hash}`;
+      const over = await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('main, main *, nav a')].filter((one) => one.scrollWidth > one.clientWidth + 1 && getComputedStyle(one).display !== 'inline' && !one.closest('.sr-only') && getComputedStyle(one).overflowX !== 'hidden').map((one) => `${one.tagName} ${one.textContent.slice(0, 30)}`));
+      check(!over.length, `${where} is wider than the window: ${over.join(' | ')}`);
+      const small = await smallTargets(page);
+      check(!small.length, `${where} has small targets: ${small.join(' | ')}`);
+      const way = await wayToSettings(page);
+      check(!way, `${where} has no way to Settings: ${way}`);
+    }
+    // A trial tap says when something lies over the button.
+    await page.getByRole('button', { name: 'Remove the new script' }).tap();
+    await page.getByText('The script is removed.').waitFor();
+    for (const button of [saveButton(page), page.getByRole('button', { name: 'Undo changes' })]) await button.tap({ trial: true, timeout: 2_000 }).catch(() => check(false, `${sizeName(size)}: the words about what you removed lie over the buttons to save`));
+    await page.getByRole('button', { name: 'Undo', exact: true }).tap();
+    check((await page.getByRole('button', { name: 'Remove the new script' }).count()) === 1, 'Undo does not bring back what you removed');
+    await page.getByRole('heading', { name: 'shop' }).getByRole('button').tap();
+    await page.getByRole('menuitem', { name: /^General/ }).tap();
+    await page.getByLabel('Agents at once').waitFor();
+    check(!page.errors.length, `Settings on a phone errors: ${page.errors.join(' | ')}`);
+    await page.context().close();
+  }
+}
+
+/** What the demo itself never says: locks, files with a mistake, and no projects. */
+async function otherAnswers(demo) {
+  const page = await openPage(demo, WIDE);
+  const LOCK = 'What has a lock can be changed only on the computer that lgtm runs on.';
+  const part = (name) => page.getByRole('region', { name, exact: true });
+  await page.go('#/settings/shop');
+  check(!(await page.getByText(LOCK).count()) && !(await page.getByRole('img', { name: 'Locked' }).count()), 'On its own computer Settings shows a lock');
+  const risky = { name: 'Changes the database', files: ['db/**'], database: true };
+  const change = await page.answer('/api/settings', (all) => ({ ...all, locked: { general: ['wiki'], project: ['risky'] }, projects: all.projects.map((one) => ({ ...one, project: { ...one.project, risky: [risky] } })) }));
+  await page.go('#/settings/shop');
+  check(await page.getByText(LOCK).isVisible(), 'Nothing says where you can change what is locked');
+  check((await part('Risky changes').getByText('db/**').isVisible()) && !(await part('Risky changes').locator('input:enabled, textarea, button').count()), 'What is locked is not shown, or can be changed');
+  check((await part('Checks').getByRole('button', { name: 'Add a check' }).count()) === 1, 'What is not locked can not be changed');
+
+  const mistake = { version: 'x', problem: 'settings.yaml, line 2: agents_at_once: use a whole number, 1 or more' };
+  change((all) => ({ ...all, general: { ...mistake, settings: null }, projects: all.projects.map((one) => ({ ...one, ...mistake, project: null })) }));
+  for (const hash of ['#/settings', '#/settings/shop']) {
+    await page.go(hash);
+    check((await page.getByText(mistake.problem).isVisible()) && !(await page.locator('main form').count()), `${hash} with a mistake in its file does not show the mistake alone`);
+  }
+  change((all) => ({ ...all, projects: [] }));
+  await page.go('#/settings');
+  check(await page.getByText('No projects yet. One appears here when the first task starts in its folder.').isVisible(), 'Without projects Settings does not say where they come from');
+  check(!page.errors.length, `Settings errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+
+  const far = await openPage(demo, PHONE, { away: true });
+  await far.go('#/settings');
+  await far.answer('/api/settings', (all) => ({ ...all, general: { ...all.general, settings: { ...all.general.settings, tailscale: true } } }));
+  await far.go('#/settings');
+  const warning = far.getByText("This device then can't open lgtm any more");
+  check(!(await warning.count()), 'Settings warns before you turn Tailscale off');
+  await far.getByRole('switch').tap();
+  check((await warning.isVisible()) && (await canSave(far)), 'On another device nothing says that turning Tailscale off closes lgtm there, or you can not do it');
+  await far.context().close();
+}
+
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, 15: importance, 16: settings, pages: everyPage };
 
 const [slice, given] = process.argv.slice(2);
 const wanted = slice ? slice.split(',') : Object.keys(SLICES);

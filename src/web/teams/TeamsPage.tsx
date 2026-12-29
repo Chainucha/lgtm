@@ -1,4 +1,4 @@
-import { ChevronDown, Ellipsis, Plus } from 'lucide-react';
+import { Ellipsis, Plus } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.tsx';
@@ -10,6 +10,7 @@ import { useOffline } from '../api.ts';
 import { ActButton } from '../components/ActButton.tsx';
 import { Choice } from '../components/Choice.tsx';
 import { EmptyState, GhostCards } from '../shell/EmptyState.tsx';
+import { PickList, PickMenu, type PickRow } from '../shell/PickList.tsx';
 import { Sheet } from '../shell/Sheet.tsx';
 import { useToast } from '../shell/Toasts.tsx';
 import { useMedia } from '../shell/useMedia.ts';
@@ -54,23 +55,13 @@ export function TeamsPage() {
   const row = asked ? rows.find(({ id }) => id === asked) : rows[0];
   const startNew = () => create(READY_MADE.build!, 'New team');
 
-  const title = wide ? <h2 className="truncate text-title">{row?.name ?? 'Choose a team'}</h2> : (
-    <DropdownMenu modal={false}>
-      <h2 className="min-w-0">
-        <DropdownMenuTrigger className="group/team flex max-w-full cursor-pointer items-center gap-2 rounded-md text-title focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11">
-          <span className="truncate">{row?.name ?? 'Choose a team'}</span><ChevronDown aria-hidden className="size-5 shrink-0 text-soft group-data-[state=open]/team:rotate-180" />
-        </DropdownMenuTrigger>
-      </h2>
-      <DropdownMenuContent align="start" className="max-w-[calc(100vw-2rem)] min-w-64 border-line shadow-float">
-        {rows.map(({ id, name, line }) => (
-          <DropdownMenuItem key={id} onSelect={() => go(id)} aria-current={id === row?.id || undefined} className="aria-[current]:bg-lift">
-            <span className="min-w-0"><span className="block truncate font-medium">{name}</span><StateOf line={line} changed={!!drafts[id]} /></span>
-          </DropdownMenuItem>
-        ))}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={startNew}><Plus aria-hidden />New team</DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+  const picks = rows.map(({ id, name, line }): PickRow => ({ id, name, to: addressOf(id), state: stateOf(line, !!drafts[id]) }));
+  const name = row?.name ?? 'Choose a team';
+  const title = wide ? <h2 className="truncate text-title">{name}</h2> : (
+    <PickMenu title={name} picks={picks} picked={row?.id}>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onSelect={startNew}><Plus aria-hidden />New team</DropdownMenuItem>
+    </PickMenu>
   );
 
   return (
@@ -78,19 +69,9 @@ export function TeamsPage() {
       <h1 className="sr-only">Teams</h1>
       <div className="flex min-h-0 flex-1">
         {wide && (
-          <aside aria-label="Teams" className="w-64 shrink-0 overflow-y-auto bg-panel p-4">
-            <ul className="space-y-1">
-              {rows.map(({ id, name, line }) => (
-                <li key={id}>
-                  <a href={addressOf(id)} aria-current={id === row?.id ? 'page' : undefined} className="block rounded-lg px-3 py-2 hover:bg-raised focus-visible:outline-2 focus-visible:outline-ring aria-[current=page]:bg-lift">
-                    <span className="block truncate font-medium">{name}</span>
-                    <StateOf line={line} changed={!!drafts[id]} />
-                  </a>
-                </li>
-              ))}
-            </ul>
+          <PickList label="Teams" picks={picks} picked={row?.id}>
             <Button variant="ghost" className="mt-2 w-full justify-start px-3" onClick={startNew}><Plus aria-hidden />New team</Button>
-          </aside>
+          </PickList>
         )}
         {row
           ? row.line?.problem
@@ -104,9 +85,8 @@ export function TeamsPage() {
   );
 }
 
-const StateOf = ({ line, changed }: { line: TeamLine | null; changed: boolean }) => (
-  <span className={`block truncate text-small empty:hidden ${line?.problem ? 'text-red' : changed ? 'text-amber' : 'text-soft'}`}>{line?.problem ? "Can't be read" : changed ? 'Not saved' : line && usedText(line)}</span>
-);
+const stateOf = (line: TeamLine | null, changed: boolean): PickRow['state'] =>
+  line?.problem ? { text: "Can't be read", tone: 'red' } : changed ? { text: 'Not saved', tone: 'amber' } : { text: line ? usedText(line) : '', tone: 'soft' };
 
 /** `title` names the team, and is also the way to another one where there is no list beside it. */
 type EditorProps = { row: Row; title: ReactNode; fresh: boolean; teams: TeamsState; taken: Row[]; onGo: (id: string | null) => void; onCreate: (team: Team, name: string) => void };
@@ -274,7 +254,7 @@ function Editor({ row: { id, line }, title, fresh, teams, taken, onGo, onCreate 
               {line && !inUse && (
                 <details className="mt-1 text-small text-soft">
                   <summary className="w-fit content-center hover:text-text pointer-coarse:min-h-11">How to use it</summary>
-                  <p className="mt-1 max-w-prose">For one task: type /lgtm and say "team {id}". For every task of a project: write <code className="font-mono">team: {id}</code> in that project's file in .lgtm/projects.</p>
+                  <p className="mt-1 max-w-prose">For one task: type /lgtm and say "team {id}". For every task of a project: choose it in <a href="#/settings" className="rounded-sm underline underline-offset-4 hover:text-text focus-visible:outline-2 focus-visible:outline-ring">Settings</a>.</p>
                 </details>
               )}
             </div>

@@ -1,0 +1,82 @@
+import { expect, test } from 'vitest';
+import type { Project, Settings } from '../../server/settings.ts';
+import { onTopOf, projectText, readProjectText, readSettingsText, sameText, settingsText, without, wrongIn } from './forms.ts';
+
+const settings: Settings = { agents_at_once: 2, open_tasks_per_project: 3, silent_minutes: 7.5, wiki: 'C:/wiki', lessons_after: 4, tailscale: true };
+const project: Project = {
+  name: 'shop', folder: 'C:/code/shop', team: 'build', merge: 'hand', env_files: 'leave',
+  checks: [{ name: 'Types', run: 'npx tsc', minutes: 10 }, { name: 'Browser', run: 'npm run e2e', minutes: 0.5, once: true }],
+  site: { run: 'npm run dev -- --port {port}', address: 'http://localhost:3000' },
+  scripts: [{ name: 'seed', run: 'npm run seed', for: 'made-up data' }],
+  risky: [{ name: 'Database', files: ['db/**', 'src/{a,b}.ts'], lines: 'ALTER TABLE', database: true }],
+};
+
+test('what a form shows and gives back is what the file says', () => {
+  expect(readSettingsText(settingsText(settings))).toEqual({ value: settings, problems: [] });
+  expect(readProjectText(projectText(project))).toEqual({ value: project, problems: [] });
+});
+
+test('an empty optional field is left out of the file', () => {
+  expect(readSettingsText({ ...settingsText(settings), wiki: ' ', lessons_after: '' }).value).toEqual({ agents_at_once: 2, open_tasks_per_project: 3, silent_minutes: 7.5, tailscale: true });
+  const text = projectText(project);
+  const { value } = readProjectText({ ...text, site: { ...text.site, on: false }, scripts: [], risky: [{ ...text.risky[0]!, lines: '' }], checks: [] });
+  expect(value).toEqual({ name: 'shop', folder: 'C:/code/shop', team: 'build', merge: 'hand', env_files: 'leave', checks: [], risky: [{ name: 'Database', files: ['db/**', 'src/{a,b}.ts'], database: true }] });
+});
+
+test('files of a risky change stand on lines of their own, and empty lines count for nothing', () => {
+  const text = projectText({ ...project, risky: [{ name: 'Database', files: ['db/**'], database: false }] });
+  expect(readProjectText({ ...text, risky: [{ ...text.risky[0]!, files: ' db/** \n\n src/proxy.ts\n' }] }).value.risky![0]!.files).toEqual(['db/**', 'src/proxy.ts']);
+});
+
+test.each(['', '0', '-1', 'two', '1.5', 'Infinity'])('"%s" is not a number of agents', (agents_at_once) => {
+  expect(readSettingsText({ ...settingsText(settings), agents_at_once }).problems.map(({ path }) => path)).toEqual([['agents_at_once']]);
+});
+
+test('minutes can have a part, and must be above 0', () => {
+  const minutes = (text: string) => readProjectText({ ...projectText(project), checks: [{ name: 'Types', run: 'npx tsc', minutes: text, once: false }] }).problems.map(({ path }) => path);
+  expect(minutes('0.5')).toEqual([]);
+  expect(minutes('0')).toEqual([['checks', 0, 'minutes']]);
+  expect(minutes('')).toEqual([['checks', 0, 'minutes']]);
+});
+
+test('text that is typed back to what it was is no change', () => {
+  const text = projectText(project);
+  expect(sameText({ ...text, name: 'shop' }, text)).toBe(true);
+  expect(sameText({ ...text, name: 'shop 2' }, text)).toBe(false);
+  expect(sameText({ ...text, checks: text.checks.toReversed() }, text)).toBe(false);
+});
+
+test('a site that is off is no change, whatever its fields say', () => {
+  const { site: _, ...noSite } = project;
+  const text = projectText(noSite);
+  expect(sameText({ ...text, site: { on: false, run: 'npm start', address: '' } }, text)).toBe(true);
+  expect(sameText({ ...text, site: { on: true, run: '', address: '' } }, text)).toBe(false);
+});
+
+test('a file that changed meanwhile keeps its news, and your changes stay on top', () => {
+  const from = projectText(project);
+  const newest = projectText({ ...project, team: 'design', merge: 'lgtm', name: 'theirs' });
+  expect(onTopOf(newest, { ...from, name: 'yours', env_files: 'copy' }, from)).toEqual({ ...newest, name: 'yours', env_files: 'copy' });
+});
+
+test('a problem stands at the field that its path names', () => {
+  const text = projectText(project);
+  const problems = [{ path: ['checks', 1, 'run'], message: 'must not be empty' }, { path: ['site', 'address'], message: 'is no address' }, { path: ['name'], message: 'must not be empty' }];
+  expect(wrongIn(problems, text, project)).toEqual({ 'checks.1.run': 'Must not be empty.', 'site.address': 'Is no address.', name: 'Must not be empty.' });
+});
+
+test('a problem with one file of a risky change names the file', () => {
+  const sent = { ...project, risky: [{ name: 'Database', files: ['db/**', '/src'], database: false }] };
+  expect(wrongIn([{ path: ['risky', 0, 'files', 1], message: 'write it from the top' }], projectText(sent), sent)).toEqual({ 'risky.0.files': '"/src": write it from the top.' });
+});
+
+test('a problem without a field of its own stands at its list, or at no field', () => {
+  const problems = [{ path: ['scripts'], message: 'two of them have the same name' }, { path: ['checks', 0], message: 'is odd' }, { path: ['colour'], message: 'is unknown' }, { path: [], message: 'is empty' }];
+  expect(wrongIn(problems, projectText(project), project)).toEqual({ scripts: 'Two of them have the same name.', checks: 'Is odd.', '': 'Is unknown. Is empty.' });
+});
+
+test('a change takes away what was said about that field and its list, and nothing else', () => {
+  const wrong = { name: 'a', scripts: 'b', 'scripts.0.name': 'c', 'scripts.0.run': 'd', 'scripts.10.name': 'e', '': 'f' };
+  expect(without(wrong, 'scripts.0.name')).toEqual({ name: 'a', 'scripts.0.run': 'd', 'scripts.10.name': 'e' });
+  expect(without(wrong, 'scripts')).toEqual({ name: 'a' });
+});

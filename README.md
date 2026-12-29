@@ -45,9 +45,9 @@ A Claude window where you never type `/lgtm` works as before.
 
 **Work** says first how many things need you and in which projects. The most urgent one is large, with a picture of its page or its steps, and the rest stands below it. What is at work, finished or older is folded away. New work never moves what you may be about to tap: it waits behind a button.
 
-On a phone that is all of Work, and the four pages are in a bar at the bottom.
+On a phone that is all of Work, and the four pages and Settings are in a bar at the bottom.
 
-On a computer lgtm looks like Orca. The sidebar at the left has the four pages, and below them what needs you and what is at work. It is there beside every page, so you can go from one task to the next. Only the pages that show all your work themselves, Importance and List, leave it out. The button at its top hides the list, and in a window below 1280 px only the icons are left. Work has three forms there, and opens in the one you used last.
+On a computer lgtm looks like Orca. The sidebar at the left has the four pages, and below them what needs you and what is at work. **Settings** is always at its bottom. The sidebar is there beside every page, so you can go from one task to the next. Only the pages that show all your work themselves, Importance and List, leave it out. The button at its top hides the list, and in a window below 1280 px only the icons are left. Work has three forms there, and opens in the one you used last.
 
 **Board** shows your tasks and all your other Claude chats, in Orca and outside it. It opens by **Importance**: what needs you takes two thirds of the board, one tile for each task, and a tile is larger when fewer wait. Beside it stands what is at work, and below that three lines you can open: what waits for its turn, finished chats, and older work. When nothing needs you, what is at work takes the large place. While the mouse is on it nothing moves, and a line at the bottom says what is new. Press N for the next one that needs you.
 
@@ -149,7 +149,7 @@ When a task fails twice, lgtm asks your `adviser` agent once what to do differen
 
 An ended task that had trouble can teach something. Press **Read them now** on the Lessons page, or run `lgtm learn`. One reading covers up to five tasks. lgtm checks that each lesson points to a real line in the history. When nothing proves the cause, the lesson gives none. New tasks get the lessons that fit, and up to three pages of your wiki. lgtm finds those itself, so it costs no agent.
 
-Put this in `.lgtm/settings.yaml` to use a wiki. lgtm only reads it, and the adviser writes to it after each reading.
+Name the folder of your wiki under **General** in Settings to use it, or put this in `.lgtm/settings.yaml`. lgtm only reads the wiki, and the adviser writes to it after each reading.
 
 ```yaml
 wiki: C:\path\to\wiki
@@ -217,7 +217,7 @@ While you check, the page already says when a merge would clash with your main b
 
 Your yes covers the commit you looked at. What is committed later is not merged. When files are in no commit, `lgtm done` refuses and lists them. Claude commits them, or leaves them out on purpose with `--leave`, and then the page still names them.
 
-To merge a project by hand, put this in `.lgtm/projects/<name>.yaml`. It counts for tasks you start from then on. A done task then stays under "Needs you" until its work is in your main branch, or until you delete the branch.
+To merge a project by hand, choose **By hand** as its merge strategy in Settings, or put this in `.lgtm/projects/<name>.yaml`. It counts for tasks you start from then on. A done task then stays under "Needs you" until its work is in your main branch, or until you delete the branch.
 
 ```yaml
 merge: hand
@@ -225,7 +225,7 @@ merge: hand
 
 ### Checks
 
-The first task of a project writes `.lgtm/projects/<name>.yaml` with the checks it finds in `package.json`. lgtm runs the checks of one task at a time, over all projects, and a card that waits for that names the other task. lgtm runs only what this file lists, so change it when a check is missing or too slow:
+The first task of a project writes `.lgtm/projects/<name>.yaml` with the checks it finds in `package.json`. lgtm runs the checks of one task at a time, over all projects, and a card that waits for that names the other task. lgtm runs only what this file lists, so change it in Settings or in an editor when a check is missing or too slow:
 
 ```yaml
 checks:
@@ -262,7 +262,7 @@ A decision counts as proven only when a test that lgtm ran shows it by name. For
 
 ### Risky changes
 
-Say in the project file which changes need a yes of their own, whatever the plan says:
+Say in Settings or in the project file which changes need a yes of their own, whatever the plan says:
 
 ```yaml
 risky:
@@ -276,7 +276,11 @@ risky:
 
 `files` counts from the top of the project and takes `*`, `**`, `{a,b}` and `!(…)`. Write `db/**` for all of a folder, because `db` alone matches only a file of that name. A `*` skips names that start with a dot, so name those yourself: `.github/**`. Square brackets have a meaning of their own, so write `app/*/page.ts` for `app/[id]/page.ts`. `lines` is a pattern that an added or removed line must match, in small or capital letters. A file that Git shows as binary counts as a match. Without `risky` lgtm asks only for the parts that the plan calls high risk. The file is outside your project, so a task can't change it, and a change of the file counts at once. lgtm reads the commit that your yes is for, and not what lies in the folder.
 
-Your teams, projects and settings are YAML files in `.lgtm` in your user folder.
+### Settings
+
+**Settings** has all of this on one page: **General** for all projects, and each project with its merge strategy, team, checks, site, scripts, `.env` files and risky changes. The team and the merge strategy count for tasks that start after you save, and everything else counts at once. What you type stays in your browser until you save or undo it.
+
+Your teams, projects and settings are YAML files in `.lgtm` in your user folder, and you can change them in an editor too. The page changes only the values that differ and keeps your comments. When a file changed after the page read it, the page doesn't write over it and lets you load it again. When `settings.yaml` has a mistake, lgtm goes on with the last good values, shows the mistake and lets no other device in until you correct it. A start with a mistake in it stops.
 
 ## Licence
 
@@ -298,13 +302,13 @@ The server listens on this computer only, and every request needs the token in `
 
 You need Tailscale on both devices, signed in with the same account. lgtm itself keeps listening on this computer only. Tailscale passes the requests on, and lgtm lets in only the account that this computer is signed in with.
 
-1. Add `tailscale: true` to `.lgtm/settings.yaml`.
+1. Turn on Tailscale under **General** in Settings, or add `tailscale: true` to `.lgtm/settings.yaml`.
 2. Run `tailscale serve --bg 4517`. It stays on after a restart of the computer.
 3. Open the address that `tailscale serve status` shows, on the other device.
 
 `tailscale serve --https=443 off` turns it off. The first visit makes a certificate for the address, and the name of your computer then stands in a public list of certificates. Rename the computer in Tailscale first if that name says too much. Never use `tailscale funnel` for lgtm, because that opens the address to the internet. lgtm would still refuse everyone there.
 
-Whoever holds an unlocked device of yours can approve work in lgtm.
+Whoever holds an unlocked device of yours can approve work in lgtm, and can change the settings, also the commands that lgtm runs on this computer. Only the risky changes of a project can't be changed from another device.
 
 ## What lgtm reads of Claude
 

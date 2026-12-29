@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import type { Problem } from '../core/loop.ts';
 import type { Picture } from '../server/pictures.ts';
 import type { Review, Shown, TaskLine } from '../server/review.ts';
 import type { SessionLine, SessionList } from '../server/sessions.ts';
@@ -36,6 +37,15 @@ export class OutOfDate extends Error {}
 
 export async function send(method: 'POST' | 'PUT' | 'DELETE', path: string, body: unknown = {}): Promise<void> {
   await ask(path, { method, headers: { 'content-type': 'application/json' }, ...(method !== 'DELETE' && { body: JSON.stringify(body) }) });
+}
+
+/** Broken rules come as a list. Null when the answer is plain text. */
+export function problemsIn(text: string): Problem[] | null {
+  try {
+    return (JSON.parse(text) as { problems?: Problem[] }).problems ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
