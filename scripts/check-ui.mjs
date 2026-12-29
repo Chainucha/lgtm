@@ -1361,7 +1361,7 @@ const deaf = (page, within = 'main') => page.locator(within).first().evaluate((p
 
 // Slice 15: the board by importance.
 /** The canvas, where the board opens by importance until you choose. */
-const byProject = (page) => page.evaluate(() => localStorage.setItem('lgtm.board.view', '"project"'));
+const byProject = (page) => page.evaluate(() => localStorage.setItem('lgtm.board.look', '"project"'));
 const TIGHT = { width: 1024, height: 700 };
 
 async function importance(demo) {
@@ -1402,7 +1402,12 @@ async function importance(demo) {
   // A browser that never chose, and one that chose a look that is gone.
   await fresh();
   check((await main.getAttribute('data-large')) === 'needs', 'The board does not open by importance');
-  await page.evaluate(() => localStorage.setItem('lgtm.board.view', '"overall"'));
+  // Before the board could open by importance, a press on a grouping was kept as board.view.
+  await page.evaluate(() => localStorage.setItem('lgtm.board.view', '"project"'));
+  await page.go('');
+  await main.waitFor({ timeout: 5_000 }).catch(() => check(false, 'A browser that kept Project from before Importance does not get Importance'));
+  await page.evaluate(() => localStorage.removeItem('lgtm.board.view'));
+  await page.evaluate(() => localStorage.setItem('lgtm.board.look', '"overall"'));
   await page.go('');
   await main.waitFor({ timeout: 5_000 }).catch(() => check(false, 'A browser that still has Overall does not get Importance'));
 

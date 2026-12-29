@@ -6,8 +6,8 @@ import type { Option } from '../shell/ViewMenu.tsx';
 export type Look = 'importance' | BoardView;
 export const LOOKS: Option<Look>[] = [{ value: 'importance', text: 'Importance' }, { value: 'project', text: 'Project' }, { value: 'team', text: 'Team' }];
 
-/** A browser can still have a look that is gone. */
+/** A browser can still have a look that is gone. Not `board.view`: that holds a choice from before Importance, and would hide it. */
 export function useLook(): [Look, (to: Look) => void] {
-  const [kept, keep] = useKept<string>('board.view', 'importance');
+  const [kept, keep] = useKept<string>('board.look', 'importance');
   return [LOOKS.find(({ value }) => value === kept)?.value ?? 'importance', keep];
 }
