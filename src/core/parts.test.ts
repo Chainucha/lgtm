@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { readResult } from './answer.ts';
+import { riskOfPlan } from './models.ts';
 import { helpersOf, readMark } from './parts.ts';
 import { READY_MADE } from './ready-made.ts';
 import { apply, createTask } from './task.ts';
@@ -146,4 +147,30 @@ test.each([
   ['medium-high', 'high'], ['medium to high', 'high'], ['low/medium', 'medium'], ['low, high for the data', 'high'], ['medium, highlights the row', 'medium'], ['high, was medium', 'high'],
 ])('of the risks in "%s" the highest one counts', (risk, expected) => {
   expect(partsIn(`PART: ${risk} | Pay`)).toMatchObject([{ name: 'Pay', risk: expected }]);
+});
+
+const planOf = (text: string) => readResult(`${text}\nLGTM: passed - ok`)!;
+
+test.each([
+  'PART: low | high | Pay', 'PART: low | database | Migrate users', 'PART: low, db migration | Move users', 'PART: low, touches money | Pay', 'PART: low, urgent | Pay', 'PART: medium, for payments | Pay',
+  'Part 2 (backend): high, database | Pay', '**Part B:** high, database | Pay', 'PART_2: high, database | Pay', '| Pay | high | database |', '2. Pay | high', 'PART: Pay with a card', 'PART: high, database: Pay', 'PART: hgih | Pay', 'Part 2: risky | Pay',
+])('lgtm does not call a plan safe that has the line "%s"', (line) => {
+  expect(riskOfPlan(planOf(`PART: low | Button\n${line}`))).not.toBeNull();
+});
+
+test.each([
+  'PART: medium risk, for 1 3, after 1 | Button', 'PART: low, for all | Button', 'PART: low, for 1-3 | Button', 'PART: low, opus, for d1 and d3 | Button', '**PART 2: low** | `*.ts` files', 'PART: low | Show high scores first',
+  'PART lines:', 'PART 1: Add the button', 'Part 1: `find(): User | null`', 'Part 2: the table comes first', 'The risk is low, and the database stays.', 'MODEL: review | opus (high risk)', '| part | risk |',
+])('a safe plan stays safe with the line "%s"', (line) => {
+  expect(riskOfPlan(planOf(`PART: low | Button\n${line}`))).toBeNull();
+});
+
+test('a risk that stands behind the first line counts for the part too', () => {
+  expect(partsIn('PART: low | high, database | Pay')).toEqual([{ id: 'p1', name: 'high, database | Pay', risk: 'high', changesDatabase: true }]);
+  expect(partsIn('PART: low | *.ts files\nPART: low | **Show high | low**')).toMatchObject([{ name: '*.ts files', risk: 'low' }, { name: 'Show high | low', risk: 'high' }]);
+});
+
+test.each(['high, 1, two with opus', 'high, 1, opus 3'])('a list without the word "for" is unclear beside a model as well: "%s"', (start) => {
+  expect(planOf(`PART: ${start} | Pay`)).toMatchObject({ parts: [{ id: 'p1', name: 'Pay', risk: 'high' }], unclear: [`PART: ${start} | Pay`] });
+  expect(partsIn(`PART: ${start} | Pay`)[0]).not.toHaveProperty('decisions');
 });

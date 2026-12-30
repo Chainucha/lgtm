@@ -79,8 +79,11 @@ export function riskIn(parts: Part[]): string | null {
 }
 
 /** The same for a plan that chooses models. When lgtm can't tell the risk, the work counts as risky, so a cheap model never gets it by mistake. */
-export const riskOfPlan = ({ parts, unread }: Pick<PartLines, 'parts' | 'unread'>): string | null =>
-  riskIn(parts) ?? (unread.length ? "lgtm can't read a PART line, so it can't tell the risk" : parts.length ? null : "there is no part, so lgtm can't tell the risk");
+export const riskOfPlan = ({ parts, unread, doubtful }: Pick<PartLines, 'parts' | 'unread' | 'doubtful'>): string | null =>
+  riskIn(parts)
+  ?? (unread.length ? "lgtm can't read a PART line, so it can't tell the risk" : null)
+  ?? (doubtful.length ? `lgtm can't tell the risk from the line "${doubtful[0]!.slice(0, 100)}"` : null)
+  ?? (parts.length ? null : "there is no part, so lgtm can't tell the risk");
 
 /** Reads what the planner wrote after "MODEL:". It is only advice, so a line that does not fit is left out and never stops the plan. */
 export function readModels(lines: string[], loop: Loop, models: string[]): { models: Models; leftOut: string[] } {

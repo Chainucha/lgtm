@@ -27,7 +27,7 @@ export function helpersOf<T extends { mark?: Mark }>(task: Pick<Task, 'id' | 'pa
 }
 
 /** "high, database, for 1 3, after 2 | name". The numbers after "for" are the decisions it makes true, and after "after" the earlier parts it waits for. */
-export const PART = String.raw`(low|medium|high)(?![a-z\d])([^|\n]*)\|[\s*]*(.+?)`;
+export const PART = String.raw`(low|medium|high)(?![a-z\d])([^|\n]*)\|\s*(?:\*\*)?\s*(.+?)`;
 
 const FILLERS = ['', 'and', 'database'];
 const LISTS = {
@@ -65,6 +65,7 @@ function idsIn(extras: string): Record<List, string[] | null> {
       if (isAside || FILLERS.includes(word) || fillers.includes(word)) continue;
       const known = ids[list];
       const found = afterModel ? null : number.exec(word);
+      if (found) began = true;
       ids[list] = found && known && [...new Set([...known, `${id}${Number(found[1])}`])];
     }
   }
@@ -91,9 +92,11 @@ export const isClear = ([, , extras]: RegExpMatchArray) => Object.values(idsIn(e
 export function partFrom(found: RegExpMatchArray, i: number, models: string[] = FIRST_MODELS): Part {
   const [, risk, , name] = found;
   const extras = plainExtras(found);
+  // A name with a "|" can hold a risk that belongs before it.
+  const words = `${risk} ${extras} ${name!.slice(0, Math.max(0, name!.lastIndexOf('|')))}`;
   const { for: decisions, after } = idsIn(markModels(extras, models));
   return {
-    id: `p${i + 1}`, name: name!.trim(), risk: highestIn(`${risk} ${extras}`), changesDatabase: /\bdatabase\b/i.test(extras),
+    id: `p${i + 1}`, name: name!.trim(), risk: highestIn(words), changesDatabase: /\bdatabase\b/i.test(words),
     ...(decisions?.length && { decisions }), ...(after?.length && { after }),
   };
 }
@@ -106,28 +109,50 @@ const plainExtras = ([, , extras]: RegExpMatchArray) => extras!.replace(/[*`]|\b
 
 const MARKS = String.raw`[\s*_\x60]*`;
 const PART_LINE = new RegExp(String.raw`^[\s*_\x60>#+•-]*(?:\d+[.)])?${MARKS}PART(?:\s*\d+)?${MARKS}:${MARKS}${PART}${MARKS}$`, 'i');
-/** Lines that look like a part. In small letters only one with a "|" does, because a plan can have a heading "Part 2: the table". */
-const LIKE_PART = [/^[^\p{L}]*PART\b.*[:|]/u, /\bPART\s*\d*[\s*_`]*:.*\|/, /^[^\p{L}]*part\s*\d*[\s*_`]*:.*\|/iu];
+const RISK = String.raw`(?<![\p{L}\d])(?:low|medium|high|database)(?![\p{L}\d])`;
+/** Lines that look like a part. A plan can also have a heading, such as "PART 2: the table", and that one names no risk. */
+const LIKE_PART = [
+  /^[^\p{L}]*PART[\s*_`]*:[\s*_`]*\S/u,
+  /(?<!\p{L})PART(?!\p{L}).*\|/u,
+  new RegExp(String.raw`^[^\p{L}]*PART(?!\p{L}).*${RISK}`, 'u'),
+  new RegExp(String.raw`^[^\p{L}]*part(?!\p{L}).*(?:${RISK}.*\||\|.*${RISK}|:.*risk.*\|)`, 'iu'),
+];
+/** Any other line that sets a risk apart with a "|", such as the row of a table. */
+const LIKE_RISK = new RegExp(String.raw`${RISK}.*\||\|.*${RISK}`, 'iu');
+/** The other lines that lgtm asks for. */
+const OTHER_LINE = /^[^\p{L}]*(?:MODEL|LGTM|SHOWS|NOT DONE|FIX FIRST)\b/u;
+/** All that can stand between the risk and the name when lgtm knows what it means. */
+const KNOWN_WORD = /^(?:|and|database|risk|decisions?|parts?|for|after|all|none|[dp]?\d+(?:-\d+)?)$/;
 
-/** `unread` are the lines of parts that lgtm can't read, so nobody knows their risk. The parts of `unclear` lines stay, without the numbers that they name. */
-export type PartLines = { parts: Part[]; unread: string[]; unclear: string[] };
+/** Whether lgtm knows every word that can say something about the risk. */
+const saysOnlyTheRisk = (found: RegExpMatchArray, models: string[]): boolean =>
+  !found[3]!.includes('|') && markModels(plainExtras(found), models).toLowerCase().split(/[\s,&()]+/).every((word) => word.startsWith(MODEL) || KNOWN_WORD.test(word));
+
+/**
+ * `unread` are the lines of parts that lgtm can't read. The parts of `unclear` lines stay, without the numbers that they name.
+ * `doubtful` lines can say more about a risk than lgtm understands. A plan is safe only when it has none, because no list of odd spellings is ever complete.
+ */
+export type PartLines = { parts: Part[]; unread: string[]; unclear: string[]; doubtful: string[] };
 
 export function readParts(text: string, models: string[] = FIRST_MODELS): PartLines {
-  const read: PartLines = { parts: [], unread: [], unclear: [] };
+  const read: PartLines = { parts: [], unread: [], unclear: [], doubtful: [] };
   for (const line of text.split('\n').map((one) => one.trim())) {
     const found = PART_LINE.exec(line);
     if (found) {
       read.parts.push(partFrom(found, read.parts.length, models));
+      if (!saysOnlyTheRisk(found, models)) read.doubtful.push(line);
       const extras = plainExtras(found);
       const hasList = /\d|\b(for|after)\b/i.test(extras);
       if (hasList && Object.values(idsIn(markModels(extras, models))).includes(null)) read.unclear.push(line);
-    } else if (LIKE_PART.some((like) => like.test(line))) read.unread.push(line);
+    } else if (OTHER_LINE.test(line)) continue;
+    else if (LIKE_PART.some((like) => like.test(line))) read.unread.push(line);
+    else if (LIKE_RISK.test(line)) read.doubtful.push(line);
   }
   return read;
 }
 
 /** For the history. */
-export const leftOutOf = ({ unread, unclear }: Omit<PartLines, 'parts'>): string[] => [
+export const leftOutOf = ({ unread, unclear }: Pick<PartLines, 'unread' | 'unclear'>): string[] => [
   ...unread.map((line) => `lgtm can't read "${line.slice(0, 100)}"`),
   ...unclear.map((line) => `The numbers in "${line.slice(0, 100)}" are not clear`),
 ];
