@@ -20,6 +20,7 @@ import { Desk } from './Desk.tsx';
 import { HeadsUp, HeadsUpRow } from './HeadsUp.tsx';
 import { InShort } from './InShort.tsx';
 import { thingsToKnow } from './know.ts';
+import { ModelProblems } from './Models.tsx';
 import { DeskMore, More } from './More.tsx';
 import { StepsSheet } from './Path.tsx';
 import { AnswerBar, ElsewhereNote, MessageWords, Question, useAnswer } from './Question.tsx';
@@ -96,7 +97,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
   const changes = useChanges(review);
   const walk = useWalk(review, changes.length > 0);
   const sending = useSending(reload);
-  const choices = useModelChoices(review.id, sending);
+  const choices = useModelChoices(review.id, reload);
   const [looks, setLooks] = useState<Record<string, number>>({});
   const [open, setOpen] = useState<Open>(null);
   const [said, setSaid] = useState<Said | null>(null);
@@ -137,6 +138,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
     <>
       <p role="status" className="sr-only">{told}</p>
       {problem && <p role="alert" className="text-red">{problem}</p>}
+      {open !== 'steps' && <ModelProblems review={review} choices={choices} />}
       {answer.isElsewhere && !review.question && <ElsewhereNote />}
       {review.question && <Question key={review.question} review={review} question={review.question} answer={answer} hasTerminal={hasTerminal} />}
       {!review.yourTurn && !review.question && <Stands review={review} standing={standingOf(review, !!asker, Date.now())} tasks={tasks} asker={asker} hasTerminal={hasTerminal} />}

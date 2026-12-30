@@ -9,11 +9,10 @@ export type Sending = {
 };
 
 export function useSending(reload: () => Promise<void>): Sending {
-  // Your choices of a model are saved also while something else is on its way.
-  const [running, setRunning] = useState(0);
+  const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const run = async (work: () => Promise<unknown>) => {
-    setRunning((n) => n + 1);
+    setBusy(true);
     let went = true;
     try {
       await work();
@@ -23,8 +22,8 @@ export function useSending(reload: () => Promise<void>): Sending {
       went = false;
     }
     await reload();
-    setRunning((n) => n - 1);
+    setBusy(false);
     return went;
   };
-  return { busy: running > 0, problem, run };
+  return { busy, problem, run };
 }

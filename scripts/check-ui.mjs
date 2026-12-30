@@ -2363,6 +2363,7 @@ async function quickModels(demo, size) {
   let sent = [];
   let refused = '';
   let answersIn = 500;
+  let savesIn = 400;
   await page.route('**/api/tasks/5', async (route) => {
     const json = { ...real, models: real.models.map((one) => ({ ...one, yours: saved[one.step] })) };
     await later(answersIn);
@@ -2372,7 +2373,7 @@ async function quickModels(demo, size) {
   await page.route('**/api/tasks/5/model', async (route) => {
     const { step, model } = route.request().postDataJSON();
     sent.push(`${step} ${model}`);
-    await later(400);
+    await later(savesIn);
     if (`${step} ${model}` === refused) return route.fulfill({ status: 400, contentType: 'text/plain', body: 'The disk is full' });
     saved[step] = model;
     await route.fulfill({ status: 204 });
@@ -2432,7 +2433,93 @@ async function quickModels(demo, size) {
   check((await shown()) === 'opus ', `${where}: the steps that you open again show ${await shown()}`);
   await settled();
   check(kept() === 'opus null' && (await shown()) === 'opus ', `${where}: after an old answer lgtm keeps ${kept()}, and the page shows ${await shown()}`);
+
+  // A failed choice shows on the page too, because the steps can be closed by then.
+  refused = 'review haiku';
+  await modelOf('Code review').selectOption('haiku');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await settled();
+  const lost = page.getByRole('alert').filter({ hasText: 'Model for Code review: haiku was not saved. The disk is full' });
+  check(await lost.isVisible(), `${where}: the page does not say that a model was not saved when the steps are closed`);
+  await page.screenshot({ path: join(WEB, `../../dist/proof/models-not-saved-page-${size === WIDE ? 'desk' : 'phone'}.png`) });
+  refused = '';
+  await open();
+  check(!(await lost.count()) && (await dialog.getByText('haiku was not saved. The disk is full').isVisible()), `${where}: the open steps do not say alone that a model was not saved`);
+  await modelOf('Code review').selectOption('haiku');
+  await settled();
+  check(kept() === 'opus haiku' && !(await page.getByText('was not saved').count()), `${where}: a choice that you repeat keeps ${kept()}, and the page still says that it was not saved`);
+
+  // The page loads slowly, and the next choice does not wait for that.
+  answersIn = 3_000;
+  sent = [];
+  await modelOf('Plan').selectOption('haiku');
+  await page.waitForTimeout(700);
+  await modelOf('Code review').selectOption('sonnet');
+  await page.waitForTimeout(300);
+  check(sent.join() === 'plan haiku,review sonnet', `${where}: while the page loads, lgtm got only ${sent.join()}`);
+  await page.waitForTimeout(4_000);
+  check(kept() === 'haiku sonnet' && (await shown()) === 'haiku sonnet', `${where}: after a choice during a slow load lgtm keeps ${kept()}, and the page shows ${await shown()}`);
+
+  // Two choices wait for a slow save when you load the page again. What a page sends while it goes away reaches the real server, so that one is asked.
+  savesIn = 3_000;
+  sent = [];
+  const ask = async () => {
+    const got = await fetch(`http://127.0.0.1:${new URL(demo.base).port}/api/tasks/5`, { headers: { authorization: `Bearer ${demo.token}` } });
+    return (await got.json()).models.map(({ yours }) => yours).join();
+  };
+  await modelOf('Plan').selectOption('sonnet');
+  await modelOf('Plan').selectOption('opus');
+  await modelOf('Code review').selectOption('haiku');
+  await page.waitForTimeout(100);
+  check(sent.join() === 'plan sonnet', `${where}: before the page goes away it sent ${sent.join()}`);
+  await page.reload();
+  await page.waitForTimeout(500);
+  const there = await ask();
+  check(there === 'opus,haiku', `${where}: when the page goes away with two choices, lgtm keeps ${there}`);
+  await page.unroute('**/api/tasks/5/model');
+  await page.evaluate(async () => {
+    for (const step of ['plan', 'review']) await fetch('/api/tasks/5/model', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ step, model: null }) });
+  });
+  check((await ask()) === ',', `${where}: the choices of this check stay in the demo`);
   check(page.errors.every((one) => one.includes('400')), `${where} errors with quick choices of a model: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+/** Saving a model and another button of the page do not touch each other. */
+async function modelBesideButton(demo, size) {
+  const page = await openPage(demo, size);
+  const where = sizeName(size);
+  const change = await page.answer('/api/tasks/6', (review) => review);
+  let answers = [];
+  await page.route('**/api/tasks/6/model', async (route) => {
+    const { step, model } = route.request().postDataJSON();
+    await new Promise((done) => answers.push(done));
+    change((review) => ({ ...review, models: review.models.map((one) => (one.step === step ? { ...one, yours: model } : one)) }));
+    await route.fulfill({ status: 204 });
+  });
+  let tries = 0;
+  await page.route('**/api/tasks/6/retry', (route) => {
+    tries++;
+    return route.fulfill({ status: 400, contentType: 'text/plain', body: 'The project is full' });
+  });
+  await page.go('#/task/6');
+  const again = page.getByRole('button', { name: /^Try again( with advice)?$/ }).filter({ visible: true }).first();
+  const problem = page.getByRole('alert').filter({ hasText: 'The project is full' });
+  const steps = page.getByRole('button', { name: /Show all steps$/ }).filter({ visible: true }).first();
+  const dialog = page.getByRole('dialog');
+  await again.click();
+  await problem.waitFor({ timeout: 5_000 });
+  await steps.click();
+  await dialog.getByRole('combobox', { name: /^Code review, done by/ }).selectOption('sonnet');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.waitForTimeout(300);
+  check(answers.length === 1 && (await again.getAttribute('aria-disabled')) === null, `${where}: "Try again" waits until a model is saved`);
+  await again.click();
+  await page.waitForTimeout(300);
+  check(tries === 2, `${where}: "Try again" was sent ${tries} times, and not also while a model is being saved`);
+  for (const answer of answers) answer();
+  await page.waitForTimeout(1_000);
+  check(await problem.isVisible(), `${where}: a saved model takes away the problem of "Try again"`);
   await page.context().close();
 }
 
@@ -2440,6 +2527,7 @@ async function quickModels(demo, size) {
 async function models(demo) {
   for (const size of [PHONE, WIDE]) {
     await quickModels(demo, size);
+    await modelBesideButton(demo, size);
     const page = await openPage(demo, size);
     const where = sizeName(size);
     const picture = async (name) => {

@@ -4,7 +4,7 @@ import { MAIN } from '../../core/loop.ts';
 import { modelWords } from '../../core/models.ts';
 import { type Review, useOffline } from '../api.ts';
 import { whoIs } from '../words.ts';
-import { modelNote, namesIn } from './story.ts';
+import { modelNote, modelProblem, namesIn } from './story.ts';
 import type { ModelChoices } from './useModelChoices.ts';
 
 /** Which model each step of an agent gets and who chose it. What you choose here counts from the next start of the step. */
@@ -29,16 +29,21 @@ export function Models({ review, choices }: { review: Review; choices: ModelChoi
   );
 }
 
-type RowProps = { names: string[]; label: string; saved: Review['models'][number]; isPast: boolean; choices: ModelChoices };
+/** On the page itself while the steps are closed, because saving can fail after you closed them. */
+export const ModelProblems = ({ review: { models, loop }, choices }: { review: Review; choices: ModelChoices }) =>
+  models.map(({ step, yours }) => {
+    const problem = modelProblem(choices.of(step), yours);
+    return problem && <p key={step} role="alert" className="break-words text-red">Model for {loop.find(({ id }) => id === step)?.name}: {problem}</p>;
+  });
+
+type RowProps ={ names: string[]; label: string; saved: Review['models'][number]; isPast: boolean; choices: ModelChoices };
 
 function ModelRow({ names, label, saved, isPast, choices }: RowProps) {
   const offline = useOffline();
   const { step, auto } = saved;
   const chosen = choices.of(step);
-  const failed = chosen?.problem !== undefined;
-  const yours = chosen && !failed ? chosen.model : saved.yours;
-  // When only the answer got lost, the page has your choice by now.
-  const problem = failed && chosen.model !== saved.yours && `${chosen.model ?? 'Your change'} was not saved. ${chosen.problem}`;
+  const yours = chosen && chosen.problem === undefined ? chosen.model : saved.yours;
+  const problem = modelProblem(chosen, saved.yours);
   const note = modelNote({ ...saved, yours }, isPast);
   const help = (note || problem) && <>{note}{problem && <span role="alert" className="block text-red">{problem}</span>}</>;
   return (

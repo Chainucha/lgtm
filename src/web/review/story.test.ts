@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { quick, type Step } from '../../core/loop.ts';
 import type { Go, PathLine } from '../../core/path.ts';
 import { READY_MADE } from '../../core/ready-made.ts';
-import { cameTo, modelNote, type Route, sayLine, sayModel, sayStep, stateOf, triesOf, wentBack, whyAgain } from './story.ts';
+import { cameTo, modelNote, modelProblem, type Route, sayLine, sayModel, sayStep, stateOf, triesOf, wentBack, whyAgain } from './story.ts';
 
 const MINUTE = 60_000;
 const NOW = new Date(2026, 11, 25, 14, 5).getTime();
@@ -95,6 +95,13 @@ test('a choice of a model says only what the list beside it does not', () => {
   expect(note({ auto: refused, yours: 'haiku' })).toBe('Without your choice: sonnet, from the team.');
   expect(note({ now: { by: 'default' } })).toBe("It runs now with Claude's own default. A change counts from the next try.");
   expect(note({}, true)).toBe('This step is over. A change counts only when it runs again.');
+});
+
+test('a choice that was not saved says so, until the page has it all the same', () => {
+  const problem = 'The disk is full';
+  expect(modelProblem({ model: 'haiku', problem }, null)).toBe('haiku was not saved. The disk is full');
+  expect(modelProblem({ model: null, problem }, 'haiku')).toBe('Your change was not saved. The disk is full');
+  expect([modelProblem({ model: 'haiku', problem }, 'haiku'), modelProblem({ model: 'haiku' }, null), modelProblem(undefined, null)]).toEqual(['', '', '']);
 });
 
 test('a try that is over names the model that ran, and its start does not say it too', () => {

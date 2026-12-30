@@ -4,6 +4,7 @@ import type { Go, PathLine } from '../../core/path.ts';
 import { modelName } from '../agents/agents.ts';
 import type { Review } from '../api.ts';
 import { ago, timeOf } from '../words.ts';
+import type { Chosen } from './useModelChoices.ts';
 
 /** The part of a review that the drawing of its steps needs. */
 export type Route = Pick<Review, 'path' | 'loop' | 'state' | 'steps' | 'waits' | 'pausedUntil'>;
@@ -113,6 +114,10 @@ export function modelNote({ auto, yours, now }: Review['models'][number], isPast
     yours === null && auto.refused && `${auto.refused}.`,
   ].filter(Boolean).join(' ');
 }
+
+/** Why your choice is not there. Empty when only the answer got lost, because then the page has it by now. */
+export const modelProblem = (chosen: Chosen | undefined, yours: string | null): string =>
+  chosen?.problem !== undefined && chosen.model !== yours ? `${chosen.model ?? 'Your change'} was not saved. ${chosen.problem}` : '';
 
 /** The model of a try that is over, and why it is not the one of the planner. The start of a try has it too, but once is enough. */
 export const sayModel = ({ go, model }: PathLine): string =>
