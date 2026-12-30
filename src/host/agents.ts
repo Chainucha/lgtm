@@ -24,6 +24,8 @@ const WITHOUT_PROCESS_MS = 60_000;
  * After this it is more likely a program that never ends, such as a server.
  */
 const RESTING_MS = 15 * 60_000;
+/** Claude goes on by itself when a helper or a command reports, and for a moment before that the agent looks idle. */
+const SETTLED_MS = 10_000;
 /** lgtm looks every few seconds. Without a look for this long, the computer slept. */
 const SLEPT_MS = 30_000;
 const LISTED_TRIES = 10;
@@ -68,11 +70,12 @@ const runClaude: RunClaude = (args, folder) =>
 const listed = z.array(z.object({ id: z.string().optional(), sessionId: z.string(), cwd: z.string(), name: z.string().optional(), status: z.string().optional(), state: z.string().optional() }));
 type Row = z.infer<typeof listed>[number];
 
-const STATES: Record<string, AgentState> = { busy: 'working', waiting: 'waiting', idle: 'idle' };
+const STATES: Record<string, AgentState> = { busy: 'working', waiting: 'waiting' };
 
 const line = z.object({
   type: z.string(),
   isMeta: z.boolean().optional(),
+  origin: z.object({ kind: z.string().optional() }).nullish(),
   isSidechain: z.boolean().optional(),
   message: z.object({ id: z.string().optional(), content: z.union([z.string(), z.array(z.object({ type: z.string(), text: z.string().optional() }))]) }).optional(),
 });
@@ -88,6 +91,8 @@ export function answerIn(lines: string[]): string | null {
       continue;
     }
     if (row.isMeta || row.isSidechain || !row.message) continue;
+    // Tells the agent that a helper or a command ended. It can arrive after the answer, and often Claude says nothing to it.
+    if (row.origin?.kind === 'task-notification') continue;
     const { id, content } = row.message;
     if (row.type === 'user') last = null;
     if (row.type !== 'assistant') continue;
@@ -104,13 +109,16 @@ const lengthInCommand = (text: string) => text.length + [...text.matchAll(/\\*"/
 /** Claude also puts one space where a name has several. */
 const uniqueName = (title: string) => `${[...title.replace(/\s+/g, ' ')].slice(0, LONGEST_TITLE).join('').trim()} ${randomBytes(3).toString('hex')}`;
 
-/** Measures how long something goes on, by the looks of lgtm. The time that the computer slept doesn't count, so after that it begins again. */
+/**
+ * Measures how long something goes on, by the looks of lgtm. The time that the computer slept doesn't count, so after that it begins again.
+ * `asked` is when the look began, because Claude itself can take long to answer.
+ */
 function measure(now: () => number) {
   const seen = new Map<string, { since: number; last: number }>();
   return {
-    goesOn(id: string): number {
+    goesOn(id: string, asked: number): number {
       const known = seen.get(id);
-      const since = known && now() - known.last < SLEPT_MS ? known.since : now();
+      const since = known && asked - known.last < SLEPT_MS ? known.since : now();
       seen.set(id, { since, last: now() });
       return now() - since;
     },
@@ -139,6 +147,7 @@ export function claudeAgents({
   let kept: { at: number; rows: Promise<Row[]> } | null = null;
   const withoutProcess = measure(now);
   const resting = measure(now);
+  const idle = measure(now);
   /** Until when a new agent, by its name, is no leftover. */
   const starting = new Map<string, number>();
   let sweeping: Promise<void> | null = null;
@@ -179,6 +188,7 @@ export function claudeAgents({
     kept = null;
     withoutProcess.ends(id);
     resting.ends(id);
+    idle.ends(id);
     if (ok) return true;
     const said = (err || out).trim();
     // Claude also refuses while its background service is off. Then an agent without a process has stopped already, and still stands on Claude's list.
@@ -189,19 +199,16 @@ export function claudeAgents({
 
   async function sweep(): Promise<void> {
     const used = new Set(inUse().map(({ id }) => id));
-    // All at once, because an agent that still starts now can be in use before its turn comes here.
+    // Chosen before the first one goes, because an agent that still starts now can be in use a moment later.
     const left = started.all().filter(({ name, id }) => now() >= (starting.get(name) ?? 0) && !(id && used.has(id)));
-    let problem: unknown;
-    for (const { name, at, id } of left) {
-      try {
-        // Without an id the start was cut off, and then only the name leads to the agent.
-        const found = id ?? (await list()).find((row) => row.name === name)?.id;
-        if (found ? await remove(found) : now() - at > NEVER_LISTED_MS) forget(name);
-      } catch (error) {
-        problem ??= error;
-      }
-    }
-    if (problem) throw problem;
+    // Side by side, because a new agent waits for this, and Claude can take a minute for one.
+    const done = await Promise.allSettled(left.map(async ({ name, at, id }) => {
+      // Without an id the start was cut off, and then only the name leads to the agent.
+      const found = id ?? (await list()).find((row) => row.name === name)?.id;
+      if (found ? await remove(found) : now() - at > NEVER_LISTED_MS) forget(name);
+    }));
+    const problem = done.find((one) => one.status === 'rejected');
+    if (problem) throw problem.reason;
   }
   const removeLeftovers = () => (sweeping ??= sweep().finally(() => (sweeping = null)));
 
@@ -241,12 +248,17 @@ export function claudeAgents({
     },
 
     async look({ id }) {
+      const asked = now();
       // An agent from before lgtm used the background of Claude has no id.
       const row = id ? await find(id) : undefined;
       if (row?.status) {
         withoutProcess.ends(id);
-        if (row.status === 'busy' && row.state === 'done') return resting.goesOn(id) < RESTING_MS ? 'resting' : 'idle';
+        // "blocked" says that its last message asks you for something. While it asks for a permission, its status is "waiting".
+        const rests = row.status === 'busy' && (row.state === 'done' || row.state === 'blocked');
+        if (row.status !== 'idle') idle.ends(id);
+        if (rests) return resting.goesOn(id, asked) < RESTING_MS ? 'resting' : 'idle';
         resting.ends(id);
+        if (row.status === 'idle') return idle.goesOn(id, asked) < SETTLED_MS ? 'resting' : 'idle';
         const state = STATES[row.status];
         if (!state) throw new HostError(`Claude says "${row.status}" about an agent, and lgtm doesn't know that. Claude may have changed`);
         return state;
@@ -254,7 +266,7 @@ export function claudeAgents({
       if (row?.state === 'done') return 'idle';
       if (row?.state !== 'working' && row?.state !== 'blocked') return 'gone';
       // Its process is about to start, for the first time or again after a crash.
-      return withoutProcess.goesOn(id) < WITHOUT_PROCESS_MS ? 'working' : 'gone';
+      return withoutProcess.goesOn(id, asked) < WITHOUT_PROCESS_MS ? 'working' : 'gone';
     },
 
     async readAnswer({ chat }) {
@@ -271,6 +283,7 @@ export function claudeAgents({
       const row = id ? await find(id) : undefined;
       if (!row) throw new HostError('The agent is gone');
       resting.ends(id);
+      idle.ends(id);
       // Claude makes a copy of a conversation that still runs.
       await run(['stop', id]);
       const file = await transcriptOf(chat, [projects]);

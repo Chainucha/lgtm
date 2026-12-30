@@ -236,13 +236,15 @@ test('work that is too long for a command is refused before Claude gets it', asy
 test.each([
   ['busy', 'working', 'working'],
   ['busy', 'done', 'resting'],
-  ['busy', 'blocked', 'working'],
+  // Its last message says that it needs you, and a command of its own still runs.
+  ['busy', 'blocked', 'resting'],
   ['waiting', 'blocked', 'waiting'],
   ['waiting', 'working', 'waiting'],
   ['waiting', 'done', 'waiting'],
-  ['idle', 'done', 'idle'],
-  ['idle', 'working', 'idle'],
-  ['idle', 'blocked', 'idle'],
+  // Claude can go on by itself a moment later, for example when a helper reports.
+  ['idle', 'done', 'resting'],
+  ['idle', 'working', 'resting'],
+  ['idle', 'blocked', 'resting'],
   [undefined, 'done', 'idle'],
   [undefined, 'working', 'working'],
   [undefined, 'blocked', 'working'],
@@ -280,6 +282,48 @@ test('an agent without a process has a minute to come back', async () => {
   answers.agents = [row()];
   expect(await looks(60)).toBe('working');
   expect(await looks(5)).toBe('gone');
+});
+
+test('an agent is idle when it stays so for some seconds', async () => {
+  const { agents, answers, wait } = claude({ agents: [row({ status: 'idle' })] });
+  expect(await agents.look(agent)).toBe('resting');
+  wait(6_000);
+  expect(await agents.look(agent)).toBe('resting');
+  answers.agents = [row({ status: 'busy' })];
+  wait(3_000);
+  expect(await agents.look(agent)).toBe('working');
+  answers.agents = [row({ status: 'idle' })];
+  wait(3_000);
+  expect(await agents.look(agent)).toBe('resting');
+  wait(10_000);
+  expect(await agents.look(agent)).toBe('idle');
+});
+
+test('a slow answer of Claude is no sleep of the computer', async () => {
+  const made = claude({}, [agent]);
+  Object.defineProperty(made.answers, 'agents', { get: () => (made.wait(35_000), [row({ status: 'busy', state: 'done' })]) });
+  for (let i = 0; i < 23; i++) {
+    made.wait(3_000);
+    await made.agents.look(agent);
+  }
+  made.wait(3_000);
+  expect(await made.agents.look(agent)).toBe('resting');
+  for (let i = 0; i < 5; i++) {
+    made.wait(3_000);
+    await made.agents.look(agent);
+  }
+  expect(await made.agents.look(agent)).toBe('idle');
+});
+
+test('leftovers go at the same time, so a slow one does not hold up the others', async () => {
+  const others = ['a1', 'a2', 'a3'].map((id) => ({ id, chat: id }));
+  let release = (_: Answer) => {};
+  const { agents, removed, uses } = claude({ rm: new Promise<Answer>((resolve) => (release = resolve)) }, others);
+  uses();
+  const done = agents.removeLeftovers();
+  await vi.waitFor(() => expect(removed()).toEqual(['a1', 'a2', 'a3']));
+  release({});
+  await done;
 });
 
 test('an agent that waits too long for a command of its own is idle, until it goes on', async () => {
@@ -340,6 +384,14 @@ test('the answer is all that the agent said last', () => {
   // Claude writes more after the answer, and notes that nobody said.
   expect(read(asked('go'), said('Done'), { type: 'system' }, asked('A hook ran', { isMeta: true }), said('of a helper', 'm9', { isSidechain: true }), { type: 'last-prompt' })).toBe('Done');
   expect(read(asked('go'), said("You've hit your 5-hour limit · resets 6:50am (Asia/Bangkok)", 'm1', { isApiErrorMessage: true }))).toMatch(/^You've hit your/);
+});
+
+test('the notice of a helper after the answer does not take the answer away', () => {
+  const read = (...rows: unknown[]) => answerIn(rows.map((one) => JSON.stringify(one)));
+  // Recorded on 31 December 2026: it can arrive two seconds after the answer, and Claude says nothing to it.
+  const notice = asked('<task-notification>done</task-notification>', { origin: { kind: 'task-notification', producer: 'session-task' } });
+  expect(read(asked('go'), said('LGTM: passed - fine'), notice)).toBe('LGTM: passed - fine');
+  expect(read(asked('go'), said('I wait for the helper'), notice, said('LGTM: passed - fine', 'm2'))).toBe('LGTM: passed - fine');
 });
 
 test('there is no answer while the agent has something to do', () => {

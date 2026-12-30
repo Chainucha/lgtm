@@ -7,7 +7,7 @@ export type Agent = { id: string; chat: string };
 
 /**
  * `waiting` means the agent needs a person, for example to allow a command. `gone` means its process ended.
- * `resting` means its turn is over and a command that it started still runs. It can wait for that one, and Claude wakes it when the command ends.
+ * `resting` means its turn is over and it can still go on by itself, for example because a command that it started still runs. Claude wakes it when the command ends.
  */
 export type AgentState = 'working' | 'waiting' | 'resting' | 'idle' | 'gone';
 

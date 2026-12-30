@@ -729,6 +729,30 @@ test('an agent without a result is asked once more, and then its step is done ag
   expect(store.task(1)).toMatchObject({ step: 'plan', state: { kind: 'paused' }, fails: {} });
 });
 
+test('an agent that ends its turn without a word is asked, and does not keep its step for ever', async () => {
+  vi.useFakeTimers({ now: new Date(2026, 11, 26, 2, 0), toFake: ['Date'] });
+  await begin();
+  await round();
+  orca.becomes('idle');
+  const minutes = async (count: number) => {
+    for (let i = 0; i < count; i++) {
+      vi.setSystemTime(Date.now() + 60_000);
+      await round();
+    }
+  };
+  await round();
+  await minutes(4);
+  expect(orca.newest().told).toHaveLength(1);
+  await minutes(1);
+  expect(orca.newest().told[1]).toContain('no LGTM line');
+  orca.becomes('idle');
+  await round();
+  await minutes(4);
+  expect(store.task(1).state.kind).toBe('running');
+  await minutes(1);
+  expect(store.history(1).at(-1)).toMatchObject({ kind: 'broke', why: 'tech-lead gave no result' });
+});
+
 test('an agent that waits for a permission, and a question, are shown in amber', async () => {
   await begin();
   await round();

@@ -96,11 +96,13 @@ lgtm runs its agents in the background of Claude, and Claude does that only in a
 
 The card turns amber when an agent asks for a permission. Press **Show terminal** to open a terminal in Orca with that agent, and answer there. When Orca does not answer, the page gives you the command `claude attach` for any other terminal. You can close the terminal at any time, because the agent does not run in it.
 
-When its step is over, lgtm takes the agent off Claude's list and keeps the conversation. You can go on with it yourself with `claude --resume`. From then on it is a chat of yours, and lgtm leaves it alone.
+When its step is over, lgtm takes the agent off Claude's list and keeps the conversation. You can go on with it yourself with `claude --resume`. From then on it is a chat of yours, and lgtm leaves it alone. Do this only when the agent is off Claude's list, because lgtm tries again to remove one that Claude refused to remove.
 
 ### An agent leaves a command running
 
 An agent can end its turn while a command that it started still runs, such as a server or a long test. lgtm takes its result at once, and the command ends with the agent. Without a result, the agent may still wait for that command. lgtm then gives it 15 minutes before it asks for the result.
+
+An agent that ends its turn without a word is asked after five minutes. When that brings no result either, the step is done again.
 
 ### Your terminal does nothing
 

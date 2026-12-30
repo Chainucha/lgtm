@@ -46,6 +46,8 @@ type Options = {
 };
 
 const WATCH_EVERY_MS = 30_000;
+/** An agent that ended its turn without a word gets the usual reminder after this. You may be writing to it in its terminal. */
+const SILENT_MS = 5 * 60_000;
 /** About five minutes. A network that is gone for a moment needs nobody. */
 const MISSES_BEFORE_YOU = 10;
 
@@ -81,6 +83,8 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 export function createDriver({ store, host, post, limits, letIn, makePlace, check, testTogether, merge, origin, versionOf, commitOf, baseOf, knownFor, model }: Options) {
   const busy = new Set<number>();
   const reminded = new Set<string>();
+  /** Since when an agent has ended its turn and said nothing. */
+  const silent = new Map<string, number>();
   const checking = new Map<number, AbortController>();
   let lastChecks: Promise<unknown> = Promise.resolve();
   let watchedAt = 0;
@@ -273,7 +277,14 @@ export function createDriver({ store, host, post, limits, letIn, makePlace, chec
     }
     store.heard(task.id, state === 'waiting');
     const answer = await answerOf(host, agent, state);
-    if (answer) await finish(task, run, agent, answer);
+    const key = `${task.id}/${run}`;
+    if (answer === null && state === 'idle') {
+      const since = silent.get(key) ?? Date.now();
+      silent.set(key, since);
+      if (Date.now() - since < SILENT_MS) return;
+    } else if (answer === null) return void silent.delete(key);
+    silent.delete(key);
+    await finish(task, run, agent, answer ?? '');
   }
 
   async function moveOn(task: Task): Promise<void> {
