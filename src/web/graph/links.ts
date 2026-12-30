@@ -75,7 +75,7 @@ export type Waiting = { text: string; short: string; never: boolean; why?: strin
 
 /** Why a task does not go on, in words. Null when no other task holds it up. */
 export function waitingOf(task: TaskLine, byId: ReadonlyMap<number, TaskLine>): Waiting | null {
-  if (task.state !== 'ready' && task.state !== 'paused') return null;
+  if (task.state !== 'queued' && task.state !== 'ready' && task.state !== 'paused') return null;
   const before = task.after.flatMap((id) => byId.get(id) ?? []).filter((one) => kindOf(one) !== 'ready');
   const never = before.find((one) => kindOf(one) === 'never');
   if (never) return { text: `Task ${never.id} was abandoned`, short: 'Never starts', never: true };

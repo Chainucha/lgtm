@@ -12,7 +12,7 @@ import { ago, ALERT_TEXT } from '../words.ts';
 import { groupWork } from '../work.ts';
 import { Count } from './Count.tsx';
 import { IconButton } from './IconButton.tsx';
-import { currentOf, type Page, SETTINGS, TABS } from './pages.ts';
+import { currentOf, type Page, type Quiet, SETTINGS, TABS } from './pages.ts';
 import { ICON } from './StatusMark.tsx';
 
 type Props = {
@@ -23,7 +23,7 @@ type Props = {
   work: string;
   needs: number;
   alert: Alert;
-  atWork: number;
+  quiet: Quiet;
   tasks: TaskLine[];
   sessions: SessionLine[];
   /** The task whose page is open. */
@@ -39,7 +39,7 @@ const LINK = 'relative flex items-center rounded-md text-label text-soft hover:b
 const linkIn = (open: boolean) => `${LINK} ${open ? 'h-8 gap-2.5 px-2' : 'h-9 justify-center'}`;
 
 /** Beside every page on a computer: the pages, and all work that needs you or goes on. */
-export function Sidebar({ page, pageHasAll, work, needs, alert, atWork, tasks, sessions, task, open, onOpen }: Props) {
+export function Sidebar({ page, pageHasAll, work, needs, alert, quiet, tasks, sessions, task, open, onOpen }: Props) {
   const Toggle = open ? PanelLeftClose : PanelLeftOpen;
   return (
     <div className={`flex shrink-0 flex-col bg-frame ${open ? 'w-64' : 'w-13'}`}>
@@ -50,13 +50,13 @@ export function Sidebar({ page, pageHasAll, work, needs, alert, atWork, tasks, s
       <nav aria-label="Pages" className="shrink-0 space-y-px px-2">
         {TABS.map((tab) => {
           const isWork = tab.name === 'Work';
+          const { n = 0, hidden } = quiet[tab.name] ?? {};
           return (
             <a key={tab.name} href={isWork ? work : tab.to} title={open ? undefined : tab.name} aria-current={currentOf(tab, page)} className={linkIn(open)}>
               <tab.Icon aria-hidden className="size-4 shrink-0" />
               <span className={open ? 'flex-1' : 'sr-only'}>{tab.name}</span>
               {isWork && <span className={open ? 'flex' : 'absolute -top-1.5 -right-1.5 scale-80'}><Count n={needs} alert={alert} /></span>}
-              {/* It asks for nothing, so it has no colour. */}
-              {open && tab.name === 'Agents' && atWork > 0 && <span className="px-1.5 text-small tabular-nums">{atWork}<span className="sr-only"> at work</span></span>}
+              {open && n > 0 && <span className="px-1.5 text-small tabular-nums">{n}<span className="sr-only"> {hidden}</span></span>}
             </a>
           );
         })}
@@ -110,6 +110,7 @@ export function focusRow(key: string) {
 function Row({ card, now, held, isOpen }: { card: Card; now: number; held: string; isOpen: boolean }) {
   const { item, title, alert, mark, status } = card;
   const Icon = ICON[mark];
+  const isQueued = item.kind === 'task' && item.task.queue;
   return (
     <li data-row={card.key} aria-current={isOpen ? 'true' : undefined} className={`relative flex gap-2 rounded-md px-2 py-1.5 ${isOpen ? 'bg-frame-lift' : 'hover:bg-frame-lift/60'}`}>
       <span className={`flex h-4.5 w-4 shrink-0 items-center ${ALERT_TEXT[alert]}`}>{Icon && <Icon aria-hidden className="size-3.5" />}</span>
@@ -118,7 +119,7 @@ function Row({ card, now, held, isOpen }: { card: Card; now: number; held: strin
           <Opens card={card} label={[title, item.project, status, held, `${ago(item.at, now)} ago`].filter(Boolean).join(', ')} className={`min-w-0 flex-1 text-label ${WHOLE}`}><span className="line-clamp-2 break-words">{title}</span></Opens>
           <Time at={item.at} now={now} />
         </div>
-        <p className="truncate text-small text-soft">{item.project}{alert !== 'grey' && <span className={`ml-1.5 ${ALERT_TEXT[alert]}`}>{status}</span>}</p>
+        <p className="truncate text-small text-soft">{item.project}{(alert !== 'grey' || isQueued) && <span className={`ml-1.5 ${ALERT_TEXT[alert]}`}>{status}</span>}</p>
         {held && <p className="truncate text-small text-soft">{held}</p>}
       </div>
     </li>

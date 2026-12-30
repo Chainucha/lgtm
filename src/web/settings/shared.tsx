@@ -65,7 +65,7 @@ export const MEANS = {
   how: 'How lgtm merges the pull request. The repository on GitHub must allow it.',
   team: 'The agents and steps that a task goes through. It counts for tasks that start from now on.',
   env_files: 'They often hold the keys of the real site. It counts at once, but a copy that a task has already stays as it is.',
-  open_tasks_per_project: 'No new task starts in a project that has this many open.',
+  open_tasks_per_project: 'When a project has this many open tasks, a new one waits on the page Queue. It starts by itself when there is room.',
   silent_minutes: 'A task turns red when lgtm heard nothing from it for longer.',
 };
 export const COUNTS = 'The team and the merge strategy count for tasks that start from now on, and all else counts at once.';

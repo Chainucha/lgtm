@@ -53,6 +53,8 @@ export function stateOf({ path, loop, state, steps, waits, pausedUntil }: Route,
       return word('Stopped', 'text-red');
     case 'abandoned':
       return word('Abandoned here', 'text-dim');
+    case 'queued':
+      return word('In the queue');
     case 'ready':
     case 'paused':
       return word(pausedUntil ? `Paused until ${timeOf(pausedUntil, now)}` : waits ? 'Waits' : 'Starts next');

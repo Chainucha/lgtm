@@ -338,6 +338,23 @@ test('the list says what a task waits for, and asks for you when that was abando
   expect(await reviews.read(id)).toMatchObject({ ...stuck, asksInTerminal: true });
 });
 
+test('a task in the queue says its place there, how full the project is, and that it needs you when it can never start', async () => {
+  const input = { project: 'shop', title: 'Filter', decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal' as const, folder: 'C:/shop' } };
+  for (let i = 0; i < 3; i++) store.create(input);
+  const first = store.create(input, 5);
+  store.create({ ...input, after: [{ task: 1, why: 'uses it' }] }, 7);
+  const lines = async () => (await reviews.list()).filter(({ queue }) => queue).sort((a, b) => a.id - b.id);
+  expect(await lines()).toMatchObject([
+    { id: 4, state: 'queued', alert: 'grey', open: true, now: 'In the queue, place 1. It starts by itself when there is room', queue: { place: 1, since: 5, open: 3, limit: 3 } },
+    { id: 5, state: 'queued', alert: 'grey', now: 'In the queue, place 2. It waits for task 1', queue: { place: 2, since: 7 } },
+  ]);
+  store.record(1, { kind: 'abandoned', why: 'not needed' });
+  expect((await lines())[1]).toMatchObject({ alert: 'amber', now: expect.stringContaining('which was abandoned') });
+  expect(await reviews.read(first.id)).toMatchObject({ site: null, files: [], waits: true, folder: 'C:/shop' });
+  reviews.stopWaiting(5, 1);
+  expect((await lines())[1]).toMatchObject({ alert: 'grey', after: [] });
+});
+
 test('the page removes a link only when the task before it was abandoned', () => {
   const input = { project: 'shop', title: 'Filter', decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal' as const, folder: 'C:/shop' } };
   store.create(input);

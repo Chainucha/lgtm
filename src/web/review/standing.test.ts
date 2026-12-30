@@ -31,6 +31,7 @@ test('what needs you never says that you can leave it', () => {
 test('a task that stopped, waits or ended says that first, and its reason below', () => {
   expect(stands({ now: 'Stopped at Check. Failed: Tests. The adviser answered', alert: 'red', state: 'needs-you' })).toEqual({ lead: 'Stopped at Check', text: 'Failed: Tests', tone: 'red' });
   expect(stands({ now: 'Check waits for the checks of task 3', state: 'ready' })).toEqual({ lead: 'Check waits for the checks of task 3', text: 'You don’t need to do anything.', tone: 'grey' });
+  expect(stands({ now: 'In the queue, place 2. It starts by itself when there is room', state: 'queued' })).toEqual({ lead: 'In the queue, place 2', text: 'It starts by itself when there is room.', tone: 'grey' });
   expect(stands({ now: 'Done and merged into main', state: 'done', steps: [] })).toEqual({ lead: 'Done and merged into main', text: '', tone: 'grey' });
 });
 

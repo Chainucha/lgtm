@@ -10,7 +10,7 @@ import { landingOf, type Step, workStep, YOU } from '../core/loop.ts';
 import { type HistoryRow, type PathLine, pathOf } from '../core/path.ts';
 import { findRisky, type Found } from '../core/risky.ts';
 import { type Against, type CheckResult, type Difference, type Evidence, judge, type Judged, type ShowsResult } from '../core/proof.ts';
-import { isWaiting, type Limits, neverReady, queueWords, waitsFor, waitsForTasks } from '../core/schedule.ts';
+import { isWaiting, type Limits, neverReady, placeInQueue, queueWords, takingRoom, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { type Summary, summaryOf } from '../core/summary.ts';
 import { doneWords, fixStep, isOpen, NotAllowed, type Part, type PartWork, type PullRequest, retryStep, stepOf, stoppedTerminal, type Task } from '../core/task.ts';
 import { compareTests, type TestChange, type TestList } from '../core/test-list.ts';
@@ -40,6 +40,8 @@ export type TaskLine = {
   waitsForChat?: true;
   changedAt: number;
   state: Task['state']['kind'];
+  /** Only for a task in the queue: its place there from 1, and when it came. `open` tasks take up room in the project. `limit` is null when lgtm can't read how many may. */
+  queue?: { place: number; since: number; open: number; limit: number | null };
   steps: StepLine[];
   /** When the agent on this step last gave a sign of life. Null when no agent works on it. */
   heardAt: number | null;
@@ -222,6 +224,21 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     }
   }
 
+  function limitOf(project: string): number | null {
+    try {
+      return limits.openTasksPerProject(project);
+    } catch {
+      return null;
+    }
+  }
+
+  function queueIn(task: Task): Pick<TaskLine, 'queue'> {
+    const { state, project } = task;
+    if (state.kind !== 'queued') return {};
+    const all = store.tasksInPlay();
+    return { queue: { place: placeInQueue(task, all), since: state.since, open: takingRoom(project, all).length, limit: limitOf(project) } };
+  }
+
   function picturesOf(id: number, evidence: Evidence | null): Pick<TaskLine, 'picture' | 'wide'> {
     const files = evidence?.shows.flatMap(({ pictures }) => pictures) ?? [];
     const read = (file: string | undefined) => (evidence && file !== undefined ? (readPictures(proofFolder, id, evidence.run, [file])[0] ?? null) : null);
@@ -239,6 +256,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       project: task.project,
       team: task.team ?? teamOf(task.project),
       state: task.state.kind,
+      ...queueIn(task),
       steps: task.loop.steps.map(({ name, who, does }, i) => ({ name, who, ...(does && { does }), state: task.state.kind === 'done' || i < at ? 'past' : i === at ? 'now' : 'next' })),
       heardAt: task.state.kind === 'running' ? (task.state.heardAt ?? null) : null,
       proven: evidence && judge(task.decisions, evidence, evidence.version).filter(({ verdict }) => verdict === 'proven').length,
