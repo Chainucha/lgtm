@@ -221,10 +221,24 @@ export function claudeRuns({ folders = configFolders, processes = realProcesses 
   };
 }
 
+/** Finds the file with the words of a chat in the given folders of projects, and remembers where it is. */
+export function transcripts() {
+  const found = new Map<string, string>();
+  return async (id: string, projects: string[]): Promise<string | null> => {
+    const known = found.get(id);
+    if (known && (await stat(known).catch(() => null))) return known;
+    const places = (await Promise.all(projects.map(async (folder) => (await namesIn(folder)).map((name) => join(folder, name, `${id}.jsonl`))))).flat();
+    const there = await Promise.all(places.map((file) => stat(file).then(() => file, () => null)));
+    const file = there.find((one) => one !== null) ?? null;
+    if (file) found.set(id, file);
+    return file;
+  };
+}
+
 /** Gives every Claude chat that runs on this computer. It only reads. It throws when it can't tell which chats run. */
 export function claudeChats({ folders = configFolders, processes = realProcesses, now = Date.now }: Options = {}): () => Promise<Chat[]> {
   const running = new Map<number, { startedAt: number; inOrca: boolean; at: number }>();
-  const transcripts = new Map<string, string>();
+  const transcriptOf = transcripts();
   const read = new Map<string, { end: number; words: Words }>();
 
   /** Leaves out a process that only got the number of an ended chat. Asking for all processes is slow, so it happens only for a new number. */
@@ -244,16 +258,6 @@ export function claudeChats({ folders = configFolders, processes = realProcesses
       process.at = now();
       return isChat(process, file) ? { file, inOrca: process.inOrca } : [];
     });
-  }
-
-  async function transcriptOf(id: string, projects: string[]): Promise<string | null> {
-    const known = transcripts.get(id);
-    if (known && (await stat(known).catch(() => null))) return known;
-    const places = (await Promise.all(projects.map(async (folder) => (await namesIn(folder)).map((name) => join(folder, name, `${id}.jsonl`))))).flat();
-    const there = await Promise.all(places.map((file) => stat(file).then(() => file, () => null)));
-    const file = there.find((one) => one !== null) ?? null;
-    if (file) transcripts.set(id, file);
-    return file;
   }
 
   /** The first time it reads the end of the file, and after that only what is new. */

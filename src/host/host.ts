@@ -112,5 +112,11 @@ export type Host = {
 };
 
 export class HostError extends Error {}
+/** Only you can change this, so another try would not help. */
+export class NotTrusted extends HostError {
+  constructor(folder: string) {
+    super(`Claude doesn't trust the folder ${folder} yet. Run "claude" there once in a terminal outside Orca and accept the question. Then try again`);
+  }
+}
 /** The host knows the terminal no more, or nothing runs in it. */
 export class TerminalClosed extends HostError {}
