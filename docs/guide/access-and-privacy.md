@@ -34,7 +34,7 @@ A message names only the number of the task. It travels through Apple, Google, M
 
 ## What lgtm reads
 
-To show chats outside Orca and the helpers inside a chat, lgtm reads three kinds of files in Claude's folders. It never changes them:
+To show chats outside Orca and the helpers inside a chat, and to read what its own agents answer, lgtm reads three kinds of files in Claude's folders. It never changes them:
 
 - `sessions/<number>.json`, for the chats that run and their ids.
 - The end of a chat's transcript in `projects`.

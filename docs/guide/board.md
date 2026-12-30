@@ -131,7 +131,7 @@ While you check, lgtm already looks if a merge would clash with your main branch
 ## More on a task page
 
 - **More** on a computer says the task in four lines: what is done, what is checked, what is not done, and which decision it needs from you. The first and third line are the words of the worker. The second is what lgtm saw. When the work went back, the page says that these lines are about the try before.
-- **The middle of the page** shows who works on the task right now, in a few words from Orca, such as "Runs npm test". lgtm never shows the whole command, because a key can be in it.
+- **The middle of the page** shows who works on the task right now, in a few words, such as "Runs npm test". lgtm never shows the whole command, because a key can be in it.
 - **The time** a task took, how long it waited for you, and how often it came to you are facts for you, not a score.
 
 ### Parts

@@ -8,10 +8,11 @@ You need Node 26 or later. Run the commands in the `lgtm` folder.
 npm test             # all unit tests
 npm run typecheck
 npm run check-ui     # starts a demo, checks every page in Chrome at several sizes, and stops it
-npm run check-orca   # tries each Orca feature that lgtm needs, with one short agent
+npm run check-claude # tries how lgtm starts, reads and stops an agent, with one short agent
+npm run check-orca   # tries each Orca feature that lgtm needs, with one short chat
 ```
 
-Run `npm run check-orca` also after an update of Orca or Claude, because it tries the messages to a real chat.
+Run the last two also after an update of Claude, and `npm run check-orca` after an update of Orca. `check-claude` needs a folder that Claude trusts. Name one with `node scripts/check-claude.ts <folder>`, or run `claude` once in the `lgtm` folder.
 
 Two commands are for the rules that a task follows:
 

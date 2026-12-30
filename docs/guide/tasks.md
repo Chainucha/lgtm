@@ -6,7 +6,7 @@ You can run every command yourself, but Claude runs most of them for you.
 
 ## Where a task works
 
-The first open task of a project uses your normal folder. While it is open, each further task gets its own copy beside the project, with its own address and ports. `lgtm ports` lists them. Claude may ask once whether you trust a new copy, and the task waits for your answer.
+The first open task of a project uses your normal folder. While it is open, each further task gets its own copy beside the project, with its own address and ports. `lgtm ports` lists them. Your chat may ask once whether you trust a new copy, and the task waits for your answer.
 
 `lgtm remove 3` deletes the copy of an ended task and keeps its branch. If the copy has unsaved work, lgtm keeps it.
 
@@ -73,7 +73,7 @@ By default lgtm merges on this computer only. It does not push or fetch, so get 
 
 The adviser is your `adviser` agent.
 
-**When a task fails twice,** lgtm asks the adviser once what to do differently. The answer appears beside the task. It never starts the task again, because that is your choice. A closed terminal or an Orca error does not count as a failed try. You can also press **Ask the adviser** on any task that waits for you. To switch this off for a team, open its **Team actions** menu. Quick tasks have no adviser.
+**When a task fails twice,** lgtm asks the adviser once what to do differently. The answer appears beside the task. It never starts the task again, because that is your choice. An agent that stopped early or an error of Claude does not count as a failed try. You can also press **Ask the adviser** on any task that waits for you. To switch this off for a team, open its **Team actions** menu. Quick tasks have no adviser.
 
 **After a task had trouble,** the adviser can learn from it. Press **Read them now** on the Lessons page, or run `lgtm learn`. One reading covers up to five tasks. lgtm checks that each lesson points to a real line in the history. If nothing proves the cause, the lesson gives none.
 
@@ -83,10 +83,18 @@ A new task gets up to five lessons that fit it, and up to three pages of [your w
 
 ### A program failed
 
-When the terminal of an agent closes, or Orca or Git fails, nobody has judged the work. The task waits half a minute and tries the step once more. The second time it stops.
+When an agent stops before it is finished, or Claude or Git fails, nobody has judged the work. The task waits half a minute and tries the step once more. The second time it stops.
 
 - **Try again** repeats only that step. It does not need a second yes from you.
 - If you write what should be different, the work goes back to Do, and you check it again.
+
+### Claude does not trust the folder
+
+lgtm runs its agents in the background of Claude, and Claude does that only in a folder that you trust. The task stops and names the folder. Open a terminal outside Orca, run `claude` once in that folder, and accept the question. Then press **Try again**. A copy of a project is trusted when the project is.
+
+### An agent waits for you
+
+The card turns amber when an agent asks for a permission. Press **Show terminal** to open a terminal in Orca with that agent, and answer there. When Orca does not answer, the page gives you the command `claude attach` for any other terminal. You can close the terminal at any time, because the agent does not run in it.
 
 ### Your terminal does nothing
 

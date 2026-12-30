@@ -20,7 +20,7 @@ You need:
 - [Node](https://nodejs.org) 26 or later. Check with `node --version`.
 - [Git](https://git-scm.com).
 - [Claude Code](https://claude.com/claude-code), signed in.
-- [Orca](https://github.com/stablyai/orca), open. lgtm uses its terminals to start agents.
+- [Orca](https://github.com/stablyai/orca), open. lgtm finds your chats there, wakes them, and shows you its agents. The agents themselves run in the background of Claude, so they go on when Orca closes.
 - Chrome or Edge, for pictures of your pages.
 
 lgtm is developed on Windows. The Orca plugin has been tried on Windows only.
@@ -49,6 +49,8 @@ lgtm is developed on Windows. The Orca plugin has been tried on Windows only.
 To start lgtm together with Orca, without a terminal, see [Start lgtm with Orca](#start-lgtm-with-orca).
 
 ## Run your first task
+
+lgtm starts agents only in a project that Claude trusts. Run `claude` once in the project from a terminal outside Orca, and accept the question. Orca keeps a list of its own.
 
 Start with a quick task. It has no plan and no code review, so it needs no agents of your own.
 

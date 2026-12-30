@@ -71,29 +71,30 @@ Each PR also updates the README lines about what it changes.
 
 **Build:**
 
-- [ ] `check-claude.ts` first. It does with one short Haiku agent what `check-orca.ts` does today: start, see it work, read the answer, give more text, stop.
-- [ ] `start` takes the brief with it, so `isReady` and the first `giveWork` go away. The most is still 30,000 characters, because of Windows.
-- [ ] Pass `--settings '{"worktree":{"bgIsolation":"none"}}'`. Without it, Claude moves an agent that edits files into a worktree of its own, and lgtm would check the wrong folder.
-- [ ] `look` goes by `status` first: `busy` is working, `waiting` is waiting, `idle` is idle. A row without a process is idle when its `state` is `done`, and otherwise gone. One call answers for all tasks of a round.
-- [ ] `more` stops the agent and resumes it with the text. It fails when Claude answers with another id.
-- [ ] After its step, an agent is stopped and taken off Claude's list with `claude rm`. The conversation stays.
-- [ ] `Workspace not trusted` stops the task and tells you to run `claude` once in that folder. It doesn't try again.
-- [ ] Agents use `~/.claude`, also when lgtm was started from an Orca terminal. Orca gives its terminals a folder of its own in `CLAUDE_CONFIG_DIR`, and `claude agents` sees only the agents of one folder. Any other `CLAUDE_CONFIG_DIR` counts.
-- [ ] **Show terminal** for an agent opens an Orca terminal with `claude attach <id>`. Without Orca, the page gives you the command.
-- [ ] An agent never shows as a chat of its own. The agents of a task are known by their chat ids.
-- [ ] An agent in the old shape counts as gone.
-- [ ] Delete the agent functions from `orca.ts`, and `cut` from `Answer`.
+- [x] `check-claude.ts` first. It does with one short Haiku agent what `check-orca.ts` does today: start, see it work, read the answer, give more text, stop.
+- [x] `start` takes the brief with it, so `isReady` and the first `giveWork` go away. The most is still 30,000 characters, because of Windows.
+- [x] Pass `--settings '{"worktree":{"bgIsolation":"none"}}'`. Without it, Claude moves an agent that edits files into a worktree of its own, and lgtm would check the wrong folder.
+- [x] `look` goes by `status` first: `busy` is working, `waiting` is waiting, `idle` is idle. A row without a process is idle when its `state` is `done`, and gone when it is `failed` or `stopped`. With `working` or `blocked` it counts as working for up to a minute, because a new agent has no process yet, and Claude starts a crashed one again by itself. One call answers for all tasks of a round.
+- [x] `more` stops the agent and resumes it with the text. It fails when Claude answers with another id.
+- [x] After its step, `claude rm` stops an agent and takes it off Claude's list. The conversation stays.
+- [x] A new agent takes away one with the same title in the same folder. lgtm never learns the id of an agent when it stops in the middle of a start.
+- [x] `Workspace not trusted` stops the task and tells you to run `claude` once in that folder. It doesn't try again.
+- [x] Agents use `~/.claude`, also when lgtm was started from an Orca terminal. Orca gives its terminals a folder of its own in `CLAUDE_CONFIG_DIR`, and `claude agents` sees only the agents of one folder. Any other `CLAUDE_CONFIG_DIR` counts.
+- [x] **Show terminal** for an agent opens an Orca terminal with `claude attach <id>`. Without Orca, the page gives you the command.
+- [x] An agent never shows as a chat of its own. The agents of a task are known by their chat ids.
+- [x] An agent in the old shape counts as gone.
+- [x] Delete the agent functions from `orca.ts`, and `cut` from `Answer`.
 
 **You see:** the steps of an agent run while Orca is closed.
 
 **Verify:**
 
-- [ ] Unit: the box above. New tests cover each pair of `status` and `state`, a copy in place of a resume, and the trust error.
+- [x] Unit: the box above. New tests cover each pair of `status` and `state`, a copy in place of a resume, and the trust error.
 - [ ] Live: `node scripts/check-claude.ts` from Windows Terminal, with Orca closed. Every line says `works`.
-- [ ] Live: a Quick task in a demo project goes through code review. The reviewer reads the folder of the task, and `git worktree list` shows no new worktree.
-- [ ] Live: an agent asks for permission. The card turns amber, and goes on after you answer in `claude attach`.
-- [ ] Live: restart lgtm while an agent works. The step still ends with its result.
-- [ ] Perf: the time from the start of a step until the agent works, 5 times. Measure main first with `check-orca.ts`. It fails when the median is more than 3 s slower.
+- [x] Live: a task of the team Build goes through code review, because Quick has none. The reviewer reads the folder of the task, and `git worktree list` shows no new worktree.
+- [x] Live: an agent asks for permission. The card turns amber, and goes on after you answer in `claude attach`.
+- [x] Live: restart lgtm while an agent works. The step still ends with its result.
+- [x] Perf: the time from the start of an agent until it works, 5 times. It fails when the median is more than 3 s slower. In Orca it was 3.9 s, and 3 more starts failed. In the background it is 5.6 s when Claude's background service is off, and 5.1 s when it runs.
 
 ## PR 2. A hook wakes your chat
 
