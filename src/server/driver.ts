@@ -4,7 +4,7 @@ import { brief, type Known, minuteOf } from '../core/brief.ts';
 import { NeedsWork, NeedsYou } from '../core/landing.ts';
 import { isBeforeYou, isCheckedNext, isPlanner, landingOf, LGTM, looksAfterYou, MAIN, workStep, YOU } from '../core/loop.ts';
 import { reminderWords, stepWords } from '../core/message.ts';
-import { givenModel, readModels } from '../core/models.ts';
+import { givenModel, readModels, riskIn } from '../core/models.ts';
 import { readNotDone } from '../core/not-done.ts';
 import { type Evidence, whatFailed } from '../core/proof.ts';
 import { readShows } from '../core/shows.ts';
@@ -268,7 +268,7 @@ export function createDriver({ store, host, post, limits, letIn, makePlace, chec
       }
       if (result.passed && isPlanner(task.loop, task.step)) {
         const read = readModels(result.models, task.loop, models.list());
-        store.record(task.id, { kind: 'models-planned', models: read.models, leftOut: read.leftOut });
+        store.record(task.id, { kind: 'models-planned', models: read.models, leftOut: read.leftOut, risk: riskIn(result.parts) });
       }
       if (checked) store.record(task.id, { kind: 'shows-set', shows });
       const before = task.state.kind === 'running' ? task.state.version : undefined;

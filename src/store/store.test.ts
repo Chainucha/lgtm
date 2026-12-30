@@ -140,6 +140,8 @@ test('values from .env files never reach the database, also not in what the work
   store.record(id, { kind: 'failed', run: 1, why: 'login with abc-key is true', proof: ['sent second-line-2, put-it-here, not-yours'] });
 
   store.record(id, { kind: 'started' });
+  store.record(id, { kind: 'models-planned', models: { review: 'opus' }, leftOut: ['There is no step "abc-key"'], risk: 'the part "Send nested-secret" is high risk' });
+  expect(store.task(id).plannedRisk).toBe('the part "Send [hidden]" is high risk');
   store.record(id, { kind: 'passed', run: 2, why: 'ok', proof: [], notDone: [{ part: 'shop', text: 'login with nested-secret' }] });
   expect(store.task(id).notDone).toEqual([{ part: 'shop', text: 'login with [hidden]' }]);
   store.record(store.create(input).id, { kind: 'linked', after: [{ task: id, why: 'uses its nested-secret' }] });

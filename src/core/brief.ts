@@ -137,7 +137,7 @@ You need the user: lgtm ask ${task.id} "question", ask it here too, then lgtm de
 }
 
 /** For the agent that plans. `models` go from the cheapest to the strongest. */
-function modelRule({ loop, step }: Task, models: string[]): string {
+function modelRule({ loop, step, parts: known }: Task, models: string[]): string {
   const later = planned(loop);
   if (!models.length || !later.length || !isPlanner(loop, step)) return '';
   const [cheapest, strongest] = [models[0]!, models.at(-1)!];
@@ -149,7 +149,10 @@ The models, from the cheapest to the strongest: ${models.join(', ')}
 Write one line for each step that you are sure about, with a step and a model from these lists:
 MODEL: ${later.at(-1)!.id} | ${strongest}
 Take ${strongest} for a plan or a review, for high risk, the database, security, money, merging and deleting, and for a step that failed already.${between && ` Take ${between} for clear work that the checks cover.`}${models.length > 1 ? ` Take ${cheapest} only for mechanical work that can be checked fully. When a part is high risk or changes the database, lgtm takes only ${strongest} from you.` : ''}
-When you are not sure, write no line for that step. Don't put a model in a PART line.
+When you are not sure, write no line for that step. Don't put a model in a PART line.${known.length ? `
+The parts above stay as the user knows them. But this plan can bring a risk that they do not name, and lgtm needs it for the models. So write one line for each part of this plan too:
+PART: low | name of the part
+PART: high, database | name of a part that changes the database` : ''}
 `;
 }
 

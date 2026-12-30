@@ -113,6 +113,8 @@ export type Task = {
   yourModels?: Models;
   /** What the last plan chose. */
   plannedModels?: Models;
+  /** What that plan calls risky, in the words of `riskIn`. Its parts are not always those of the task, because the task keeps the ones that you know. */
+  plannedRisk?: string;
   step: string;
   state: TaskState;
   runs: number;
@@ -176,8 +178,8 @@ export type TaskEvent =
   | { kind: 'started'; model?: StepModel }
   /** The model that really answered, in the words of Claude. */
   | { kind: 'ran'; run: number; model: string }
-  /** `leftOut` says which lines of the plan lgtm could not use. */
-  | { kind: 'models-planned'; models: Models; leftOut: string[] }
+  /** `leftOut` says which lines of the plan lgtm could not use, and `risk` what its parts say about the risk. */
+  | { kind: 'models-planned'; models: Models; leftOut: string[]; risk?: string | null }
   /** You chose a model for a step, or took your choice back with null. */
   | { kind: 'model-chosen'; step: string; model: string | null }
   | { kind: 'launched'; run: number; agent: AgentRef; version?: string }
@@ -449,10 +451,10 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       return { ...task, state: { ...state, model: { ...state.model, ran: event.model } } };
     case 'models-planned': {
       if (!isOpen(task)) return refuse();
-      const { plannedModels: before, ...rest } = task;
+      const { plannedModels: before, plannedRisk: _, ...rest } = task;
       const models = Object.fromEntries(Object.entries(event.models).filter(([id]) => planned(task.loop).some((step) => step.id === id)));
       const some = Object.keys(models).length > 0;
-      return some || before || event.leftOut.length ? { ...rest, ...(some && { plannedModels: models }) } : task;
+      return some || before || event.leftOut.length ? { ...rest, ...(some && { plannedModels: models, ...(event.risk && { plannedRisk: event.risk }) }) } : task;
     }
     case 'model-chosen':
       return isOpen(task) ? chooseModel(task, event) : refuse();

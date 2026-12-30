@@ -24,7 +24,7 @@ export type StepModels = ReturnType<typeof createModels>;
 export function createModels({ task: read, list, forced, inFile, newestCommit, foundIn }: Options) {
   /** What the parts say is enough. Only a cheap choice of the planner is worth a look at the code. */
   async function riskOf(task: Task, steps: Step[]): Promise<string | null> {
-    const known = riskIn(task.parts);
+    const known = riskIn(task.parts) ?? (task.plannedRisk ? `in its plan ${task.plannedRisk}` : null);
     const isCheap = steps.some(({ id }) => ![undefined, list().at(-1)].includes(ofStep(task.plannedModels, id)));
     if (known || !isCheap) return known;
     try {

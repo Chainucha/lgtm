@@ -120,7 +120,7 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
     case 'advised':
       return { ...event, text: clean(event.text) };
     case 'models-planned':
-      return { ...event, leftOut: event.leftOut.map(clean) };
+      return { ...event, leftOut: event.leftOut.map(clean), ...(event.risk && { risk: clean(event.risk) }) };
     case 'let-in':
     case 'sorted':
     case 'place-ready':

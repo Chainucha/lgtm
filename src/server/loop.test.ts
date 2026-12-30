@@ -2008,14 +2008,18 @@ test('main can move after every test, and the work is tested again each time wit
 const LOW_PLAN = 'PART: low | Filter button\nMODEL: review | haiku\nLGTM: passed - ok';
 const HIGH_PLAN = 'PART: high | Payment\nMODEL: review | haiku\nLGTM: passed - ok';
 const choose = (model: string | null, step = 'review') => store.record(1, { kind: 'model-chosen', step, model });
-/** Brings the task to its code review, and gives back the agent that does it. */
-async function toReview(plan = LOW_PLAN) {
+/** The planner answers, and the work goes on to your check. */
+async function toYou(plan: string) {
   await round();
   orca.says(plan);
   await round();
   await round();
-  await lgtm('done', '1', '--run', '2', '--why', 'ok', '--not-done', 'nothing');
+  await lgtm('done', '1', '--run', String(store.task(1).runs), '--why', 'ok', '--not-done', 'nothing');
   await round();
+}
+/** Brings the task to its code review, and gives back the agent that does it. */
+async function toReview(plan = LOW_PLAN) {
+  await toYou(plan);
   store.record(1, { kind: 'approved', parts: store.task(1).parts.map(({ id }) => id) });
   await round();
   return orca.newest();
@@ -2040,6 +2044,23 @@ test('a cheap model that the planner chose does not review a high-risk part, and
     what: 'Code review started, done by code-reviewer', model: { by: 'file', name: 'opus' },
     why: 'The planner chose haiku, but the part "Payment" is high risk. For such work lgtm takes only opus from the planner',
   });
+});
+
+test.each([
+  ['high, database', 'haiku', undefined, 'The planner chose haiku, but in its plan the part "Saved filters" changes the database. For such work lgtm takes only opus from the planner'],
+  ['high, database', 'opus', 'opus', ''],
+  ['low', 'haiku', 'haiku', ''],
+])('in a second plan a part that is "%s" counts for its choice of %s, and the parts of the task stay as they are', async (risk, chosen, model, why) => {
+  await begin();
+  await toYou(LOW_PLAN);
+  const { parts } = store.task(1);
+  store.record(1, { kind: 'changes-requested', why: 'Save the filters too', to: 'plan' });
+  await round();
+  expect(orca.newest().told[0]).toMatch(/^PART: high, database \| /m);
+
+  const reviewer = await toReview(`PART: ${risk} | Saved filters\nMODEL: review | ${chosen}\nLGTM: passed - ok`);
+  expect(store.task(1).parts).toEqual(parts);
+  expect([reviewer.role, reviewer.model, store.history(1).at(-1)!.why]).toEqual(['code-reviewer', model, why]);
 });
 
 test('a risky change that lgtm finds only later counts too, and so does Git that gives no answer', async () => {
@@ -2105,6 +2126,15 @@ test('an agent that is asked once more, or is gone, still says what it ran on', 
   orca.becomes('gone');
   await round();
   expect(store.history(1).at(-1)).toMatchObject({ kind: 'broke', model: { by: 'default', ran: 'claude-opus-5-6' } });
+});
+
+test('the risk of a third plan takes the place of the second', async () => {
+  await begin();
+  for (const risk of ['low', 'high']) {
+    await toYou(LOW_PLAN.replace('low', risk));
+    store.record(1, { kind: 'changes-requested', why: 'more', to: 'plan' });
+  }
+  expect(await toReview()).toMatchObject({ role: 'code-reviewer', model: 'haiku' });
 });
 
 test('a model that the planner made up, or a step that is not there, never fails the plan', async () => {
