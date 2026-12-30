@@ -70,7 +70,7 @@ export type Advice =
 export type Watch = { chat: AgentRef; from: number | null; remindedAt?: number; stopped?: string };
 
 export type TaskState =
-  /** The project was full. `turn` only says who comes before whom in the queue of the project, so numbers can be missing. `since` is when it came. */
+  /** The project was full, or the task waits for one in the queue. `turn` only says who comes before whom in the queue of the project, so numbers can be missing. `since` is when it came. */
   | { kind: 'queued'; turn: number; since: number }
   | { kind: 'ready' }
   /**
