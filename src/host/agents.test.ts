@@ -203,6 +203,12 @@ test('an agent starts in its folder with its whole work, and without a worktree 
   expect(other.starts()[0]!.args).not.toContain('--model');
 });
 
+test.each(['--dangerously-skip-permissions', 'opus --bg', '', 'opus\n'])('a model with the name "%s" never reaches the command', async (model) => {
+  const { agents, starts } = claude({ '--agent': started(), agents: [row()] });
+  await expect(agents.startAgent({ ...START, model })).rejects.toThrow('no name of a model');
+  expect(starts()).toEqual([]);
+});
+
 test('a folder that Claude does not trust is for you to solve', async () => {
   const { agents, commands } = claude({ '--agent': { ok: false, err: 'Workspace not trusted. Run `claude` in C:\\shop once and accept the trust prompt, then retry.' } });
   const error = await agents.startAgent(START).catch((error: unknown) => error);

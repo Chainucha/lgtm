@@ -2,7 +2,7 @@ import type { How, Then } from '../../core/landing.ts';
 import type { Problem, ProjectFile, Settings } from '../../server/settings.ts';
 
 /** What stands in the fields. A number is text while you type it. */
-export type SettingsText = Pick<Settings, 'team' | 'merge' | 'pull_request' | 'env_files'> & { agents_at_once: string; open_tasks_per_project: string; silent_minutes: string; wiki: string; lessons_after: string; tailscale: boolean };
+export type SettingsText = Pick<Settings, 'team' | 'merge' | 'pull_request' | 'env_files'> & { agents_at_once: string; /** One on each line. */ models: string; open_tasks_per_project: string; silent_minutes: string; wiki: string; lessons_after: string; tailscale: boolean };
 export type CheckText = { name: string; run: string; minutes: string; once: boolean };
 export type ScriptText = NonNullable<ProjectFile['scripts']>[number];
 /** `files` has one on each line. */
@@ -49,9 +49,10 @@ export const NEW_CHECK: CheckText = { name: '', run: '', minutes: '10', once: fa
 export const NEW_SCRIPT: ScriptText = { name: '', run: '', for: '' };
 export const NEW_RISKY: RiskyText = { name: '', files: '', lines: '', database: false };
 
-export const settingsText = ({ agents_at_once, open_tasks_per_project, silent_minutes, wiki, lessons_after, tailscale, team, merge, pull_request, env_files }: Settings): SettingsText => ({
+export const settingsText = ({ agents_at_once, models, open_tasks_per_project, silent_minutes, wiki, lessons_after, tailscale, team, merge, pull_request, env_files }: Settings): SettingsText => ({
   team, merge, pull_request, env_files,
   agents_at_once: String(agents_at_once),
+  models: models.join('\n'),
   open_tasks_per_project: String(open_tasks_per_project),
   silent_minutes: String(silent_minutes),
   wiki: wiki ?? '',
@@ -89,13 +90,14 @@ function numbers() {
   return { problems, read };
 }
 
-export function readSettingsText({ wiki, lessons_after, tailscale, team, merge, pull_request, env_files, ...text }: SettingsText): Read<Settings> {
+export function readSettingsText({ models, wiki, lessons_after, tailscale, team, merge, pull_request, env_files, ...text }: SettingsText): Read<Settings> {
   const { problems, read } = numbers();
   // Windows copies a path with quotes around it.
   const folder = wiki.trim().replace(/^"(.*)"$/, '$1').trim();
   const value: Settings = {
     team, merge, pull_request, env_files,
     agents_at_once: read(['agents_at_once'], text.agents_at_once, true),
+    models: linesOf(models),
     open_tasks_per_project: read(['open_tasks_per_project'], text.open_tasks_per_project, true),
     silent_minutes: read(['silent_minutes'], text.silent_minutes, false),
     ...(folder && { wiki: folder }),

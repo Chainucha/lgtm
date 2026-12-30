@@ -282,3 +282,22 @@ test('a mistake in settings.yaml stops the start, and later keeps the last good 
   expect(settings.now().agents_at_once).toBe(6);
   expect(settings.tailscale()).toBe(true);
 });
+
+test('the list of models begins with three, and a changed order is saved from the cheapest to the strongest', () => {
+  expect(readSettings(home).models).toEqual(['haiku', 'sonnet', 'opus']);
+  expect(changeGeneral((settings) => void (settings.models = ['sonnet', 'claude-opus-5-6']))).toBe('models:\n  - sonnet\n  - claude-opus-5-6\n');
+  expect(changeGeneral((settings) => void settings.models.unshift('haiku'))).toBe('models:\n  - haiku\n  - sonnet\n  - claude-opus-5-6\n');
+});
+
+test.each([
+  ['--dangerously-skip-permissions'], ['opus --bg'], ['opus\n'.repeat(2)], ['opus&calc'], ['"opus"'], [''],
+])('"%s" is no name of a model', (name) => {
+  const settings = { ...readSettings(home), models: ['haiku', name] };
+  expect(problemsOf(() => saveGeneral(home, null, settings, anything)).map(({ path }) => path)).toContainEqual(['models', 1]);
+});
+
+test('the list of models has at least one, and none of them twice', () => {
+  for (const models of [[], ['opus', 'opus']]) {
+    expect(problemsOf(() => saveGeneral(home, null, { ...readSettings(home), models }, anything)).map(({ path }) => path)).toEqual([['models']]);
+  }
+});

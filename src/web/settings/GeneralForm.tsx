@@ -15,7 +15,7 @@ export function GeneralForm({ line, title, intro, teams, locked, load }: Props) 
   const form = useForm({ place: null, saved: { text: settingsText(line.settings), version: line.version }, read: readSettingsText, path: '/api/settings/general', bodyOf, load });
   const { text } = form;
   const set = <K extends keyof SettingsText>(at: K, value: SettingsText[K]) => form.edit((now) => ({ ...now, [at]: value }), at);
-  const field = (at: 'agents_at_once' | 'open_tasks_per_project' | 'silent_minutes' | 'wiki' | 'lessons_after') => ({ at, value: text[at], onChange: (value: string) => set(at, value) });
+  const field = (at: 'agents_at_once' | 'open_tasks_per_project' | 'silent_minutes' | 'models' | 'wiki' | 'lessons_after') => ({ at, value: text[at], onChange: (value: string) => set(at, value) });
   return (
     <FormFrame form={form} title={title} intro={<><p>Every project follows these, also a new one, until it has a value of its own.</p>{intro}</>} locked={locked} counts={COUNTS}>
       <Part at="merge" title="Merge strategy" info={MEANS.merge}>
@@ -35,6 +35,10 @@ export function GeneralForm({ line, title, intro, teams, locked, load }: Props) 
         <p className="text-label font-normal text-soft">These are for lgtm as a whole, so a project can't have its own.</p>
       </section>
       <NumberField {...field('agents_at_once')} to={MOST.agents} label="Agents at once" info="How many agents work at the same time, over all projects." />
+      <TextField
+        {...field('models')} kind="lines" label="Models, from the cheapest to the strongest"
+        info="The planner can choose one of these for a later step of its task, and so can you on the page of the task. Write one on each line, like opus or claude-opus-5-6. For high-risk work lgtm takes only the last one from the planner."
+      />
       <TextField {...field('wiki')} label="Wiki folder (optional)" info="The folder that has the index.md of your wiki. New tasks get the pages that fit, and the adviser adds lessons to it." />
       <NumberField
         {...field('lessons_after')} from={0} to={MOST.lessons} label="Lessons after (optional)" empty={{ value: 0, text: 'Only when you ask' }} clear="Only when I ask"

@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { open, stat } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { z } from 'zod';
+import { isModelName } from '../core/models.ts';
 import { transcripts } from './claude.ts';
 import { type Agent, type Agents, type AgentState, HostError, NotTrusted, type StartedAgents } from './host.ts';
 import { claudeFolder, ownConfigFolder } from './roles.ts';
@@ -217,6 +218,7 @@ export function claudeAgents({
 
   return {
     async startAgent({ role, folder, title, text, model }) {
+      if (model !== undefined && !isModelName(model)) throw new HostError(`"${model}" is no name of a model that lgtm gives to Claude`);
       // Two must not work in one folder, and a start that was cut off can have left one in this folder.
       await removeLeftovers().catch(() => {});
       const name = uniqueName(title);
