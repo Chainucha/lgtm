@@ -63,7 +63,7 @@ In every form, a chat in your home folder, or in no project, may be private, so 
 
 **Teams** shows the steps of a team and who does each one. Change the order, the agents or what happens when a step fails, then save. On a phone, tap a step to change, move or remove it, and tap the name of the team for another one. Running tasks keep their old steps. Changes you didn't save stay in your browser.
 
-**Lessons** shows what earlier tasks taught, with a link to the task that shows it. Reject one and no agent gets it again.
+**Lessons** shows what earlier tasks taught, with a link to the task that shows it. Below each lesson stands how many tasks got it, and how many of those needed rework after that, because a step failed or you asked for changes. The counts are a hint and no proof, because there are few tasks. Reject a lesson and no agent gets it again.
 
 ### A review
 
@@ -147,7 +147,7 @@ You get one message when a task is ready for you, has a question or stopped, and
 
 When a task fails twice, lgtm asks your `adviser` agent once what to do differently. The answer appears beside the task. It never starts the task again, that stays your choice. A closed terminal or an Orca error is no failed try. You can switch this off for a team in its **Team actions** menu, and Quick has it off. You can also press **Ask the adviser** on any task that waits for you.
 
-An ended task that had trouble can teach something. Press **Read them now** on the Lessons page, or run `lgtm learn`. One reading covers up to five tasks. lgtm checks that each lesson points to a real line in the history. When nothing proves the cause, the lesson gives none. New tasks get the lessons that fit, and up to three pages of your wiki. lgtm finds those itself, so it costs no agent.
+An ended task that had trouble can teach something. Press **Read them now** on the Lessons page, or run `lgtm learn`. One reading covers up to five tasks. lgtm checks that each lesson points to a real line in the history. When nothing proves the cause, the lesson gives none. New tasks get up to five lessons that fit, and up to three pages of your wiki. A task that no lesson fits gets none. lgtm finds those itself, so it costs no agent. It keeps which step got which lesson, only for the counts on the Lessons page. The counts change nothing about which lessons a task gets. They start again when a lesson is corrected.
 
 Name the folder of your wiki under **General** in Settings to use it, or put this in `.lgtm/settings.yaml`. lgtm only reads the wiki, and the adviser writes to it after each reading.
 
@@ -158,7 +158,14 @@ lessons_after: 5   # leave this out to read only when you ask
 
 ### What changed in a picture
 
-Above each picture stands **You asked**, in your own words, with your last comment when you sent the work back. Below it **Worker says** has one sentence on what is different and where to look. That is a claim, not proof. `lgtm done` refuses a picture without that sentence.
+A decision with a picture shows its evidence in four frames, always in this order. lgtm draws them itself from what the worker handed over, so no worker can draw its own green tick.
+
+- **You asked** has your own words, with your last comment when you sent the work back.
+- **lgtm saw** has only what lgtm opened or ran itself: pages of the site, and tests.
+- **Worker says** has one sentence for each picture on what is different and where to look, marked "Claim, not proof". `lgtm done` refuses a picture without that sentence. Every picture file that the worker made stands here too. A flow or a choice with one such file in it stands here as a whole.
+- **Not done and risks** has what the worker says it left out, and what lgtm found: code that changed since, trouble before the merge, and high-risk parts.
+
+A frame without proof says "No proof" and why. The names that a worker gave to steps and versions stand only under **Worker says**. On a phone the frames stand under each other. On a computer the pictures stand beside the words. You only read them, and your yes stays at the bottom. A decision that only tests prove shows its tests as before.
 
 lgtm opens the page itself, once from the code the task started with and once from its newest commit, and compares the two. It marks what is different on **Now**. When the content only moved, it says so and marks the rest. When the worker claims a change and both pictures are the same, you read that in amber. After you sent work back, **Last try** shows what you saw then. When there is no picture from before, the page says why, and that never fails the task.
 

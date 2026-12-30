@@ -211,7 +211,7 @@ test('a full database of version 4 opens, keeps every line and goes on', () => {
   const before = store.history(id);
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
-  db.exec("DROP TABLE looks; DROP TABLE phones; ALTER TABLE history DROP COLUMN kind; UPDATE tasks SET body = json_remove(body, '$.decisions[0].at'); PRAGMA user_version = 4");
+  db.exec("DROP TABLE lessons_given; DROP TABLE looks; DROP TABLE phones; ALTER TABLE history DROP COLUMN kind; UPDATE tasks SET body = json_remove(body, '$.decisions[0].at'); PRAGMA user_version = 4");
   db.close();
 
   store = open();
@@ -226,12 +226,31 @@ test('a full database of version 4 opens, keeps every line and goes on', () => {
   expect(store.history(id)).toHaveLength(4);
 });
 
+test('a database of version 8 opens with its lessons kept, and counts from then on', () => {
+  const [{ id }, other] = [store.create(input), store.create(input)];
+  store.lessons.learned([store.task(id)], { lessons: [{ kind: 'keep', text: 'Write the test first', cause: 'it found the mistake', task: id, line: null }], changes: [] }, 5);
+  const before = store.lessons.all();
+  store.close();
+  const db = new DatabaseSync(join(home, 'lgtm.db'));
+  db.exec('DROP TABLE lessons_given; PRAGMA user_version = 8');
+  db.close();
+
+  store = open();
+  expect(before).toHaveLength(1);
+  expect(store.lessons.all()).toEqual(before);
+  expect(store.lessons.uses()).toEqual(new Map());
+  store.lessons.given({ task: other.id, run: 1, step: 'plan' }, before);
+  store.close();
+  store = open();
+  expect(store.lessons.uses()).toEqual(new Map([[1, { tasks: 1, reworked: 0 }]]));
+});
+
 test('what you looked at before lgtm kept two times counts as looked at then', () => {
   const { id } = store.create(input);
   store.looks.save(id, 'd1', 'old proof', 100);
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
-  db.exec('ALTER TABLE looks DROP COLUMN again; PRAGMA user_version = 7');
+  db.exec('DROP TABLE lessons_given; ALTER TABLE looks DROP COLUMN again; PRAGMA user_version = 7');
   db.close();
 
   store = open();
@@ -269,13 +288,13 @@ test('an older lgtm does not open the tasks any more, because it would merge the
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
   const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
-  expect(user_version).toBe(9);
-  db.exec('PRAGMA user_version = 8');
+  expect(user_version).toBe(10);
+  db.exec('DROP TABLE lessons_given; PRAGMA user_version = 8');
   db.close();
   store = open();
   store.close();
   const after = new DatabaseSync(join(home, 'lgtm.db'));
-  expect(after.prepare('PRAGMA user_version').get()).toEqual({ user_version: 9 });
+  expect(after.prepare('PRAGMA user_version').get()).toEqual({ user_version: 10 });
   after.close();
   store = open();
 });

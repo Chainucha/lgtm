@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Evidence } from '../core/proof.ts';
 import type { Limits } from '../core/schedule.ts';
@@ -124,6 +125,22 @@ async function endWell(id: number) {
   expect(store.task(id).state.kind).toBe('done');
 }
 const lineOf = (id: number, what: string) => store.lessons.withLines(store.task(id)).lines.find((line) => line.what.startsWith(what))!.id;
+/** Task 1 teaches two lessons about counting rows. */
+async function teach() {
+  testsPass = true;
+  await lgtm('start', 'Easy', '--quick');
+  store.lessons.learned([store.task(1)], { lessons: [
+    { kind: 'avoid', text: 'Count rows before the filter runs', cause: null, task: 1, line: null },
+    { kind: 'keep', text: 'Count rows with a query', cause: null, task: 1, line: null },
+  ], changes: [] });
+}
+/** Every row that says which step received which lesson. */
+function received() {
+  const db = new DatabaseSync(join(home, 'lgtm.db'));
+  const rows = db.prepare('SELECT task_id AS task, run, step, lesson_id AS lesson FROM lessons_given ORDER BY task_id, run, lesson_id').all().map((row) => ({ ...row }));
+  db.close();
+  return rows;
+}
 const running = () => orca.agents().filter(({ closed }) => !closed);
 const adviceOf = (id: number) => store.task(id).advice;
 
@@ -251,17 +268,116 @@ test('ended tasks become lessons that the next task gets, and only the adviser w
   expect(running()).toEqual([]);
   expect(files()).toEqual(before);
 
-  expect(await lgtm('start', 'Sort the list')).toContain('Avoid: Trust a count without a test Why: the test counted one too many (task 1)');
+  expect(await lgtm('start', 'Count the rows with a test')).toContain('Avoid: Trust a count without a test Why: the test counted one too many (task 1)');
   await driver.round();
   await driver.round();
   expect(orca.newest().told[0]).toContain('Lessons from earlier tasks:');
 
   adviser.choose(1, 'rejected');
-  expect(await lgtm('start', 'Page the list')).not.toContain('Trust a count');
+  expect(await lgtm('start', 'Count the pages with a test')).not.toContain('Trust a count');
   await lgtm('learn');
   await adviser.round();
   await adviser.round();
   expect(orca.newest().told[0]).toMatch(/Take out, because the user rejected it:\n- L1/);
+});
+
+test('a lesson that does not match the task is not given, also in the same project', async () => {
+  testsPass = true;
+  await lgtm('start', 'Easy', '--quick');
+  store.lessons.learned([store.task(1)], { lessons: [{ kind: 'avoid', text: 'Count rows before the filter runs', cause: null, task: 1, line: null }], changes: [] });
+  expect(await lgtm('start', 'Rename a button')).not.toContain('Lessons from earlier tasks');
+  expect(await lgtm('start', 'Count the rows on the page')).toContain('Avoid: Count rows before the filter runs');
+});
+
+test('the words that lgtm puts around a lesson do not make it match a task', async () => {
+  testsPass = true;
+  await lgtm('start', 'Easy', '--quick');
+  store.lessons.learned([store.task(1)], { lessons: [
+    { kind: 'keep', text: 'Write the price test first', cause: 'it found the mistake', task: 1, line: null },
+    { kind: 'avoid', text: 'Count rows before the filter runs', cause: null, task: 1, line: null },
+  ], changes: [] });
+  expect(await lgtm('start', 'Keep the task list open, avoid a jump, and say why')).not.toContain('Lessons from earlier tasks');
+  expect(await lgtm('start', 'Find the mistake in the price')).toContain('Keep: Write the price test first Why: it found the mistake (task 1)');
+});
+
+test('lgtm keeps which lessons the step of an agent received, and none for a task that got none', async () => {
+  await teach();
+  await lgtm('start', 'Count the rows on the page');
+  expect(received()).toEqual([]);
+  await driver.round();
+  expect(received()).toEqual([]);
+  await driver.round();
+  expect(orca.newest().told[0]).toContain('Count rows with a query');
+  expect(received()).toEqual([{ task: 2, run: 1, step: 'plan', lesson: 1 }, { task: 2, run: 1, step: 'plan', lesson: 2 }]);
+  await lgtm('start', 'Rename a button');
+  await driver.round();
+  await driver.round();
+  expect(orca.newest().told[0]).toContain('Rename a button');
+  expect(received()).toHaveLength(2);
+});
+
+test('the Lessons page gets the counts of each lesson, and nothing for a lesson that no task got', async () => {
+  await teach();
+  const counts = () => adviser.lessons().lessons.map(({ id, given }) => ({ id, given }));
+  expect(counts()).toEqual([{ id: 2, given: null }, { id: 1, given: null }]);
+  const [query] = store.lessons.all();
+  for (const [id, title] of [[2, 'One'], [3, 'Other']] as const) {
+    await lgtm('start', title, '--quick');
+    store.record(id, { kind: 'started' });
+    store.lessons.given({ task: id, run: 1, step: 'do' }, [query!]);
+  }
+  store.record(3, { kind: 'failed', run: 1, why: 'why', proof: [] }, Date.now() + 1_000);
+  expect(counts()).toEqual([{ id: 2, given: { tasks: 2, reworked: 1 } }, { id: 1, given: null }]);
+});
+
+test('your terminal can read its step many times, and its lessons are kept once', async () => {
+  await teach();
+  await lgtm('start', 'Count the rows on the page', '--quick');
+  await lgtm('history', '2');
+  expect(received()).toEqual([]);
+  await driver.round();
+  expect(received()).toEqual([]);
+  expect(await lgtm('history', '2')).toContain('Count rows with a query');
+  const once = received();
+  expect(once).toEqual([{ task: 2, run: 1, step: 'do', lesson: 1 }, { task: 2, run: 1, step: 'do', lesson: 2 }]);
+  await lgtm('history', '2');
+  await lgtm('history', '2', '--all');
+  expect(received()).toEqual(once);
+});
+
+test('a step whose work never reached its agent received no lesson', async () => {
+  await teach();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  await lgtm('start', 'Count the rows on the page');
+  await driver.round();
+  orca.breaks('Orca does not answer');
+  await driver.round();
+  expect(store.task(2).state).toMatchObject({ kind: 'paused', why: 'Orca does not answer' });
+  expect(received()).toEqual([]);
+  orca.breaks(null);
+  vi.setSystemTime(Date.now() + RETRY_AFTER_MS);
+  await driver.round();
+  await driver.round();
+  expect(received()).toMatchObject([{ task: 2, run: 2, lesson: 1 }, { task: 2, run: 2, lesson: 2 }]);
+});
+
+test('the brief for a task is the same before and after lgtm counted what its lessons brought', async () => {
+  await teach();
+  await lgtm('start', 'Count the rows on the page', '--quick');
+  await driver.round();
+  const before = await lgtm('history', '2');
+  expect(before).toMatch(/Count rows with a query[^]*Count rows before the filter runs/);
+
+  // The lesson that stands first gets the bad count, so any use of the counts would show.
+  const [query] = store.lessons.all();
+  for (const id of [3, 4, 5]) {
+    await lgtm('start', `Other ${id}`, '--quick');
+    store.record(id, { kind: 'started' }, 1);
+    store.lessons.given({ task: id, run: 1, step: 'do' }, [query!]);
+    store.record(id, { kind: 'failed', run: 1, why: 'why', proof: [] }, Date.now() + 1_000);
+  }
+  expect(store.lessons.uses().get(query!.id)).toEqual({ tasks: 4, reworked: 3 });
+  expect(await lgtm('history', '2')).toBe(before);
 });
 
 test('a later task can correct a lesson or end it', async () => {

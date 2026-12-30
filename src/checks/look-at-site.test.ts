@@ -53,7 +53,8 @@ beforeAll(async () => {
   write('new.html', page('blue'));
   second = commit();
   answered = await look(1, second, [home, { ...home, what: '/about' }, { ...home, what: '/new' }], { base: first });
-}, 60_000);
+  // It starts the site and a browser, which took over a minute beside the other tests on a busy computer.
+}, 180_000);
 
 test('a page comes with how it was before, and with the area that is different', () => {
   const { result, pictures, against } = shown(answered, '/');

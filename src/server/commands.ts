@@ -322,7 +322,11 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
         return [line.what, line.why, ...line.proof].filter(Boolean).join('\n');
       }
       if (values.all) return `Task ${task.id}: ${task.title}\n${historyText(history, Infinity)}`;
-      if (task.state.kind === 'running' && stepOf(task).who === MAIN) return brief(task, history, knownFor(task));
+      if (task.state.kind === 'running' && stepOf(task).who === MAIN) {
+        const known = knownFor(task);
+        store.lessons.given({ task: task.id, run: task.state.run, step: task.step }, known.lessons);
+        return brief(task, history, known);
+      }
       const evidence = store.evidence(task.id);
       const decided = decisionsText(task);
       const judged = evidence ? judge(task.decisions, evidence, await versionOf(task.place.folder)) : [];

@@ -1,5 +1,5 @@
 import { Columns2 } from 'lucide-react';
-import { type ReactNode, useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { Choice } from '@/components/Choice.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import type { Box } from '../../core/proof.ts';
@@ -19,14 +19,15 @@ type Props<Kind> = {
   comparison: Extract<Comparison, { kind: Kind }>;
   picked: string | null;
   calm: boolean;
-  /** The arrow keys go through the looks. */
-  keys: boolean;
   /** More stands beside it, so it needs a name. */
   titled: boolean;
+  /** It stands in a frame that says whose it is, the claims have their own, and the arrow keys go through the looks. */
+  onBoard: boolean;
   onOpen: (start: Start) => void;
 };
 
-const nameOf = ({ key, name }: Look) => [key, name].filter(Boolean).join(', ');
+/** "2, Type the code". What lgtm saw itself has no name, because the worker chose it, and then it is "Step 2". */
+const nameOf = ({ key, name }: Look, kind: 'Step' | 'Version') => (name ? `${key}, ${name}` : `${kind} ${key}`);
 const Title = ({ text }: { text: string }) => <h3 className="text-label font-bold break-words">{text}</h3>;
 
 const SIZES: { value: Size; text: string }[] = [{ value: 'desktop', text: 'Computer' }, { value: 'phone', text: 'Phone' }];
@@ -87,18 +88,18 @@ function Preview({ looks, at, size, name, boxes = [], start = 0, first = false, 
 }
 
 /** A page as it is now. You flip to how it was in the same place. */
-export function Page({ comparison: { looks, shown, title }, picked, calm, keys, titled, onOpen }: Props<'page'>) {
+export function Page({ comparison: { looks, shown, title }, picked, calm, titled, onBoard, onOpen }: Props<'page'>) {
   const { size, switcher } = useSize(looks);
   const { at, against, go } = useFlip(looks);
   const [marksOn] = useMarks();
   const turns = looks.length > 1;
-  useArrows(keys && turns ? (by) => go(step(at, by, looks.length)) : null);
+  useArrows(onBoard && turns ? (by) => go(step(at, by, looks.length)) : null);
   const difference = differenceFrom(shown, against, size);
   const boxes = boxesIn(difference);
   return (
     <div className="space-y-3">
       {titled && <Title text={`Page ${title}`} />}
-      <Says looks={looks.slice(-1)} at={0} calm={calm}><Saw shown={shown} difference={difference} against={against} calm={calm} /></Says>
+      <Says looks={looks.slice(-1)} at={0} calm={calm} onBoard={onBoard}><Saw shown={shown} difference={difference} against={against} calm={calm} /></Says>
       <Shot looks={looks} at={at} size={size} name={`${title}, ${looks[at]!.key}`} boxes={marksOn ? boxes : []} start={startOf(shown, against, size)} first onOpen={() => onOpen({ at, against })} />
       {/* Under the picture, so the picture starts high and the switch is near the thumb. */}
       {(turns || switcher) && (
@@ -130,12 +131,13 @@ const SMALL = 'group min-w-0 cursor-pointer rounded-md text-left outline-none';
 const STRIP = '-mx-1 -mt-1 overflow-x-auto p-1';
 
 /** The moments of a flow in their order. There is nothing to choose, so it only shows them. */
-export function Steps({ comparison: { looks, title }, calm, keys, titled, onOpen }: Props<'steps'>) {
+export function Steps({ comparison: { looks, title }, calm, titled, onBoard, onOpen }: Props<'steps'>) {
   const [at, setAt] = useState(0);
   const { size, switcher } = useSize(looks);
   const many = looks.length > 1;
-  useArrows(keys && many ? (by) => setAt(step(at, by, looks.length)) : null);
+  useArrows(onBoard && many ? (by) => setAt(step(at, by, looks.length)) : null);
   const shown = looks[at]!;
+  const name = many || !shown.name ? nameOf(shown, 'Step') : shown.name;
   return (
     <div className={`space-y-3 ${many ? 'lg:[--above:10rem]' : ''}`}>
       {titled && <Title text={title} />}
@@ -145,45 +147,44 @@ export function Steps({ comparison: { looks, title }, calm, keys, titled, onOpen
             // Each picture gets the same room, and the arrow stands before it.
             <li key={look.key} className={`relative flex items-start grow ${i ? 'min-w-24 basis-6 pl-6' : 'min-w-18 basis-0'}`}>
               {i > 0 && <span className="absolute top-0 left-1 flex h-[74px] items-center sm:h-30"><Arrow width={16} /></span>}
-              <button type="button" aria-pressed={i === at} aria-label={`Step ${nameOf(look)}`} onClick={() => setAt(i)} className={`${SMALL} w-full`}>
+              <button type="button" aria-pressed={i === at} aria-label={look.name ? `Step ${nameOf(look, 'Step')}` : nameOf(look, 'Step')} onClick={() => setAt(i)} className={`${SMALL} w-full`}>
                 <Small look={look} size={size} chosen={i === at} />
-                <span className={`mt-1 line-clamp-2 text-small break-words ${i === at ? '' : 'text-soft'}`}>{look.name}</span>
+                {look.name && <span className={`mt-1 line-clamp-2 text-small break-words ${i === at ? '' : 'text-soft'}`}>{look.name}</span>}
               </button>
             </li>
           ))}
         </ol>
       )}
-      <Says looks={looks} at={at} calm={calm} />
-      <Shot looks={looks} at={at} size={size} name={many ? `step ${nameOf(shown)}` : shown.name} first={!many} onOpen={() => onOpen({ at })} />
+      <Says looks={looks} at={at} calm={calm} onBoard={onBoard} />
+      <Shot looks={looks} at={at} size={size} name={many && shown.name ? `step ${name}` : name} first={!many} onOpen={() => onOpen({ at })} />
       <div className="flex min-h-11 items-center gap-3">
-        <p aria-live="polite" className="min-w-0 flex-1 break-words">{many ? nameOf(shown) : shown.name}</p>
+        <p aria-live="polite" className="min-w-0 flex-1 break-words">{name}</p>
         {switcher}
       </div>
     </div>
   );
 }
 
-type VersionsProps = Props<'versions'> & { at: number; onLook: (at: number) => void; aside: ReactNode };
+type VersionsProps = Props<'versions'> & { at: number; onLook: (at: number) => void };
 
 /** The small pictures are the switch, so you see all versions at once and one of them large. */
-export function Versions({ comparison: { looks, title }, at, onLook, picked, calm, keys, titled, onOpen, aside }: VersionsProps) {
+export function Versions({ comparison: { looks, title }, at, onLook, picked, calm, titled, onBoard, onOpen }: VersionsProps) {
   const { size, switcher } = useSize(looks);
   const wide = useMedia('(min-width: 1024px)');
-  useArrows(keys ? (by) => onLook(step(at, by, looks.length)) : null);
+  useArrows(onBoard ? (by) => onLook(step(at, by, looks.length)) : null);
   const shown = looks[at]!;
   return (
     <div className="space-y-3 lg:[--above:8rem]">
       {titled && <Title text={title} />}
       <div data-proof role="group" aria-label="Versions" className={`grid auto-cols-[minmax(4rem,1fr)] grid-flow-col gap-2 ${STRIP}`}>
-        {looks.map((look, i) => <button key={look.key} type="button" aria-pressed={i === at} aria-label={nameOf(look)} onClick={() => onLook(i)} className={SMALL}><Small look={look} size={size} chosen={i === at} /></button>)}
+        {looks.map((look, i) => <button key={look.key} type="button" aria-pressed={i === at} aria-label={nameOf(look, 'Version')} onClick={() => onLook(i)} className={SMALL}><Small look={look} size={size} chosen={i === at} /></button>)}
       </div>
-      <Says looks={looks} at={at} calm={calm} />
-      <Shot looks={looks} at={at} size={size} name={nameOf(shown)} onOpen={() => onOpen({ at })} />
+      <Says looks={looks} at={at} calm={calm} onBoard={onBoard} />
+      <Shot looks={looks} at={at} size={size} name={nameOf(shown, 'Version')} onOpen={() => onOpen({ at })} />
       <div className="flex min-h-11 flex-wrap items-center gap-x-3">
-        <p aria-live="polite" className="min-w-32 flex-1 break-words">{nameOf(shown)}{picked === shown.key && <span className="text-soft">. Your pick</span>}</p>
+        <p aria-live="polite" className="min-w-32 flex-1 break-words">{nameOf(shown, 'Version')}{picked === shown.key && <span className="text-soft">. Your pick</span>}</p>
         {switcher}
         {wide && <Button variant="outline" onClick={() => onOpen({ at, way: 'side' })}><Columns2 aria-hidden />Compare side by side</Button>}
-        {aside}
       </div>
     </div>
   );

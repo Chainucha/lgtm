@@ -5,7 +5,7 @@ import { askAgain, type Lesson, lessonRequest, readLessons, wikiRequest } from '
 import { agentsAtWork, type Limits } from '../core/schedule.ts';
 import { ADVICE_LATE_MS, type AgentRef, NotAllowed, type Task } from '../core/task.ts';
 import type { Host } from '../host/host.ts';
-import type { Learning } from '../store/lessons.ts';
+import type { Learning, Uses } from '../store/lessons.ts';
 import type { Store } from '../store/store.ts';
 import { moveErrand } from './errand.ts';
 import type { Knowledge } from './knowledge.ts';
@@ -29,7 +29,8 @@ type Options = {
 
 type Running = Extract<Learning, { kind: 'running' }>;
 export type LessonsAnswer = {
-  lessons: (Lesson & { shownBy: string | null })[];
+  /** `given` is null while no task got the lesson. */
+  lessons: (Lesson & { shownBy: string | null; given: Uses | null })[];
   waiting: { id: number; title: string }[];
   now: { kind: 'idle' } | { kind: 'reading' | 'writing'; asksInTerminal: boolean } | { kind: 'failed'; why: string };
   /** The wiki doesn't know about these yet. */
@@ -181,10 +182,11 @@ export function createAdviser({ store, host, limits, knowledge, wiki, lessonsAft
 
     lessons(): LessonsAnswer {
       const run = store.lessons.learning();
+      const uses = store.lessons.uses();
       const ended = new Map<number, ReturnType<typeof store.lessons.withLines>>();
       const linesOf = (id: number) => ended.get(id) ?? ended.set(id, store.lessons.withLines(store.task(id))).get(id)!;
       return {
-        lessons: store.lessons.all().map((lesson) => ({ ...lesson, shownBy: linesOf(lesson.task).lines.find(({ id }) => id === lesson.line)?.what ?? null })),
+        lessons: store.lessons.all().map((lesson) => ({ ...lesson, shownBy: linesOf(lesson.task).lines.find(({ id }) => id === lesson.line)?.what ?? null, given: uses.get(lesson.id) ?? null })),
         waiting: store.lessons.waiting().map(({ id, title }) => ({ id, title })),
         now: !run ? { kind: 'idle' } : run.kind === 'failed' ? { kind: 'failed', why: run.why } : { kind: run.stage === 'wiki' ? 'writing' : 'reading', asksInTerminal: !!run.waiting },
         untold: wiki() ? store.lessons.untold().length : 0,

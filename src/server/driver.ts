@@ -222,7 +222,9 @@ export function createDriver({ store, host, post, limits, makePlace, check, test
       if (Date.now() - launchedAt < START_LIMIT_MS) return;
       throw new Error(`${stepOf(task).who} did not start within a minute`);
     }
-    await host.giveWork(agent, brief(task, store.history(task.id), knownFor(task)));
+    const known = knownFor(task);
+    await host.giveWork(agent, brief(task, store.history(task.id), known));
+    store.lessons.given({ task: task.id, run, step: task.step }, known.lessons);
     store.record(task.id, { kind: 'given', run });
     store.heard(task.id);
   }
