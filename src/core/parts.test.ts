@@ -30,7 +30,7 @@ test.each([
 
 test.each([
   'high, opus, for 1 3', 'high, for 1 3, opus', 'high, for 1 3, model: opus', 'high, for 1 3 with claude-opus-5-6', 'high (opus), for 1 and 3', 'high, model=`Opus`, for 1 3',
-  'high, for 1 3, opus 4.6', 'high, best-one, for 1 3', 'high, for 1 3, opus 5', 'high, opus 5, for 1 3', 'high, for 1, 3, Claude Opus', 'high, claude opus 5.6, for 1 3', 'high, claude 5, for 1 3', 'high, fable, for 1 3',
+  'high, for 1 3, opus 4.6', 'high, best-one, for 1 3', 'high, opus 5, for 1 3', 'high, for 1, 3, Claude Opus', 'high, claude opus 5.6, for 1 3', 'high, for 1 3, opus-5', 'high, claude 5, for 1 3', 'high, fable, for 1 3',
   'high, for 1 3 on opus model', 'high, for 1 3, on opus model', 'high, by opus, for 1 3', 'high, for 1 3 by opus', 'high, model: gpt-6, for 1 3', 'high, for 1 3 with model: gpt-6', 'high, for 1 3 (model: opus)',
   'high, for 1, opus-5, 3', 'high, opus[1m], for 1 3', 'high, run it on opus only, for 1 3', 'high, opus with high effort, for 1 3',
 ])('a model in "%s" does not cost the part its decisions', (start) => {
@@ -40,6 +40,8 @@ test.each([
 
 test.each([
   'high, for 1 two, opus', 'high, for 1, two, opus 5', 'high, for all opus', 'high, for 1-3, opus', 'high, opus 1 3', 'high, opus 4 5 6, for 1', 'high, for 1 opus 5 3', 'high, for 1, gpt-6', 'high, for 1, opusplan', 'high, data model, for 1', 'high, model: for 1',
+  // Beside a model these could be decisions too, and a list that lacks one hides it before your yes.
+  'high, for 1, two with opus', 'high, for 1, opus 3', 'high, for 1 3, opus 5', 'high, for 1, opus 4-5', 'high, 2 helpers on opus, for 1 3', 'high, for 1 3, step 5 on opus', 'high, for 1 3, run it on opus', 'high, for 1 and the rest with opus',
 ])('a model does not make "%s" clear, so the part names no decisions', (start) => {
   expect(partsIn(`PART: ${start} | Payment`)).toEqual([{ id: 'p1', name: 'Payment', risk: 'high', changesDatabase: false }]);
 });

@@ -37,24 +37,32 @@ const LISTS = {
 type List = keyof typeof LISTS;
 /** Stands where a line named a model. Nobody can type it. */
 const MODEL = '\0';
+/** A model with a number apart from its name, such as "opus 3". After "for" the number can be a decision too. */
+const NUMBERED = '\0\0';
 
 /** The ids that each list names. A list that says something else is null. */
 function idsIn(extras: string): Record<List, string[] | null> {
   const ids: Record<List, string[] | null> = { for: [], after: [] };
   let list: List = 'for';
+  let began = false;
   for (const piece of extras.toLowerCase().split(',')) {
-    // Such as "run it on opus". Its words are about the model, and only a number in it can still mean something else.
-    const isAside = piece.includes(MODEL) && !/\b(for|after)\b/.test(piece);
+    // Such as "run it on opus". Its words are about the model. With a number, or once a list began, they can mean something else.
+    const isAside = !began && piece.includes(MODEL) && !/\d|\b(for|after)\b/.test(piece);
     let afterModel = false;
     for (const word of piece.split(/[\s&]+/)) {
       if (word === 'for' || word === 'after') {
         list = word;
+        began = true;
         afterModel = false;
         continue;
       }
+      if (word.startsWith(MODEL)) {
+        afterModel = true;
+        if (began && word === NUMBERED) ids[list] = null;
+        continue;
+      }
       const { fillers, number, id } = LISTS[list];
-      if (word === MODEL) afterModel = true;
-      if (word === MODEL || FILLERS.includes(word) || fillers.includes(word) || (isAside && !/\d/.test(word))) continue;
+      if (isAside || FILLERS.includes(word) || fillers.includes(word)) continue;
       const known = ids[list];
       const found = afterModel ? null : number.exec(word);
       ids[list] = found && known && [...new Set([...known, `${id}${Number(found[1])}`])];
@@ -68,8 +76,9 @@ function markModels(extras: string, models: string[]): string {
   const names = [...models, ...FAMILIES].map((name) => RegExp.escape(name)).join('|');
   const known = String.raw`(?:(?:model|with|on|by)\b[\s:=]*)*[("'\x60]*(?:claude-[\w.-]*\w|(?:claude\s+)?(?:${names})|claude)`;
   const unknown = String.raw`(?:(?:with|on|by)\s+)?model\s*[:=]\s*["'\x60]*(?!(?:for|after|database)\b)[a-z][\w.-]*`;
-  const version = String.raw`(?:\[\w+\])?(?:[\s-]*\d+(?:[.-]\d+)*)?`;
-  return extras.replace(new RegExp(String.raw`(?<![\w-])[("'\x60]*(?:${known}|${unknown})${version}(?![\w-])(?:\s+model\b)?[)"'\x60]*`, 'gi'), ` ${MODEL} `);
+  const version = String.raw`(?:\[\w+\])?(?<number>[\s-]*\d+(?:[.-]\d+)*)?`;
+  const markFor = (...found: unknown[]) => (/^\s[^.]+$/.test((found.at(-1) as { number?: string }).number ?? '') ? NUMBERED : MODEL);
+  return extras.replace(new RegExp(String.raw`(?<![\w-])[("'\x60]*(?:${known}|${unknown})${version}(?![\w-])(?:\s+model\b)?[)"'\x60]*`, 'gi'), (...found) => ` ${markFor(...found)} `);
 }
 
 /** Whether all that stands between the risk and the name makes sense. */
