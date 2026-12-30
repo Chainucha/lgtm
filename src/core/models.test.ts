@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { readResult } from './answer.ts';
 import { brief } from './brief.ts';
 import { type Loop, quick } from './loop.ts';
-import { FIRST_MODELS, givenModel, isModelName, modelFor, modelWords, readModels, riskIn, type StepModel } from './models.ts';
+import { FIRST_MODELS, givenModel, isModelName, modelFor, modelWords, readForced, readModels, riskIn, type StepModel } from './models.ts';
 import { READY_MADE } from './ready-made.ts';
 import { apply, createTask, describe, NotAllowed, type Part, type Task, type TaskEvent } from './task.ts';
 
@@ -50,8 +50,21 @@ test('once the agent answered, the words name the model that ran', () => {
   expect(said({ by: 'default', ran: 'claude-opus-5-6' })).toBe("claude-opus-5-6, Claude's own default");
 });
 
-test.each(['opus', 'claude-opus-5-6', 'Claude_3.5'])('"%s" can be the name of a model', (name) => expect(isModelName(name)).toBe(true));
-test.each(['', '-p', '--model', 'opus 4', 'opus\n', 'opus;del', '$(x)', 'opus[1m]', '"opus"', 'โอปุส'])('"%s" can not be the name of a model', (name) => expect(isModelName(name)).toBe(false));
+test('only a name whose family is known can say that another model took its place', () => {
+  const said = (name: string, ran = 'claude-opus-5-6') => modelWords({ by: 'you', name, ran });
+  for (const name of ['opusplan', 'best', 'best[1m]', 'default']) expect(said(name)).toBe(`claude-opus-5-6 for ${name}, your choice`);
+  expect(said('claude-sonnet-5')).toBe('claude-opus-5-6 in place of claude-sonnet-5, your choice');
+  expect(said('claude-opus-5-5')).toBe('claude-opus-5-6 in place of claude-opus-5-5, your choice');
+  expect(said('Opus')).toBe('claude-opus-5-6, your choice');
+});
+
+test('LGTM_MODEL is checked when lgtm starts, and may be left out', () => {
+  expect([undefined, '', 'opus[1m]'].map(readForced)).toEqual([undefined, undefined, 'opus[1m]']);
+  expect(() => readForced('opus --bg')).toThrow('LGTM_MODEL is "opus --bg". It must be one word, like opus or claude-opus-5-6');
+});
+
+test.each(['opus', 'claude-opus-5-6', 'Claude_3.5', 'opus[1m]', 'claude-opus-5-6[1m]'])('"%s" can be the name of a model', (name) => expect(isModelName(name)).toBe(true));
+test.each(['', '-p', '--model', 'opus 4', 'opus\n', 'opus;del', '$(x)', '"opus"', 'โอปุส', '[1m]', 'opus[]', 'opus[1m', 'opus[1m]x', 'opus[1m][1m]', 'opus[1 m]', 'opus[--bg]', 'opus[1m]\n', '--model[1m]'])('"%s" can not be the name of a model', (name) => expect(isModelName(name)).toBe(false));
 
 const linesIn = (text: string) => readResult(`LGTM: passed - ok\n${text}`)!.models;
 const read = (text: string, loop: Loop = build) => readModels(linesIn(text), loop, FIRST_MODELS);

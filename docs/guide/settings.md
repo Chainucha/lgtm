@@ -67,7 +67,7 @@ scripts:
 models: [haiku, sonnet, opus]   # the default
 ```
 
-A name is one word that Claude Code takes after `--model`, such as `opus` or `claude-opus-5-6`. The order matters, because for risky work lgtm takes only the last one from the planner. See [The model of each step](tasks.md#the-model-of-each-step).
+A name is one word that Claude Code takes after `--model`, such as `opus` or `claude-opus-5-6`. It can end like `opus[1m]`, and then it needs quotes inside such a list: `[haiku, "opus[1m]"]`. The order matters, because for risky work lgtm takes only the last one from the planner. See [The model of each step](tasks.md#the-model-of-each-step).
 
 A step of a team can have a model of its own. Choose it under **Model** on the **Teams** page, or write it in the file of the team:
 
@@ -78,7 +78,7 @@ A step of a team can have a model of its own. Choose it under **Model** on the *
     model: opus
 ```
 
-If the variable `LGTM_MODEL` is set when lgtm starts, every agent gets that model and no choice counts.
+If the variable `LGTM_MODEL` is set when lgtm starts, every agent gets that model and no choice counts. lgtm does not start when that is no name of a model.
 
 ## Pictures of your site
 

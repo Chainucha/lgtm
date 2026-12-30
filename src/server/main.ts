@@ -18,6 +18,7 @@ import { blankOut } from '../store/secrets.ts';
 import { followSettings } from '../store/settings.ts';
 import { openStore } from '../store/store.ts';
 import { createTestLists } from '../store/test-lists.ts';
+import { readForced } from '../core/models.ts';
 import { lastSeen } from '../core/proof.ts';
 import type { Limits } from '../core/schedule.ts';
 import type { Task } from '../core/task.ts';
@@ -50,6 +51,14 @@ const token = loadToken(HOME);
 const orca = orcaHost();
 const settings = followSettings(HOME);
 
+let model: string | undefined;
+try {
+  model = readForced(process.env.LGTM_MODEL);
+} catch (error) {
+  console.error(`lgtm did not start. ${(error as Error).message}.`);
+  process.exit(1);
+}
+
 function start(): Service {
   addReadyMadeTeams(HOME);
   // A mistake in the file stops the start. Later the last good values stay.
@@ -68,7 +77,6 @@ function start(): Service {
   const store = openStore(join(HOME, 'lgtm.db'), { limits, secretsOf: projects.secretsOf });
   const host = { ...orca, ...claudeAgents({ started: store.agents, inUse: () => agentsInUse(store) }) };
   const wiki = () => settings.now().wiki ?? null;
-  const model = process.env.LGTM_MODEL;
   const knowledge = createKnowledge({ store, wiki, projects: projects.all, proofFolder });
   const adviser = createAdviser({
     store, host, limits, knowledge, wiki,
