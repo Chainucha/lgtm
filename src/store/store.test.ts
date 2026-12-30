@@ -333,10 +333,19 @@ test('one free place lets in one task, also when two rounds chose their folders 
   expect(store.task(first!).place).toEqual(COPY);
 });
 
+test('a long queue does not push ended work out of the list', () => {
+  const [first] = fill([], [], []);
+  end(1);
+  expect(store.recentTasks(3).map(({ task }) => task.id)).toEqual([6, 5, first, 3, 2, 1]);
+});
+
 test('you put the queue in another order, and what changed meanwhile keeps its sense', () => {
   const [a, b, c, d] = fill([], [], [], []);
-  store.sortQueue('shop', [d!, a!]);
+  const changed = () => store.recentTasks().map(({ task, changedAt }) => [task.id, changedAt]);
+  const before = changed();
+  store.sortQueue('shop', [d!, a!], Date.now() + 1000);
   expect(queueNow()).toEqual([d, a, b, c]);
+  expect(changed()).toEqual(before);
   end(a!);
   end(1);
   store.letIn(d!, COPY);

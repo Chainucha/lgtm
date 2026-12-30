@@ -172,6 +172,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     `INSERT INTO tasks (id, project, open, body, changed_at) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT (id) DO UPDATE SET open = excluded.open, body = excluded.body, changed_at = excluded.changed_at`,
   );
+  const saveBody = db.prepare('UPDATE tasks SET body = ? WHERE id = ?');
   const addHistory = db.prepare(
     'INSERT INTO history (task_id, at, step, kind, what, went, why, proof) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
   );
@@ -186,7 +187,11 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
   const projectEvidence = db.prepare(
     'SELECT e.task_id, e.body FROM evidence e JOIN tasks t ON t.id = e.task_id WHERE t.project = ? ORDER BY e.rowid DESC LIMIT 1',
   );
-  const allTasks = db.prepare(`SELECT body, changed_at FROM tasks WHERE ${IN_PLAY} OR id IN (SELECT id FROM tasks ORDER BY changed_at DESC LIMIT ?) ORDER BY id DESC`);
+  // The queue is there anyway. If it counted, a long one would push out work that ended just now and may still wait for you to merge it.
+  const allTasks = db.prepare(
+    `SELECT body, changed_at FROM tasks WHERE ${IN_PLAY} OR id IN
+     (SELECT id FROM tasks WHERE NOT (open = 1 AND json_extract(body, '$.state.kind') = 'queued') ORDER BY changed_at DESC LIMIT ?) ORDER BY id DESC`,
+  );
   const addComment = db.prepare('INSERT INTO comments (task_id, at, decision, text) VALUES (?, ?, ?, ?)');
   const readComments = db.prepare('SELECT id, at, decision, text, sent FROM comments WHERE task_id = ? ORDER BY id');
   const dropComment = db.prepare('DELETE FROM comments WHERE id = ? AND task_id = ? AND sent = 0');
@@ -278,12 +283,15 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
       });
     },
 
-    /** `ids` is the whole queue as you put it. A task that left it meanwhile is not sorted, and one that came meanwhile stays behind the others. */
+    /**
+     * `ids` is the whole queue as you put it. A task that left it meanwhile is not sorted, and one that came meanwhile stays behind the others.
+     * Nothing happened to the tasks themselves, so it changes neither their history nor when they changed last.
+     */
     sortQueue(project: string, ids: number[], at = Date.now()): void {
       inOneGo(() => {
         const queue = queueOf(project, openTasks());
         const sorted = [...new Set(ids)].flatMap((id) => queue.find((task) => task.id === id) ?? []);
-        [...sorted, ...queue.filter((task) => !sorted.includes(task))].forEach((task, i) => change(task, { kind: 'sorted', turn: i + 1 }, at));
+        [...sorted, ...queue.filter((task) => !sorted.includes(task))].forEach((task, i) => saveBody.run(JSON.stringify(apply(task, { kind: 'sorted', turn: i + 1 }, at)), task.id));
       });
     },
 
