@@ -20,6 +20,8 @@ export function alertOf(task: Task, silentAfterMs: number, at: number, all: Task
     case 'your-turn':
     case 'remarks':
       return 'amber';
+    case 'away':
+      return task.state.asks ? 'amber' : 'grey';
     case 'running':
       if (task.state.waiting || stoppedTerminal(task)) return 'amber';
       return isSilent(task, silentAfterMs, at) ? 'red' : 'grey';

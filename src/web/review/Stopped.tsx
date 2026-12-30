@@ -9,7 +9,7 @@ import { Bar, type Said } from './Bar.tsx';
 import { Checks } from './Checks.tsx';
 import type { Sending } from './useSending.ts';
 
-type Retry = { hint: string; setHint: (hint: string) => void; advice: string; again: (advised: boolean) => void; to: string };
+export type Retry = { hint: string; setHint: (hint: string) => void; advice: string; again: (advised: boolean) => void; to: string };
 
 /** Another try of a stopped task. What you or the adviser say makes it begin where the work can change. */
 export function useRetry(review: Review, { run }: Sending, onSaid: (said: Said) => void): Retry {
@@ -18,13 +18,13 @@ export function useRetry(review: Review, { run }: Sending, onSaid: (said: Said) 
   const advice = review.advice?.kind === 'given' ? review.advice.text : '';
   const toStep = (says: boolean) => loop.find(({ id }) => id === (says ? changeStep : retryStep))?.name ?? '';
   return {
-    hint, setHint, advice, to: toStep(!!(advice || hint.trim())),
+    hint, setHint, advice, to: toStep(review.isAway || !!(advice || hint.trim())),
     again: (advised) => {
       const why = [advised && `Follow the adviser. ${advice}`, hint.trim()].filter(Boolean).join('\n');
       void run(async () => {
         await send('POST', `/api/tasks/${review.id}/retry`, { why });
         setHint('');
-        onSaid({ text: `It tries again, from ${toStep(!!why)}.`, yes: false });
+        onSaid({ text: review.isAway ? `Sent back to ${toStep(true)}.` : `It tries again, from ${toStep(!!why)}.`, yes: false });
       });
     },
   };

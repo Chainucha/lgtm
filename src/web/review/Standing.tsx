@@ -4,6 +4,7 @@ import { BLOCK } from '../shell/Blocks.tsx';
 import { ShowTaskTerminal } from '../ShowTerminal.tsx';
 import { ALERT_TEXT, isProven } from '../words.ts';
 import { readable } from '../work.ts';
+import { PullRequestLink } from './Away.tsx';
 import { readDecisions } from './decided.ts';
 import { DecisionTree, DecisionWords } from './DecisionTree.tsx';
 import { type Standing, tasksIn } from './standing.ts';
@@ -35,6 +36,7 @@ export function Stands({ review, standing: { lead, text, tone }, tasks, asker, h
           {state === 'abandoned' && review.after.includes(id) && <StopWaiting task={review.id} other={id} />}
         </div>
       ))}
+      {review.pullRequest && <PullRequestLink pullRequest={review.pullRequest} />}
       {!isHere() && inTerminal && <p>{asker ? 'Answer it' : 'Go on'} in the terminal on your computer.</p>}
       {isHere() && hasTerminal && !review.canRetry && <ShowTaskTerminal task={review.id} />}
     </section>

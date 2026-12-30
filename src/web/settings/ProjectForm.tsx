@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 import type { ProjectFile, ProjectLine, ProjectToSave, Settings, SettingsAnswer } from '../../server/settings.ts';
 import { NumberField, OneOf, Part, Rows, Shown, TextField, Tick, useField } from './fields.tsx';
 import { FormFrame } from './FormFrame.tsx';
-import { type CheckText, ENV_FILES, MERGE, NEW_CHECK, NEW_RISKY, NEW_SCRIPT, type ProjectText, projectText, readProjectText, type RiskyText, sameAsGeneral, type ScriptText } from './forms.ts';
-import { COUNTS, MEANS, MOST, TeamField } from './shared.tsx';
+import { type CheckText, ENV_FILES, HOW, MERGE, NEW_CHECK, NEW_RISKY, NEW_SCRIPT, type ProjectText, projectText, readProjectText, type RiskyText, sameAsGeneral, type ScriptText, THEN } from './forms.ts';
+import { COUNTS, MEANS, MOST, PullRequestFields, TeamField } from './shared.tsx';
 import { useForm } from './useForm.ts';
 
 const bodyOf = (project: ProjectFile): Omit<ProjectToSave, 'version'> => ({ project });
@@ -25,6 +25,11 @@ export function ProjectForm({ line, title, general, teams, locked, load }: Props
       <Part at="merge" title="Merge strategy" info={MEANS.merge}>
         <OneOf at="merge" label="Merge strategy" value={text.merge} options={sameAsGeneral(MERGE, general.merge)} onChange={(merge) => set('merge', merge)} />
       </Part>
+      <PullRequestFields
+        counts={{ merge: text.merge || general.merge, then: text.pull_request.then || general.pull_request.then }} value={text.pull_request}
+        options={{ then: sameAsGeneral(THEN, general.pull_request.then), how: sameAsGeneral(HOW, general.pull_request.how) }}
+        onChange={(value, at) => set('pull_request', value, at)}
+      />
       <Part at="team" title="Team" info={MEANS.team}>
         <TeamField team={text.team} teams={teams} general={general.team} onChange={(team) => set('team', team)} />
       </Part>

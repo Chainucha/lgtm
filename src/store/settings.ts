@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { stringify } from 'yaml';
 import type { z } from 'zod';
 import { withValue } from './change-yaml.ts';
@@ -48,7 +49,7 @@ export function saveGeneral(home: string, version: string | null, input: unknown
   if (version === null) {
     const defaults = defaultSettings();
     allow(defaults, settings);
-    const own = Object.entries(settings).filter(([key, value]) => value !== defaults[key as keyof Settings]);
+    const own = Object.entries(settings).filter(([key, value]) => !isDeepStrictEqual(value, defaults[key as keyof Settings]));
     if (own.length || existsSync(file)) create(file, stringify(Object.fromEntries(own)));
     return;
   }

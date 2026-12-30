@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { ActButton } from '@/components/ActButton.tsx';
 import { Button } from '@/components/ui/button.tsx';
+import { wordsFor } from '../../core/landing.ts';
 import { type Review, send, type TaskLine } from '../api.ts';
 import { sendChanges } from './Comments.tsx';
 import { saveAsk } from './HeadsUp.tsx';
@@ -45,7 +46,7 @@ export function WalkBar({ review, walk, stop, sending, changes, known, looks, on
   const approve = (parts: string[], last: boolean) => walk.press(() => {
     walk.look();
     void run(async () => {
-      await send('POST', `/api/tasks/${review.id}/approve`, { parts, version: review.version, commit: review.commit });
+      await send('POST', `/api/tasks/${review.id}/approve`, { parts, version: review.version, commit: review.commit, goesAlong: review.goesAlong });
       if (last) onSaid({ text: saidYes(review), yes: true });
     }).then((went) => {
       if (!went) return;
@@ -73,7 +74,7 @@ export function WalkBar({ review, walk, stop, sending, changes, known, looks, on
       case 'next':
         return <Button key="next" size="lg" variant={isMain ? 'default' : 'outline'} className={PLAIN} onClick={walk.goOn}>{act.to.shows === 'decision' ? 'Next decision' : 'Next'}</Button>;
       case 'approve': {
-        const words = trouble ? 'Approve anyway' : !act.last ? 'Approve this part' : review.mergedByLgtm ? 'Approve and merge' : 'Approve';
+        const words = trouble ? 'Approve anyway' : !act.last ? 'Approve this part' : wordsFor(review.landing).yes;
         const name = stop.shows === 'part' ? `${words}: ${partOf(review, stop.part)}` : undefined;
         return <ActButton key="approve" size="lg" busy={busy} aria-label={name} variant={trouble ? 'outline' : 'default'} className={trouble ? 'px-3' : PLAIN} onClick={() => approve(act.parts, act.last)}>{words}</ActButton>;
       }
@@ -98,15 +99,15 @@ function aboutOf(review: Review, stop: Stop) {
 }
 
 /** `said` is your answer in one sentence. */
-export function saidYes({ steps, mergedByLgtm }: Review, said = 'Approved.'): string {
+export function saidYes({ steps, landing }: Review, said = 'Approved.'): string {
   const after = steps[steps.findIndex(({ state }) => state === 'now') + 1]?.name;
-  return after ? `${said} ${after} is next.${mergedByLgtm ? ' lgtm merges it when everything passes.' : ''}` : `${said} Ready for you to merge.`;
+  return after ? `${said} ${after} is next.${landing ? ` ${wordsFor(landing).means}` : ''}` : `${said} Ready for you to merge.`;
 }
 
 /** The page may stay open while the work goes on, and then "Approved" alone is no longer true. */
-function sinceThen({ steps, state, canRetry, mergedByLgtm }: Review, { text, yes }: Said): string {
+function sinceThen({ steps, state, canRetry, landing, landed }: Review, { text, yes }: Said): string {
   if (!yes || canRetry) return text;
-  if (state === 'done') return mergedByLgtm ? 'Approved. Everything passed, and it is merged.' : text;
+  if (state === 'done') return !landing ? text : landed ? wordsFor(landing).after : 'Approved. There was nothing left to merge.';
   const isBack = steps.find(({ who }) => who === 'you')?.state === 'next';
   return isBack ? `It did not pass, so it is back at ${steps.find((step) => step.state === 'now')?.name}. You check it once more when it is ready.` : text;
 }

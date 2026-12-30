@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { thingsToKnow, troubleIn } from './know.ts';
 
-const nothing = { mergeTrouble: null, leftOut: [], tests: null };
+const nothing = { mergeTrouble: null, goesAlong: [], leftOut: [], tests: null };
 const trouble = (clash: string[], unsaved: string[]) => ({ ...nothing, mergeTrouble: { into: 'main', clash, unsaved, folder: 'C:/shop' } });
 
 test('what would stop the merge comes before what is only good to know', () => {
@@ -28,4 +28,11 @@ test('only what stops the merge takes the green button', () => {
 
 test('without trouble there is nothing to know', () => {
   expect(thingsToKnow(nothing)).toEqual([]);
+});
+
+test('commits that go to origin with the work are named, and they do not stop your yes', () => {
+  const all = thingsToKnow({ ...nothing, goesAlong: ['a1b2c3 Fix the menu', 'd4e5f6 New colours'] });
+  expect(all).toMatchObject([{ key: 'along', short: '2 other commits go to origin too', names: ['a1b2c3 Fix the menu', 'd4e5f6 New colours'], ask: null }]);
+  expect(troubleIn(all)).toBeUndefined();
+  expect(thingsToKnow({ ...nothing, goesAlong: ['a1b2c3 Fix the menu'] })[0]!.text).toBe('1 commit of your main branch is not at origin yet, and it goes there with this work: a1b2c3 Fix the menu.');
 });

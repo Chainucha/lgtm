@@ -9,7 +9,7 @@ const [home, name] = process.argv.slice(2);
 const build = READY_MADE.build!;
 const loops = home && name
   ? { [`Custom, team ${name}`]: readTeam(home, name) }
-  : { 'Quick, team build': withMerge(quick(build)), 'Standard, team build': withMerge(build) };
+  : { 'Quick, team build': withMerge(quick(build)), 'Standard, team build': withMerge(build), 'Quick, with a pull request': withMerge(quick(build), { kind: 'pull-request', then: 'checks', how: 'merge' }) };
 
 const words: Partial<Record<TaskEvent['kind'], string>> = {
   started: 'starts',
@@ -22,13 +22,17 @@ const words: Partial<Record<TaskEvent['kind'], string>> = {
   'limit-hit': 'hits the usage limit',
   approved: 'you approve',
   'changes-requested': 'you ask for changes',
+  'sent-away': 'goes to origin',
+  looked: 'lgtm looks at origin',
+  overtaken: 'main at origin moved',
+  closed: 'somebody closes the pull request',
   retried: 'you ask for another try',
   abandoned: 'you abandon it',
 };
 
 for (const [title, loop] of Object.entries(loops)) {
   // The walk also tries what changes nothing, such as a late answer.
-  const moves = walk(loop).filter(({ from, to }) => to !== from);
+  const moves = walk(loop, { plans: [], commits: [{ commit: 'c', found: [] }] }).filter(({ from, to }) => to !== from);
   console.log(`\n${title}: ${moves.length} moves\n`);
   for (const { from, event, to } of moves) {
     console.log(`  ${label(from).padEnd(64)} ${(words[event.kind] ?? event.kind).padEnd(38)} ${label(to)}`);

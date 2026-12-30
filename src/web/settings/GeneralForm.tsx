@@ -4,7 +4,7 @@ import { isHere } from '../api.ts';
 import { NumberField, OneOf, Part, SwitchRow, TextField } from './fields.tsx';
 import { FormFrame } from './FormFrame.tsx';
 import { ENV_FILES, MERGE, readSettingsText, type SettingsText, settingsText } from './forms.ts';
-import { COUNTS, MEANS, MOST, TeamField } from './shared.tsx';
+import { COUNTS, MEANS, MOST, PULL_REQUEST, PullRequestFields, TeamField } from './shared.tsx';
 import { useForm } from './useForm.ts';
 
 const bodyOf = (settings: Settings): Omit<GeneralToSave, 'version'> => ({ settings });
@@ -21,6 +21,7 @@ export function GeneralForm({ line, title, intro, teams, locked, load }: Props) 
       <Part at="merge" title="Merge strategy" info={MEANS.merge}>
         <OneOf at="merge" label="Merge strategy" value={text.merge} options={MERGE} onChange={(merge) => set('merge', merge)} />
       </Part>
+      <PullRequestFields counts={{ merge: text.merge, then: text.pull_request.then }} value={text.pull_request} options={PULL_REQUEST} onChange={(value, at) => form.edit((now) => ({ ...now, pull_request: value }), at)} />
       <Part at="team" title="Team" info={MEANS.team}>
         <TeamField team={text.team} teams={teams} onChange={(team) => set('team', team)} />
       </Part>

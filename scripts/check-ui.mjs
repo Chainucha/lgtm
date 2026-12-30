@@ -1625,7 +1625,7 @@ async function importance(demo) {
 
 // Slice 16: the settings. What it saves it puts back.
 async function settings(demo) {
-  await Promise.all([saving, ownFirst, theI, slideOrScroll, oldDraft, wrongValues, twoAtOnce, twoTabs, oddWays, onPhones, otherAnswers].map((one) => one(demo)));
+  await Promise.all([saving, ownFirst, everyStrategy, theI, slideOrScroll, oldDraft, wrongValues, twoAtOnce, twoTabs, oddWays, onPhones, otherAnswers].map((one) => one(demo)));
 }
 const saveButton = (page) => page.getByRole('button', { name: 'Save', exact: true });
 const canSave = async (page) => (await saveButton(page).getAttribute('aria-disabled')) === null;
@@ -1716,6 +1716,41 @@ async function ownFirst(demo) {
   const back = await save();
   check(!('merge' in back) && !('silent_minutes' in back), `A project that goes back to General is sent as ${JSON.stringify(back)}`);
   await page.context().close();
+}
+
+/** Every way to merge can be chosen, and what counts only for a pull request shows only then. */
+async function everyStrategy(demo) {
+  for (const size of [WIDE, PHONE]) {
+    const page = await openPage(demo, size);
+    const where = sizeName(size);
+    let sent;
+    await page.route('**/api/settings/projects/gamerank', async (route) => {
+      sent = route.request().postDataJSON().project;
+      await route.fulfill({ status: 400, body: 'Not now' });
+    });
+    await page.answer('/api/settings', (all) => ({ ...all, inUse: { ...all.inUse, pull_request: { then: 'you', how: 'squash' } } }));
+    await page.go('#/settings/gamerank');
+    const group = (name) => page.getByRole('radiogroup', { name });
+    const names = await group('Merge strategy').getByRole('radio').evaluateAll((all) => all.map((one) => document.getElementById(one.getAttribute('aria-labelledby')).textContent));
+    check(names.join('|') === 'Same as General: Merge on this computer|Merge on this computer|Merge here and push to origin|Pull request on GitHub|Push the branch only|By hand', `${where}: the merge strategies are ${names.join('|')}`);
+    check(await group('Merge strategy').getByText('This can put your site live.').first().isVisible(), `${where}: nothing warns that a push can put the site live`);
+    const [then, how] = [group('After the pull request opens'), group('How lgtm merges it')];
+    check(!(await then.count()) && !(await how.count()), `${where}: the choices about a pull request show without one`);
+    await group('Merge strategy').getByRole('radio', { name: 'Pull request on GitHub' }).check();
+    check((await then.getByRole('radio', { name: 'Same as General: You merge it on GitHub' }).isChecked()) && !(await how.count()), `${where}: a pull request does not begin with what General says`);
+    await then.getByRole('radio', { name: 'lgtm merges it when its checks are green', exact: true }).check();
+    check(await how.getByRole('radio', { name: 'Same as General: Squash' }).isChecked(), `${where}: how lgtm merges does not follow General`);
+    await how.getByRole('radio', { name: 'Rebase' }).check();
+    check(size === WIDE || !(await smallTargets(page)).length, `${where}: Settings has small targets: ${(await smallTargets(page)).join(' | ')}`);
+    await then.scrollIntoViewIfNeeded();
+    mkdirSync(join(WEB, '../../dist/proof'), { recursive: true });
+    await page.screenshot({ path: join(WEB, `../../dist/proof/strategies-${size === WIDE ? 'desk' : 'phone'}.png`), fullPage: true });
+    await saveButton(page).click();
+    await page.getByText('Not now').waitFor({ timeout: 10_000 });
+    check(sent.merge === 'pull-request' && JSON.stringify(sent.pull_request) === '{"then":"checks","how":"rebase"}', `${where}: the choices are sent as ${JSON.stringify(sent)}`);
+    check(!page.errors.filter((one) => !one.includes('400')).length, `${where} strategy errors: ${page.errors.join(' | ')}`);
+    await page.context().close();
+  }
 }
 
 /** What something means is behind an i, for a mouse, a finger and the keyboard. */
@@ -2009,7 +2044,97 @@ async function otherAnswers(demo) {
   await far.context().close();
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, 15: importance, 16: settings, pages: everyPage };
+// Slice 17: how approved work reaches main, on the page of a task.
+const PR = { kind: 'pull-request', how: 'merge' };
+async function landings(demo) {
+  await Promise.all([PHONE, THIN, DESK].flatMap((size) => [yesOfEach(demo, size), waitsAtOrigin(demo, size)]));
+}
+
+async function yesOfEach(demo, size) {
+  const page = await openPage(demo, size);
+  const where = sizeName(size);
+  const change = await page.answer('/api/tasks/12', (review) => review);
+  for (const [landing, button, means] of [
+    [{ kind: 'here' }, 'Approve and merge', 'It does not push.'],
+    [{ kind: 'push' }, 'Approve, merge and push', 'pushes main to origin'],
+    [{ kind: 'branch' }, 'Approve and push the branch', 'pushes only the branch'],
+    [{ ...PR, then: 'you' }, 'Approve and open a PR', 'You merge it on GitHub.'],
+    [{ ...PR, then: 'checks' }, 'Approve and open a PR', 'merges it when the checks on GitHub are green'],
+    [null, 'Approve', 'You merge it yourself.'],
+  ]) {
+    change((review) => ({ ...review, landing, goesAlong: landing?.kind === 'push' ? ['a1b2c3d Fix the menu', 'd4e5f6a New colours'] : [] }));
+    await page.go('#/task/12');
+    const yes = bar(page).getByRole('button', { name: button, exact: true });
+    check(await yes.isVisible(), `${where}: ${JSON.stringify(landing)} has no button "${button}"`);
+    check(await page.getByText(means).first().isVisible(), `${where}: ${JSON.stringify(landing)} does not say "${means}"`);
+    const cut = await bar(page).getByRole('button').evaluateAll((all) => all.filter((one) => one.scrollWidth > one.clientWidth + 1 || one.scrollHeight > one.clientHeight + 1).map((one) => one.textContent));
+    check(!cut.length, `${where}: the words do not fit in ${cut.join(' and ')}`);
+    check((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, `${where}: ${button} makes the page scroll sideways`);
+    if (landing?.kind === 'push') {
+      await page.getByRole('button', { name: '2 other commits go to origin too' }).click();
+      check(await page.getByRole('dialog').getByText('a1b2c3d Fix the menu').isVisible(), `${where}: the commits that go along are not named`);
+      await page.keyboard.press('Escape');
+    }
+    await page.screenshot({ path: join(WEB, `../../dist/proof/yes-${landing?.kind ?? 'hand'}-${size.width}.png`) });
+  }
+  check(!page.errors.length, `${where} yes errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+/** The page of a task as it is after your yes, while its pull request waits. */
+const atOrigin = (more) => (review) => ({
+  ...review, state: 'away', isAway: true, yourTurn: false, alert: 'amber', now: 'Pull request #12 waits until you merge it on GitHub', landing: { ...PR, then: 'you' }, changeStep: 'do',
+  pullRequest: { number: 12, url: 'https://github.com/me/shop/pull/12' }, inShort: { ...review.inShort, needed: { text: 'Pull request #12 waits until you merge it on GitHub', kind: 'look' } }, ...more,
+});
+
+async function waitsAtOrigin(demo, size) {
+  const page = await openPage(demo, size);
+  const where = sizeName(size);
+  const sent = await sentBy(page);
+  const change = await page.answer('/api/tasks/12', atOrigin({}));
+  await page.go('#/task/12');
+  check(await page.getByText('Pull request #12 waits until you merge it on GitHub').first().isVisible(), `${where}: the page does not say what the work waits for`);
+  const link = page.getByRole('link', { name: 'Pull request #12' });
+  check((await link.getAttribute('href')) === 'https://github.com/me/shop/pull/12' && (await link.getAttribute('rel')) === 'noreferrer', `${where}: there is no way to the pull request`);
+  await page.screenshot({ path: join(WEB, `../../dist/proof/away-${size.width}.png`) });
+  await bar(page).getByRole('button', { name: 'Send it back' }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: 'Send it back' }).click({ force: true });
+  check(!sent.length, `${where}: work goes back without a word why`);
+  await sheet.getByRole('textbox').fill('Use the short name');
+  check(size === DESK || !(await smallTargets(page)).length, `${where}: sending back has small targets`);
+  await sheet.getByRole('button', { name: 'Send it back' }).dblclick();
+  await page.waitForTimeout(300);
+  check(sent.join() === '/api/tasks/12/retry {"why":"Use the short name"}', `${where}: sending back sent ${sent.join(' | ')}`);
+
+  // The work comes to origin once more while this page stays open.
+  change((review) => ({ ...review, state: 'running', isAway: false, yourTurn: false }));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await bar(page).getByRole('button', { name: 'Send it back' }).waitFor({ state: 'detached' });
+  change(atOrigin({}));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await bar(page).getByRole('button', { name: 'Send it back' }).waitFor();
+  check(!(await page.getByRole('dialog').count()), `${where}: the sheet to send work back opens again by itself`);
+
+  // The same page stays open from your yes until the pull request is there.
+  change((review) => ({ ...review, landing: { ...PR, then: 'you' } }));
+  await page.route('**/api/tasks/12/approve', (route) => route.fulfill({ status: 204 }));
+  await page.go('#/task/12');
+  await page.waitForTimeout(AWAKE);
+  await bar(page).getByRole('button', { name: 'Approve and open a PR' }).click();
+  change(atOrigin({}));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  check(await bar(page).getByRole('button', { name: 'Send it back' }).waitFor({ timeout: 10_000 }).then(() => true, () => false), `${where}: right after your yes the work can not be sent back`);
+
+  // After the end only the link is left.
+  change(atOrigin({ state: 'done', isAway: false, open: false, alert: 'grey', now: 'Done, and merged on GitHub' }));
+  await page.go('#/task/12');
+  check((await link.isVisible()) && !(await page.getByRole('button', { name: 'Send it back' }).count()), `${where}: a merged pull request can not be opened, or can still be sent back`);
+  check(!page.errors.length, `${where} origin errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, 15: importance, 16: settings, 17: landings, pages: everyPage };
 
 const [slice, given] = process.argv.slice(2);
 const wanted = slice ? slice.split(',') : Object.keys(SLICES);

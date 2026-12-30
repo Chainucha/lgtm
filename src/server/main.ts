@@ -6,11 +6,12 @@ import { HOME, PORT } from '../config.ts';
 import { makeCopy, mergeStateOf, removeCopy } from '../folders/copy.ts';
 import { branchOf } from '../core/place.ts';
 import { choosePlace } from '../folders/place.ts';
-import { backToMain, baseOf, mergeTrouble, moveMain, putTogether, tipOf } from '../folders/merge.ts';
+import { baseOf, goesAlong, mergeTrouble, putTogether, tipOf } from '../folders/merge.ts';
 import { changesBetween, changesSince, commitOf, versionOf, versionsUpTo } from '../folders/snapshot.ts';
 import { claudeChats, claudeRuns } from '../host/claude.ts';
 import { orcaHost } from '../host/orca.ts';
 import { claudeFolder } from '../host/roles.ts';
+import { createGithub, repositoryIn } from '../host/github.ts';
 import { addReadyMadeTeams, readTeam } from '../store/files.ts';
 import { blankOut } from '../store/secrets.ts';
 import { followSettings } from '../store/settings.ts';
@@ -25,6 +26,7 @@ import { createApp, type Service } from './app.ts';
 import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
 import { createKnowledge } from './knowledge.ts';
+import { createLandings } from './landings.ts';
 import { createMessages, loadSenderKeys } from './messages.ts';
 import { createPost } from './post.ts';
 import { createReviews } from './review.ts';
@@ -79,6 +81,12 @@ function start(): Service {
     return commit ? (await changesSince(task.place.folder, commit)).files.map(({ path }) => path) : [];
   }
   const post = createPost({ store, host, runs: claudeRuns() });
+  const landings = createLandings({
+    folderOf: (project) => projects.get(project).folder,
+    checksOf: (task) => store.history(task.id).findLast(({ step, went }) => task.loop.steps.find(({ id }) => id === step)?.does === 'test-together' && went === 'well')?.proof ?? [],
+    github: createGithub(),
+    repositoryIn,
+  });
   const driver = createDriver({
     store,
     host,
@@ -110,7 +118,7 @@ function start(): Service {
     },
     async testTogether(task, approved, run, signal) {
       const { folder, checks, env_files } = projects.get(task.project);
-      const together = await putTogether(folder, approved, `Merge lgtm task ${task.id}: ${task.title}`, env_files);
+      const together = await putTogether(folder, approved, `Merge lgtm task ${task.id}: ${task.title}`, env_files, await landings.mainFor(task));
       if (together.state !== 'ready') return together;
       // The run of the Check step that you saw when you said yes. A `once` check keeps that result when nothing differs.
       const seen = lastSeen(store.allEvidence(task.id), store.history(task.id));
@@ -127,11 +135,8 @@ function start(): Service {
       });
       return { state: 'tested', into: together.into, commit: together.commit, evidence };
     },
-    async merge(task, tested) {
-      const merged = await moveMain(projects.get(task.project).folder, tested);
-      if (merged.state === 'merged' && task.place.kind === 'normal') await backToMain(task.place.folder, branchOf(task.id));
-      return merged;
-    },
+    merge: landings.land,
+    origin: landings,
     baseOf,
     knownFor: knowledge.for,
     ...(model && { model }),
@@ -174,13 +179,18 @@ function start(): Service {
     mergeStateOf,
     newestCommit,
     leftOut,
-    async mergeTrouble(task) {
+    async mergeTrouble(task, landing) {
       const commit = await newestCommit(task);
-      return commit ? mergeTrouble(projects.get(task.project).folder, commit) : null;
+      return commit ? mergeTrouble(projects.get(task.project).folder, commit, landing) : null;
+    },
+    async goesAlong(task, landing) {
+      const commit = await newestCommit(task);
+      return commit ? goesAlong(projects.get(task.project).folder, commit, landing, task.base) : [];
     },
   });
   const messages = createMessages({ phones: store.phones, keys: loadSenderKeys(HOME), list: reviews.list });
   setInterval(driver.round, ROUND_MS);
+  setInterval(() => void driver.watchOrigin().catch((error: Error) => console.error(`Origin: ${error.message}`)), ROUND_MS);
   // On its own, because the driver leaves a task alone while its checks run, and those take minutes.
   setInterval(() => void post.round(), ROUND_MS);
   setInterval(adviser.round, ROUND_MS);

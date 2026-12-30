@@ -1,3 +1,5 @@
+import { type Landing, wordsFor } from './landing.ts';
+
 export const MAIN = 'main';
 export const LGTM = 'lgtm';
 export const YOU = 'you';
@@ -17,6 +19,8 @@ export type Step = {
   tries: number;
   /** Only in the steps that `withMerge` adds. Any other step of lgtm runs the checks. */
   does?: 'test-together' | 'merge';
+  /** Only in the step `merge`: how the work reaches the main branch. A task from before lgtm had more ways has none, and is merged here. */
+  landing?: Landing;
 };
 
 export type Loop = { adviser: boolean; steps: Step[] };
@@ -42,17 +46,25 @@ export function looksAfterYou({ steps }: Loop, id: string): boolean {
   return at > steps.findIndex(({ who }) => who === YOU) && isAgent(steps[at]!);
 }
 
-/** Your yes also means "merge it". Otherwise you merge the branch yourself. */
-export const isMergedByLgtm = ({ steps }: Loop) => steps.some(({ does }) => does === 'merge');
+/** What happens with the work after your yes. Null means that you merge the branch yourself. */
+export function landingOf({ steps }: Loop): Landing | null {
+  const merge = steps.find(({ does }) => does === 'merge');
+  return merge ? (merge.landing ?? { kind: 'here' }) : null;
+}
+
+/** Who makes what you ask for: the step that your check sends the work back to. */
+export const changeStep = ({ steps }: Loop): string | undefined => steps.find(({ who }) => who === YOU)?.if_fails;
 
 /** The project decides about these steps and not the team, so no team file has them. Its ids can't hold a colon. */
-export function withMerge(loop: Loop): Loop {
-  const changes = loop.steps.find((step) => step.who === YOU)?.if_fails;
+export function withMerge(loop: Loop, landing: Landing | null = { kind: 'here' }): Loop {
+  if (!landing) return loop;
+  const changes = changeStep(loop);
   const together: Step = {
     id: 'lgtm:together', name: 'Test together', who: LGTM, does: 'test-together', tries: 2,
     hands_over: 'All checks passed on the newest main branch with this work in it', ...(changes !== undefined && { if_fails: changes }),
   };
-  const merge: Step = { id: 'lgtm:merge', name: 'Merge', who: LGTM, does: 'merge', tries: 2, hands_over: 'The work in the main branch on this computer', if_fails: together.id };
+  const { step, handsOver } = wordsFor(landing);
+  const merge: Step = { id: 'lgtm:merge', name: step, who: LGTM, does: 'merge', landing, tries: 2, hands_over: handsOver, if_fails: together.id };
   return { ...loop, steps: [...loop.steps, together, merge] };
 }
 

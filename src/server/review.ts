@@ -5,13 +5,14 @@ import { type Alert, alertOf, showsUntold } from '../core/alert.ts';
 import { type FileChange, sameLines } from '../core/changes.ts';
 import { branchOf } from '../core/place.ts';
 import { circleProblem } from '../core/links.ts';
-import { isMergedByLgtm, type Step, workStep, YOU } from '../core/loop.ts';
+import { isAtOrigin, type Landing } from '../core/landing.ts';
+import { landingOf, type Step, workStep, YOU } from '../core/loop.ts';
 import { type HistoryRow, type PathLine, pathOf } from '../core/path.ts';
 import { findRisky, type Found } from '../core/risky.ts';
 import { type Against, type CheckResult, type Difference, type Evidence, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { isWaiting, type Limits, neverReady, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { type Summary, summaryOf } from '../core/summary.ts';
-import { fixStep, isOpen, NotAllowed, type Part, type PartWork, retryStep, stepOf, stoppedTerminal, type Task } from '../core/task.ts';
+import { doneWords, fixStep, isOpen, NotAllowed, type Part, type PartWork, type PullRequest, retryStep, stepOf, stoppedTerminal, type Task } from '../core/task.ts';
 import { compareTests, type TestChange, type TestList } from '../core/test-list.ts';
 import { type Times, timesOf } from '../core/times.ts';
 import type { MergeTrouble } from '../folders/merge.ts';
@@ -106,12 +107,19 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   advice: AdviceView | null;
   /** What an agent would fix before the task goes on, after your yes. `run` names the look that found it, and `back` the step that would fix it. */
   remarks: { run: number; list: string[]; back: string } | null;
-  /** Your yes also merges the work, unless the project says you do that by hand. */
-  mergedByLgtm: boolean;
+  /** What happens with the work after your yes. Null means that you merge it by hand. */
+  landing: Landing | null;
+  /** False when there was nothing to merge. */
+  landed: boolean;
+  pullRequest: PullRequest | null;
+  /** The work waits at origin, and you can still send it back. */
+  isAway: boolean;
   /** While you check: files that are in no commit of the task's branch, so lgtm would not merge them. */
   leftOut: string[];
   /** While you check: what would stop the merge right now, or null when nothing would. */
   mergeTrouble: MergeTrouble | null;
+  /** While you check: commits of your main branch that origin does not have, and that go there with the work. */
+  goesAlong: string[];
   /** The steps with who does them, how many tries they have and where they go back to. */
   loop: Step[];
   /** What really happened, oldest first. The last line is where the task is now. */
@@ -140,7 +148,8 @@ type Options = {
   /** The newest commit on the task's branch, or null without a branch. */
   newestCommit: (task: Task) => Promise<string | null>;
   leftOut: (task: Task) => Promise<string[]>;
-  mergeTrouble: (task: Task) => Promise<MergeTrouble | null>;
+  mergeTrouble: (task: Task, landing: Landing) => Promise<MergeTrouble | null>;
+  goesAlong: (task: Task, landing: Landing) => Promise<string[]>;
   changesSince: (folder: string, commit: string) => Promise<{ version: string; files: FileChange[] }>;
   changesBetween: (folder: string, from: string, to: string) => Promise<FileChange[]>;
   versionsUpTo: (folder: string, commit: string) => Promise<string[]>;
@@ -155,11 +164,13 @@ const shorten = (file: FileChange): FileChange =>
 
 export type Reviews = ReturnType<typeof createReviews>;
 
-export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, changesBetween, versionsUpTo, testsIn, mergeStateOf, newestCommit, leftOut, mergeTrouble }: Options) {
+export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, changesBetween, versionsUpTo, testsIn, mergeStateOf, newestCommit, leftOut, mergeTrouble, goesAlong }: Options) {
   const merges = new Map<number, { at: number; state: Promise<MergeState | null> }>();
   /** Null when git can't tell, for example because the project folder is gone. */
   function mergeOf(task: Task): Promise<MergeState | null> {
-    if (task.state.kind !== 'done') return Promise.resolve(null);
+    const landing = landingOf(task.loop);
+    // Git here can't tell what became of work at origin, and the task ended only after lgtm saw it there.
+    if (task.state.kind !== 'done' || landing?.kind === 'push' || isAtOrigin(landing)) return Promise.resolve(null);
     const known = merges.get(task.id);
     if (known && Date.now() - known.at < MERGE_KEPT_MS) return known.state;
     const state = (async () => mergeStateOf(projectOf(task.project).folder, branchOf(task.id)))().catch(() => null);
@@ -195,9 +206,15 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       }
       case 'done':
         if (merge?.state === 'waiting') return `Done. Merge ${branchOf(task.id)} into ${merge.into} when you want it`;
-        return merge?.state === 'merged' ? `Done and merged into ${merge.into}` : 'Done';
+        if (merge?.state === 'merged') return `Done and merged into ${merge.into}`;
+        // Without a branch there was nothing to merge.
+        return merge || landingOf(task.loop)?.kind === 'here' ? 'Done' : doneWords(task);
+      case 'away':
+        return state.says;
       case 'abandoned':
         return `Abandoned. ${state.why}`;
+      default:
+        return state satisfies never;
     }
   }
 
@@ -355,16 +372,17 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const answers = answersOf(task, path);
       const answeredAt = answers.at(-1)?.at ?? 0;
       const summary = said ? { who: work!.who === 'main' ? 'Your terminal' : work!.who, why: said.why, proof: said.proof } : null;
-      const mergedByLgtm = isMergedByLgtm(task.loop);
-      const willMerge = mergedByLgtm && isYours;
+      const landing = landingOf(task.loop);
+      const lands = isYours ? landing : null;
       // Each of these asks Git several things, which is slow on Windows. So none waits for another.
       const code = changesOf(task);
-      const [{ version, files }, overlaps, site, left, trouble, since, tests, found] = await Promise.all([
+      const [{ version, files }, overlaps, site, left, trouble, along, since, tests, found] = await Promise.all([
         code,
         overlapsOf(task, code),
         siteOf(task),
-        willMerge ? leftOut(task) : [],
-        willMerge ? mergeTrouble(task).catch(() => null) : null,
+        lands ? leftOut(task) : [],
+        lands ? mergeTrouble(task, lands).catch(() => null) : null,
+        lands ? goesAlong(task, lands).catch(() => []) : [],
         isYours ? sinceOf(task, answers, code, comments) : null,
         isYours ? testsOf(task, evidence) : null,
         isYours ? foundIn(task, commit) : [],
@@ -410,9 +428,13 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         inShort: summaryOf({ task, said: summary, evidence, version, alert: line.alert, now: line.now }),
         advice: viewAdvice(task),
         remarks: task.state.kind === 'remarks' ? { run: task.state.run, list: task.state.list, back: fixStep(task).name } : null,
-        mergedByLgtm,
+        landing,
+        landed: !!task.testedCommit,
+        pullRequest: task.pullRequest ?? null,
+        isAway: task.state.kind === 'away',
         leftOut: left,
         mergeTrouble: trouble,
+        goesAlong: along,
         loop: task.loop.steps,
         path,
         pausedUntil: waits && task.state.kind === 'paused' && task.state.why === undefined && task.state.until > Date.now() ? task.state.until : null,
@@ -443,17 +465,20 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
 
     dropComment: store.dropComment,
 
-    async approve(id: number, parts: string[], seen: Pick<Review, 'version' | 'commit'>): Promise<void> {
+    async approve(id: number, parts: string[], seen: Pick<Review, 'version' | 'commit' | 'goesAlong'>): Promise<void> {
       const { task } = yourTurn(id);
       // A yes sends the work on, and a change you wrote on another device would never be sent.
       if (store.comments(id).some(({ sent }) => !sent)) throw new NotAllowed('You wrote a change that is not sent yet. Load the page again');
       const commit = await newestCommit(task);
       const version = await versionOf(task.place.folder);
       if (version !== seen.version || commit !== seen.commit) throw new NotAllowed('The code changed after this page was loaded. Look at the new version first');
+      const landing = landingOf(task.loop);
+      const along = landing ? await goesAlong(task, landing).catch(() => []) : [];
+      if (along.some((line) => !seen.goesAlong.includes(line))) throw new NotAllowed('Other commits of your main branch would go to origin with this work now. Load the page again to see them');
       const unproven = judge(task.decisions, store.evidence(id), version)
         .filter(({ verdict, outOfDate }) => outOfDate || verdict === 'claim only' || verdict === 'check failed')
         .map(({ decision }) => decision.text);
-      store.record(id, { kind: 'approved', parts, unproven, found: await foundIn(task, commit), ...(commit && { commit }) });
+      store.record(id, { kind: 'approved', parts, unproven, found: await foundIn(task, commit), ...(along.length && { along }), ...(commit && { commit }) });
     },
 
     /** Sends every comment that was not sent yet, as one request. */

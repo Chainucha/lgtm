@@ -1,19 +1,21 @@
 import { isDeepStrictEqual } from 'node:util';
 import { readResult } from '../core/answer.ts';
 import { brief, type Known, minuteOf } from '../core/brief.ts';
-import { isBeforeYou, isCheckedNext, LGTM, looksAfterYou, MAIN, workStep, YOU } from '../core/loop.ts';
+import { NeedsWork, NeedsYou } from '../core/landing.ts';
+import { isBeforeYou, isCheckedNext, landingOf, LGTM, looksAfterYou, MAIN, workStep, YOU } from '../core/loop.ts';
 import { reminderWords, stepWords } from '../core/message.ts';
 import { readNotDone } from '../core/not-done.ts';
 import { type Evidence, whatFailed } from '../core/proof.ts';
 import { readShows } from '../core/shows.ts';
 import { isWaiting, type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { branchOf } from '../core/place.ts';
-import { isOpen, mayAskForNames, stepOf, type Task, type TaskEvent } from '../core/task.ts';
+import { isOpen, mayAskForNames, type PullRequest, stepOf, type Task, type TaskEvent } from '../core/task.ts';
 import { type Look, watchNext } from '../core/watch.ts';
-import type { Merged, Together } from '../folders/merge.ts';
+import type { Together } from '../folders/merge.ts';
 import type { Agent, Answer, Host, Session } from '../host/host.ts';
 import { limitEnds } from '../host/usage-limit.ts';
 import type { Store } from '../store/store.ts';
+import type { Landed, Landings, Tell } from './landings.ts';
 import type { Post } from './post.ts';
 
 /** The approved work on top of the newest main branch, with what the checks said about both together. */
@@ -27,8 +29,10 @@ type Options = {
   makePlace: (task: Task) => Promise<void>;
   check: (task: Task, run: number, signal: AbortSignal) => Promise<Evidence>;
   testTogether: (task: Task, commit: string, run: number, signal: AbortSignal) => Promise<TestedTogether>;
-  /** Moves the main branch to the tested commit. */
-  merge: (task: Task, tested: string) => Promise<Merged>;
+  /** Brings the tested work to the main branch, or on its way there. */
+  merge: (task: Task, tested: string, isWanted: () => boolean, tell: Tell) => Promise<Landed>;
+  /** For work that waits at origin. */
+  origin: Pick<Landings, 'look' | 'mergeThere' | 'follow' | 'leave'>;
   versionOf: (folder: string) => Promise<string>;
   commitOf: (folder: string) => Promise<string>;
   /** Where the task's own changes start by now. */
@@ -40,6 +44,8 @@ type Options = {
 
 const START_LIMIT_MS = 60_000;
 const WATCH_EVERY_MS = 30_000;
+/** About five minutes. A network that is gone for a moment needs nobody. */
+const MISSES_BEFORE_YOU = 10;
 
 const AGAIN = 'Send the whole result again. Start with "LGTM: passed - why" or "LGTM: failed - why", and stay under 7,000 characters.';
 
@@ -70,12 +76,14 @@ function lookOf({ terminal, state, since, said, helperIds }: Session): Look {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Moves every open task on by one step at a time. It keeps nothing itself, so a new server continues from the store. */
-export function createDriver({ store, host, post, limits, makePlace, check, testTogether, merge, versionOf, commitOf, baseOf, knownFor, model }: Options) {
+export function createDriver({ store, host, post, limits, makePlace, check, testTogether, merge, origin, versionOf, commitOf, baseOf, knownFor, model }: Options) {
   const busy = new Set<number>();
   const reminded = new Set<string>();
   const checking = new Map<number, AbortController>();
   let lastChecks: Promise<unknown> = Promise.resolve();
   let watchedAt = 0;
+  /** What lgtm remembers of its looks at origin, by task and run. A new server simply looks again. */
+  const away = new Map<string, { at: number; busy: boolean; misses: number; green: boolean; closed: boolean }>();
 
   /** One set of checks at a time, because two test runs together slow the PC down and disturb each other. */
   function takeTurn(work: () => Promise<void>): Promise<void> {
@@ -84,7 +92,7 @@ export function createDriver({ store, host, post, limits, makePlace, check, test
     return turn;
   }
 
-  type Ended = Extract<TaskEvent, { kind: 'passed' | 'failed' | 'broke' | 'misnamed' }>;
+  type Ended = Extract<TaskEvent, { kind: 'passed' | 'failed' | 'broke' | 'misnamed' | 'sent-away' | 'overtaken' }>;
 
   async function runChecks(task: Task, run: number, signal: AbortSignal): Promise<Ended> {
     if (task.base) {
@@ -125,17 +133,40 @@ export function createDriver({ store, host, post, limits, makePlace, check, test
       : { kind, run, why: `${why}. It passed alone, and fails together with the newest ${into}. Merge ${into} into ${branch}, solve it there and commit`, proof };
   }
 
-  async function runMerge(task: Task, run: number): Promise<Ended> {
+  /** You can abandon a task or send it back while its work is on the way. Then the page must not hide what went out. */
+  function tellLate(id: number, run: number, why: string, pullRequest?: PullRequest): void {
+    store.record(id, { kind: 'went-out', run, why, ...(pullRequest && { pullRequest }) });
+  }
+
+  async function runMerge(task: Task, run: number): Promise<Ended | null> {
     const ended = (kind: 'passed' | 'failed', why: string) => ({ kind, run, why, proof: [] });
     if (!task.testedCommit) return ended('passed', 'There was nothing to merge');
-    const merged = await merge(task, task.testedCommit);
+    const isWanted = () => {
+      const { state } = store.task(task.id);
+      return state.kind === 'running' && state.run === run;
+    };
+    const merged = await merge(task, task.testedCommit, isWanted, (kind) => void store.record(task.id, { kind, run }));
     switch (merged.state) {
-      case 'merged':
-        return ended('passed', `The work is in ${merged.into} on this computer. lgtm did not push it`);
+      case 'merged': {
+        if (landingOf(task.loop)?.kind !== 'push') return ended('passed', `The work is in ${merged.into} on this computer. lgtm did not push it`);
+        const here = merged.kept === undefined ? `${merged.into} on this computer has it too` : `${merged.into} on this computer stays as it was, because ${merged.kept}`;
+        return ended('passed', `The work is in ${merged.into} at origin. ${here}`);
+      }
+      case 'opened':
+        return { ...ended('passed', `Pull request #${merged.pullRequest.number} is open on GitHub`), pullRequest: merged.pullRequest };
+      case 'away': {
+        const { state: _, ...sent } = merged;
+        return { kind: 'sent-away', run, ...sent };
+      }
+      case 'stopped':
+        if (merged.did) tellLate(task.id, run, merged.did);
+        return null;
       case 'moved':
-        return ended('failed', `${merged.into} got other commits after the test, so lgtm tests again first`);
+        return { kind: 'overtaken', run, why: `${merged.into} got other commits after the test, so lgtm tests again first` };
       case 'in the way':
         return { kind: 'broke', stop: true, run, why: `${merged.folder} has unsaved work in ${merged.files.join(', ')}, and the merge would overwrite it. Commit it or undo it, and then try again`, proof: [] };
+      default:
+        return merged satisfies never;
     }
   }
 
@@ -155,9 +186,17 @@ export function createDriver({ store, host, post, limits, makePlace, check, test
     try {
       const { does } = stepOf(task);
       const work = does === 'merge' ? runMerge(task, run) : does === 'test-together' ? runTogether(task, run, stopper.signal) : runChecks(task, run, stopper.signal);
-      store.record(id, await work);
+      const ended = await work;
+      if (!ended) return;
+      const { state } = store.record(id, ended);
+      if (state.kind === 'abandoned' && does === 'merge' && task.testedCommit) {
+        if (ended.kind === 'passed') tellLate(id, run, ended.why, ended.pullRequest);
+        if (ended.kind === 'sent-away') tellLate(id, run, ended.did, ended.pullRequest);
+      }
     } catch (error) {
-      if (!stopper.signal.aborted) store.record(id, { kind: 'broke', run, why: message(error), proof: [] });
+      if (stopper.signal.aborted) return;
+      if (error instanceof NeedsWork) store.record(id, { kind: 'failed', run, why: error.message, proof: [], change: true });
+      else store.record(id, { kind: 'broke', run, why: message(error), proof: [], ...(error instanceof NeedsYou && { stop: true }) });
     } finally {
       checking.delete(id);
     }
@@ -324,7 +363,83 @@ export function createDriver({ store, host, post, limits, makePlace, check, test
     }
   }
 
+  /** The task may have changed while origin answered, and then the answer counts for nothing. */
+  const isStillAway = (id: number, run: number) => {
+    const { state } = store.task(id);
+    return state.kind === 'away' && state.run === run;
+  };
+
+  async function lookAtOrigin(id: number, run: number, memory: { misses: number; green: boolean; closed: boolean }): Promise<void> {
+    const seen = await origin.look(store.task(id));
+    memory.misses = 0;
+    // GitHub can say green for a moment before a check begins, so one look is not enough.
+    const isSure = seen.state === 'merged' || (seen.state === 'green' && memory.green);
+    // Closing and opening it again is a common way to start the checks once more.
+    const isClosed = seen.state === 'closed' && memory.closed;
+    memory.green = seen.state === 'green';
+    memory.closed = seen.state === 'closed';
+    if (isSure) return takeTurn(() => arrive(id, run));
+    if (isClosed) return end(id, run);
+    settle(id, run, seen);
+  }
+
+  /** In the queue of the checks, because it moves the main branch that they test with. */
+  async function arrive(id: number, run: number): Promise<void> {
+    if (!isStillAway(id, run)) return;
+    const task = store.task(id);
+    const { look, mergeThere, follow } = origin;
+    const seen = landingOf(task.loop)?.kind === 'pull-request' ? await mergeThere(task, () => isStillAway(id, run)) : await look(task);
+    if (seen.state === 'moved') return void store.record(id, { kind: 'overtaken', run, why: `${seen.into} got other commits after the test, so lgtm tests again before it merges` });
+    if (seen.state !== 'merged') return settle(id, run, seen);
+    const why = await follow(task);
+    if (isStillAway(id, run)) store.record(id, { kind: 'passed', run, why, proof: [] });
+    else tellLate(id, run, why);
+    if (!isOpen(store.task(id))) await origin.leave(store.task(id));
+  }
+
+  async function end(id: number, run: number): Promise<void> {
+    if (!isStillAway(id, run)) return;
+    store.record(id, { kind: 'closed', run, why: 'Somebody closed the pull request on GitHub without merging it' });
+    await origin.leave(store.task(id));
+  }
+
+  function settle(id: number, run: number, seen: Exclude<Awaited<ReturnType<Landings['look']>>, { state: 'merged' }>): void {
+    switch (seen.state) {
+      case 'waits':
+        return void store.record(id, { kind: 'looked', run, says: seen.says, asks: seen.asks });
+      case 'back':
+        return void store.record(id, { kind: 'failed', run, why: seen.why, proof: [], change: true });
+      // One look is not enough for these.
+      case 'closed':
+      case 'green':
+        return;
+      default:
+        return seen satisfies never;
+    }
+  }
+
   return {
+    /** Looks at every task whose work waits at origin. It has a round of its own, because the network can be slow. */
+    async watchOrigin(): Promise<void> {
+      const tasks = store.openTasks().flatMap(({ id, state }) => (state.kind === 'away' ? [{ id, run: state.run, key: `${id}/${state.run}` }] : []));
+      for (const key of away.keys()) if (!tasks.some((task) => task.key === key)) away.delete(key);
+      await Promise.all(tasks.map(async ({ id, run, key }) => {
+        const memory = away.get(key) ?? { at: 0, busy: false, misses: 0, green: false, closed: false };
+        if (memory.busy || Date.now() - memory.at < WATCH_EVERY_MS) return;
+        away.set(key, Object.assign(memory, { at: Date.now(), busy: true }));
+        try {
+          await lookAtOrigin(id, run, memory);
+        } catch (error) {
+          memory.misses++;
+          memory.green = false;
+          const isYours = error instanceof NeedsYou || memory.misses >= MISSES_BEFORE_YOU;
+          if (isYours && isStillAway(id, run)) store.record(id, { kind: 'looked', run, says: error instanceof NeedsYou ? error.message : `lgtm can not see the work at origin. ${message(error)}`, asks: true });
+        } finally {
+          memory.busy = false;
+        }
+      }));
+    },
+
     /** Ends the work on a step that no longer counts. Without this an agent or a test run would go on unseen. */
     async stop({ id, state }: Task): Promise<void> {
       checking.get(id)?.abort();

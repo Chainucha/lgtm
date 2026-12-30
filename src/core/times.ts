@@ -1,4 +1,4 @@
-import { LGTM, type Loop, YOU } from './loop.ts';
+import { landingOf, LGTM, type Loop, YOU } from './loop.ts';
 import { type HistoryRow, type LineKind, oldKind, type PathLine } from './path.ts';
 
 /**
@@ -22,7 +22,7 @@ export const sumOf = ({ steps }: Times, part: Exclude<keyof StepTime, 'step'>) =
 type Span = [from: number, to: number];
 
 /** After these lines nobody works on the step until it starts again. */
-const ENDS_WORK: LineKind[] = ['passed', 'remarked', 'failed', 'broke', 'misnamed', 'limit-hit', 'place-failed', 'abandoned'];
+const ENDS_WORK: LineKind[] = ['passed', 'remarked', 'failed', 'broke', 'misnamed', 'limit-hit', 'place-failed', 'sent-away', 'overtaken', 'closed', 'abandoned'];
 
 /** From each line that opens to the next one that closes. What is still open lasts until `end`. */
 function between(history: HistoryRow[], end: number, opens: (line: HistoryRow, i: number) => boolean, ...closes: LineKind[]): Span[] {
@@ -30,7 +30,8 @@ function between(history: HistoryRow[], end: number, opens: (line: HistoryRow, i
 }
 
 /** `stopped` is true while the task waits for you to try again. */
-export function timesOf({ steps }: Loop, history: HistoryRow[], path: PathLine[], { open, stopped }: { open: boolean; stopped: boolean }, now: number): Times {
+export function timesOf(loop: Loop, history: HistoryRow[], path: PathLine[], { open, stopped }: { open: boolean; stopped: boolean }, now: number): Times {
+  const { steps } = loop;
   const start = history[0]?.at ?? now;
   const end = open ? now : (history.at(-1)?.at ?? now);
   const stepAt = (id: string) => steps.find((step) => step.id === id);
@@ -59,8 +60,12 @@ export function timesOf({ steps }: Loop, history: HistoryRow[], path: PathLine[]
   };
   const choices = between(lines, end, ({ kind }) => kind === 'remarked', 'changes-requested', 'went-on');
   const stops = between(lines, end, isStop, 'retried', 'abandoned');
+  // Your turn at origin: you merge it there, or lgtm said that it needs you.
+  const landing = landingOf(loop);
+  const youMerge = landing?.kind === 'branch' || (landing?.kind === 'pull-request' && landing.then === 'you');
+  const atOrigin = between(lines, end, ({ kind }) => kind === 'looked' || (kind === 'sent-away' && youMerge), 'passed', 'failed', 'overtaken', 'closed', 'retried', 'abandoned');
   // Each of these begins and ends at a line, so a piece is in one of them as a whole or not at all.
-  const yours = [...checks, ...questions, ...choices, ...stops];
+  const yours = [...checks, ...questions, ...choices, ...stops, ...atOrigin];
 
   const rows = new Map<string, StepTime>();
   for (const { step, from, to, atWork } of pieces) {
