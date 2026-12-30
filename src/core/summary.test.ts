@@ -80,6 +80,11 @@ test('"Decision needed" is one thing: your answer, your yes, or another try', ()
   expect(short(atDo()).needed).toEqual({ text: 'Nothing now', kind: null });
 });
 
+test('"Decision needed" for a task over its limit of tokens is about the limit', () => {
+  const over = play(start, pass(1), { kind: 'over-limit', used: 16_200_000, limit: 15_000_000 });
+  expect(short(over, { alert: 'red' }).needed).toEqual({ text: 'Raise or remove its limit. The task used 16.2 million weighted tokens, and its limit is 15 million', kind: 'raise' });
+});
+
 test('"Decision needed" never says "Nothing now" while a terminal waits for you or has gone silent', () => {
   expect(short(atDo(), { alert: 'amber', now: 'Your terminal stopped before Do was finished' }).needed).toEqual({ text: 'Your terminal stopped before Do was finished', kind: 'look' });
   expect(short(play(start), { alert: 'red' }).needed).toEqual({ text: 'No sign of life from tech-lead. Look at its terminal', kind: 'look' });

@@ -3,7 +3,7 @@ import type { GeneralLine, GeneralToSave, Settings, SettingsAnswer } from '../..
 import { isHere } from '../api.ts';
 import { NumberField, OneOf, Part, SwitchRow, TextField } from './fields.tsx';
 import { FormFrame } from './FormFrame.tsx';
-import { ENV_FILES, MERGE, MOST_THOUSANDS, readSettingsText, type SettingsText, settingsText } from './forms.ts';
+import { ENV_FILES, FIRST_LIMIT, MERGE, MOST_THOUSANDS, NO_LIMIT, readSettingsText, type SettingsText, settingsText } from './forms.ts';
 import { COUNTS, MEANS, MOST, PULL_REQUEST, PullRequestFields, TeamField } from './shared.tsx';
 import { useForm } from './useForm.ts';
 
@@ -43,6 +43,16 @@ export function GeneralForm({ line, title, intro, teams, locked, load }: Props) 
         {...field('compact_at')} from={100} to={MOST_THOUSANDS} part label="Compact at, in thousand tokens (optional)" empty={{ value: 0, text: "Claude's own size" }} clear="Let Claude decide"
         info="An agent of lgtm sums up its conversation shortly before it is this long. A token is a piece of a word, and 100 thousand are roughly 75,000 English words. A smaller size costs less, but the agent forgets details, and Claude stops an agent that fills it again at once with big files. It counts for agents that start from now on. Your own chats keep their size."
       />
+      <SwitchRow
+        at="token_limit.on" label="Limit the tokens of each task" on={text.token_limit.on} onChange={(on) => set('token_limit', on ? FIRST_LIMIT : NO_LIMIT)}
+        info="Before each step lgtm looks at what the task used so far. Over the limit the task stops and asks you. A step that runs is never cut off, so a task can use more than its limit. You can raise the limit for one task on its page."
+      />
+      {text.token_limit.on && (
+        <NumberField
+          at="token_limit" value={text.token_limit.millions} onChange={(millions) => set('token_limit', { on: true, millions })} to={MOST.millions} part label="Limit for each task, in million weighted tokens"
+          info="Weighted by price, as input tokens of the same model: output counts 5 times, and what is read from the cache counts at most a tenth. It is no amount of money. 15 million is a good start."
+        />
+      )}
       <TextField {...field('wiki')} label="Wiki folder (optional)" info="The folder that has the index.md of your wiki. New tasks get the pages that fit, and the adviser adds lessons to it." />
       <NumberField
         {...field('lessons_after')} from={0} to={MOST.lessons} label="Lessons after (optional)" empty={{ value: 0, text: 'Only when you ask' }} clear="Only when I ask"

@@ -1,0 +1,55 @@
+import { useState } from 'react';
+import { ActButton } from '@/components/ActButton.tsx';
+import { FieldRow } from '@/components/FieldRow.tsx';
+import { Input } from '@/components/ui/input.tsx';
+import { type Review, send } from '../api.ts';
+import { LIMIT_RULE, sentence, tokensIn } from '../settings/forms.ts';
+import { Bar, type Said } from './Bar.tsx';
+import { nextLimit } from './tokens.ts';
+import type { Sending } from './useSending.ts';
+
+type Over = { millions: string; setMillions: (millions: string) => void; limit: number | null; set: (limit: number | null) => void; oneStep: () => void };
+
+/** Your choice for a task that used more tokens than it may. */
+export function useOverLimit(review: Review, { run }: Sending, onSaid: (said: Said) => void): Over {
+  // What you typed stays while the page loads again. Another stop at the limit has other numbers, so there it begins anew.
+  const [typed, setTyped] = useState<{ used: number; millions: string } | null>(null);
+  const { overLimit } = review;
+  const millions = typed?.used === overLimit?.used && typed ? typed.millions : overLimit ? String(nextLimit(overLimit)) : '';
+  const step = review.steps.find(({ state }) => state === 'now')?.name;
+  const answer = (path: string, body: object, text: string) => void run(async () => {
+    await send('POST', `/api/tasks/${review.id}/${path}`, body);
+    onSaid({ text, yes: false });
+  });
+  return {
+    millions,
+    setMillions: (text) => setTyped({ used: overLimit!.used, millions: text }),
+    limit: tokensIn(millions),
+    set: (limit) => answer('token-limit', { limit }, `Saved. ${step} is next.`),
+    oneStep: () => answer('retry', { why: '' }, `${step} is next, and then the limit counts again.`),
+  };
+}
+
+export function OverLimit({ over: { millions, setMillions, limit, oneStep }, sending: { busy } }: { over: Over; sending: Sending }) {
+  return (
+    <div className="space-y-4">
+      <FieldRow
+        label="New limit for this task, in million weighted tokens" help="Other tasks keep the limit in Settings."
+        problem={limit === null ? { text: sentence(LIMIT_RULE), tone: 'red' } : undefined}
+      >
+        {(row) => <Input {...row} value={millions} inputMode="decimal" autoComplete="off" className="w-24" onChange={(event) => setMillions(event.target.value)} />}
+      </FieldRow>
+      <div>
+        <ActButton variant="outline" busy={busy} onClick={oneStep}>Let one more step run</ActButton>
+        <p className="mt-1 text-small text-soft">The limit stays, so the task asks you again after that.</p>
+      </div>
+    </div>
+  );
+}
+
+export const OverLimitBar = ({ over: { limit, millions, set }, sending: { busy, problem } }: { over: Over; sending: Sending }) => (
+  <Bar problem={problem}>
+    <ActButton size="lg" variant="outline" busy={busy} className="px-3" onClick={() => set(null)}>Remove the limit</ActButton>
+    <ActButton size="lg" busy={busy || limit === null} className="px-3 @max-2xl:min-w-0 @max-2xl:flex-1" onClick={() => set(limit)}>{limit === null ? 'Raise it' : `Raise it to ${Number(millions)} million`}</ActButton>
+  </Bar>
+);

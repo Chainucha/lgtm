@@ -1,8 +1,14 @@
 import type { How, Then } from '../../core/landing.ts';
 import type { Problem, ProjectFile, Settings } from '../../server/settings.ts';
 
+/** In million tokens. A limit that is off has no number. */
+export type TokenLimitText = { on: boolean; millions: string };
+/** What the page suggests when you turn the limit on. */
+export const FIRST_LIMIT: TokenLimitText = { on: true, millions: '15' };
+export const NO_LIMIT: TokenLimitText = { on: false, millions: '' };
+
 /** What stands in the fields. A number is text while you type it. */
-export type SettingsText = Pick<Settings, 'team' | 'merge' | 'pull_request' | 'env_files'> & { agents_at_once: string; /** One on each line. */ models: string; /** In thousands of tokens. */ compact_at: string; open_tasks_per_project: string; silent_minutes: string; wiki: string; lessons_after: string; tailscale: boolean };
+export type SettingsText = Pick<Settings, 'team' | 'merge' | 'pull_request' | 'env_files'> & { agents_at_once: string; /** One on each line. */ models: string; /** In thousands of tokens. */ compact_at: string; token_limit: TokenLimitText; open_tasks_per_project: string; silent_minutes: string; wiki: string; lessons_after: string; tailscale: boolean };
 export type CheckText = { name: string; run: string; minutes: string; once: boolean };
 export type ScriptText = NonNullable<ProjectFile['scripts']>[number];
 /** `files` has one on each line. */
@@ -49,11 +55,12 @@ export const NEW_CHECK: CheckText = { name: '', run: '', minutes: '10', once: fa
 export const NEW_SCRIPT: ScriptText = { name: '', run: '', for: '' };
 export const NEW_RISKY: RiskyText = { name: '', files: '', lines: '', database: false };
 
-export const settingsText = ({ agents_at_once, models, compact_at, open_tasks_per_project, silent_minutes, wiki, lessons_after, tailscale, team, merge, pull_request, env_files }: Settings): SettingsText => ({
+export const settingsText = ({ agents_at_once, models, compact_at, token_limit, open_tasks_per_project, silent_minutes, wiki, lessons_after, tailscale, team, merge, pull_request, env_files }: Settings): SettingsText => ({
   team, merge, pull_request, env_files,
   agents_at_once: String(agents_at_once),
   models: models.join('\n'),
   compact_at: compact_at === undefined ? '' : String(compact_at / 1000),
+  token_limit: token_limit === undefined ? NO_LIMIT : { on: true, millions: String(token_limit / 1_000_000) },
   open_tasks_per_project: String(open_tasks_per_project),
   silent_minutes: String(silent_minutes),
   wiki: wiki ?? '',
@@ -95,13 +102,24 @@ function numbers() {
 const FEWEST = 100;
 export const MOST_THOUSANDS = 1000;
 
-export function readSettingsText({ models, compact_at, wiki, lessons_after, tailscale, team, merge, pull_request, env_files, ...text }: SettingsText): Read<Settings> {
+/** The same for the limit of tokens, here and on the page of a task. */
+export const MOST_MILLIONS = 1000;
+export const LIMIT_RULE = `use a number from 0.1 to ${MOST_MILLIONS}. It counts in million tokens`;
+/** Null when it is no number that lgtm takes. */
+export function tokensIn(millions: string): number | null {
+  const value = Number(millions);
+  return value >= 0.1 && value <= MOST_MILLIONS ? Math.round(value * 1_000_000) : null;
+}
+
+export function readSettingsText({ models, compact_at, token_limit, wiki, lessons_after, tailscale, team, merge, pull_request, env_files, ...text }: SettingsText): Read<Settings> {
   const { problems, read } = numbers();
   const thousands = (path: Problem['path'], text: string): number => {
     const value = Number(text);
     if (!(value >= FEWEST && value <= MOST_THOUSANDS)) problems.push({ path, message: `use a number from ${FEWEST} to ${MOST_THOUSANDS}. It counts in thousands of tokens` });
     return Math.round(value * 1000);
   };
+  const limit = token_limit.on ? tokensIn(token_limit.millions) : undefined;
+  if (limit === null) problems.push({ path: ['token_limit'], message: LIMIT_RULE });
   // Windows copies a path with quotes around it.
   const folder = wiki.trim().replace(/^"(.*)"$/, '$1').trim();
   const value: Settings = {
@@ -109,6 +127,7 @@ export function readSettingsText({ models, compact_at, wiki, lessons_after, tail
     agents_at_once: read(['agents_at_once'], text.agents_at_once, true),
     models: linesOf(models),
     ...(compact_at.trim() && { compact_at: thousands(['compact_at'], compact_at) }),
+    ...(limit && { token_limit: limit }),
     open_tasks_per_project: read(['open_tasks_per_project'], text.open_tasks_per_project, true),
     silent_minutes: read(['silent_minutes'], text.silent_minutes, false),
     ...(folder && { wiki: folder }),

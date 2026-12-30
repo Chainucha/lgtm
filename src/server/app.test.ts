@@ -15,9 +15,10 @@ const approved: string[][] = [];
 const unlinked: number[][] = [];
 const chosen: unknown[][] = [];
 const modelsChosen: unknown[][] = [];
+const limitsSet: unknown[][] = [];
 let tasks: unknown[] = [];
 const phonesAdded: string[] = [];
-const reviews = { approve: async (_id: number, parts: string[]) => void approved.push(parts), choose: (...choice: unknown[]) => void chosen.push(choice), chooseModel: (...choice: unknown[]) => void modelsChosen.push(choice), stopWaiting: (...ids: number[]) => void unlinked.push(ids), list: () => tasks } as unknown as Reviews;
+const reviews = { approve: async (_id: number, parts: string[]) => void approved.push(parts), choose: (...choice: unknown[]) => void chosen.push(choice), chooseModel: (...choice: unknown[]) => void modelsChosen.push(choice), setTokenLimit: (...limit: unknown[]) => void limitsSet.push(limit), stopWaiting: (...ids: number[]) => void unlinked.push(ids), list: () => tasks } as unknown as Reviews;
 
 const shown: string[] = [];
 const sessions = { list: async () => ({ sessions: [], outsideRead: true, orcaProblem: null }), show: async (id: string) => (shown.push(id), null), showTask: async () => 'claude attach a1', showAgent: async () => null };
@@ -104,6 +105,16 @@ test('only the page can choose about what a review found, and only with all of i
   expect(chosen).toEqual([]);
   expect((await choose(own, { run: 4, fix: false })).status).toBe(204);
   expect(chosen).toEqual([[3, 4, false]]);
+});
+
+test('only the page can change the limit of tokens for a task, so no agent can give itself more', async () => {
+  const set = (headers: Record<string, string>, limit: unknown) =>
+    app.request(`http://${headers.host}/api/tasks/3/token-limit`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ limit }) });
+  expect((await set({ host: cli, authorization: `Bearer ${token}` }, null)).status).toBe(403);
+  const own = { host: page, cookie: `lgtm=${token}`, origin: `http://${page}` };
+  for (const wrong of [undefined, 'none', 30, 0, -1]) expect((await set(own, wrong)).status, String(wrong)).toBe(400);
+  expect([(await set(own, 30_000_000)).status, (await set(own, null)).status]).toEqual([204, 204]);
+  expect(limitsSet).toEqual([[3, 30_000_000], [3, null]]);
 });
 
 test('only the page can choose a model, and null takes the choice back', async () => {

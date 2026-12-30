@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -24,6 +24,7 @@ import type { Landed, Landings, Tell } from './landings.ts';
 import { createModels } from './models.ts';
 import { createPost } from './post.ts';
 import { createQueue, type Queue } from './queue.ts';
+import { createTokens, SETTLED_MS, type TokenCounter } from './tokens.ts';
 
 const limits = { agentsAtOnce: 2, openTasksPerProject: () => 3 };
 const PLAN = 'Use a query parameter.\n\nPART: low | Filter button\nPART: medium, database | Saved filters\n\n**LGTM: passed - covers both decisions**';
@@ -54,6 +55,9 @@ let forced: string | undefined;
 /** The models in the files of the agents. */
 let inFiles: Record<string, string>;
 let findRisky: () => Promise<Found[]>;
+let tokens: TokenCounter;
+/** The limit of tokens in Settings. */
+let tokenLimit: number | undefined;
 /** Asking for a project that lgtm doesn't know saves it. */
 let projectsAsked: number;
 let round: () => Promise<void>;
@@ -68,7 +72,8 @@ function connect() {
   deliver = post.round;
   queue = createQueue({ store, limits, folderOf: () => 'C:/shop', choosePlace: async () => place, oneAtATime: (work) => work() });
   const models = createModels({ task: store.task, list: () => FIRST_MODELS, forced, inFile: (_, agent) => inFiles[agent] ?? null, newestCommit: async () => 'c1', foundIn: () => findRisky() });
-  const driver = createDriver({ store, host: orca.host, post, limits, letIn: queue.letIn, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), origin: { look: (task) => look(task), mergeThere: (task, isWanted) => mergeThere(task, isWanted), follow: async () => 'The work is in main at origin', leave: async ({ id }) => void left.push(id) }, knownFor: () => NOTHING_KNOWN, models });
+  tokens = createTokens({ store, folders: () => [home], limit: () => tokenLimit });
+  const driver = createDriver({ store, tokens, host: orca.host, post, limits, letIn: queue.letIn, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), origin: { look: (task) => look(task), mergeThere: (task, isWanted) => mergeThere(task, isWanted), follow: async () => 'The work is in main at origin', leave: async ({ id }) => void left.push(id) }, knownFor: () => NOTHING_KNOWN, models });
   watchOrigin = driver.watchOrigin;
   // A message goes out in one round, and the next one sees that it was read.
   round = async () => {
@@ -105,6 +110,7 @@ beforeEach(() => {
   merge = async () => MERGED;
   removeCopy = () => {};
   forced = undefined;
+  tokenLimit = undefined;
   inFiles = {};
   findRisky = async () => [];
   check = async (task, run) => seen(run, task.shows.map((shows) => ({ ...shows, result: 'passed', note: '', pictures: [] })));
@@ -2196,4 +2202,131 @@ test('a model that the planner made up, or a step that is not there, never fails
   expect(store.task(1)).toMatchObject({ step: 'do', parts: [{ decisions: ['d1'] }] });
   expect(store.task(1)).not.toHaveProperty('plannedModels');
   expect(store.history(1).at(-2)).toMatchObject({ what: 'The plan chose no model', why: 'Left out: "gpt-6" for Code review is not on the list in Settings. There is no step "tests"' });
+});
+
+/** What Claude writes into the transcript of a chat for one message. Output counts five times. */
+function writes(chat: string, message: string, output: number, at = Date.now()): void {
+  mkdirSync(join(home, 'projects', 'shop'), { recursive: true });
+  const usage = { input_tokens: 0, output_tokens: output, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+  appendFileSync(join(home, 'projects', 'shop', `${chat}.jsonl`), `${JSON.stringify({ type: 'assistant', timestamp: new Date(at).toISOString(), message: { id: message, model: 'claude-opus-5-6', usage } })}\n`);
+}
+const MILLION = 1_000_000;
+/** Plan ran and used this many weighted tokens, and Do is next. */
+async function planned(weighted: number) {
+  await begin();
+  await round();
+  writes('chat of agent-1', 'm1', weighted / 5);
+  orca.says(PLAN);
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'do', state: { kind: 'ready' } });
+}
+
+test('a task over the limit in Settings needs you before its next step, and nobody is asked to work', async () => {
+  tokenLimit = 15 * MILLION;
+  await planned(16.2 * MILLION);
+  await round();
+  expect(store.task(1).state).toMatchObject({ kind: 'needs-you', over: { used: 16.2 * MILLION, limit: 15 * MILLION } });
+  expect(store.task(1).message).toBeUndefined();
+  expect(orca.wakes).toEqual([]);
+  expect(await lgtm('history', '1')).toContain('The task used 16.2 million weighted tokens, and its limit is 15 million');
+});
+
+test('a step that runs is never cut off, however much it uses', async () => {
+  tokenLimit = 1;
+  await begin();
+  await round();
+  writes('chat of agent-1', 'm1', MILLION);
+  await tokens.round();
+  await round();
+  expect(store.task(1).state.kind).toBe('running');
+  expect(orca.newest().closed).toBe(false);
+});
+
+test('without a limit, and up to it, the task just goes on', async () => {
+  await planned(100 * MILLION);
+  await round();
+  await tokens.round();
+  expect(store.task(1).state.kind).toBe('running');
+  expect(tokens.of(1)).toMatchObject({ used: 100 * MILLION, limit: null, missing: false });
+});
+
+test('what counts is the limit of the task, whatever Settings says', async () => {
+  tokenLimit = MILLION;
+  await begin();
+  store.record(1, { kind: 'limit-set', limit: 3 * MILLION });
+  await round();
+  writes('chat of agent-1', 'm1', 0.4 * MILLION);
+  orca.says(PLAN);
+  await round();
+  await round();
+  expect(store.task(1).state.kind).toBe('running');
+  writes('chat of main-1', 'm2', 0.4 * MILLION);
+  await lgtm('done', '1', '--run', '2', '--why', 'it filters', '--not-done', 'nothing');
+  check = async (_, run) => seen(run, [], false);
+  await round();
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'do', fails: { check: 1 }, state: { kind: 'needs-you', over: { used: 4 * MILLION, limit: 3 * MILLION } } });
+});
+
+test('the checks and the merge of lgtm run also over the limit', async () => {
+  tokenLimit = MILLION;
+  mergeBy = 'lgtm';
+  await lgtm('start', 'Filter the list', '--quick');
+  await round();
+  writes('chat of main-1', 'm1', MILLION);
+  await lgtm('done', '1', '--run', '1', '--why', 'it filters', '--not-done', 'nothing');
+  await round();
+  expect(store.task(1).state.kind).toBe('your-turn');
+  await tokens.round();
+  expect(tokens.of(1)!.used).toBe(5 * MILLION);
+  store.record(1, { kind: 'approved', parts: [], commit: 'c1' });
+  await round();
+  await round();
+  expect(store.task(1).state.kind).toBe('done');
+});
+
+test('a restart of lgtm between two steps still knows what the first one used', async () => {
+  tokenLimit = 15 * MILLION;
+  await planned(16 * MILLION);
+  store.close();
+  connect();
+  await round();
+  expect(store.task(1).state).toMatchObject({ kind: 'needs-you', over: { used: 16 * MILLION } });
+});
+
+test('another try lets one step run, and the limit asks again before the one after it', async () => {
+  tokenLimit = 15 * MILLION;
+  await planned(16 * MILLION);
+  await round();
+  expect(await lgtm('retry', '1')).toContain('Task 1');
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'do', state: { kind: 'running' } });
+  await round();
+  check = async (_, run) => seen(run, [], false);
+  await lgtm('done', '1', '--run', '2', '--why', 'it filters', '--not-done', 'nothing');
+  await round();
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'do', state: { kind: 'needs-you', over: { limit: 15 * MILLION } } });
+});
+
+test('a transcript that is gone or that lgtm can not read never stops the task, and the count says that something is missing', async () => {
+  tokenLimit = 1;
+  await begin();
+  await round();
+  orca.says(PLAN);
+  await round();
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'do', state: { kind: 'running' } });
+  expect(tokens.of(1)).toMatchObject({ used: 0, missing: true, rows: [] });
+});
+
+test('lgtm reads the end of a chat a little after the step, and then leaves it alone', async () => {
+  await planned(MILLION);
+  await tokens.round();
+  expect(store.tokens.open()).toHaveLength(1);
+  writes('chat of agent-1', 'last words', MILLION / 5);
+  later(SETTLED_MS + 1);
+  await tokens.round();
+  expect(store.tokens.open()).toEqual([]);
+  expect(tokens.of(1)).toMatchObject({ used: 2 * MILLION, missing: false });
 });

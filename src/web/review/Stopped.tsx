@@ -7,6 +7,7 @@ import { ShowTaskTerminal } from '../ShowTerminal.tsx';
 import { Advice } from './Advice.tsx';
 import { Bar, type Said } from './Bar.tsx';
 import { Checks } from './Checks.tsx';
+import { OverLimit, type useOverLimit } from './OverLimit.tsx';
 import type { Sending } from './useSending.ts';
 
 export type Retry = { hint: string; setHint: (hint: string) => void; advice: string; again: (advised: boolean) => void; to: string };
@@ -30,11 +31,13 @@ export function useRetry(review: Review, { run }: Sending, onSaid: (said: Said) 
   };
 }
 
-type Props = { review: Review; retry: Retry; sending: Sending; reload: () => Promise<void> };
+type Props = { review: Review; retry: Retry; sending: Sending; reload: () => Promise<void>; over: ReturnType<typeof useOverLimit> };
 
 /** What failed is the proof here. Then what could help. */
-export function Stopped({ review, retry: { hint, setHint, advice, again, to }, sending, reload }: Props) {
+export function Stopped({ review, retry: { hint, setHint, advice, again, to }, sending, reload, over }: Props) {
   const failed = review.checks.filter(({ ok }) => !ok);
+  // Nobody judged the work, so advice and a hint would answer nothing. What failed before the limit still shows.
+  if (review.overLimit) return <div className="space-y-6"><OverLimit over={over} sending={sending} />{failed.length > 0 && <Checks review={review} checks={failed} first />}</div>;
   return (
     <div className="space-y-6">
       {failed.length > 0 && <Checks review={review} checks={failed} first />}

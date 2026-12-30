@@ -9,7 +9,7 @@ import { choosePlace } from '../folders/place.ts';
 import { baseOf, goesAlong, mergeTrouble, putTogether, tipOf } from '../folders/merge.ts';
 import { changesBetween, changesSince, commitOf, versionOf, versionsUpTo } from '../folders/snapshot.ts';
 import { claudeAgents } from '../host/agents.ts';
-import { claudeChats, claudeRuns } from '../host/claude.ts';
+import { claudeChats, claudeRuns, configFolders } from '../host/claude.ts';
 import { orcaHost } from '../host/orca.ts';
 import { claudeFolder, modelInFile } from '../host/roles.ts';
 import { createGithub, repositoryIn } from '../host/github.ts';
@@ -40,10 +40,12 @@ import { agentsInUse, createSessions } from './sessions.ts';
 import { createSettings } from './settings.ts';
 import { createTailscale } from './tailscale.ts';
 import { createTeams } from './teams.ts';
+import { createTokens } from './tokens.ts';
 import { loadToken } from './token.ts';
 
 const ROUND_MS = 3_000;
 const LEFTOVERS_MS = 10_000;
+const COUNT_MS = 30_000;
 const PROOF = join(HOME, 'proof');
 const proofFolder = (task: number, run: number) => join(PROOF, String(task), String(run));
 
@@ -120,8 +122,10 @@ function start(): Service {
   };
   const placeFor = (task: { id: number; project: string; projectFolder: string }) => choosePlace(task, store.openTasks());
   const queue = createQueue({ store, limits, folderOf: (project) => projects.get(project).folder, choosePlace: placeFor, oneAtATime });
+  const tokens = createTokens({ store, folders: configFolders, limit: () => settings.now().token_limit });
   const driver = createDriver({
     store,
+    tokens,
     host,
     post,
     limits,
@@ -215,6 +219,7 @@ function start(): Service {
     mergeStateOf,
     newestCommit,
     leftOut,
+    tokens,
     async mergeTrouble(task, landing) {
       const commit = await newestCommit(task);
       return commit ? mergeTrouble(projects.get(task.project).folder, commit, landing) : null;
@@ -230,6 +235,7 @@ function start(): Service {
   // On its own, because the driver leaves a task alone while its checks run, and those take minutes.
   setInterval(() => void post.round(), ROUND_MS);
   setInterval(adviser.round, ROUND_MS);
+  setInterval(() => void tokens.round().catch((error: Error) => console.error(`Tokens: ${error.message}`)), COUNT_MS);
   setInterval(() => void host.removeLeftovers().catch((error: Error) => console.error(`Agents: ${error.message}`)), LEFTOVERS_MS);
   setInterval(() => void messages.round().catch((error: Error) => console.error(`Messages: ${error.message}`)), ROUND_MS);
 

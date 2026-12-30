@@ -18,7 +18,7 @@ export function Stands({ review, standing: { lead, text, tone }, tasks, asker, h
   const others = review.state === 'queued' || review.state === 'ready' || review.state === 'paused' ? tasks.filter(({ id }) => named.includes(id)) : [];
   const inTerminal = review.state === 'running' && tone === 'amber';
   // Below it stands what failed, and that says more.
-  const shown = review.canRetry && review.checks.some(({ ok }) => !ok) ? '' : text;
+  const shown = review.canRetry && !review.overLimit && review.checks.some(({ ok }) => !ok) ? '' : text;
   const ended = !review.open && tone === 'grey';
   return (
     <section aria-label="How it stands" className="space-y-4">

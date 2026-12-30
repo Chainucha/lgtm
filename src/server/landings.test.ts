@@ -95,7 +95,7 @@ function drive(landing: Landing) {
       const together = await putTogether(project, commit, 'Merge lgtm task 1', 'leave', await landings.mainFor(task));
       return together.state === 'ready' ? { state: 'tested', into: together.into, commit: together.commit, evidence: passes(run) } : together;
     },
-    merge: landings.land, origin: landings,
+    merge: landings.land, origin: landings, tokens: { over: async () => null },
     models: createModels({ task: saved.task, list: () => FIRST_MODELS, inFile: () => null, newestCommit: async () => null, foundIn: async () => [] }),
   });
   const { id } = saved.create({ project: 'shop', title: 'Filter the list', decisions: [], parts: [], loop: withMerge(quick(READY_MADE.build!), landing), terminal: 't', place: { kind: 'normal', folder: project } });

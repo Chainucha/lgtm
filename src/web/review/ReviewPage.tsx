@@ -22,6 +22,7 @@ import { InShort } from './InShort.tsx';
 import { thingsToKnow } from './know.ts';
 import { ModelProblems } from './Models.tsx';
 import { DeskMore, More } from './More.tsx';
+import { OverLimitBar, useOverLimit } from './OverLimit.tsx';
 import { StepsSheet } from './Path.tsx';
 import { AnswerBar, ElsewhereNote, MessageWords, Question, useAnswer } from './Question.tsx';
 import { Again, AgainRow, TimesLine } from './Since.tsx';
@@ -31,6 +32,7 @@ import { standingOf } from './standing.ts';
 import { HintSheet, RetryBar, Stopped, useRetry } from './Stopped.tsx';
 import { stateOf } from './story.ts';
 import { StopView } from './Stops.tsx';
+import { TokensRow, TokensSheet } from './Tokens.tsx';
 import { useModelChoices } from './useModelChoices.ts';
 import { useSending } from './useSending.ts';
 import { useWalk } from './useWalk.ts';
@@ -89,7 +91,7 @@ function useParts(task: number, isOpen: boolean) {
   return { isOpen, onOpen, close };
 }
 
-type Open = 'steps' | 'decisions' | 'known' | 'again' | 'hint' | 'back' | Asking | null;
+type Open = 'steps' | 'tokens' | 'decisions' | 'known' | 'again' | 'hint' | 'back' | Asking | null;
 
 /** One task. While it is your turn it is a walk from stop to stop, and else it says how it stands. */
 function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, reload }: Around & { review: Review; problem: string | null; reload: () => Promise<void> }) {
@@ -107,6 +109,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
     setSaid(now);
     setOpen(null);
   });
+  const over = useOverLimit(review, sending, setSaid);
   const { stops } = walk;
   // There is something to look at while it is your turn, and after the end.
   const stop = review.yourTurn || (!review.open && review.run !== null) ? walk.stop : undefined;
@@ -147,7 +150,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
       {showsWork && <AtWork review={review} tasks={tasks} sessions={sessions} missing={missing} asks={!!asker} />}
       {review.remarks && <Remarks remarks={review.remarks} />}
       {!desk && isUnderWay && inBrief}
-      {review.canRetry && <Stopped review={review} retry={retry} sending={sending} reload={reload} />}
+      {review.canRetry && <Stopped review={review} retry={retry} sending={sending} reload={reload} over={over} />}
       {stop && <StopView key={stop.key} {...props} stop={stop} />}
       {!desk && decided}
       {!review.decisions.length && <p className="text-soft">No decisions were written down for this task.{review.files.length > 0 && ' Look at the code.'}</p>}
@@ -155,13 +158,16 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
     </>
   );
   const bar = review.question ? <AnswerBar question={review.question} answer={answer} sending={sending} />
+    : review.overLimit ? <OverLimitBar over={over} sending={sending} />
     : review.canRetry ? <RetryBar retry={retry} sending={sending} onHint={() => setOpen('hint')} />
       : review.remarks ? <RemarksBar key={review.remarks.run} review={review} remarks={review.remarks} sending={sending} onSaid={setSaid} />
       : review.yourTurn && stop ? <WalkBar {...props} stop={stop} reload={reload} onSaid={setSaid} tell={setTold} />
         : showsSaid && said ? <SaidBar review={review} said={said} next={next} />
           : review.isAway && <AwayBar onBack={() => setOpen('back')} />;
+  const tokens = review.tokens && <TokensRow tokens={review.tokens} onOpen={() => setOpen('tokens')} />;
   const sheets = (
     <>
+      {open === 'tokens' && review.tokens && <TokensSheet review={review} tokens={review.tokens} onClose={close} />}
       {open === 'steps' && <StepsSheet review={review} choices={choices} onClose={close} />}
       {open === 'decisions' && <DecisionsSheet review={review} walk={walk} changes={changes.length} onClose={close} />}
       {open === 'back' && review.isAway && <SendBackSheet retry={retry} sending={sending} onClose={close} />}
@@ -197,6 +203,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
               {stop ? <DecisionsMap review={review} walk={walk} changes={changes.length} /> : decided}
               <InShort review={review} brief />
               {!review.open && <TimesLine times={review.times} open={false} />}
+              {tokens}
             </>
           )}
         />
@@ -222,7 +229,10 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
           {first}
           {!isUnderWay && inBrief}
           <More {...more} />
-          {!review.open && <TimesLine times={review.times} open={false} />}
+          <div className="space-y-2 empty:hidden">
+            {!review.open && <TimesLine times={review.times} open={false} />}
+            {tokens}
+          </div>
         </div>
       </main>
       {bar}

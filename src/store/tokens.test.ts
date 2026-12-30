@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { quick } from '../core/loop.ts';
+import { type Loop, quick } from '../core/loop.ts';
 import { READY_MADE } from '../core/ready-made.ts';
 import { NO_TOKENS } from '../core/weigh.ts';
 import type { Said } from '../host/usage.ts';
@@ -19,7 +19,7 @@ beforeEach(() => {
 });
 afterEach(() => store.close());
 
-const create = (chat = 'mine', loop = READY_MADE.build!) =>
+const create = (chat = 'mine', loop: Loop = READY_MADE.build!) =>
   store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], loop, terminal: 't', chat: { id: chat, pid: 1 }, place: { kind: 'normal', folder: 'C:/shop' } }, 0).id;
 const said = (message: string, at: number, more: Partial<Said> = {}): Said => ({ ...NO_TOKENS, message, at, model: 'claude-opus-5-6', output: 10, ...more });
 const read = (chat: string, ...all: Said[]) => store.tokens.add(chat, `${chat}.jsonl`, { readTo: 1, said: all, oddAt: null });
