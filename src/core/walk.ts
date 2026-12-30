@@ -71,6 +71,8 @@ function events(task: Task, scene: Scene): TaskEvent[] {
     { kind: 'let-in', place: PLACE },
     { kind: 'sorted', turn: 2 },
     { kind: 'started' },
+    { kind: 'over-limit', used: 2, limit: 1 },
+    ...(task.state.kind === 'needs-you' && task.state.over ? [{ kind: 'limit-set' as const, limit: null }] : []),
     { kind: 'changes-requested', why: '' },
     { kind: 'went-on' },
     { kind: 'retried', why: '' },
@@ -97,6 +99,7 @@ function stateName({ state }: Task): string {
   if (state.kind === 'running' && state.again) return 'running, second try';
   if (state.kind === 'paused' && state.why !== undefined) return 'waits for a second try';
   if (state.kind === 'away' && state.asks) return 'away, needs you';
+  if (state.kind === 'needs-you' && state.over) return 'needs-you, over the limit of tokens';
   return state.kind === 'needs-you' && state.unjudged ? 'needs-you, not judged' : state.kind;
 }
 
@@ -104,6 +107,7 @@ export function label(task: Task): string {
   const { state, parts, approvedCommit, testedCommit } = task;
   const where = isOpen(task) ? `${stepOf(task).name} ${stateName(task)}` : state.kind;
   const more = Object.entries(task.fails).map(([id, n]) => `${id} failed ${n}`);
+  if (task.oneMoreStep && isOpen(task)) more.push('one more step may start');
   if (task.namesAsked && isOpen(task)) more.push('asked for test names');
   if (parts.length) more.push(`parts: ${parts.map(({ name }) => name).join(' and ')}`);
   if (state.kind === 'your-turn' && state.approved.length) more.push(`approved so far: ${[...state.approved].sort().join(' and ')} at ${state.commit ?? 'no commit'}`);

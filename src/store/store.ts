@@ -15,6 +15,7 @@ import { createLessonStore, GIVEN_SCHEMA, LESSON_SCHEMA } from './lessons.ts';
 import { createLookStore, LOOK_AGAIN, LOOK_SCHEMA } from './looks.ts';
 import { createPhoneStore, PHONE_SCHEMA } from './phones.ts';
 import { blankOut } from './secrets.ts';
+import { createTokenStore, TOKEN_SCHEMA } from './tokens.ts';
 
 const SCHEMA = [
   `CREATE TABLE tasks (
@@ -68,6 +69,7 @@ const SCHEMA = [
   AGENT_SCHEMA,
   // The model of a try, on its start and its result. A line without a try has none, and neither has an older one.
   'ALTER TABLE history ADD COLUMN model TEXT;',
+  TOKEN_SCHEMA,
 ];
 
 // An open task, or one that an open task comes after.
@@ -134,6 +136,8 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
     case 'part-worked':
     case 'watched':
     case 'limit-hit':
+    case 'over-limit':
+    case 'limit-set':
     case 'approved':
     case 'went-on':
     case 'unlinked':
@@ -205,10 +209,13 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
   const dropComment = db.prepare('DELETE FROM comments WHERE id = ? AND task_id = ? AND sent = 0');
   const sendComments = db.prepare('UPDATE comments SET sent = 1 WHERE task_id = ?');
 
+  const tokens = createTokenStore(db, inOneGo);
+
   /** Tasks saved before they could wait for each other have no `after`. */
   const parse = (row: Record<string, unknown>): Task => ({ after: [], ...JSON.parse(row.body as string) });
   const save = (task: Task, at: number) => {
     saveTask.run(task.id, task.project, Number(isOpen(task)), JSON.stringify(task), at);
+    tokens.follow(task, at);
   };
   const log = (id: number, at: number, kind: LineKind, line: HistoryLine) =>
     addHistory.run(id, at, line.step, kind, line.what, line.went, line.why, JSON.stringify(line.proof), line.model ? JSON.stringify(line.model) : null);
@@ -257,6 +264,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     board: createBoardStore(db),
     looks: createLookStore(db),
     phones: createPhoneStore(db),
+    tokens,
     lessons: createLessonStore(db, { inOneGo, parse, clean: (project, text) => blankOut(text, secretsOf(project)) }),
     task,
     openTasks,

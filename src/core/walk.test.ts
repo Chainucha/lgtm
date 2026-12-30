@@ -1,8 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
 import { expect, test } from 'vitest';
 import type { Landing } from './landing.ts';
-import { type Loop, loopProblems, quick, withMerge } from './loop.ts';
+import { type Loop, loopProblems, quick, usesTokens, withMerge } from './loop.ts';
 import { READY_MADE } from './ready-made.ts';
+import { isWaiting } from './schedule.ts';
 import { apply, isOpen, type Part, stepOf, type Task, type TaskEvent } from './task.ts';
 import { type Move, type Scene, walk } from './walk.ts';
 
@@ -48,6 +49,7 @@ function broken({ steps }: Loop, { commits }: Scene, moves: Move[]): string[] {
     'only what was tested from your yes is merged': ({ to }) =>
       stepOf(to).does !== 'merge' || !to.testedCommit || to.testedCommit === `tested ${to.approvedCommit}`,
     'only tested work goes to origin': ({ to }) => to.state.kind !== 'away' || (to.approvedCommit !== undefined && to.testedCommit === `tested ${to.approvedCommit}`),
+    'the limit of tokens stops only a step that uses some': ({ from, event, to }) => event.kind !== 'over-limit' || (isWaiting(from) && usesTokens(stepOf(from)) && to.step === from.step),
     'no step starts in the queue': ({ from, to }) =>
       (to.state.kind !== 'queued' || (from.state.kind === 'queued' && to.runs === 0 && to.place.kind === 'none')) &&
       (from.state.kind !== 'queued' || ['queued', 'ready', 'abandoned'].includes(to.state.kind)) &&
@@ -73,6 +75,11 @@ const EXPECTED: Record<Task['state']['kind'], TaskEvent['kind'][]> = {
   away: ['looked', 'passed', 'failed', 'overtaken', 'closed', 'retried', 'abandoned'],
   done: [], abandoned: [],
 };
+const expectedIn = (task: Task): TaskEvent['kind'][] => [
+  ...EXPECTED[task.state.kind],
+  ...(task.state.kind !== 'queued' && isWaiting(task) && usesTokens(stepOf(task)) && !task.oneMoreStep ? ['over-limit' as const] : []),
+  ...(task.state.kind === 'needs-you' && task.state.over ? ['limit-set' as const] : []),
+];
 
 test('work that is merged on this computer never waits at origin', () => {
   for (const landing of [{ kind: 'here' }, { kind: 'push' }] as const) {
@@ -87,7 +94,7 @@ test('the rules never refuse what must be possible in a state', () => {
     if (!possible.has(from)) possible.set(from, new Set());
     if (to !== from) possible.get(from)!.add(event.kind);
   }
-  const missing = [...possible].flatMap(([{ step, state }, kinds]) => EXPECTED[state.kind].filter((kind) => !kinds.has(kind)).map((kind) => `${step} ${state.kind}: ${kind}`));
+  const missing = [...possible].flatMap(([task, kinds]) => expectedIn(task).filter((kind) => !kinds.has(kind)).map((kind) => `${task.step} ${task.state.kind}: ${kind}`));
   expect([...new Set(missing)]).toEqual([]);
 });
 

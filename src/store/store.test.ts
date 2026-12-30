@@ -233,7 +233,7 @@ test('a full database of version 4 opens, keeps every line and goes on', () => {
   const before = store.history(id);
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
-  db.exec("DROP TABLE agents; DROP TABLE lessons_given; DROP TABLE looks; DROP TABLE phones; ALTER TABLE history DROP COLUMN kind; UPDATE tasks SET body = json_remove(body, '$.decisions[0].at'); ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 4");
+  db.exec("DROP TABLE token_spans; DROP TABLE token_messages; DROP TABLE token_files; DROP TABLE agents; DROP TABLE lessons_given; DROP TABLE looks; DROP TABLE phones; ALTER TABLE history DROP COLUMN kind; UPDATE tasks SET body = json_remove(body, '$.decisions[0].at'); ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 4");
   db.close();
 
   store = open();
@@ -254,7 +254,7 @@ test('a database of version 8 opens with its lessons kept, and counts from then 
   const before = store.lessons.all();
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
-  db.exec('DROP TABLE agents; DROP TABLE lessons_given; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 8');
+  db.exec('DROP TABLE token_spans; DROP TABLE token_messages; DROP TABLE token_files; DROP TABLE agents; DROP TABLE lessons_given; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 8');
   db.close();
 
   store = open();
@@ -271,7 +271,7 @@ test('a database of version 11 opens, and keeps the agents that lgtm starts from
   const { id } = store.create(input);
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
-  db.exec('DROP TABLE agents; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 11');
+  db.exec('DROP TABLE token_spans; DROP TABLE token_messages; DROP TABLE token_files; DROP TABLE agents; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 11');
   db.close();
 
   store = open();
@@ -291,7 +291,7 @@ test('a task from before a step could have a model opens and goes on', () => {
   store.record(id, { kind: 'started' });
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
-  db.exec('ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 12');
+  db.exec('DROP TABLE token_spans; DROP TABLE token_messages; DROP TABLE token_files; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 12');
   db.close();
 
   store = open();
@@ -317,7 +317,7 @@ test('what you looked at before lgtm kept two times counts as looked at then', (
   store.looks.save(id, 'd1', 'old proof', 100);
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
-  db.exec('DROP TABLE agents; DROP TABLE lessons_given; ALTER TABLE looks DROP COLUMN again; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 7');
+  db.exec('DROP TABLE token_spans; DROP TABLE token_messages; DROP TABLE token_files; DROP TABLE agents; DROP TABLE lessons_given; ALTER TABLE looks DROP COLUMN again; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 7');
   db.close();
 
   store = open();
@@ -434,13 +434,13 @@ test('an older lgtm does not open the tasks any more, because it would not know 
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
   const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
-  expect(user_version).toBe(13);
-  db.exec('DROP TABLE agents; DROP TABLE lessons_given; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 8');
+  expect(user_version).toBe(14);
+  db.exec('DROP TABLE token_spans; DROP TABLE token_messages; DROP TABLE token_files; DROP TABLE agents; DROP TABLE lessons_given; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 8');
   db.close();
   store = open();
   store.close();
   const after = new DatabaseSync(join(home, 'lgtm.db'));
-  expect(after.prepare('PRAGMA user_version').get()).toEqual({ user_version: 13 });
+  expect(after.prepare('PRAGMA user_version').get()).toEqual({ user_version: 14 });
   after.close();
   store = open();
 });

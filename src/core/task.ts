@@ -1,9 +1,10 @@
 import { isAtOrigin, wordsFor } from './landing.ts';
 import type { Link } from './links.ts';
-import { changeStep, isAgent, isBeforeYou, landingOf, type Loop, MAIN, ofStep, planned, type Step, workStep, YOU } from './loop.ts';
+import { changeStep, isAgent, isBeforeYou, landingOf, type Loop, MAIN, ofStep, planned, type Step, usesTokens, workStep, YOU } from './loop.ts';
 import { type Models, modelWords, type StepModel } from './models.ts';
 import type { Place } from './place.ts';
 import type { Shows } from './proof.ts';
+import { amount, overWords } from './weigh.ts';
 
 export type Risk = 'low' | 'medium' | 'high';
 /** `decisions` are the ids of the ones it makes true, and `after` those of the earlier parts it waits for. An older part has neither. */
@@ -88,8 +89,8 @@ export type TaskState =
   | { kind: 'your-turn'; approved: string[]; commit?: string }
   /** The step passed, but its agent would fix the things in `list` before the task goes on. You choose. `run` names the look that found them. */
   | { kind: 'remarks'; run: number; list: string[] }
-  /** `unjudged` means nobody found a mistake in the work, so another try repeats only this step. */
-  | { kind: 'needs-you'; why: string; unjudged?: true }
+  /** `unjudged` means nobody found a mistake in the work, so another try repeats only this step. `over` is there when the limit of tokens stopped the task before this step. */
+  | { kind: 'needs-you'; why: string; unjudged?: true; over?: { used: number; limit: number } }
   /** The work is at origin and not in the main branch there yet. `says` is what lgtm saw last, and `asks` means that it needs you. */
   | { kind: 'away'; run: number; since: number; says: string; asks: boolean }
   | { kind: 'done' }
@@ -119,6 +120,10 @@ export type Task = {
   state: TaskState;
   runs: number;
   fails: Record<string, number>;
+  /** Your own limit for this task in weighted tokens, or null for none. Without one the limit in Settings counts. */
+  tokenLimit?: number | null;
+  /** You asked for another try of a task over its limit, so its next step that uses tokens may start anyway. */
+  oneMoreStep?: true;
   /** The worker named a test that doesn't exist, and was asked for the right name. That happens once, until you ask for changes or another try. */
   namesAsked?: true;
   /** When this task first said it changes the database. The earliest task goes first. */
@@ -208,6 +213,10 @@ export type TaskEvent =
   /** The checks passed, but the worker named a test that doesn't exist. */
   | ({ kind: 'misnamed'; run: number } & Outcome)
   | { kind: 'limit-hit'; run: number; until: number }
+  /** The task used more weighted tokens than its limit, so its next step does not start. */
+  | { kind: 'over-limit'; used: number; limit: number }
+  /** You chose how many weighted tokens this task may use. Null means no limit. */
+  | { kind: 'limit-set'; limit: number | null }
   /** `leftOut` says what lgtm could not use in the PART lines of the plan. */
   | { kind: 'parts-set'; parts: Part[]; leftOut?: string[] }
   /** Your terminal began a part, or finished it. `part` is its number. */
@@ -445,7 +454,8 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       const run = task.runs + 1;
       const heard = isAgent(stepOf(task)) ? { heardAt: at } : {};
       const again = state.kind === 'paused' && state.why !== undefined ? { again: true as const } : {};
-      return { ...task, runs: run, state: { kind: 'running', run, given: false, ...(event.model && { model: event.model }), ...heard, ...again } };
+      const { oneMoreStep: _, ...rest } = task;
+      return { ...(usesTokens(stepOf(task)) ? rest : task), runs: run, state: { kind: 'running', run, given: false, ...(event.model && { model: event.model }), ...heard, ...again } };
     }
     case 'ran':
       if (state.kind !== 'running' || state.run !== event.run || !state.model || state.model.ran === event.model) return task;
@@ -489,6 +499,19 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
         return { ...task, state: stop || (state.kind === 'running' && state.again) ? { kind: 'needs-you', why, unjudged: true } : { kind: 'paused', until: at + RETRY_AFTER_MS, why } };
       }
       return { ...task, state: { kind: 'paused', until: event.until } };
+    case 'over-limit': {
+      const { used, limit } = event;
+      if ((state.kind !== 'ready' && state.kind !== 'paused') || !usesTokens(stepOf(task)) || task.oneMoreStep) return refuse();
+      return { ...task, state: { kind: 'needs-you', why: overWords(used, limit), unjudged: true, over: { used, limit } } };
+    }
+    case 'limit-set': {
+      if (!isOpen(task)) return refuse();
+      const { limit } = event;
+      const used = state.kind === 'needs-you' ? state.over?.used : undefined;
+      if (used !== undefined && limit !== null && limit <= used) throw new NotAllowed(`The task used ${amount(used)} weighted tokens already, so choose a higher limit`);
+      if (used !== undefined) return enter({ ...task, tokenLimit: limit }, task.step);
+      return task.tokenLimit === limit ? task : { ...task, tokenLimit: limit };
+    }
     case 'pushing':
     case 'pushed': {
       const { approvedCommit: commit, pushing = [] } = task;
@@ -562,7 +585,8 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       return state.kind === 'remarks' ? finishStep(task) : refuse();
     case 'retried':
       // From origin the work comes back only for a change. Everything else goes on there by itself.
-      return state.kind === 'needs-you' || (state.kind === 'away' && event.change) ? enter(triesFromZero(task), retryStep(task, event.change).id) : refuse();
+      if (state.kind !== 'needs-you' && !(state.kind === 'away' && event.change)) return refuse();
+      return enter({ ...triesFromZero(task), ...(state.kind === 'needs-you' && state.over && { oneMoreStep: true as const }) }, retryStep(task, event.change).id);
     case 'advice-asked':
       if (state.kind !== 'needs-you' && state.kind !== 'your-turn') return refuse();
       return task.advice?.kind === 'asked' ? task : askAdviser(task, at);
@@ -654,6 +678,10 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
       return line(isOpen(after) ? 'The work went out just before you sent it back' : 'The work went out just before you abandoned the task', null, event.why);
     case 'limit-hit':
       return ofTry(before, line(`${step.name} paused until ${new Date(event.until).toISOString()}`, null, 'Usage limit reached'));
+    case 'over-limit':
+      return line(`${step.name} did not start, because the task is over its limit of tokens`, null, overWords(event.used, event.limit));
+    case 'limit-set':
+      return line(event.limit === null ? 'You removed the limit of tokens for this task' : `You set the limit of this task to ${amount(event.limit)} weighted tokens`);
     case 'parts-set':
       return line(`Parts set: ${after.parts.map((part) => `${part.name} (${part.risk})`).join(', ') || 'none'}`, null, leftOutWords(event.leftOut));
     case 'asked':

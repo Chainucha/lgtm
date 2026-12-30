@@ -29,6 +29,8 @@ export type Loop = { adviser: boolean; steps: Step[] };
 export type Team = Loop & { name: string };
 
 export const isAgent = (step: Pick<Step, 'who'>) => ![MAIN, LGTM, YOU].includes(step.who);
+/** Claude does it, in your chat or in an agent. */
+export const usesTokens = (step: Pick<Step, 'who'>) => isAgent(step) || step.who === MAIN;
 /** What is kept for a step, by its id. An id such as "constructor" is also the name of something that every object has. */
 export const ofStep = <T>(all: Record<string, T> | undefined, id: string): T | undefined => (all && Object.hasOwn(all, id) ? all[id] : undefined);
 /** An agent does this step first, so it plans the others. */

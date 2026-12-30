@@ -55,17 +55,18 @@ export function timesOf(loop: Loop, history: HistoryRow[], path: PathLine[], { o
   // A stop has no line of its own. It is a failure after which nothing started until you asked for another try, or gave the task up.
   const isStop = ({ kind }: HistoryRow, i: number) => {
     if (kind !== 'failed' && kind !== 'broke' && kind !== 'place-failed') return false;
-    const next = lines.slice(i + 1).find((later) => later.kind === 'started' || later.kind === 'retried' || later.kind === 'abandoned' || later.kind === 'place-ready');
+    const next = lines.slice(i + 1).find((later) => later.kind === 'started' || later.kind === 'over-limit' || later.kind === 'retried' || later.kind === 'abandoned' || later.kind === 'place-ready');
     return next ? next.kind === 'retried' || next.kind === 'abandoned' : stopped;
   };
   const choices = between(lines, end, ({ kind }) => kind === 'remarked', 'changes-requested', 'went-on');
   const stops = between(lines, end, isStop, 'retried', 'abandoned');
+  const overLimit = between(lines, end, ({ kind }) => kind === 'over-limit', 'limit-set', 'retried', 'abandoned');
   // Your turn at origin: you merge it there, or lgtm said that it needs you.
   const landing = landingOf(loop);
   const youMerge = landing?.kind === 'branch' || (landing?.kind === 'pull-request' && landing.then === 'you');
   const atOrigin = between(lines, end, ({ kind }) => kind === 'looked' || (kind === 'sent-away' && youMerge), 'passed', 'failed', 'overtaken', 'closed', 'retried', 'abandoned');
   // Each of these begins and ends at a line, so a piece is in one of them as a whole or not at all.
-  const yours = [...checks, ...questions, ...choices, ...stops, ...atOrigin];
+  const yours = [...checks, ...questions, ...choices, ...stops, ...overLimit, ...atOrigin];
 
   const rows = new Map<string, StepTime>();
   for (const { step, from, to, atWork } of pieces) {

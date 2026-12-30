@@ -22,6 +22,8 @@ const words: Partial<Record<TaskEvent['kind'], string>> = {
   broke: 'is stopped by a program',
   misnamed: 'misses a named test',
   'limit-hit': 'hits the usage limit',
+  'over-limit': 'is over its limit of tokens',
+  'limit-set': 'you raise or remove the limit',
   approved: 'you approve',
   'changes-requested': 'you ask for changes',
   'sent-away': 'goes to origin',
