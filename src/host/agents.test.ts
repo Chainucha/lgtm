@@ -1,10 +1,10 @@
-import { appendFileSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { AGENT_SCHEMA, createAgentStore } from '../store/agents.ts';
-import { agentEnvironment, answerIn, claudeAgents } from './agents.ts';
+import { agentEnvironment, answerIn, claudeAgents, claudeProgram } from './agents.ts';
 import { type Agent, HostError, NotTrusted } from './host.ts';
 
 // Recorded from Claude Code 2.1.358 on 30 December 2026, with ids changed.
@@ -397,7 +397,38 @@ test('an agent can be stopped twice', async () => {
 });
 
 test('an agent gets nothing from the terminal or the chat that lgtm was started from', () => {
-  const env = { PATH: 'C:/bin', CLAUDE_CODE_GIT_BASH_PATH: 'C:/bash.exe', ORCA_PANE_KEY: 'p', Orca_Tab_Id: 't', CLAUDECODE: '1', CLAUDE_PID: '7', CLAUDE_CODE_SESSION_ID: 's', CLAUDE_CODE_MESSAGING_TOKEN: 'x' };
+  const env = { PATH: 'C:/bin', CLAUDE_CODE_GIT_BASH_PATH: 'C:/bash.exe', ORCA_PANE_KEY: 'p', Orca_Tab_Id: 't', CLAUDECODE: '1', CLAUDE_PID: '7', CLAUDE_CODE_SESSION_ID: 's', CLAUDE_CODE_MESSAGING_TOKEN: 'x', CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS: '1', CLAUDE_CODE_FORCE_TERMINAL_IMAGES: '1' };
   expect(agentEnvironment({ ...env, CLAUDE_CONFIG_DIR: 'C:\\Users\\me\\AppData\\Roaming\\orca\\claude-profiles\\1\\home' })).toEqual({ PATH: 'C:/bin', CLAUDE_CODE_GIT_BASH_PATH: 'C:/bash.exe' });
   expect(agentEnvironment({ CLAUDE_CONFIG_DIR: 'D:/claude' })).toEqual({ CLAUDE_CONFIG_DIR: 'D:/claude' });
+});
+
+const newFolder = () => mkdtempSync(join(tmpdir(), 'lgtm-path-'));
+function put(...parts: string[]): string {
+  const file = join(...parts);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, '');
+  return file;
+}
+
+test('on Windows lgtm also finds the Claude that npm installed, without its claude.cmd', () => {
+  const [empty, npm, native] = [newFolder(), newFolder(), newFolder()];
+  put(npm, 'claude.cmd');
+  const path = ['', empty, npm, native].join(delimiter);
+  expect(claudeProgram(path, 'win32')).toBe('claude');
+  const installed = put(native, 'claude.exe');
+  expect(claudeProgram(path, 'win32')).toBe(installed);
+  const real = put(npm, 'node_modules/@anthropic-ai/claude-code/bin/claude.exe');
+  expect(claudeProgram(path, 'win32')).toBe(real);
+  expect(claudeProgram(path, 'linux')).toBe('claude');
+});
+
+afterEach(() => vi.unstubAllEnvs());
+
+test('without a Claude that lgtm can start it says what to install, and a folder that is gone is another fault', async () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(AGENT_SCHEMA);
+  const agents = claudeAgents({ started: createAgentStore(db), inUse: () => [] });
+  vi.stubEnv('PATH', newFolder());
+  await expect(agents.look(agent)).rejects.toThrow('lgtm found no Claude Code that it can start');
+  await expect(agents.startAgent({ ...START, folder: 'C:/no/such/folder' })).rejects.toThrow('The folder C:/no/such/folder is gone');
 });

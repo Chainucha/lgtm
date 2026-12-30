@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { open, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { z } from 'zod';
 import { transcripts } from './claude.ts';
 import { type Agent, type Agents, type AgentState, HostError, NotTrusted, type StartedAgents } from './host.ts';
@@ -35,7 +36,7 @@ const SAVED_MS = 10_000;
 const TAIL = 4 * 1024 * 1024;
 
 /** What a chat, or a terminal of Orca, gives the programs in it. With these an agent would count as a part of that chat. */
-const NOT_FOR_AGENTS = /^(ORCA_\w+|CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_CONFIG_DIR|CLAUDE_CODE_(CHILD_\w+|SESSION_\w+|MESSAGING_\w+|ENTRYPOINT|EXECPATH|PLUGIN_DIRS))$/i;
+const NOT_FOR_AGENTS = /^(ORCA_\w+|CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_CONFIG_DIR|CLAUDE_CODE_(CHILD_\w+|SESSION_\w+|MESSAGING_\w+|ENTRYPOINT|EXECPATH|PLUGIN_DIRS|STARTER_READS_FOLDER_SETTINGS|FORCE_TERMINAL_IMAGES))$/i;
 
 /** An agent on the usual list of Claude sees nothing of the terminal or the chat that lgtm was started from. */
 export function agentEnvironment(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
@@ -43,11 +44,22 @@ export function agentEnvironment(env: NodeJS.ProcessEnv = process.env): NodeJS.P
   return { ...Object.fromEntries(Object.entries(env).filter(([name]) => !NOT_FOR_AGENTS.test(name))), ...(own && { CLAUDE_CONFIG_DIR: own }) };
 }
 
+/** What the claude.cmd of npm starts. Node runs a .cmd only through a shell, and a shell would read the work text as commands. */
+const BELOW_NPM = 'node_modules/@anthropic-ai/claude-code/bin/claude.exe';
+
+/** The Claude that a terminal would start, but always the program itself. */
+export function claudeProgram(path = process.env.PATH ?? '', platform = process.platform): string {
+  if (platform !== 'win32') return 'claude';
+  const places = path.split(delimiter).filter(Boolean).flatMap((folder) => [join(folder, 'claude.exe'), join(folder, BELOW_NPM)]);
+  return places.find((file) => existsSync(file)) ?? 'claude';
+}
+
 const runClaude: RunClaude = (args, folder) =>
   new Promise((resolve, reject) => {
-    execFile('claude', args, { cwd: folder, env: agentEnvironment(), timeout: 60_000, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (error, out, err) => {
+    execFile(claudeProgram(), args, { cwd: folder, env: agentEnvironment(), timeout: 60_000, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (error, out, err) => {
       // Node says ENOENT also when the folder is gone.
-      if (error?.code === 'ENOENT') reject(new HostError(`The claude command was not found, or the folder ${folder ?? ''} is gone`));
+      if (error?.code === 'ENOENT' && folder && !existsSync(folder)) reject(new HostError(`The folder ${folder} is gone`));
+      else if (error?.code === 'ENOENT') reject(new HostError('lgtm found no Claude Code that it can start. Install it with its own installer from https://claude.com/claude-code'));
       else if (error?.killed) reject(new HostError('Claude gave no answer within a minute'));
       else resolve({ ok: !error, out, err });
     });
