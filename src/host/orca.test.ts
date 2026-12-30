@@ -42,9 +42,9 @@ test('the terminal of an agent looks where lgtm starts its agents, and not in th
     return calls[1]!.find((word) => word.startsWith('--command='))!;
   };
   vi.stubEnv('CLAUDE_CONFIG_DIR', 'C:\\me\\orca\\claude-profiles\\1\\home');
-  expect(await command()).toMatch(/(CLAUDE_CONFIG_DIR=" &|-u CLAUDE_CONFIG_DIR) claude attach 28220f2a$/);
+  expect(await command()).toMatch(/(CLAUDE_CONFIG_DIR=" &|-u CLAUDE_CONFIG_DIR) claude attach 28220f2a && exit$/);
   vi.stubEnv('CLAUDE_CONFIG_DIR', 'D:/claude');
-  expect(await command()).toMatch(/CLAUDE_CONFIG_DIR=('D:\/claude'|D:\/claude" &) claude attach 28220f2a$/);
+  expect(await command()).toMatch(/CLAUDE_CONFIG_DIR=('D:\/claude'|D:\/claude" &) claude attach 28220f2a && exit$/);
 });
 
 test('an agent that you look at again keeps its terminal, until you close it', async () => {

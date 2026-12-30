@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { open, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { z } from 'zod';
 import { transcripts } from './claude.ts';
 import { type Agents, type AgentState, HostError, NotTrusted } from './host.ts';
@@ -39,7 +39,7 @@ const runClaude: RunClaude = (args, folder) =>
     });
   });
 
-const listed = z.array(z.object({ id: z.string().optional(), sessionId: z.string(), cwd: z.string(), status: z.string().optional(), state: z.string().optional() }));
+const listed = z.array(z.object({ id: z.string().optional(), sessionId: z.string(), cwd: z.string(), name: z.string().optional(), status: z.string().optional(), state: z.string().optional() }));
 type Row = z.infer<typeof listed>[number];
 
 const STATES: Record<string, AgentState> = { busy: 'working', waiting: 'waiting', idle: 'idle' };
@@ -117,8 +117,11 @@ export function claudeAgents({
     const { ok, out, err } = await run(['rm', id]);
     kept = null;
     without.delete(id);
+    if (ok) return;
     const said = (err || out).trim();
-    if (!ok && !said.includes('No session matching')) throw new HostError(`Claude did not stop the agent. ${said}`);
+    // Claude also refuses while its background service is off. Then an agent without a process has stopped already.
+    const row = said.includes('No session matching') ? undefined : await find(id);
+    if (row?.status) throw new HostError(`Claude did not stop the agent. ${said}`);
   }
 
   return {
@@ -129,7 +132,14 @@ export function claudeAgents({
         if (err.includes('no agent named')) throw new HostError(`Claude knows no agent with the name ${role}`);
         for (let tries = 0; tries < LISTED_TRIES; tries++) {
           const row = await find(id);
-          if (row) return { id, chat: row.sessionId };
+          if (row) {
+            // When lgtm stops in the middle of a start, it never learns the id of that agent. Two must not work in one folder.
+            // Only now, because Claude removes nothing while its background service is off, and the start turned that on.
+            for (const left of await list()) {
+              if (left.id && left.id !== id && left.name === title && relative(left.cwd, folder) === '') await remove(left.id);
+            }
+            return { id, chat: row.sessionId };
+          }
           kept = null;
           await pause(200);
         }

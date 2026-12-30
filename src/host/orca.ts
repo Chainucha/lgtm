@@ -75,11 +75,14 @@ function sessionState({ state, interrupted, activity }: Row): SessionState {
 /** While only its helpers work, Orca still names the last tool of the chat itself, which can be long over. */
 const doingIn = ({ state, mainAgent, toolName, toolInput }: Row, folder: string) => (state === 'working' && mainAgent?.state === 'working' ? doingOf(toolName, toolInput, folder) : '');
 
-/** Orca gives its terminals a config folder of their own, and Claude doesn't know the agents of lgtm there. */
+/**
+ * Orca gives its terminals a config folder of their own, and Claude doesn't know the agents of lgtm there.
+ * The terminal closes when the agent is over, and stays when Claude can't show it, so that you see why.
+ */
 function attachCommand(id: string): string {
   const own = ownConfigFolder();
-  if (process.platform === 'win32') return `set "CLAUDE_CONFIG_DIR=${own ?? ''}" & claude attach ${id}`;
-  return `${own ? `env CLAUDE_CONFIG_DIR='${own.replaceAll("'", `'\\''`)}'` : 'env -u CLAUDE_CONFIG_DIR'} claude attach ${id}`;
+  if (process.platform === 'win32') return `set "CLAUDE_CONFIG_DIR=${own ?? ''}" & claude attach ${id} && exit`;
+  return `${own ? `env CLAUDE_CONFIG_DIR='${own.replaceAll("'", `'\\''`)}'` : 'env -u CLAUDE_CONFIG_DIR'} claude attach ${id} && exit`;
 }
 
 export function orcaHost(run: RunOrca = runOrca): Terminals {

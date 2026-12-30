@@ -24,7 +24,7 @@ function claude(answers: Record<string, Answer | string | unknown[]>) {
     pause: async () => {},
     async run(args, folder) {
       calls.push({ args, folder });
-      const found = answers[args[0]!] ?? {};
+      const found = answers[args[0]!] ?? (args[0] === 'agents' ? [] : {});
       const answer = Array.isArray(found) ? { out: JSON.stringify(found) } : typeof found === 'string' ? { out: found } : (found as Answer);
       return { ok: true, out: '', err: '', ...answer };
     },
@@ -32,6 +32,7 @@ function claude(answers: Record<string, Answer | string | unknown[]>) {
   return {
     agents, calls, answers,
     commands: () => calls.map(({ args }) => args[0]),
+    starts: () => calls.filter(({ args }) => args[0] === '--agent'),
     wait: (ms: number) => (now += ms),
     says: (...rows: unknown[]) => appendFileSync(join(projects, 'C--shop', `${agent.chat}.jsonl`), rows.map((one) => `${JSON.stringify(one)}\n`).join('')),
   };
@@ -40,16 +41,31 @@ const START = { role: 'code-reviewer', folder: 'C:/shop', title: 'lgtm 5 Review'
 const said = (text: string, id = 'm1', more = {}) => ({ type: 'assistant', message: { id, content: [{ type: 'text', text }] }, ...more });
 const asked = (content: unknown, more = {}) => ({ type: 'user', message: { content }, ...more });
 
+test('an agent that a cut-off start left behind goes away when the new one starts', async () => {
+  const { agents, calls } = claude({
+    '--agent': started(),
+    agents: [row(), row({ id: 'left', state: 'failed' }), row({ id: 'elsewhere', cwd: 'C:/other' }), row({ id: 'other-step', name: 'lgtm 5 Plan' }), { ...yours, name: 'lgtm 5 Review' }],
+  });
+  expect(await agents.startAgent({ ...START, folder: 'C:/shop/' })).toEqual(agent);
+  expect(calls.filter(({ args }) => args[0] === 'rm').map(({ args }) => args[1])).toEqual(['left']);
+});
+
+test('while the background service of Claude is off, only an agent with a process counts as not stopped', async () => {
+  const err = "couldn't remove 28220f2a — the background service may be restarting. Try again in a moment.";
+  await claude({ rm: { ok: false, err }, agents: [row({ status: undefined, state: 'failed' })] }).agents.stopAgent(agent);
+  await expect(claude({ rm: { ok: false, err }, agents: [row({ status: 'busy' })] }).agents.stopAgent(agent)).rejects.toThrow('did not stop the agent');
+});
+
 test('an agent starts in its folder with its whole work, and without a worktree of its own', async () => {
-  const { agents, calls } = claude({ '--agent': started(), agents: [yours, row()] });
+  const { agents, starts } = claude({ '--agent': started(), agents: [yours, row()] });
   expect(await agents.startAgent({ ...START, model: 'haiku' })).toEqual(agent);
-  expect(calls[0]).toEqual({
+  expect(starts()[0]).toEqual({
     folder: 'C:/shop',
     args: ['--agent', 'code-reviewer', '--model', 'haiku', '--name', 'lgtm 5 Review', '--settings', '{"worktree":{"bgIsolation":"none"}}', '--bg', '--', START.text],
   });
   const other = claude({ '--agent': started(), agents: [row()] });
   await other.agents.startAgent(START);
-  expect(other.calls[0]!.args).not.toContain('--model');
+  expect(other.starts()[0]!.args).not.toContain('--model');
 });
 
 test('a folder that Claude does not trust is for you to solve', async () => {
@@ -74,13 +90,12 @@ test('an agent that did not start right does not stay', async () => {
 });
 
 test('work that is too long for a command is refused before Claude gets it', async () => {
-  const { agents, calls } = claude({ '--agent': started(), agents: [row()] });
+  const { agents, starts } = claude({ '--agent': started(), agents: [row()] });
   await agents.startAgent({ ...START, text: 'x'.repeat(30_000) });
-  calls.length = 0;
   await expect(agents.startAgent({ ...START, text: 'x'.repeat(30_001) })).rejects.toThrow('the most is 30000');
   // Each of these takes three characters in the command.
   await expect(agents.startAgent({ ...START, text: '\\"'.repeat(10_000) })).rejects.toThrow('has 40000 characters');
-  expect(calls).toEqual([]);
+  expect(starts()).toHaveLength(1);
 });
 
 test.each([
@@ -191,7 +206,7 @@ test('when the text does not reach the agent, its old answer still counts', asyn
 });
 
 test('an agent can be stopped twice', async () => {
-  const { agents, answers, calls } = claude({ rm: 'removed 28220f2a' });
+  const { agents, answers, calls } = claude({ rm: 'removed 28220f2a', agents: [row({ status: 'busy' })] });
   await agents.stopAgent(agent);
   expect(calls).toEqual([{ args: ['rm', agent.id], folder: undefined }]);
   answers.rm = { ok: false, err: "No session matching '28220f2a'" };
