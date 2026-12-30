@@ -9,6 +9,7 @@ This guide describes the pages of lgtm and how to review a task. To install lgtm
 | Page | What it is for |
 |---|---|
 | **Work** | All tasks and Claude chats, with what needs you first |
+| **Queue** | The tasks that wait until their project has room |
 | **Agents** | Who works right now, and the helpers that each chat started |
 | **Teams** | The steps of each team, and who does each step |
 | **Lessons** | What earlier tasks taught |
@@ -32,6 +33,14 @@ Nothing on the board moves while your mouse is on it. Press N to go to the next 
 **Order** shows which task waits for which. You see it only while a task waits for another. **Show as text** under **View** shows the same without a drawing. **Show its parts** opens the parts of the task you chose.
 
 lgtm never shows the words of a chat that may be private. See [What lgtm reads](access-and-privacy.md#what-lgtm-reads). lgtm can't bring a chat outside Orca to the front, so it tells you in which folder to look.
+
+### Queue
+
+When a project has as many open tasks as you allow, a new task waits here. lgtm starts it by itself when there is room. There is one list for each project. It shows how many tasks are open, what the limit is, and what each task waits for.
+
+The arrows move a task up or down, and the cross removes it from the queue after you confirm. A task that waits for an abandoned task never starts by itself. It turns amber, and you can end the wait there.
+
+See [When a project is full](tasks.md#when-a-project-is-full).
 
 ### Agents
 

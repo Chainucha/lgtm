@@ -14,6 +14,8 @@ On the page, press or rest on an **i** to read what a setting means.
 
 A project can have its own team, merge strategy, number of open tasks, silent minutes, and `.env` rule. If it has no value of its own, it follows **General**. **Same as General** removes the project's own value.
 
+When a project has as many open tasks as you allow, a new one waits in [the queue](tasks.md#when-a-project-is-full).
+
 | Only in General | Only in a project |
 |---|---|
 | Agents at once, wiki, lessons, Tailscale | Checks, site, scripts, risky changes |
