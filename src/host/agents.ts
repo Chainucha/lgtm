@@ -18,6 +18,13 @@ const SETTINGS = JSON.stringify({ worktree: { bgIsolation: 'none' } });
 const KEPT_MS = 1_000;
 /** Claude starts a crashed agent again by itself, up to three times with ten seconds between. */
 const WITHOUT_PROCESS_MS = 60_000;
+/**
+ * How long an agent can wait for a command of its own. Claude itself waits up to 10 minutes for one, so an agent leaves its longer tests running.
+ * After this it is more likely a program that never ends, such as a server.
+ */
+const RESTING_MS = 15 * 60_000;
+/** lgtm looks every few seconds. Without a look for this long, the computer slept. */
+const SLEPT_MS = 30_000;
 const LISTED_TRIES = 10;
 /** Claude cuts a name after 200 characters, and that would take away the ending that makes it unique. */
 const LONGEST_TITLE = 100;
@@ -85,6 +92,20 @@ const lengthInCommand = (text: string) => text.length + [...text.matchAll(/\\*"/
 /** Claude also puts one space where a name has several. */
 const uniqueName = (title: string) => `${[...title.replace(/\s+/g, ' ')].slice(0, LONGEST_TITLE).join('').trim()} ${randomBytes(3).toString('hex')}`;
 
+/** Measures how long something goes on, by the looks of lgtm. The time that the computer slept doesn't count, so after that it begins again. */
+function measure(now: () => number) {
+  const seen = new Map<string, { since: number; last: number }>();
+  return {
+    goesOn(id: string): number {
+      const known = seen.get(id);
+      const since = known && now() - known.last < SLEPT_MS ? known.since : now();
+      seen.set(id, { since, last: now() });
+      return now() - since;
+    },
+    ends: (id: string) => void seen.delete(id),
+  };
+}
+
 type Options = {
   started: StartedAgents;
   /** The agents that a step or an errand holds now. */
@@ -104,8 +125,8 @@ export function claudeAgents({
   pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }: Options): Agents {
   let kept: { at: number; rows: Promise<Row[]> } | null = null;
-  /** Since when an agent has no process. */
-  const without = new Map<string, number>();
+  const withoutProcess = measure(now);
+  const resting = measure(now);
   /** Until when a new agent, by its name, is no leftover. */
   const starting = new Map<string, number>();
   let sweeping: Promise<void> | null = null;
@@ -144,7 +165,8 @@ export function claudeAgents({
   async function remove(id: string): Promise<boolean> {
     const { ok, out, err } = await run(['rm', id]);
     kept = null;
-    without.delete(id);
+    withoutProcess.ends(id);
+    resting.ends(id);
     if (ok) return true;
     const said = (err || out).trim();
     // Claude also refuses while its background service is off. Then an agent without a process has stopped already, and still stands on Claude's list.
@@ -210,7 +232,9 @@ export function claudeAgents({
       // An agent from before lgtm used the background of Claude has no id.
       const row = id ? await find(id) : undefined;
       if (row?.status) {
-        without.delete(id);
+        withoutProcess.ends(id);
+        if (row.status === 'busy' && row.state === 'done') return resting.goesOn(id) < RESTING_MS ? 'resting' : 'idle';
+        resting.ends(id);
         const state = STATES[row.status];
         if (!state) throw new HostError(`Claude says "${row.status}" about an agent, and lgtm doesn't know that. Claude may have changed`);
         return state;
@@ -218,9 +242,7 @@ export function claudeAgents({
       if (row?.state === 'done') return 'idle';
       if (row?.state !== 'working' && row?.state !== 'blocked') return 'gone';
       // Its process is about to start, for the first time or again after a crash.
-      const since = without.get(id) ?? now();
-      without.set(id, since);
-      return now() - since < WITHOUT_PROCESS_MS ? 'working' : 'gone';
+      return withoutProcess.goesOn(id) < WITHOUT_PROCESS_MS ? 'working' : 'gone';
     },
 
     async readAnswer({ chat }) {
@@ -236,6 +258,7 @@ export function claudeAgents({
     async tellAgent({ id, chat }, text) {
       const row = id ? await find(id) : undefined;
       if (!row) throw new HostError('The agent is gone');
+      resting.ends(id);
       // Claude makes a copy of a conversation that still runs.
       await run(['stop', id]);
       const file = await transcriptOf(chat, [projects]);

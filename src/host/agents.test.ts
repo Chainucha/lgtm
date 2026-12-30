@@ -235,7 +235,7 @@ test('work that is too long for a command is refused before Claude gets it', asy
 
 test.each([
   ['busy', 'working', 'working'],
-  ['busy', 'done', 'working'],
+  ['busy', 'done', 'resting'],
   ['busy', 'blocked', 'working'],
   ['waiting', 'blocked', 'waiting'],
   ['waiting', 'working', 'waiting'],
@@ -266,17 +266,53 @@ test('an agent that is not on the list is gone, and one from before it ran in th
 
 test('an agent without a process has a minute to come back', async () => {
   const { agents, answers, wait } = claude({ agents: [row()] });
-  expect(await agents.look(agent)).toBe('working');
-  wait(59_000);
-  expect(await agents.look(agent)).toBe('working');
+  const looks = async (seconds: number) => {
+    for (let i = 0; i < seconds; i += 5) {
+      wait(5_000);
+      await agents.look(agent);
+    }
+    return agents.look(agent);
+  };
+  expect(await looks(55)).toBe('working');
   answers.agents = [row({ status: 'busy' })];
   wait(5_000);
   expect(await agents.look(agent)).toBe('working');
   answers.agents = [row()];
-  wait(5_000);
+  expect(await looks(60)).toBe('working');
+  expect(await looks(5)).toBe('gone');
+});
+
+test('an agent that waits too long for a command of its own is idle, until it goes on', async () => {
+  const { agents, answers, wait } = claude({ '--resume': started(), agents: [row({ status: 'busy', state: 'done' })] });
+  const rest = async (minutes: number) => {
+    for (let i = 0; i < minutes * 6; i++) {
+      wait(10_000);
+      await agents.look(agent);
+    }
+    return agents.look(agent);
+  };
+  expect(await rest(14)).toBe('resting');
+  expect(await rest(2)).toBe('idle');
+  await agents.tellAgent(agent, 'Send the result');
+  expect(await agents.look(agent)).toBe('resting');
+  expect(await rest(14)).toBe('resting');
+  answers.agents = [row({ status: 'busy' })];
+  wait(10_000);
   expect(await agents.look(agent)).toBe('working');
-  wait(60_000);
-  expect(await agents.look(agent)).toBe('gone');
+  answers.agents = [row({ status: 'busy', state: 'done' })];
+  expect(await rest(14)).toBe('resting');
+});
+
+test('the time that the computer slept does not count', async () => {
+  const { agents, answers, wait } = claude({ agents: [row()] });
+  await agents.look(agent);
+  wait(8 * 3_600_000);
+  expect(await agents.look(agent)).toBe('working');
+  answers.agents = [row({ status: 'busy', state: 'done' })];
+  wait(5_000);
+  await agents.look(agent);
+  wait(8 * 3_600_000);
+  expect(await agents.look(agent)).toBe('resting');
 });
 
 test('one answer of Claude is enough for all tasks of a round', async () => {

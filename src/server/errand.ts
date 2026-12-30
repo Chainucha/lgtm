@@ -1,25 +1,45 @@
+import { readResult } from '../core/answer.ts';
 import type { Errand } from '../core/task.ts';
-import type { Host } from '../host/host.ts';
+import type { Agent, AgentState, Host } from '../host/host.ts';
 import { limitEnds } from '../host/usage-limit.ts';
 
 /** After this the agent is stopped, so it can't use tokens unseen. */
 export const ERRAND_MOST_MS = 15 * 60_000;
 
-export type ErrandWork = { role: string; folder: string; title: string; text: () => string; model?: string };
+const hasResult = (text: string) => readResult(text) !== null;
+
+export type ErrandWork = {
+  role: string;
+  folder: string;
+  title: string;
+  text: () => string;
+  model?: string;
+  /** Tells a whole answer from a note such as "I wait for the tests". */
+  isWhole?: (text: string) => boolean;
+};
 export type ErrandNews =
   | { kind: 'moved'; errand: Errand }
   | { kind: 'answered'; text: string }
   | { kind: 'failed'; why: string; until?: number };
 
+/** What an agent said at the end of its work, or null while more can come. One that rests can still wait for its own command, so there only a whole answer counts. */
+export async function answerOf(host: Host, agent: Agent, state: AgentState, isWhole = hasResult): Promise<string | null> {
+  if (state !== 'idle' && state !== 'resting') return null;
+  const answer = await host.readAnswer(agent);
+  return answer !== null && (state === 'idle' || isWhole(answer) || limitEnds(answer, Date.now()) !== null) ? answer : null;
+}
+
 /**
  * Moves one piece of work for an agent on by one step, or answers null when nothing changed.
  * The caller saves the news, so a new server goes on where the old one stopped.
  */
-export async function moveErrand(host: Host, errand: Errand, { role, folder, title, text, model }: ErrandWork): Promise<ErrandNews | null> {
+export async function moveErrand(host: Host, errand: Errand, { role, folder, title, text, model, isWhole }: ErrandWork): Promise<ErrandNews | null> {
   const moved = (change: Partial<Errand>): ErrandNews => ({ kind: 'moved', errand: { ...errand, ...change } });
   const waits = (waiting: boolean) => (waiting === !!errand.waiting ? null : moved({ waiting }));
+  const isLate = Date.now() - errand.at > ERRAND_MOST_MS;
+  const tooLate: ErrandNews = { kind: 'failed', why: `No answer in ${ERRAND_MOST_MS / 60_000} minutes` };
   try {
-    if (Date.now() - errand.at > ERRAND_MOST_MS) return { kind: 'failed', why: `No answer in ${ERRAND_MOST_MS / 60_000} minutes` };
+    if (isLate && !(errand.agent && errand.given)) return tooLate;
     if (!errand.agent) return moved({ agent: await host.startAgent({ role, folder, title, text: text(), ...(model && { model }) }), given: true });
     // The same agent goes on with its next piece of work.
     if (!errand.given) {
@@ -28,8 +48,9 @@ export async function moveErrand(host: Host, errand: Errand, { role, folder, tit
     }
     const state = await host.look(errand.agent);
     if (state === 'gone') return { kind: 'failed', why: 'The adviser stopped before it answered' };
-    const answer = state === 'idle' ? await host.readAnswer(errand.agent) : null;
-    if (answer === null) return waits(state === 'waiting');
+    // At the end, what a resting agent said last is better than nothing.
+    const answer = await answerOf(host, errand.agent, isLate && state === 'resting' ? 'idle' : state, isWhole);
+    if (answer === null) return isLate ? tooLate : waits(state === 'waiting');
     const until = limitEnds(answer, Date.now());
     if (until !== null) return { kind: 'failed', why: 'Usage limit reached', until };
     return { kind: 'answered', text: answer };

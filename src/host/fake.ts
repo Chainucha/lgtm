@@ -100,6 +100,8 @@ export function fakeHost() {
     agents: () => [...agents.values()],
     newest,
     says: (text: string) => Object.assign(newest(), { state: 'idle', answer: text }),
+    /** Its turn is over, and a command that it started still runs. */
+    rests: (text: string) => Object.assign(newest(), { state: 'resting', answer: text }),
     becomes: (state: AgentState) => Object.assign(newest(), { state }),
     /** The chats that Orca lists. */
     lists: (...chats: Partial<Session>[]) => {

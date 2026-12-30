@@ -369,6 +369,28 @@ test('trying again from another terminal moves the task there', async () => {
   expect(orca.wakes.at(-1)).toMatchObject({ terminal: 'other', subject: 'lgtm task 1: Do' });
 });
 
+test('an agent that leaves a command running ends its step with its result', async () => {
+  await begin();
+  await round();
+  // It can wait for its own tests, so a reminder would come too early.
+  orca.rests('The tests run in the background. I wait for them.');
+  await round();
+  expect(orca.newest()).toMatchObject({ told: [expect.anything()], closed: false });
+  expect(store.task(1).state.kind).toBe('running');
+  orca.rests(PLAN);
+  await round();
+  expect(store.task(1).step).toBe('do');
+  expect(orca.newest().closed).toBe(true);
+});
+
+test('an agent that hits the usage limit pauses its task, also while a command of it runs', async () => {
+  await begin();
+  await round();
+  orca.rests("You've hit your 5-hour limit · resets 6:50am (Asia/Bangkok)");
+  await round();
+  expect(store.task(1).state.kind).toBe('paused');
+});
+
 test('abandoning a task closes the agent that works on it', async () => {
   await begin();
   await round();

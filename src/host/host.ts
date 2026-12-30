@@ -5,8 +5,11 @@ import type { Mark } from '../core/parts.ts';
 /** An agent that lgtm started. `id` is the short one, for "claude attach" and "claude rm". `chat` is Claude's full id of the conversation. */
 export type Agent = { id: string; chat: string };
 
-/** `waiting` means the agent needs a person, for example to allow a command. `gone` means its process ended. */
-export type AgentState = 'working' | 'waiting' | 'idle' | 'gone';
+/**
+ * `waiting` means the agent needs a person, for example to allow a command. `gone` means its process ended.
+ * `resting` means its turn is over and a command that it started still runs. It can wait for that one, and Claude wakes it when the command ends.
+ */
+export type AgentState = 'working' | 'waiting' | 'resting' | 'idle' | 'gone';
 
 /** An agent on lgtm's own list. `name` is unique for each start. `id` and `chat` are null until Claude has told them. */
 export type StartedAgent = { name: string; at: number; id: string | null; chat: string | null };

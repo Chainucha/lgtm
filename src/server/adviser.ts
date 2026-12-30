@@ -1,5 +1,5 @@
 import { dirname } from 'node:path';
-import { adviceRequest } from '../core/advice.ts';
+import { adviceRequest, isAdvice } from '../core/advice.ts';
 import { readResult } from '../core/answer.ts';
 import { askAgain, type Lesson, lessonRequest, readLessons, wikiRequest } from '../core/lesson.ts';
 import { agentsAtWork, type Limits } from '../core/schedule.ts';
@@ -59,7 +59,7 @@ export function createAdviser({ store, host, limits, knowledge, wiki, lessonsAft
     const key = `${task.id}/${ask}`;
     if (errand.agent) following.set(key, errand.agent);
     const news = await moveErrand(host, errand, {
-      role: ROLE, folder: task.place.folder, title: agentTitle(task.id, 'advice'), ...(model && { model }),
+      role: ROLE, folder: task.place.folder, title: agentTitle(task.id, 'advice'), isWhole: isAdvice, ...(model && { model }),
       text: () => adviceRequest(task, store.history(task.id), knowledge.for(task)),
     });
     if (!news) return;

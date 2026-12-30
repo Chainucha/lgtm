@@ -208,6 +208,46 @@ test('a late answer says so, and after 15 minutes the adviser is stopped', async
   expect(running()).toEqual([]);
 });
 
+test('an adviser that leaves a command running still gives its answer, and a note that it waits is none', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  await fail(1);
+  await adviser.round();
+  await adviser.round();
+  orca.rests('I wait for the tests.');
+  await adviser.round();
+  expect(adviceOf(1)?.kind).toBe('asked');
+  orca.rests('**Advice:** change course.');
+  await adviser.round();
+  expect(adviceOf(1)).toMatchObject({ kind: 'given', text: '**Advice:** change course.' });
+  expect(running()).toEqual([]);
+
+  // When the time is up, the last thing it said is better than nothing.
+  await lgtm('advice', '1');
+  await adviser.round();
+  orca.rests('Change course. I still wait for the tests.');
+  await adviser.round();
+  expect(adviceOf(1)?.kind).toBe('asked');
+  vi.setSystemTime(Date.now() + 16 * 60_000);
+  await adviser.round();
+  expect(adviceOf(1)).toMatchObject({ kind: 'given', text: 'Change course. I still wait for the tests.', late: true });
+  expect(running()).toEqual([]);
+});
+
+test('the adviser that reads ended tasks can leave a command running too', async () => {
+  await fail(1);
+  await endWell(1);
+  wikiNow = null;
+  await lgtm('learn');
+  await adviser.round();
+  orca.rests('I look up the lines.');
+  await adviser.round();
+  expect(store.lessons.learning()).toMatchObject({ kind: 'running' });
+  orca.rests(`LGTM: passed - one lesson\nKEEP: 1 | ${lineOf(1, 'Check failed')} | Write the test first | it found the mistake`);
+  await adviser.round();
+  expect(store.lessons.all()).toMatchObject([{ text: 'Write the test first' }]);
+  expect(running()).toEqual([]);
+});
+
 test('an adviser that nobody waits for any more is stopped, also after a restart of lgtm', async () => {
   await fail(1);
   await adviser.round();

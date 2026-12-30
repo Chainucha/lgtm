@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { claudeAgents } from '../src/host/agents.ts';
 import { type Agent, type AgentState, NotTrusted } from '../src/host/host.ts';
+import { processes } from '../src/host/processes.ts';
 import { AGENT_SCHEMA, createAgentStore } from '../src/store/agents.ts';
 
 // Tries everything lgtm needs from Claude's background with one short agent on the cheapest model, then removes it.
@@ -47,8 +48,8 @@ const is = (agent: Agent, wanted: AgentState) => async () => {
   return state === wanted;
 };
 
-const answers = (agent: Agent, expected: string) =>
-  until(`The answer was not ${expected}`, 60, async () => (await is(agent, 'idle')()) && (await agents.readAnswer(agent))?.includes(expected));
+const answers = (agent: Agent, expected: string, state: AgentState = 'idle') =>
+  until(`The answer was not ${expected}`, 60, async () => (await is(agent, state)()) && (await agents.readAnswer(agent))?.includes(expected));
 
 async function refusesNewFolder(): Promise<void> {
   const fresh = mkdtempSync(join(tmpdir(), 'lgtm-check-'));
@@ -64,6 +65,20 @@ async function refusesNewFolder(): Promise<void> {
   }
 }
 
+// Something that goes on for two minutes, and that few others run.
+const [program, command] = process.platform === 'win32' ? ['ping.exe', 'ping -n 120 127.0.0.1'] : ['sleep', 'sleep 120'];
+const commands = async () => [...(await processes.list())].filter(([, { name }]) => name.toLowerCase() === program).map(([pid]) => pid);
+let left: number[] = [];
+
+async function leaveCommand(agent: Agent): Promise<void> {
+  const before = await commands();
+  await agents.tellAgent(agent, `Use the Bash tool once, with run_in_background, for this command: ${command}\nDon't wait for it and don't stop it. Use no other tool. Then end your turn with the word GUAVA.`);
+  left = await until('The command did not start', 60, async () => {
+    const now = (await commands()).filter((pid) => !before.includes(pid));
+    return now.length > 0 && now;
+  });
+}
+
 const quietly = 'This is a short test. Skip all startup reading. Do not use tools, and do not read or change files.';
 try {
   await step('see that a folder is not trusted', refusesNewFolder);
@@ -74,6 +89,8 @@ try {
   await step('read its whole answer', () => answers(running, 'MANGO'));
   await step('give it more text', () => agents.tellAgent(running, `${quietly}\nSay the word PAPAYA, and the last word of your answer before.`));
   await step('read its new answer', () => answers(running, 'PAPAYA'));
+  await step('let it leave a command running', () => leaveCommand(running));
+  await step('read its answer while the command runs', () => answers(running, 'GUAVA', 'resting'));
 } catch {
   // The step already said what is broken.
 }
@@ -81,5 +98,6 @@ if (agent) {
   const running = agent;
   await step('stop it', () => agents.stopAgent(running)).catch(() => {});
   await step('see that it is gone', () => until('Claude still lists the agent', 10, is(running, 'gone'))).catch(() => {});
+  if (left.length) await step('see that its command ended with it', () => until('The command goes on', 10, async () => !(await commands()).some((pid) => left.includes(pid)))).catch(() => {});
 }
 process.exitCode = failed ? 1 : 0;

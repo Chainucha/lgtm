@@ -15,6 +15,7 @@ import type { Together } from '../folders/merge.ts';
 import { type Agent, agentTitle, type Host, NotTrusted, type Session } from '../host/host.ts';
 import { limitEnds } from '../host/usage-limit.ts';
 import type { Store } from '../store/store.ts';
+import { answerOf } from './errand.ts';
 import type { Landed, Landings, Tell } from './landings.ts';
 import type { Post } from './post.ts';
 
@@ -271,7 +272,7 @@ export function createDriver({ store, host, post, limits, letIn, makePlace, chec
       return;
     }
     store.heard(task.id, state === 'waiting');
-    const answer = state === 'idle' ? await host.readAnswer(agent) : null;
+    const answer = await answerOf(host, agent, state);
     if (answer) await finish(task, run, agent, answer);
   }
 
