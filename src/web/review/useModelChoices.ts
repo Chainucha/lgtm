@@ -28,12 +28,14 @@ function show(queue: Queue, chosen: ReadonlyMap<string, Chosen>): void {
 async function save(task: number, step: string, one: Chosen): Promise<void> {
   const queue = queueOf(task);
   queue.waiting.delete(step);
+  const signal = AbortSignal.timeout(10_000);
   try {
     // With `keepalive` it still arrives when you close the window. Without an answer it gives up, because the next choice waits for it.
-    await ask(`/api/tasks/${task}/model`, { ...post({ step, model: one.model, order: { window: WINDOW, number: ++sent } }), keepalive: true, signal: AbortSignal.timeout(10_000) });
+    await ask(`/api/tasks/${task}/model`, { ...post({ step, model: one.model, order: { window: WINDOW, number: ++sent } }), keepalive: true, signal });
     queue.saved.add(one);
   } catch (error) {
-    if (queue.chosen.get(step) === one) show(queue, new Map(queue.chosen).set(step, { ...one, problem: messageOf(error) }));
+    const problem = signal.aborted ? 'lgtm did not answer in time. Choose it again.' : messageOf(error);
+    if (queue.chosen.get(step) === one) show(queue, new Map(queue.chosen).set(step, { ...one, problem }));
   }
 }
 
