@@ -28,7 +28,9 @@ export function createModels({ task: read, list, forced, inFile, newestCommit, f
     const isCheap = steps.some(({ id }) => ![undefined, list().at(-1)].includes(ofStep(task.plannedModels, id)));
     if (known || !isCheap) return known;
     try {
-      const [found] = await foundIn(task, await newestCommit(task));
+      const commit = await newestCommit(task);
+      // The next step works in the folder, so what is not committed yet counts too.
+      const [found] = (await Promise.all([commit ? foundIn(task, commit) : [], foundIn(task, null)])).flat();
       return found ? `lgtm found "${found.name}" in the code` : null;
     } catch {
       return 'lgtm could not look for risky changes in the code';
