@@ -77,12 +77,17 @@ Type `/lgtm` without `quick` to use a team. The **Build** team has these steps:
 | Code review | the `code-reviewer` agent |
 | Test together, Merge | lgtm |
 
-**The agents are not part of this repository.** Without them, the task stops at the step that needs one. Before your first full task, do one of these:
+Before your first full task, install the agents. This repository has a template for each one in `templates/agents`. Copy them to `.claude/agents` in your user folder:
 
-- Write your own agents as files in `.claude/agents` in your user folder. The [Claude Code documentation](https://code.claude.com/docs/en/sub-agents) says how.
-- Open **Teams** in lgtm and choose an agent that is built into Claude, such as `Plan` for the plan and `general-purpose` for the code review.
+```
+robocopy templates\agents $HOME\.claude\agents /XC /XN /XO
+```
 
-The **Design** team uses `ux-ui-designer` and `code-reviewer`. The **Research** team uses `researcher` and `adviser`. When a task of any team fails twice, lgtm asks `adviser` for advice.
+This command is for PowerShell on Windows, and it leaves a file alone that you already have. For macOS and Linux, and to change the agents, see [Set up the agents](docs/guide/agents.md).
+
+If an agent is missing, the task stops at its step.
+
+There are two more teams. **Design** plans with `ux-ui-designer`, and **Research** works with `researcher`. When a task of any team fails twice, lgtm asks `adviser` for advice.
 
 ## Commands you may need
 
@@ -136,6 +141,7 @@ A new version can change the database, and then an older version can't open it. 
 ## Learn more
 
 - [Use the board](docs/guide/board.md): the pages, a review step by step, and the keys.
+- [Set up the agents](docs/guide/agents.md): install the templates, change them, or write your own.
 - [Work with tasks](docs/guide/tasks.md): waiting tasks, merges, lessons, and what to do when something stops.
 - [Settings](docs/guide/settings.md): checks, pictures, risky changes, and how work reaches main.
 - [Access and privacy](docs/guide/access-and-privacy.md): your phone, messages, and what lgtm reads.
