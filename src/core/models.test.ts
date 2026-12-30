@@ -60,7 +60,7 @@ test('only a name whose family is known can say that another model took its plac
 
 test('LGTM_MODEL is checked when lgtm starts, and may be left out', () => {
   expect([undefined, '', 'opus[1m]'].map(readForced)).toEqual([undefined, undefined, 'opus[1m]']);
-  expect(() => readForced('opus --bg')).toThrow('LGTM_MODEL is "opus --bg". It must be one word, like opus or claude-opus-5-6');
+  expect(() => readForced('opus --bg')).toThrow('LGTM_MODEL can\'t be "opus --bg": write one word, like opus or claude-opus-5-6');
 });
 
 test.each(['opus', 'claude-opus-5-6', 'Claude_3.5', 'opus[1m]', 'claude-opus-5-6[1m]'])('"%s" can be the name of a model', (name) => expect(isModelName(name)).toBe(true));

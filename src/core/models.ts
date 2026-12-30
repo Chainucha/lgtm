@@ -12,7 +12,7 @@ export const MODEL_RULE = 'write one word, like opus or claude-opus-5-6';
 
 /** What stands in LGTM_MODEL. A bad name would fail every agent later, and then nobody knows why. */
 export function readForced(text: string | undefined): string | undefined {
-  if (text && !isModelName(text)) throw new Error(`LGTM_MODEL is "${text}". It must be one word, like opus or claude-opus-5-6`);
+  if (text && !isModelName(text)) throw new Error(`LGTM_MODEL can't be "${text}": ${MODEL_RULE}`);
   return text || undefined;
 }
 
