@@ -1,21 +1,26 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { TerminalClosed } from './host.ts';
 import { orcaHost } from './orca.ts';
+import type { Process } from './processes.ts';
 
 // Recorded from Orca 1.4.321 on 26 December 2026, with ids changed and unused fields left out.
 const agent = { id: '28220f2a', chat: '28220f2a-0eac' };
 
-function host(answers: Record<string, unknown>) {
+/** The shell of the terminal "term_1" has the process 20, and `inShell` runs in it. */
+function host(answers: Record<string, unknown>, inShell: string[] = ['claude.exe']) {
   const calls: string[][] = [];
+  const running = () => new Map<number, Process>([[20, { parent: 1, name: 'cmd.exe', startedAt: 1 }], ...inShell.map((name, i): [number, Process] => [30 + i, { parent: 20, name, startedAt: 2 }])]);
   const orca = orcaHost(async (args) => {
     calls.push(args);
-    const result = answers[args.slice(0, 2).join(' ')];
+    const result = { 'terminal list': shells, 'diagnostics memory': shellProcesses, ...answers }[args.slice(0, 2).join(' ')];
     if (typeof result === 'string') return result;
     return JSON.stringify({ id: 'x', ok: true, result, _meta: { runtimeId: 'y' } });
-  });
-  return { orca, calls };
+  }, { isAlive: () => true, list: async () => running() });
+  return { orca, calls, inShell };
 }
 
+const shells = { terminals: [{ handle: 'term_1', tabId: 'tab-1', leafId: 'leaf-1', connected: true }] };
+const shellProcesses = { worktrees: [{ sessions: [{ paneKey: 'tab-1:leaf-1', pid: 20 }] }] };
 const created = { terminal: { processId: 1, handle: 'term_1', paneKey: 'tab-1:leaf-1', title: 't', surface: 'visible' } };
 const workspace = (worktreeId: string, lastActivityAt: number, more = {}) => ({ worktreeId, hostId: 'local', lastActivityAt, repo: 'shop', path: 'C:/shop', displayName: 'shop', agents: [], ...more });
 const chatAt = (address: string) => ({ paneKey: 'p', address, state: 'done', stateStartedAt: 7 });
@@ -54,10 +59,23 @@ test('an agent that you look at again keeps its terminal, until you close it', a
   await orca.showAgent(agent);
   commands();
   await orca.showAgent(agent);
-  expect(commands()).toEqual(['terminal switch']);
+  const again = commands();
+  expect(again.at(-1)).toBe('terminal switch');
+  expect(again).not.toContain('terminal create');
   answers['terminal switch'] = JSON.stringify({ ok: false, error: { code: 'terminal_gone', message: 'gone' } });
   await expect(orca.showAgent(agent)).rejects.toThrow('gone');
-  expect(commands()).toEqual(['terminal switch', 'worktree ps', 'terminal create', 'terminal switch']);
+  expect(commands().slice(-3)).toEqual(['worktree ps', 'terminal create', 'terminal switch']);
+});
+
+test('a terminal in which Claude could not show the agent makes room for a new try', async () => {
+  const { orca, calls, inShell } = host({ 'worktree ps': places, 'terminal create': created, 'terminal switch': {}, 'terminal close': {} });
+  await orca.showAgent(agent);
+  // Only the shell is left, with the error in it.
+  inShell.length = 0;
+  calls.length = 0;
+  await orca.showAgent(agent);
+  const commands = calls.map((args) => args.slice(0, 2).join(' '));
+  expect(commands.slice(-4)).toEqual(['terminal close', 'worktree ps', 'terminal create', 'terminal switch']);
 });
 
 test('without any workspace it says what to do', async () => {

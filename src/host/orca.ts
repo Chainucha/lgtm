@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { z } from 'zod';
 import { doingOf } from './doing.ts';
 import { HostError, type SessionState, TerminalClosed, type Terminals } from './host.ts';
+import { processes as realProcesses, type Processes } from './processes.ts';
 import { ownConfigFolder } from './roles.ts';
 
 const ORCA = process.platform === 'win32' ? 'orca.exe' : 'orca';
@@ -85,7 +86,7 @@ function attachCommand(id: string): string {
   return `${own ? `env CLAUDE_CONFIG_DIR='${own.replaceAll("'", `'\\''`)}'` : 'env -u CLAUDE_CONFIG_DIR'} claude attach ${id} && exit`;
 }
 
-export function orcaHost(run: RunOrca = runOrca): Terminals {
+export function orcaHost(run: RunOrca = runOrca, processes: Processes = realProcesses): Terminals {
   /** The terminals in which you look at an agent, by its id. */
   const shownAgents = new Map<string, string>();
 
@@ -125,6 +126,21 @@ export function orcaHost(run: RunOrca = runOrca): Terminals {
   const show = (terminal: string) => ask('terminal switch', [`--terminal=${terminal}`], anything).then(() => {});
   const closeTerminal = (terminal: string) => ask('terminal close', [`--terminal=${terminal}`, '--tab'], anything);
 
+  async function terminals() {
+    const [{ terminals }, { worktrees }] = await Promise.all([ask('terminal list', [], terminalList), ask('diagnostics memory', [], processList)]);
+    const pids = new Map(worktrees.flatMap(({ sessions }) => sessions.flatMap(({ paneKey, pid }) => (paneKey && pid ? [[paneKey, pid] as const] : []))));
+    return terminals.flatMap(({ handle, tabId, leafId, connected }) => {
+      const pid = pids.get(`${tabId}:${leafId}`);
+      return connected && pid !== undefined ? [{ terminal: handle, pid }] : [];
+    });
+  }
+
+  /** After a failed "claude attach" only the shell of its terminal is left. */
+  async function runsSomething(terminal: string): Promise<boolean> {
+    const shell = (await terminals()).find((one) => one.terminal === terminal)?.pid;
+    return shell !== undefined && [...(await processes.list()).values()].some(({ parent }) => parent === shell);
+  }
+
   return {
     async openTab(url) {
       await ask('tab create', [`--url=${url}`, '--focus'], anything);
@@ -157,7 +173,8 @@ export function orcaHost(run: RunOrca = runOrca): Terminals {
       const known = shownAgents.get(id);
       if (known) {
         try {
-          return await show(known);
+          if (await runsSomething(known)) return await show(known);
+          await closeTerminal(known);
         } catch {
           // You closed that terminal.
         }
@@ -167,14 +184,7 @@ export function orcaHost(run: RunOrca = runOrca): Terminals {
       await show(terminal);
     },
 
-    async terminals() {
-      const [{ terminals }, { worktrees }] = await Promise.all([ask('terminal list', [], terminalList), ask('diagnostics memory', [], processList)]);
-      const pids = new Map(worktrees.flatMap(({ sessions }) => sessions.flatMap(({ paneKey, pid }) => (paneKey && pid ? [[paneKey, pid] as const] : []))));
-      return terminals.flatMap(({ handle, tabId, leafId, connected }) => {
-        const pid = pids.get(`${tabId}:${leafId}`);
-        return connected && pid !== undefined ? [{ terminal: handle, pid }] : [];
-      });
-    },
+    terminals,
 
     async isRead(message) {
       // Looking here does not take the message away from the chat, and "orchestration check" does.
