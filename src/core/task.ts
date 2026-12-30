@@ -79,7 +79,7 @@ export type TaskState =
   /**
    * `given` is false until the work has reached whoever does the step. An agent starts with it. `waiting` means the agent needs a person.
    * `again` means this is the second try after a program failed. `watch` is only there while your terminal does the step.
-   * `model` is there when an agent does it, but not for a step that began before 31 December 2026.
+   * `model` is there when an agent does it, but not for a step that began before lgtm knew models.
    */
   | { kind: 'running'; run: number; given: boolean; model?: StepModel; agent?: AgentRef; version?: string; heardAt?: number; waiting?: boolean; again?: true; watch?: Watch }
   /** With `why`, a program failed and the step gets a second try. Without it, the usage limit was reached. */
