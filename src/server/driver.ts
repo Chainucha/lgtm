@@ -133,7 +133,7 @@ export function createDriver({ store, host, post, limits, makePlace, check, test
       : { kind, run, why: `${why}. It passed alone, and fails together with the newest ${into}. Merge ${into} into ${branch}, solve it there and commit`, proof };
   }
 
-  /** You can abandon a task while its work is on the way. Then the page must not hide what went out. */
+  /** You can abandon a task or send it back while its work is on the way. Then the page must not hide what went out. */
   function tellLate(id: number, run: number, why: string, pullRequest?: PullRequest): void {
     store.record(id, { kind: 'went-out', run, why, ...(pullRequest && { pullRequest }) });
   }
@@ -392,7 +392,8 @@ export function createDriver({ store, host, post, limits, makePlace, check, test
     if (seen.state === 'moved') return void store.record(id, { kind: 'overtaken', run, why: `${seen.into} got other commits after the test, so lgtm tests again before it merges` });
     if (seen.state !== 'merged') return settle(id, run, seen);
     const why = await follow(task);
-    if (store.record(id, { kind: 'passed', run, why, proof: [] }).state.kind === 'abandoned') tellLate(id, run, why);
+    if (!isStillAway(id, run)) return tellLate(id, run, why);
+    store.record(id, { kind: 'passed', run, why, proof: [] });
   }
 
   async function end(id: number, run: number): Promise<void> {

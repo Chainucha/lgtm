@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { expect, test } from 'vitest';
 import type { Landing } from './landing.ts';
 import { type Loop, loopProblems, quick, withMerge } from './loop.ts';
@@ -35,7 +36,8 @@ function broken({ steps }: Loop, { commits }: Scene, moves: Move[]): string[] {
   const yourStep = steps.findIndex(({ who }) => who === 'you');
   const rules: Record<string, (move: Move) => boolean> = {
     'a late answer changes nothing': ({ from, event, to }) =>
-      // This one only adds to the words of a task that you abandoned.
+      // This one only adds to the history, and to the words of a task that you abandoned.
+      (event.kind === 'went-out' && isDeepStrictEqual(from, to)) ||
       (event.kind === 'went-out' && from.state.kind === 'abandoned' && to.state.kind === 'abandoned' && stepOf(from).does === 'merge') || !('run' in event) || ((from.state.kind === 'running' || from.state.kind === 'away') && from.state.run === event.run) || to === from,
     'only the commit of your last yes is approved': ({ to, said }) => !isPast(to) || (said.length > 0 && to.approvedCommit === said[0]!.commit),
     'every part has a yes, a high one its own': ({ to, said }) => {

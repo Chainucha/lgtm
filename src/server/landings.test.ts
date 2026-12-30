@@ -8,7 +8,7 @@ import { quick, withMerge } from '../core/loop.ts';
 import { READY_MADE } from '../core/ready-made.ts';
 import { createTask, type Task } from '../core/task.ts';
 import { baseOf, goesAlong, mergeTrouble, putTogether } from '../folders/merge.ts';
-import { fakeGithub } from '../host/fake-github.ts';
+import { CHECK, fakeGithub } from '../host/fake-github.ts';
 import { createGithub, type Github } from '../host/github.ts';
 import { createLandings, type Landings } from './landings.ts';
 
@@ -403,4 +403,34 @@ test('a pull request that somebody pointed at another branch is never merged, an
   expect(await landings.look(task)).toMatchObject({ state: 'waits', asks: true, says: 'Pull request #1 goes into dev and not into origin/main. Change that on GitHub, or send it back' });
   github.all[0]!.state = 'MERGED';
   expect(await landings.look(task)).toMatchObject({ state: 'waits', asks: true });
+});
+
+test('checks: a check that failed for the push sends the work back, also when the later run for the pull request is good', async () => {
+  const task = await away(pullRequest('checks'));
+  const of = (run: number, more: object) => ({ ...CHECK, detailsUrl: `https://github.com/me/shop/actions/runs/${run}/job/1`, ...more });
+  github.runs.push({ databaseId: 1, event: 'push' }, { databaseId: 2, event: 'pull_request' });
+  Object.assign(github.look, { mergeStateStatus: 'UNSTABLE', statusCheckRollup: [of(1, { status: 'IN_PROGRESS', conclusion: '' }), of(2, { startedAt: '2026-12-30T10:00:02Z' })] });
+  expect(await landings.look(task)).toMatchObject({ state: 'waits', asks: false, says: 'Pull request #1 waits for one check on GitHub' });
+  github.look.statusCheckRollup[0] = of(1, { conclusion: 'FAILURE' });
+  expect(await landings.look(task)).toEqual({ state: 'back', why: 'Tests failed on GitHub, in pull request #1' });
+});
+
+test('a pull request that you closed is never taken for an open one, and the next try opens a new one', async () => {
+  const task = await away(pullRequest('you'));
+  Object.assign(github.all[0]!, { state: 'CLOSED', head: approved });
+  expect(await landings.land(task, task.testedCommit!, YES)).toMatchObject({ state: 'away', pullRequest: { number: 2 } });
+});
+
+test('push: a commit that somebody takes off main at origin during the push does not come back', async () => {
+  const first = at(server, 'main');
+  const theirs = theyPush('theirs.txt');
+  const task = await tested(PUSH);
+  // The last question before the push is the last moment for that.
+  const takeOff = () => {
+    git(server, 'update-ref', 'refs/heads/main', first);
+    return true;
+  };
+  expect(at(project, `${task.testedCommit}^1`)).toBe(theirs);
+  expect(await landings.land(task, task.testedCommit, takeOff)).toEqual({ state: 'moved', into: 'main' });
+  expect(at(server, 'main')).toBe(first);
 });

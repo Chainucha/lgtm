@@ -170,7 +170,7 @@ export type TaskEvent =
   | { kind: 'overtaken'; run: number; why: string }
   /** Somebody closed the pull request without merging it. */
   | { kind: 'closed'; run: number; why: string }
-  /** The work reached origin or main just as you abandoned the task. */
+  /** The work reached origin or main just as you abandoned the task or sent it back. */
   | { kind: 'went-out'; run: number; why: string; pullRequest?: PullRequest }
   /** A program around the work failed, such as a closed terminal. Nobody judged the work itself. `stop` means that only you can solve it. */
   | ({ kind: 'broke'; run: number; stop?: true } & Outcome)
@@ -426,6 +426,9 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
     case 'closed':
       return state.kind === 'away' && state.run === event.run ? { ...withoutAdvice(task), state: { kind: 'abandoned', why: event.why } } : task;
     case 'went-out':
+      if (event.run > task.runs || ((state.kind === 'running' || state.kind === 'away') && state.run === event.run)) return task;
+      // A new object, so that the history gets its line. The task itself stays as it is.
+      if (isOpen(task)) return { ...task };
       if (state.kind !== 'abandoned' || task.runs !== event.run || stepOf(task).does !== 'merge') return task;
       return { ...task, ...(event.pullRequest && { pullRequest: event.pullRequest }), state: { kind: 'abandoned', why: `${state.why.replace(/\.$/, '')}. But the work went out just before that: ${event.why}` } };
     case 'parts-set':
@@ -539,7 +542,7 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'closed':
       return line('The task ended, because its pull request was closed', null, event.why);
     case 'went-out':
-      return after === before ? null : line('The work went out just before you abandoned the task', null, event.why);
+      return line(isOpen(after) ? 'The work went out just before you sent it back' : 'The work went out just before you abandoned the task', null, event.why);
     case 'limit-hit':
       return line(`${step.name} paused until ${new Date(event.until).toISOString()}`, null, 'Usage limit reached');
     case 'parts-set':

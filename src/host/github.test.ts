@@ -60,6 +60,25 @@ test('only the newest run of a check counts, and one that did not start yet is t
   expect(await checksOf(CHECK, { ...failed, workflowName: 'Other' })).toEqual([{ name: 'Tests', result: 'good' }, { name: 'Tests', result: 'bad' }]);
 });
 
+/** The same check in two runs of one workflow, with the event of each run. */
+async function twoRuns(older: object, newer: object, events: string[]) {
+  const url = (run: number) => ({ detailsUrl: `https://github.com/me/shop/actions/runs/${run}/job/9` });
+  const checks = [{ ...CHECK, ...url(11), ...older }, { ...CHECK, ...url(12), startedAt: '2026-12-30T10:00:02Z', ...newer }];
+  const github = createGithub(async (args) => JSON.stringify(args[0] === 'run' ? events.map((event, i) => ({ databaseId: 11 + i, event })) : { ...view, statusCheckRollup: checks }));
+  return (await github.look('me/shop', 1)).checks.map(({ result }) => result);
+}
+
+test('a run for the push and one for the pull request both count, so a newer good one never hides a failed or a running one', async () => {
+  const events = ['push', 'pull_request'];
+  expect(await twoRuns({ conclusion: 'FAILURE' }, {}, events)).toEqual(['bad', 'good']);
+  expect(await twoRuns({ status: 'IN_PROGRESS', conclusion: '' }, {}, events)).toEqual(['running', 'good']);
+  // Closing and opening a pull request starts a new run for the same event, and the old one is over.
+  expect(await twoRuns({ conclusion: 'FAILURE' }, {}, ['pull_request', 'pull_request'])).toEqual(['good']);
+  expect(await twoRuns({ conclusion: 'CANCELLED' }, {}, ['pull_request', 'pull_request'])).toEqual(['good']);
+  // GitHub did not say what the runs were for.
+  expect(await twoRuns({ conclusion: 'FAILURE' }, {}, [])).toEqual(['bad', 'good']);
+});
+
 test('the pull request from a fork with the same branch name is never taken for yours', async () => {
   const theirs = { number: 7, url: 'https://github.com/me/shop/pull/7', state: 'OPEN', headRefOid: 'x', isCrossRepository: true };
   const all: object[] = [theirs];

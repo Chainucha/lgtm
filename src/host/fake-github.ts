@@ -12,6 +12,8 @@ export function fakeGithub(server: string) {
   const all: Opened[] = [];
   const calls: string[][] = [];
   const look: Look = { isDraft: false, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', reviewDecision: '', statusCheckRollup: [CHECK] };
+  /** The event of each run, by its id. */
+  const runs: { databaseId: number; event: string }[] = [];
   const access = { viewerPermission: 'WRITE', isArchived: false, mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: true };
   const tip = (branch: string) => git(server, 'rev-parse', `refs/heads/${branch}`);
   const headOf = (one: Opened) => (one.state === 'OPEN' ? tip(one.branch) : one.head);
@@ -50,6 +52,8 @@ export function fakeGithub(server: string) {
           const one = all.find(({ number }) => number === Number(args[2]))!;
           return JSON.stringify({ ...look, state: one.state, baseRefName: one.base, headRefOid: headOf(one) });
         }
+        case 'run list':
+          return JSON.stringify(runs);
         case 'pr merge': {
           const one = all.find(({ number }) => number === Number(args[2]))!;
           if (headOf(one) !== value(args, '--match-head-commit')) throw Object.assign(new Error(), { stderr: 'Head branch was modified' });
@@ -63,5 +67,5 @@ export function fakeGithub(server: string) {
     if (fails) throw error();
     return answer;
   };
-  return { gh, all, calls, look, access, fail, merge, count: (kind: string) => calls.filter((args) => args.slice(0, 2).join(' ') === kind).length };
+  return { gh, all, calls, look, runs, access, fail, merge, count: (kind: string) => calls.filter((args) => args.slice(0, 2).join(' ') === kind).length };
 }

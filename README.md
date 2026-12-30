@@ -241,7 +241,7 @@ pull_request:
 ```
 
 - `you`: you merge it on GitHub. The task stays under "Needs you" until it is merged or closed. Closing it for a moment and opening it again ends nothing.
-- `checks`: lgtm merges it when all checks on GitHub are green, in the way that `how` says. A failed check or a clash goes back to Do, and you check the result again. When main at origin moved, lgtm tests again first. When GitHub runs no checks, wants a review or has an answer that lgtm doesn't know, lgtm merges nothing and asks you.
+- `checks`: lgtm merges it when all checks on GitHub are green, in the way that `how` says. A failed check or a clash goes back to Do, and you check the result again. When a workflow runs for the push and for the pull request, both runs must be green. When main at origin moved, lgtm tests again first. When GitHub runs no checks, wants a review or has an answer that lgtm doesn't know, lgtm merges nothing and asks you.
 - `open`: the task is done as soon as the pull request is open.
 
 While work waits at origin, lgtm looks there every 30 seconds, and the task doesn't count as an open one of its project. **Send it back** on its page returns it to Do with your words, and the next push goes to the same pull request. Once the work is in main at origin, main here follows, unless your unsaved work or your own commits are in the way. The history says which. Abandoning a task leaves its branch and its pull request at origin as they are, and the page says when the work went out just before that.

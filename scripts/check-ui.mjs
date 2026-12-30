@@ -2107,6 +2107,15 @@ async function waitsAtOrigin(demo, size) {
   await page.waitForTimeout(300);
   check(sent.join() === '/api/tasks/12/retry {"why":"Use the short name"}', `${where}: sending back sent ${sent.join(' | ')}`);
 
+  // The work comes to origin once more while this page stays open.
+  change((review) => ({ ...review, state: 'running', isAway: false, yourTurn: false }));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await bar(page).getByRole('button', { name: 'Send it back' }).waitFor({ state: 'detached' });
+  change(atOrigin({}));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await bar(page).getByRole('button', { name: 'Send it back' }).waitFor();
+  check(!(await page.getByRole('dialog').count()), `${where}: the sheet to send work back opens again by itself`);
+
   // The same page stays open from your yes until the pull request is there.
   change((review) => ({ ...review, landing: { ...PR, then: 'you' } }));
   await page.route('**/api/tasks/12/approve', (route) => route.fulfill({ status: 204 }));

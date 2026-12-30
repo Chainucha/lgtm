@@ -100,7 +100,10 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
   const [said, setSaid] = useState<Said | null>(null);
   const [told, setTold] = useState('');
   const answer = useAnswer(review, sending, () => setSaid({ text: 'Saved.', yes: false, isAnswer: true }));
-  const retry = useRetry(review, sending, setSaid);
+  const retry = useRetry(review, sending, (now) => {
+    setSaid(now);
+    setOpen(null);
+  });
   const { stops } = walk;
   // There is something to look at while it is your turn, and after the end.
   const stop = review.yourTurn || (!review.open && review.run !== null) ? walk.stop : undefined;

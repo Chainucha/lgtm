@@ -1817,3 +1817,17 @@ test('nothing says that work was pushed or that a pull request is open when ther
     expect(await lgtm('history', String(i + 1))).toContain('Now: done. There was nothing left to merge');
   }
 });
+
+test('when you send work back while GitHub merges it, the history says that it went in', async () => {
+  await atOrigin();
+  look = async () => ({ state: 'green' });
+  mergeThere = async () => {
+    await lgtm('retry', '1', '--why', 'Use the short name');
+    await round();
+    return { state: 'merged' };
+  };
+  await lookAgain();
+  await lookAgain();
+  expect(store.task(1)).toMatchObject({ step: 'do', state: { kind: 'running' } });
+  expect(await lgtm('history', '1')).toContain('The work went out just before you sent it back. The work is in main at origin');
+});

@@ -211,7 +211,7 @@ export async function pushMain(project: string, tested: string, isWanted: () => 
     const files = folder ? await filesInTheWay(folder, here, tested) : [];
     if (folder && files.length) return { state: 'in the way', into, folder, files };
     if (!isWanted()) return { state: 'stopped' };
-    const pushed = await push(project, tested, into);
+    const pushed = await push(project, tested, into, origin.commit);
     if (pushed.state === 'behind') return { state: 'moved', into };
     if (pushed.state === 'refused') throw new NeedsYou(`origin does not take a push to ${into}: ${pushed.why}. Allow it there and try again. For new tasks you can choose a pull request in Settings`);
     await fetchMain(project);

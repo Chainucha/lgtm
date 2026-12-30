@@ -23,9 +23,10 @@ const access = z.object({ viewerPermission: z.string(), isArchived: z.boolean(),
 const listed = z.array(z.object({ number: z.int(), url: z.url({ protocol: /^https$/ }), state: z.string(), headRefOid: z.string(), isCrossRepository: z.boolean() }));
 /** GitHub has two kinds of checks. The older one is only a name with a state. */
 const oneCheck = z.object({
-  name: z.string().optional(), workflowName: z.string().nullish(), status: z.string().optional(), conclusion: z.string().nullish(), startedAt: z.string().nullish(),
+  name: z.string().optional(), workflowName: z.string().nullish(), detailsUrl: z.string().nullish(), status: z.string().optional(), conclusion: z.string().nullish(), startedAt: z.string().nullish(),
   context: z.string().optional(), state: z.string().optional(),
 });
+const runs = z.array(z.object({ databaseId: z.int(), event: z.string() }));
 const viewed = z.object({
   state: z.string(), baseRefName: z.string(), headRefOid: z.string(), isDraft: z.boolean(), mergeable: z.string(), mergeStateStatus: z.string(), reviewDecision: z.string().nullish(),
   statusCheckRollup: z.array(oneCheck).nullish(),
@@ -39,15 +40,33 @@ function resultOf({ status, conclusion, state }: z.infer<typeof oneCheck>): Gith
   return GOOD.includes(word) ? 'good' : BAD.includes(word) ? 'bad' : RUNNING.includes(word) ? 'running' : 'other';
 }
 
-/** GitHub lists a check that ran twice two times. Only its newest run counts, and a run that did not start yet is the newest. */
-function newestOf(checks: z.infer<typeof oneCheck>[]): GithubCheck[] {
+type Listed = z.infer<typeof oneCheck>;
+const nameOf = (one: Listed) => one.name ?? one.context ?? 'A check without a name';
+const checkKey = (one: Listed) => JSON.stringify([one.workflowName ?? '', nameOf(one)]);
+/** The run of a workflow that a check belongs to. A check of another service has none. */
+const runOf = ({ detailsUrl }: Listed) => /\/actions\/runs\/(\d+)/.exec(detailsUrl ?? '')?.[1];
+
+/** Two runs of one workflow with the same check in them. Often one is for the push and one for the pull request, and then both count. */
+function ranTwice(checks: Listed[]): boolean {
+  const seen = new Map<string, string | undefined>();
+  return checks.some((one) => {
+    const key = checkKey(one);
+    if (seen.has(key) && seen.get(key) !== runOf(one)) return true;
+    seen.set(key, runOf(one));
+    return false;
+  });
+}
+
+/** GitHub lists a check that ran twice two times. Only the newest run for each event counts, and a run that did not start yet is the newest. */
+function newestOf(checks: Listed[], eventOf: Map<string, string>): GithubCheck[] {
   const newest = new Map<string, { at: string; check: GithubCheck }>();
   for (const one of checks) {
-    const name = one.name ?? one.context ?? 'A check without a name';
-    const check = { name, result: resultOf(one) };
+    const check = { name: nameOf(one), result: resultOf(one) };
     const isWaiting = !one.startedAt || one.startedAt.startsWith('0001');
     const at = isWaiting && check.result === 'running' ? '9999' : (one.startedAt ?? '');
-    const key = JSON.stringify([one.workflowName ?? '', name]);
+    const run = runOf(one);
+    // A run whose event nobody knows stands for itself, so it never hides another one.
+    const key = `${checkKey(one)} ${run === undefined ? '' : (eventOf.get(run) ?? run)}`;
     const known = newest.get(key);
     // Two that began at the same time can be two different ones, so then the worse one counts.
     if (!known || at > known.at || (at === known.at && known.check.result === 'good')) newest.set(key, { at, check });
@@ -81,12 +100,12 @@ export function createGithub(run: Gh = gh) {
       return repository;
     },
 
-    /** Opens the pull request, or finds the one that is there. So it can run again after a crash. */
+    /** Opens the pull request, or finds the one that is open or merged already. So it can run again after a crash. */
     async open(repository: string, { branch, head, into, title, text }: { branch: string; head: string; into: string; title: string; text: string }): Promise<PullRequest> {
       const find = async () => {
         // Somebody's fork can have a branch with the same name.
         const all = (await ask(listed, ['pr', 'list', '--repo', repository, '--head', branch, '--base', into, '--state', 'all', '--json', Object.keys(listed.element.shape).join(',')])).filter((one) => !one.isCrossRepository);
-        const found = all.find(({ state }) => state === 'OPEN') ?? all.find(({ headRefOid }) => headRefOid === head);
+        const found = all.find(({ state }) => state === 'OPEN') ?? all.find(({ state, headRefOid }) => state === 'MERGED' && headRefOid === head);
         return found && { number: found.number, url: found.url };
       };
       const known = await find();
@@ -100,9 +119,11 @@ export function createGithub(run: Gh = gh) {
 
     async look(repository: string, number: number): Promise<PullRequestNow> {
       const now = await ask(viewed, ['pr', 'view', String(number), '--repo', repository, '--json', Object.keys(viewed.shape).join(',')]);
+      const checks = now.statusCheckRollup ?? [];
+      const known = ranTwice(checks) ? await ask(runs, ['run', 'list', '--repo', repository, '--commit', now.headRefOid, '--limit', '100', '--json', Object.keys(runs.element.shape).join(',')]) : [];
       return {
         state: now.state, base: now.baseRefName, head: now.headRefOid, isDraft: now.isDraft, mergeable: now.mergeable, mergeState: now.mergeStateStatus, review: now.reviewDecision ?? '',
-        checks: newestOf(now.statusCheckRollup ?? []),
+        checks: newestOf(checks, new Map(known.map(({ databaseId, event }) => [String(databaseId), event]))),
       };
     },
 

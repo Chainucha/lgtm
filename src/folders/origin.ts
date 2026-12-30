@@ -70,10 +70,13 @@ export async function fetchMain(project: string): Promise<AtOrigin> {
 /** `behind` means that origin has commits on this branch that are not in what lgtm pushed. `refused` means that origin does not take it. */
 export type Pushed = { state: 'pushed' | 'behind' } | { state: 'refused'; why: string };
 
-/** Pushes one commit to one branch, by its id, and nothing that your Git settings would add. It never forces, so it can only add to what is there. */
-export async function push(project: string, commit: string, branch: string): Promise<Pushed> {
+/**
+ * Pushes one commit to one branch, by its id, and nothing that your Git settings would add. It never forces, so it can only add to what is there.
+ * With `onlyOn`, a commit that is in what lgtm pushes, origin takes it only while the branch is still exactly there. A commit that somebody took off it meanwhile would come back otherwise.
+ */
+export async function push(project: string, commit: string, branch: string, onlyOn?: string): Promise<Pushed> {
   try {
-    await call(project, PUSH_LIMIT_MS, 'push', '--porcelain', '--no-follow-tags', '--recurse-submodules=no', 'origin', `${commit}:refs/heads/${branch}`);
+    await call(project, PUSH_LIMIT_MS, 'push', '--porcelain', '--no-follow-tags', '--recurse-submodules=no', ...(onlyOn ? [`--force-with-lease=refs/heads/${branch}:${onlyOn}`] : []), 'origin', `${commit}:refs/heads/${branch}`);
     return { state: 'pushed' };
   } catch (error) {
     const line = (error as Failed).stdout?.split(/\r?\n/).find((one) => one.startsWith('!'));
