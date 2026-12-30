@@ -192,10 +192,10 @@ Once the work is in main at origin, main here follows, unless your unsaved work 
 
 ## When agents compact
 
-Claude sums up a long conversation, so that it fits and costs less. It decides by itself when to do that. To choose the size for the agents of lgtm, use **Compact at** under **General**, or `settings.yaml`:
+Claude sums up a long conversation, so that it fits and costs less. It decides by itself when to do that. To choose the size for the agents of lgtm, use **Compact at** under **General**, where you type thousands of tokens, or `settings.yaml`:
 
 ```yaml
-compact_at: 200000   # tokens, at least 100000. Leave this out for Claude's own size
+compact_at: 200000   # tokens, from 100000 to 1000000. Leave this out for Claude's own size
 ```
 
 An agent does it shortly before that size. A change counts for agents that start after you save. Your own chats keep their size, also for the steps in your terminal.

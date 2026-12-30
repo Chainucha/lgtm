@@ -1747,6 +1747,8 @@ async function importance(demo) {
 // Slice 16: the settings. What it saves it puts back.
 async function settings(demo) {
   await Promise.all([saving, ownFirst, everyStrategy, theI, slideOrScroll, oldDraft, wrongValues, twoAtOnce, twoTabs, oddWays, onPhones, otherAnswers].map((one) => one(demo)));
+  // It saves General, so nothing else may do that meanwhile.
+  await compacting(demo);
 }
 const saveButton = (page) => page.getByRole('button', { name: 'Save', exact: true });
 const canSave = async (page) => (await saveButton(page).getAttribute('aria-disabled')) === null;
@@ -2095,6 +2097,33 @@ async function oddWays(demo) {
   await undo.click();
   check(!page.errors.filter((one) => !one.includes('400')).length, `Settings errors: ${page.errors.join(' | ')}`);
   await page.context().close();
+}
+
+async function compacting(demo) {
+  for (const size of [WIDE, PHONE]) {
+    const page = await openPage(demo, size);
+    const where = sizeName(size);
+    const inGeneral = () => page.evaluate(async () => (await (await fetch('/api/settings')).json()).general.settings.compact_at ?? null);
+    await page.go('#/settings');
+    const field = page.getByRole('textbox', { name: 'Compact at, in thousand tokens (optional)' });
+    check((await field.inputValue()) === '' && (await inGeneral()) === null, `${where}: Claude does not decide at first when agents compact`);
+    await field.fill('50');
+    await saveButton(page).click();
+    await page.getByText('Use a number from 100 to 1000. It counts in thousands of tokens.').waitFor({ timeout: 5_000 });
+    await page.getByRole('textbox', { name: 'Wiki folder (optional)' }).scrollIntoViewIfNeeded();
+    mkdirSync(join(WEB, '../../dist/proof'), { recursive: true });
+    await page.screenshot({ path: join(WEB, `../../dist/proof/compact-${size === WIDE ? 'desk' : 'phone'}.png`) });
+    await field.fill('200');
+    await saveButton(page).click();
+    await saved(page);
+    check((await inGeneral()) === 200_000, `${where}: 200 thousand tokens are saved as ${await inGeneral()}`);
+    await page.getByRole('button', { name: "Claude's own size" }).click();
+    await saveButton(page).click();
+    await saved(page);
+    check((await inGeneral()) === null, `${where}: the size stays after you took it away: ${await inGeneral()}`);
+    check(!page.errors.filter((one) => !one.includes('400')).length, `${where} errors with the size: ${page.errors.join(' | ')}`);
+    await page.context().close();
+  }
 }
 
 async function onPhones(demo) {

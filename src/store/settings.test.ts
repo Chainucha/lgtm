@@ -244,8 +244,9 @@ test.each([
   [{ silent_minutes: 0 }, ['silent_minutes'], 'use a number above 0'],
   [{ lessons_after: 'many' }, ['lessons_after'], 'use a whole number, 1 or more'],
   [{ wiki: ' ' }, ['wiki'], 'must not be empty'],
-  [{ compact_at: 99_999 }, ['compact_at'], 'use a whole number of tokens, 100000 or more'],
-  [{ compact_at: 200_000.5 }, ['compact_at'], 'use a whole number of tokens, 100000 or more'],
+  [{ compact_at: 99_999 }, ['compact_at'], 'use a whole number of tokens, from 100000 to 1000000'],
+  [{ compact_at: 200_000.5 }, ['compact_at'], 'use a whole number of tokens, from 100000 to 1000000'],
+  [{ compact_at: 100_000_000 }, ['compact_at'], 'use a whole number of tokens, from 100000 to 1000000'],
 ])('the general settings %j are refused in plain words', (settings, path, message) => {
   expect(problemsOf(() => saveGeneral(home, null, settings, anything))).toEqual([{ path, message }]);
   expect(existsSync(generalFile())).toBe(false);

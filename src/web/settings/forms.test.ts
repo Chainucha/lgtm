@@ -30,7 +30,7 @@ test('the size for compacting is in thousands on the page and in tokens in the f
   expect(settingsText({ ...settings, compact_at: 150_500 }).compact_at).toBe('150.5');
   expect(read('150.5').value.compact_at).toBe(150_500);
   expect(read('262.144').value.compact_at).toBe(262_144);
-  for (const wrong of ['much', '0', '-200']) expect(read(wrong).problems).toEqual([{ path: ['compact_at'], message: 'use a number above 0' }]);
+  for (const wrong of ['much', '0', '99.9', '200000']) expect(read(wrong).problems).toEqual([{ path: ['compact_at'], message: 'use a number from 100 to 1000. It counts in thousands of tokens' }]);
 });
 
 test('a project says only what it has of its own, and an empty field means General', () => {

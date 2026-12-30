@@ -70,4 +70,4 @@ export const MEANS = {
 };
 export const COUNTS = 'The team and the merge strategy count for tasks that start from now on, and all else counts at once.';
 /** The ends of the sliders. */
-export const MOST = { agents: 10, tasks: 10, minutes: 60, lessons: 20, thousandTokens: 1000 };
+export const MOST = { agents: 10, tasks: 10, minutes: 60, lessons: 20 };

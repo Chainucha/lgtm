@@ -91,16 +91,24 @@ function numbers() {
   return { problems, read };
 }
 
+/** The server speaks of tokens, and the field of thousands, so its rule is told here in its own words. */
+const FEWEST = 100;
+export const MOST_THOUSANDS = 1000;
+
 export function readSettingsText({ models, compact_at, wiki, lessons_after, tailscale, team, merge, pull_request, env_files, ...text }: SettingsText): Read<Settings> {
   const { problems, read } = numbers();
+  const thousands = (path: Problem['path'], text: string): number => {
+    const value = Number(text);
+    if (!(value >= FEWEST && value <= MOST_THOUSANDS)) problems.push({ path, message: `use a number from ${FEWEST} to ${MOST_THOUSANDS}. It counts in thousands of tokens` });
+    return Math.round(value * 1000);
+  };
   // Windows copies a path with quotes around it.
   const folder = wiki.trim().replace(/^"(.*)"$/, '$1').trim();
   const value: Settings = {
     team, merge, pull_request, env_files,
     agents_at_once: read(['agents_at_once'], text.agents_at_once, true),
     models: linesOf(models),
-    // The server refuses parts of a token, so only what the sum itself adds is taken away.
-    ...(compact_at.trim() && { compact_at: Number((read(['compact_at'], compact_at, false) * 1000).toFixed(3)) }),
+    ...(compact_at.trim() && { compact_at: thousands(['compact_at'], compact_at) }),
     open_tasks_per_project: read(['open_tasks_per_project'], text.open_tasks_per_project, true),
     silent_minutes: read(['silent_minutes'], text.silent_minutes, false),
     ...(folder && { wiki: folder }),

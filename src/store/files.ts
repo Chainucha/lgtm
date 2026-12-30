@@ -14,9 +14,9 @@ const TRIES = 'use a whole number, 1 to 5';
 const WHOLE = 'use a whole number, 1 or more';
 const ABOVE_0 = 'use a number above 0';
 const wholeNumber = z.int(WHOLE).min(1, WHOLE);
-const TOKENS = 'use a whole number of tokens, 100000 or more';
-/** Claude takes no smaller size. */
-const compactAt = z.int(TOKENS).min(100_000, TOKENS);
+const TOKENS = 'use a whole number of tokens, from 100000 to 1000000';
+/** Claude takes no smaller size, and no conversation is longer. */
+const compactAt = z.int(TOKENS).min(100_000, TOKENS).max(1_000_000, TOKENS);
 const minutes = z.number(ABOVE_0).positive(ABOVE_0);
 export const modelName = text.refine(isModelName, MODEL_RULE);
 const stepFile = z.strictObject({
