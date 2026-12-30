@@ -16,12 +16,12 @@ import { Models } from './Models.tsx';
 import { TimesLine } from './Since.tsx';
 import { WaitHint } from './WaitHint.tsx';
 import { cameTo, sayLine, sayModel, sayStep, stateOf, triesOf, wentBack, whyAgain } from './story.ts';
-import type { Sending } from './useSending.ts';
+import type { ModelChoices } from './useModelChoices.ts';
 
 const SHOWN = 8;
 
 /** All steps with their names, their models, how long they took, and what really happened. */
-export function StepsSheet({ review, sending, onClose }: { review: Review; sending: Sending; onClose: () => void }) {
+export function StepsSheet({ review, choices, onClose }: { review: Review; choices: ModelChoices; onClose: () => void }) {
   const again = whyAgain(review);
   return (
     <Sheet title="Steps" wide onClose={onClose}>
@@ -32,7 +32,7 @@ export function StepsSheet({ review, sending, onClose }: { review: Review; sendi
           <TimesLine times={review.times} open={review.open} />
           {review.couldWaitFor !== null && <WaitHint command={linkCommand(review.id, review.couldWaitFor)} />}
         </div>
-        <Models review={review} sending={sending} />
+        <Models review={review} choices={choices} />
         <StepTimes review={review} />
         <section className="space-y-2">
           <h3 className="text-label font-bold">What happened</h3>

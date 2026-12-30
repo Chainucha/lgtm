@@ -30,6 +30,7 @@ import { standingOf } from './standing.ts';
 import { HintSheet, RetryBar, Stopped, useRetry } from './Stopped.tsx';
 import { stateOf } from './story.ts';
 import { StopView } from './Stops.tsx';
+import { useModelChoices } from './useModelChoices.ts';
 import { useSending } from './useSending.ts';
 import { useWalk } from './useWalk.ts';
 
@@ -95,6 +96,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
   const changes = useChanges(review);
   const walk = useWalk(review, changes.length > 0);
   const sending = useSending(reload);
+  const choices = useModelChoices(review.id, sending);
   const [looks, setLooks] = useState<Record<string, number>>({});
   const [open, setOpen] = useState<Open>(null);
   const [said, setSaid] = useState<Said | null>(null);
@@ -158,7 +160,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
           : review.isAway && <AwayBar onBack={() => setOpen('back')} />;
   const sheets = (
     <>
-      {open === 'steps' && <StepsSheet review={review} sending={sending} onClose={close} />}
+      {open === 'steps' && <StepsSheet review={review} choices={choices} onClose={close} />}
       {open === 'decisions' && <DecisionsSheet review={review} walk={walk} changes={changes.length} onClose={close} />}
       {open === 'back' && review.isAway && <SendBackSheet retry={retry} sending={sending} onClose={close} />}
       {open === 'hint' && <HintSheet retry={retry} onClose={close} />}

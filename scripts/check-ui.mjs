@@ -2353,9 +2353,93 @@ async function otherQueues(demo, size) {
   await page.context().close();
 }
 
+/** Models that you choose faster than lgtm answers. The server is made up here, so it can be slow and refuse a choice. */
+async function quickModels(demo, size) {
+  const page = await openPage(demo, size);
+  const where = sizeName(size);
+  const later = (ms) => new Promise((done) => setTimeout(done, ms));
+  const real = await page.evaluate(() => fetch('/api/tasks/5').then((got) => got.json()));
+  const saved = { plan: null, review: null };
+  let sent = [];
+  let refused = '';
+  let answersIn = 500;
+  await page.route('**/api/tasks/5', async (route) => {
+    const json = { ...real, models: real.models.map((one) => ({ ...one, yours: saved[one.step] })) };
+    await later(answersIn);
+    // The page can be gone by then.
+    await route.fulfill({ json }).catch(() => {});
+  });
+  await page.route('**/api/tasks/5/model', async (route) => {
+    const { step, model } = route.request().postDataJSON();
+    sent.push(`${step} ${model}`);
+    await later(400);
+    if (`${step} ${model}` === refused) return route.fulfill({ status: 400, contentType: 'text/plain', body: 'The disk is full' });
+    saved[step] = model;
+    await route.fulfill({ status: 204 });
+  });
+  const dialog = page.getByRole('dialog');
+  const modelOf = (step) => dialog.getByRole('combobox', { name: new RegExp(`^${step}, done by`) });
+  const shown = async () => `${await modelOf('Plan').inputValue()} ${await modelOf('Code review').inputValue()}`;
+  const kept = () => `${saved.plan} ${saved.review}`;
+  const open = () => page.getByRole('button', { name: /Show all steps$/ }).filter({ visible: true }).first().click();
+  const settled = () => page.waitForTimeout(3_500);
+  await page.go('#/task/5');
+  await open();
+
+  await modelOf('Plan').selectOption('haiku');
+  await page.waitForTimeout(300);
+  await modelOf('Code review').selectOption('sonnet');
+  check((await shown()) === 'haiku sonnet', `${where}: right after two quick choices the page shows ${await shown()}`);
+  await settled();
+  check(kept() === 'haiku sonnet' && (await shown()) === 'haiku sonnet', `${where}: of two quick choices lgtm keeps ${kept()}, and the page shows ${await shown()}`);
+
+  await modelOf('Code review').selectOption({ index: 0 });
+  await settled();
+  sent = [];
+  await modelOf('Code review').focus();
+  for (const model of ['haiku', 'sonnet', 'opus']) {
+    await page.keyboard.press('ArrowDown');
+    check((await shown()) === `haiku ${model}`, `${where}: an arrow key to ${model} shows ${await shown()}`);
+    await page.waitForTimeout(150);
+  }
+  await settled();
+  check(kept() === 'haiku opus' && (await shown()) === 'haiku opus', `${where}: three quick arrow keys to opus keep ${kept()}, and the page shows ${await shown()}. It sent ${sent.join()}`);
+  check(await modelOf('Code review').evaluate((one) => one === document.activeElement), `${where}: saving a model takes the focus away`);
+
+  refused = 'review haiku';
+  await modelOf('Code review').selectOption('haiku');
+  await modelOf('Plan').selectOption('sonnet');
+  await settled();
+  check(kept() === 'sonnet opus' && (await shown()) === 'sonnet opus', `${where}: when one choice fails lgtm keeps ${kept()}, and the page shows ${await shown()}`);
+  check(await dialog.getByText('haiku was not saved. The disk is full').isVisible(), `${where} does not say that a model was not saved`);
+  mkdirSync(join(WEB, '../../dist/proof'), { recursive: true });
+  await page.screenshot({ path: join(WEB, `../../dist/proof/models-not-saved-${size === WIDE ? 'desk' : 'phone'}.png`) });
+  refused = '';
+  await modelOf('Code review').selectOption('sonnet');
+  check(!(await dialog.getByText('was not saved').count()), `${where}: an old problem stays beside a new choice`);
+  await settled();
+
+  // The page stays right when you close the steps at once, and when an answer from before the choice comes last.
+  answersIn = 2_500;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.waitForTimeout(100);
+  answersIn = 200;
+  await modelOf('Plan').selectOption('opus');
+  await modelOf('Code review').selectOption('haiku');
+  await modelOf('Code review').selectOption({ index: 0 });
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await open();
+  check((await shown()) === 'opus ', `${where}: the steps that you open again show ${await shown()}`);
+  await settled();
+  check(kept() === 'opus null' && (await shown()) === 'opus ', `${where}: after an old answer lgtm keeps ${kept()}, and the page shows ${await shown()}`);
+  check(page.errors.every((one) => one.includes('400')), `${where} errors with quick choices of a model: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
 /** The model of each step, on the page of a task, in a team and in Settings. */
 async function models(demo) {
   for (const size of [PHONE, WIDE]) {
+    await quickModels(demo, size);
     const page = await openPage(demo, size);
     const where = sizeName(size);
     const picture = async (name) => {
