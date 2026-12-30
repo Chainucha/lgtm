@@ -154,6 +154,7 @@ const planOf = (text: string) => readResult(`${text}\nLGTM: passed - ok`)!;
 test.each([
   'PART: low | high | Pay', 'PART: low | database | Migrate users', 'PART: low, db migration | Move users', 'PART: low, touches money | Pay', 'PART: low, urgent | Pay', 'PART: medium, for payments | Pay',
   'Part 2 (backend): high, database | Pay', '**Part B:** high, database | Pay', 'PART_2: high, database | Pay', '| Pay | high | database |', '2. Pay | high', 'PART: Pay with a card', 'PART: high, database: Pay', 'PART: hgih | Pay', 'Part 2: risky | Pay',
+  'PART 2: High risk - Pay', 'PART 2 (High, Database): Move the users', 'PART 2: risky - Pay', '| MODEL column | high | database |', 'LGTM-7 | Pay | high, database', '| Pay | low/high |', '| Pay | High-risk |', 'PART: low | Migrate users (high risk)',
 ])('lgtm does not call a plan safe that has the line "%s"', (line) => {
   expect(riskOfPlan(planOf(`PART: low | Button\n${line}`))).not.toBeNull();
 });
@@ -161,16 +162,23 @@ test.each([
 test.each([
   'PART: medium risk, for 1 3, after 1 | Button', 'PART: low, for all | Button', 'PART: low, for 1-3 | Button', 'PART: low, opus, for d1 and d3 | Button', '**PART 2: low** | `*.ts` files', 'PART: low | Show high scores first',
   'PART lines:', 'PART 1: Add the button', 'Part 1: `find(): User | null`', 'Part 2: the table comes first', 'The risk is low, and the database stays.', 'MODEL: review | opus (high risk)', '| part | risk |',
+  '| src/database.ts | add a column |', '| Button | low |', '| `font-medium` | the label |', '**MODEL:** review | opus, high risk',
 ])('a safe plan stays safe with the line "%s"', (line) => {
   expect(riskOfPlan(planOf(`PART: low | Button\n${line}`))).toBeNull();
 });
 
 test('a risk that stands behind the first line counts for the part too', () => {
   expect(partsIn('PART: low | high, database | Pay')).toEqual([{ id: 'p1', name: 'high, database | Pay', risk: 'high', changesDatabase: true }]);
-  expect(partsIn('PART: low | *.ts files\nPART: low | **Show high | low**')).toMatchObject([{ name: '*.ts files', risk: 'low' }, { name: 'Show high | low', risk: 'high' }]);
+  expect(partsIn('PART: low | *.ts files\nPART: low | *Button*\nPART: low | **Show high | low**')).toMatchObject([{ name: '*.ts files', risk: 'low' }, { name: 'Button', risk: 'low' }, { name: 'Show high | low', risk: 'high' }]);
 });
 
 test.each(['high, 1, two with opus', 'high, 1, opus 3'])('a list without the word "for" is unclear beside a model as well: "%s"', (start) => {
   expect(planOf(`PART: ${start} | Pay`)).toMatchObject({ parts: [{ id: 'p1', name: 'Pay', risk: 'high' }], unclear: [`PART: ${start} | Pay`] });
   expect(partsIn(`PART: ${start} | Pay`)[0]).not.toHaveProperty('decisions');
+});
+
+test('a very long line does not hold lgtm up', () => {
+  const start = performance.now();
+  for (const line of ['part ' + ': risk '.repeat(5_000), 'PART ' + 'PART '.repeat(5_000) + '| x', '| ' + 'high '.repeat(5_000), 'PART: low' + ' and'.repeat(5_000)]) planOf(line);
+  expect(performance.now() - start).toBeLessThan(2_000);
 });

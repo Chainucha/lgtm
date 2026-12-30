@@ -2373,7 +2373,10 @@ async function quickModels(demo, size) {
   await page.route('**/api/tasks/5/model', async (route) => {
     const { step, model } = route.request().postDataJSON();
     sent.push(`${step} ${model}`);
-    await later(savesIn);
+    const wait = savesIn;
+    await later(wait);
+    // The page gave up on this one.
+    if (wait > 10_000) return route.abort().catch(() => {});
     if (`${step} ${model}` === refused) return route.fulfill({ status: 400, contentType: 'text/plain', body: 'The disk is full' });
     saved[step] = model;
     await route.fulfill({ status: 204 });
@@ -2477,6 +2480,28 @@ async function quickModels(demo, size) {
   await open();
   await modelOf('Code review').selectOption('haiku');
   await settled();
+
+  // The browser can bring a page back that sent its choices while it went away. By then another window can have chosen again.
+  await modelOf('Plan').selectOption('haiku');
+  await modelOf('Plan').selectOption('sonnet');
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  await settled();
+  check(kept() === 'sonnet haiku' && (await shown()) === 'sonnet haiku', `${where}: a page that comes back shows ${await shown()}, and lgtm keeps ${kept()}`);
+  saved.plan = 'opus';
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.waitForTimeout(1_500);
+  check((await shown()) === 'opus haiku', `${where}: after a choice in another window, a page that came back shows ${await shown()}`);
+
+  // An answer that never comes does not hold up the next choice.
+  if (size === WIDE) {
+    savesIn = 11_000;
+    await modelOf('Plan').selectOption('haiku');
+    await page.waitForTimeout(200);
+    savesIn = 400;
+    await modelOf('Code review').selectOption('opus');
+    await page.waitForTimeout(12_500);
+    check(kept().endsWith(' opus') && (await shown()).endsWith(' opus'), `${where}: after an answer that never came lgtm keeps ${kept()}, and the page shows ${await shown()}`);
+  }
   savesIn = 400;
 
   // The page loads slowly, and the next choice does not wait for that.

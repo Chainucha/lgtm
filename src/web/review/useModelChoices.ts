@@ -5,7 +5,7 @@ import { ask, messageOf, post } from '../api.ts';
 export type Chosen = { model: string | null; problem?: string };
 export type ModelChoices = { of: (step: string) => Chosen | undefined; choose: (step: string, model: string | null) => void };
 
-type Queue = { chosen: ReadonlyMap<string, Chosen>; waiting: Map<string, Chosen>; isSaving: boolean; reload: (() => Promise<void>) | null };
+type Queue = { chosen: ReadonlyMap<string, Chosen>; waiting: Map<string, Chosen>; isSaving: boolean; saved: Set<Chosen>; reload: (() => Promise<void>) | null };
 
 /** By task. They live as long as the window, so a choice also gets saved, or says why not, when you go to another page of lgtm meanwhile. */
 const queues = new Map<number, Queue>();
@@ -15,7 +15,7 @@ const WINDOW = Math.random().toString(36).slice(2);
 let sent = 0;
 
 function queueOf(task: number): Queue {
-  const found = queues.get(task) ?? { chosen: new Map(), waiting: new Map(), isSaving: false, reload: null };
+  const found = queues.get(task) ?? { chosen: new Map(), waiting: new Map(), isSaving: false, saved: new Set<Chosen>(), reload: null };
   queues.set(task, found);
   return found;
 }
@@ -25,18 +25,25 @@ function show(queue: Queue, chosen: ReadonlyMap<string, Chosen>): void {
   for (const listener of listeners) listener();
 }
 
-/** True when lgtm has it. */
-async function save(task: number, step: string, one: Chosen): Promise<boolean> {
+async function save(task: number, step: string, one: Chosen): Promise<void> {
   const queue = queueOf(task);
   queue.waiting.delete(step);
   try {
-    // With `keepalive` it still arrives when you close the window.
-    await ask(`/api/tasks/${task}/model`, { ...post({ step, model: one.model, order: { window: WINDOW, number: ++sent } }), keepalive: true });
-    return true;
+    // With `keepalive` it still arrives when you close the window. Without an answer it gives up, because the next choice waits for it.
+    await ask(`/api/tasks/${task}/model`, { ...post({ step, model: one.model, order: { window: WINDOW, number: ++sent } }), keepalive: true, signal: AbortSignal.timeout(10_000) });
+    queue.saved.add(one);
   } catch (error) {
     if (queue.chosen.get(step) === one) show(queue, new Map(queue.chosen).set(step, { ...one, problem: messageOf(error) }));
-    return false;
   }
+}
+
+/** The page has what is saved by now, except for what you chose while it loaded. */
+async function showSaved(task: number): Promise<void> {
+  const queue = queueOf(task);
+  const saved = [...queue.saved];
+  await queue.reload?.();
+  show(queue, new Map([...queue.chosen].filter(([, one]) => !saved.includes(one))));
+  for (const one of saved) queue.saved.delete(one);
 }
 
 /** Saves one after the other, so the newest choice for each step wins, also when you choose faster than lgtm answers. */
@@ -47,13 +54,10 @@ async function choose(task: number, step: string, model: string | null): Promise
   show(queue, new Map(queue.chosen).set(step, mine));
   if (queue.isSaving) return;
   queue.isSaving = true;
-  const saved = new Set<Chosen>();
   // A choice that you make meanwhile comes in at the end.
-  for (const [id, one] of queue.waiting) if (await save(task, id, one)) saved.add(one);
+  for (const [id, one] of queue.waiting) await save(task, id, one);
   queue.isSaving = false;
-  await queue.reload?.();
-  // The page has what is saved by now, except for what you chose while it loaded.
-  show(queue, new Map([...queue.chosen].filter(([, one]) => !saved.has(one))));
+  await showSaved(task);
 }
 
 function listen(listener: () => void): () => void {
@@ -61,7 +65,10 @@ function listen(listener: () => void): () => void {
   return () => void listeners.delete(listener);
 }
 
-const leave = () => queues.forEach(({ waiting }, task) => waiting.forEach((one, step) => void save(task, step, one)));
+/** The browser can bring the same page back later, so it also has to show what lgtm has by then. */
+const leave = () => queues.forEach(({ waiting }, task) => {
+  if (waiting.size) void Promise.all([...waiting].map(([step, one]) => save(task, step, one))).then(() => showSaved(task));
+});
 
 /** Your choices for one task. They never wait for the page to load, and no other button waits for them. */
 export function useModelChoices(task: number, reload: () => Promise<void>): ModelChoices {

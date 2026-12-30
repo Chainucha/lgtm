@@ -27,7 +27,7 @@ export function helpersOf<T extends { mark?: Mark }>(task: Pick<Task, 'id' | 'pa
 }
 
 /** "high, database, for 1 3, after 2 | name". The numbers after "for" are the decisions it makes true, and after "after" the earlier parts it waits for. */
-export const PART = String.raw`(low|medium|high)(?![a-z\d])([^|\n]*)\|\s*(?:\*\*)?\s*(.+?)`;
+export const PART = String.raw`(low|medium|high)(?![a-z\d])([^|\n]*)\|\s*(?:\*\*|\*(?=\w))?\s*(.+?)`;
 
 const FILLERS = ['', 'and', 'database'];
 const LISTS = {
@@ -109,24 +109,26 @@ const plainExtras = ([, , extras]: RegExpMatchArray) => extras!.replace(/[*`]|\b
 
 const MARKS = String.raw`[\s*_\x60]*`;
 const PART_LINE = new RegExp(String.raw`^[\s*_\x60>#+•-]*(?:\d+[.)])?${MARKS}PART(?:\s*\d+)?${MARKS}:${MARKS}${PART}${MARKS}$`, 'i');
-const RISK = String.raw`(?<![\p{L}\d])(?:low|medium|high|database)(?![\p{L}\d])`;
-/** Lines that look like a part. A plan can also have a heading, such as "PART 2: the table", and that one names no risk. */
-const LIKE_PART = [
-  /^[^\p{L}]*PART[\s*_`]*:[\s*_`]*\S/u,
-  /(?<!\p{L})PART(?!\p{L}).*\|/u,
-  new RegExp(String.raw`^[^\p{L}]*PART(?!\p{L}).*${RISK}`, 'u'),
-  new RegExp(String.raw`^[^\p{L}]*part(?!\p{L}).*(?:${RISK}.*\||\|.*${RISK}|:.*risk.*\|)`, 'iu'),
-];
-/** Any other line that sets a risk apart with a "|", such as the row of a table. */
-const LIKE_RISK = new RegExp(String.raw`${RISK}.*\||\|.*${RISK}`, 'iu');
+const RISK = /(?<![\p{L}\d])(?:low|medium|high|database)(?![\p{L}\d])/iu;
+
+/** Whether a line looks like a part. A plan can also have a heading, such as "PART 2: the table", and that one names no risk. */
+function isLikePart(line: string): boolean {
+  if (/^[^\p{L}]*PART(?!\p{L})/u.test(line) && (/^[^\p{L}]*PART[\s*_`]*:[\s*_`]*\S/u.test(line) || RISK.test(line) || /(?<!\p{L})risk/iu.test(line))) return true;
+  const end = line.lastIndexOf('|');
+  if (end < 0) return false;
+  return /(?<!\p{L})PART(?!\p{L})/u.test(line.slice(0, end)) || (/^[^\p{L}]*part(?!\p{L})/iu.test(line) && (RISK.test(line) || /:.*risk/i.test(line.slice(0, end))));
+}
+
+/** Whether any other line sets a high risk apart with a "|", such as the row of a table. The name of a file, such as "database.ts", is no risk. */
+const isLikeRisk = (line: string): boolean => line.includes('|') && /(?<![\p{L}\d])(?:high|database(?!\.\w))(?![\p{L}\d])/iu.test(line);
 /** The other lines that lgtm asks for. */
-const OTHER_LINE = /^[^\p{L}]*(?:MODEL|LGTM|SHOWS|NOT DONE|FIX FIRST)\b/u;
+const OTHER_LINE = /^[^\p{L}]*(?:MODEL|LGTM|SHOWS|NOT DONE|FIX FIRST)[\s*_`]*:/u;
 /** All that can stand between the risk and the name when lgtm knows what it means. */
 const KNOWN_WORD = /^(?:|and|database|risk|decisions?|parts?|for|after|all|none|[dp]?\d+(?:-\d+)?)$/;
 
 /** Whether lgtm knows every word that can say something about the risk. */
 const saysOnlyTheRisk = (found: RegExpMatchArray, models: string[]): boolean =>
-  !found[3]!.includes('|') && markModels(plainExtras(found), models).toLowerCase().split(/[\s,&()]+/).every((word) => word.startsWith(MODEL) || KNOWN_WORD.test(word));
+  !/\||\bhigh[\s-]*risk/i.test(found[3]!) && markModels(plainExtras(found), models).toLowerCase().split(/[\s,&()]+/).every((word) => word.startsWith(MODEL) || KNOWN_WORD.test(word));
 
 /**
  * `unread` are the lines of parts that lgtm can't read. The parts of `unclear` lines stay, without the numbers that they name.
@@ -145,8 +147,8 @@ export function readParts(text: string, models: string[] = FIRST_MODELS): PartLi
       const hasList = /\d|\b(for|after)\b/i.test(extras);
       if (hasList && Object.values(idsIn(markModels(extras, models))).includes(null)) read.unclear.push(line);
     } else if (OTHER_LINE.test(line)) continue;
-    else if (LIKE_PART.some((like) => like.test(line))) read.unread.push(line);
-    else if (LIKE_RISK.test(line)) read.doubtful.push(line);
+    else if (isLikePart(line)) read.unread.push(line);
+    else if (isLikeRisk(line)) read.doubtful.push(line);
   }
   return read;
 }
