@@ -215,7 +215,7 @@ function Editor({ row: { id, line }, title, fresh, teams, taken, onGo, onCreate 
 
   const editor = at >= 0 && (
     <StepEditor
-      team={team} at={at} roles={roles} problems={problems.filter(({ step }) => step === at)} focus={focus}
+      team={team} at={at} roles={roles} models={teams.answer!.models} problems={problems.filter(({ step }) => step === at)} focus={focus}
       savedWho={saved?.steps.find((step) => step.id === chosen)?.who ?? null}
       onChange={(change, typing) => edit(changeStep(team, chosen!, change), `${team.steps[at]!.name} changed.`, chosen, typing)}
       onLeaveField={() => (teams.endTyping(), team.steps[at]!.hands_over && setUnfinished(null))}

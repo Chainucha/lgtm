@@ -22,6 +22,7 @@ const stepFile = z.strictObject({
   who: text,
   hands_over: text,
   extra: text.optional(),
+  model: modelName.optional(),
   if_fails: id.optional(),
   tries: z.int(TRIES).min(1, TRIES).max(5, TRIES).default(2),
 });

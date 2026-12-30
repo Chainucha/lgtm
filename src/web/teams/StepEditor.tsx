@@ -16,6 +16,8 @@ type Props = {
   team: Team;
   at: number;
   roles: Role[];
+  /** The names under General in Settings. */
+  models: string[];
   problems: StepProblem[];
   /** The step's agent as saved. Only a new choice of an agent without commands is worth a warning. */
   savedWho: string | null;
@@ -27,7 +29,7 @@ type Props = {
   onRemove: () => void;
 };
 
-export function StepEditor({ team, at, roles, problems, savedWho, focus, onChange, onLeaveField, onMove, onAdd, onRemove }: Props) {
+export function StepEditor({ team, at, roles, models, problems, savedWho, focus, onChange, onLeaveField, onMove, onAdd, onRemove }: Props) {
   const step = team.steps[at]!;
   const [picking, setPicking] = useState(false);
   const [extra, setExtra] = useState(false);
@@ -54,7 +56,7 @@ export function StepEditor({ team, at, roles, problems, savedWho, focus, onChang
       setPicking(false);
       setTimeout(() => whoButton.current?.focus());
     };
-    return <WhoPicker step={step.name} who={step.who} roles={roles} onBack={back} onPick={(who) => (who !== step.who && onChange({ who }), back())} />;
+    return <WhoPicker step={step.name} who={step.who} roles={roles} onBack={back} onPick={(who) => (who !== step.who && onChange({ who, ...(!isAgent({ who }) && { model: undefined }) }), back())} />;
   }
 
   const Icon = iconOf(step.who);
@@ -98,6 +100,16 @@ export function StepEditor({ team, at, roles, problems, savedWho, focus, onChang
                 </span>
                 <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-soft" />
               </button>
+            )}
+          </FieldRow>
+        )}
+        {isAgent(step) && (
+          <FieldRow label="Model" help={`For one task, ${at ? 'the planner or you' : 'you'} can choose another one.`}>
+            {(props) => (
+              <NativeSelect {...props} data-field="model" className="w-full" value={step.model ?? ''} onChange={(event) => onChange({ model: event.target.value || undefined })}>
+                <NativeSelectOption value="">{role?.model ? `${role.model}, from the agent's file` : role ? "Claude's own default" : "From the agent's file"}</NativeSelectOption>
+                {[...new Set([...models, ...(step.model ? [step.model] : [])])].map((name) => <NativeSelectOption key={name} value={name}>{name}</NativeSelectOption>)}
+              </NativeSelect>
             )}
           </FieldRow>
         )}

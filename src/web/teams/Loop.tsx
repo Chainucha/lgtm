@@ -24,7 +24,7 @@ function Named({ step, problem }: { step: Step; problem: StepProblem | undefined
       <span aria-hidden className={`flex size-10 shrink-0 items-center justify-center rounded-lg ${step.who === YOU ? 'bg-primary text-primary-foreground' : 'bg-secondary'}`}><Icon className="size-5" /></span>
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium">{step.name || 'No name yet'}</span>
-        <span className={`block truncate text-small ${problem ? WORDS[problem.tone] : 'text-soft'}`}>{problem?.short ?? whoIs(step.who)}</span>
+        <span className={`block truncate text-small ${problem ? WORDS[problem.tone] : 'text-soft'}`}>{problem?.short ?? [whoIs(step.who), step.model].filter(Boolean).join(', ')}</span>
       </span>
     </>
   );

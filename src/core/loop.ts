@@ -13,6 +13,8 @@ export type Step = {
   who: string;
   hands_over: string;
   extra?: string;
+  /** What Claude gets for `--model`. Only an agent's step has one, and without it the agent's own file decides. */
+  model?: string;
   /** The earlier step to go back to when this one fails. Without it, this step is tried again. */
   if_fails?: string;
   /** How many failed tries stop the task. */
@@ -27,6 +29,10 @@ export type Loop = { adviser: boolean; steps: Step[] };
 export type Team = Loop & { name: string };
 
 export const isAgent = (step: Pick<Step, 'who'>) => ![MAIN, LGTM, YOU].includes(step.who);
+/** An agent does this step first, so it plans the others. */
+export const isPlanner = ({ steps }: Loop, id: string): boolean => steps[0]!.id === id && isAgent(steps[0]!);
+/** The steps that the planner can choose a model for: the later ones that an agent does. */
+export const planned = ({ steps }: Loop): Step[] => steps.slice(1).filter(isAgent);
 
 /** lgtm checks this step's work next, so the worker says what shows each decision. */
 export function isCheckedNext({ steps }: Loop, id: string): boolean {
@@ -101,6 +107,9 @@ export function loopProblems({ steps }: Loop): Problem[] {
     }
     if (step.if_fails !== undefined && !earlier.includes(step.if_fails)) {
       problems.push({ path: ['steps', i, 'if_fails'], message: `"${step.if_fails}" is not an earlier step` });
+    }
+    if (step.model !== undefined && !isAgent(step)) {
+      problems.push({ path: ['steps', i, 'model'], message: 'only a step that an agent does can have a model' });
     }
   });
   return problems;

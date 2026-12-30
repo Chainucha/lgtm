@@ -9,6 +9,8 @@ export type Role = {
   name: string;
   description: string;
   canRunCommands: boolean;
+  /** The one that its file names. Left out when the file names none, or when two projects have it with different ones. */
+  model?: string;
   where: 'user' | 'project' | 'built-in';
   /** The ids of the only projects that have this agent. Left out when it starts in every project. */
   projects?: string[];
@@ -40,13 +42,15 @@ function readFront(text: string): Record<string, unknown> {
 
 const names = (tools: unknown, wanted: RegExp) => [tools].flat().some((tool) => typeof tool === 'string' && wanted.test(tool));
 
-function readAgent(file: string): Pick<Role, 'name' | 'description' | 'canRunCommands'> | null {
+function readAgent(file: string): Pick<Role, 'name' | 'description' | 'canRunCommands' | 'model'> | null {
   try {
     const front = readFront(readFileSync(file, 'utf8'));
-    const { name, description } = front;
+    const { name, description, model } = front;
     if (typeof name !== 'string' || typeof description !== 'string' || !description || !canStart(name)) return null;
     const allowed = !('tools' in front) || names(front.tools, /(^|[\s,])Bash\b|^\*$/);
-    return { name, description: description.trim(), canRunCommands: allowed && !names(front.disallowedTools, /(^|[\s,])Bash($|[\s,])/) };
+    // "inherit" is the word for no model of its own.
+    const own = typeof model === 'string' && model.trim() && model.trim() !== 'inherit' ? { model: model.trim() } : {};
+    return { name, description: description.trim(), canRunCommands: allowed && !names(front.disallowedTools, /(^|[\s,])Bash($|[\s,])/), ...own };
   } catch {
     return null;
   }
@@ -64,6 +68,10 @@ function readAgents(claude: string) {
   return [...new Map(found.map((agent) => [agent.name, agent])).values()];
 }
 
+/** The model in the file that Claude takes for this agent when it starts in this folder, or null when that names none. */
+export const modelInFile = (name: string, { user, folder }: { user: string; folder: string }): string | null =>
+  [join(folder, '.claude'), user].flatMap(readAgents).find((agent) => agent.name === name)?.model ?? null;
+
 /** Claude looks for an agent in the project first, then in your folder, then in its own list. */
 export function readRoles({ user, projects }: { user: string; projects: Record<string, string> }): Role[] {
   const everywhere = new Map(BUILT_IN.map((role) => [role.name, role]));
@@ -73,8 +81,10 @@ export function readRoles({ user, projects }: { user: string; projects: Record<s
   for (const [id, folder] of Object.entries(projects)) {
     for (const agent of readAgents(join(folder, '.claude'))) {
       const known = inProjects.get(agent.name);
+      const { model, ...first } = known ?? agent;
       inProjects.set(agent.name, {
-        ...(known ?? agent),
+        ...first,
+        ...(model !== undefined && model === agent.model && { model }),
         canRunCommands: agent.canRunCommands && (known?.canRunCommands ?? true),
         where: 'project',
         ...(!everywhere.has(agent.name) && { projects: [...(known?.projects ?? []), id] }),

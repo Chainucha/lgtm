@@ -127,6 +127,25 @@ test('no comment is lost in any order of the steps', () => {
   }
 });
 
+test('a step of an agent can have a model, and only that step gets a line', () => {
+  const after = change('mine', ({ steps }) => void (steps[0]!.model = 'claude-opus-5-6'));
+  expect(after).toContain('hands_over: A plan\n    model: claude-opus-5-6\n');
+  expect(after.match(/model:/g)).toHaveLength(1);
+  expect(change('mine', ({ steps }) => void delete steps[0]!.model)).not.toContain('model');
+});
+
+test.each([
+  [0, 'opus --bg', 'steps.0.model'],
+  [0, '--bg', 'steps.0.model'],
+  [1, 'opus', 'steps.1.model'],
+  [2, 'opus', 'steps.2.model'],
+])('step %i can not have the model "%s"', (at, model, path) => {
+  const team = readTeam(home, 'mine');
+  team.steps[at]!.model = model;
+  expect(problemsOf(() => save('mine', team)).map((problem) => problem.path.join('.'))).toEqual([path]);
+  expect(read('mine')).toBe(MINE);
+});
+
 test('steps can be added and removed, and a field that is taken out leaves the file', () => {
   const after = change('mine', (team) => {
     team.steps.splice(0, 1);
