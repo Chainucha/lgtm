@@ -50,6 +50,6 @@ export function OverLimit({ over: { millions, setMillions, limit, oneStep }, sen
 export const OverLimitBar = ({ over: { limit, millions, set }, sending: { busy, problem } }: { over: Over; sending: Sending }) => (
   <Bar problem={problem}>
     <ActButton size="lg" variant="outline" busy={busy} className="px-3" onClick={() => set(null)}>Remove the limit</ActButton>
-    <ActButton size="lg" busy={busy || limit === null} className="px-3 @max-2xl:min-w-0 @max-2xl:flex-1" onClick={() => set(limit)}>{limit === null ? 'Raise it' : `Raise it to ${Number(millions)} million`}</ActButton>
+    <ActButton size="lg" busy={busy || limit === null} className="px-3 leading-tight whitespace-normal @max-2xl:min-w-0 @max-2xl:flex-1" onClick={() => set(limit)}>{limit === null ? 'Raise it' : `Raise it to ${Number(millions)} million`}</ActButton>
   </Bar>
 );

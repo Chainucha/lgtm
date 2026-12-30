@@ -782,6 +782,10 @@ test('the page shows what a task used by step and model, and a limit of its own 
   expect(tokens).toMatchObject({ used: 50_150, limit: 15_000_000, missing: false, rows: [{ step: 'plan', model: 'claude-haiku-5-5', used: 100 }, { step: 'plan', model: 'claude-opus-5-6', used: 50_050 }] });
   reviews.setTokenLimit(id, null);
   expect((await reviews.read(id)).tokens!.limit).toBeNull();
+  reviews.setTokenLimit(id, 20_000_000);
+  expect((await reviews.read(id)).tokens!.limit).toBe(20_000_000);
+  store.record(id, { kind: 'abandoned', why: 'no' });
+  expect((await reviews.read(id)).tokens).toMatchObject({ used: 50_150, limit: null });
 });
 
 test('a task over its limit says so, and goes on after you raise it', async () => {

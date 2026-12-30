@@ -14,13 +14,13 @@ export const TokensRow = ({ tokens, onOpen }: { tokens: Tokens; onOpen: () => vo
   </button>
 );
 
-const Table = ({ title, rows }: { title: string; rows: { name: string; says: string; under?: string }[] }) => (
+const Table = ({ title, rows }: { title: string; rows: { name: string; says: string; under?: string[] }[] }) => (
   <section className="space-y-2">
     <h3 className="text-label font-bold">{title}</h3>
     <dl className="space-y-2">
       {rows.map(({ name, says, under }) => (
         <div key={name} className="flex justify-between gap-4">
-          <dt className="min-w-0"><span className="break-words">{name}</span>{under && <span className="block text-small wrap-anywhere text-soft">{under}</span>}</dt>
+          <dt className="min-w-0"><span className="break-words">{name}</span>{under && <span className="flex flex-wrap gap-x-2 text-small wrap-anywhere text-soft">{under.map((one) => <span key={one}>{one}</span>)}</span>}</dt>
           <dd className="shrink-0 tabular-nums">{says}</dd>
         </div>
       ))}
@@ -38,12 +38,12 @@ export function TokensSheet({ review: { loop, open }, tokens, onClose }: { revie
       <div className="space-y-6">
         <div className="space-y-2">
           <p className="text-lead">{rows.length > 0 ? `${usedLine({ ...tokens, limit: null })} weighted tokens` : 'Not known'}</p>
-          {missing && <p className="text-amber">{rows.length > 0 ? 'This count is not complete. The task used more, but' : 'This task used tokens, but'} lgtm could not read all of its conversations, or it began before lgtm counted tokens.</p>}
+          {missing && <p>{rows.length > 0 ? 'This count is not complete. The task used more, but' : 'This task used tokens, but'} lgtm could not read all of its conversations, or it began before lgtm counted tokens.</p>}
           {open && <p className="text-soft">{limit === null ? 'This task has no limit.' : `The limit is ${amount(limit)}. Over it, the task stops and asks you before its next step.`}</p>}
         </div>
         {rows.length > 0 && (
           <>
-            <Table title="Weighted, by step" rows={steps.map(({ name, used, models: names }) => ({ name, says: amount(used), under: names.join(', ') }))} />
+            <Table title="Weighted, by step" rows={steps.map(({ name, used, models: names }) => ({ name, says: amount(used), under: names }))} />
             {models.length > 1 && <Table title="Weighted, by model" rows={weighted(models)} />}
             <Table title="As Claude counts them" rows={[{ name: 'Input', says: amount(kinds.input) }, { name: 'Written to the cache', says: amount(kinds.written) }, { name: 'Read from the cache', says: amount(kinds.read) }, { name: 'Output', says: amount(kinds.output) }]} />
           </>

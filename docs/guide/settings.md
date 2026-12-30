@@ -18,7 +18,7 @@ When a project has as many open tasks as you allow, a new one waits in [the queu
 
 | Only in General | Only in a project |
 |---|---|
-| Agents at once, models, compacting, wiki, lessons, Tailscale | Checks, site, scripts, risky changes |
+| Agents at once, models, compacting, limit of tokens, wiki, lessons, Tailscale | Checks, site, scripts, risky changes |
 
 An older project file may already name its team, `merge`, and `env_files`. It keeps those until you choose **Same as General**.
 
@@ -201,6 +201,16 @@ compact_at: 200000   # tokens, from 100000 to 1000000. Leave this out for Claude
 An agent does it shortly before that size. A change counts for agents that start after you save. Your own chats keep their size, also for the steps in your terminal.
 
 A small size has a price. The agent forgets details, and Claude stops an agent that fills the conversation again at once, for example with several big files. lgtm then does the step once more. If that fails in the same way, the task stops, and its history says why. Choose a larger size and press **Try again**.
+
+## Limit the tokens of a task
+
+A task can go round many times and use a lot of tokens before you notice. To stop that, turn on **Limit the tokens of each task** under **General**. The page suggests 15 million weighted tokens. [What a task used](tasks.md#what-a-task-used) says what weighted means. The limit is off until you turn it on. In `settings.yaml` it looks like this:
+
+```yaml
+token_limit: 15000000   # weighted tokens for each task, from 100000 to 1000000000. Leave this out for no limit
+```
+
+A change counts at once, also for tasks that have begun. A task over its limit [stops and asks you](tasks.md#a-task-is-over-its-limit-of-tokens) before its next step. A step that runs is never cut off, so a task can use more than its limit.
 
 ## Wiki and lessons
 

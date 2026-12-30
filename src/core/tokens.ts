@@ -1,4 +1,4 @@
-import { MAIN } from './loop.ts';
+import { isAgent, MAIN } from './loop.ts';
 import { stepOf, type Task } from './task.ts';
 
 /** A chat that works for a task. An agent and the adviser were started for it, so their whole chat counts. Yours counts only while it does a step. */
@@ -8,8 +8,11 @@ export type ChatAtWork = { chat: string; who: 'agent' | 'you' | 'adviser'; run: 
 export function chatsAtWork(task: Task): ChatAtWork[] {
   const { state, chat, advice, runs, step } = task;
   const at = (who: ChatAtWork['who'], id: string | undefined): ChatAtWork[] => (id === undefined ? [] : [{ chat: id, who, run: runs, step }]);
+  const running = state.kind === 'running' ? state : undefined;
+  const own = stepOf(task);
   return [
-    ...(state.kind !== 'running' ? [] : stepOf(task).who === MAIN ? at('you', state.given ? chat?.id : undefined) : at('agent', state.agent?.chat)),
+    ...(isAgent(own) ? at('agent', running?.agent?.chat) : []),
+    ...(own.who === MAIN && running?.given ? at('you', chat?.id) : []),
     ...(advice?.kind === 'asked' ? at('adviser', advice.agent?.chat) : []),
   ];
 }

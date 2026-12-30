@@ -75,6 +75,9 @@ test('the chats at work are the agent of the step, your own while it does a step
   expect(chatsAtWork(yours)).toEqual([]);
   expect(chatsAtWork(play(yours, { kind: 'given', run: 2 }))).toEqual([{ chat: 'mine', who: 'you', run: 2, step: 'do' }]);
 
+  // lgtm does the checks itself, whatever else is written down.
+  expect(chatsAtWork(play(make(), start, pass(1), start, pass(2), start, { kind: 'launched', run: 3, agent }))).toEqual([]);
+
   const asked = play(make(), start, pass(1), over, { kind: 'advice-asked' });
   expect(chatsAtWork(asked)).toEqual([]);
   expect(chatsAtWork(play(asked, { kind: 'advice-moved', ask: 1, errand: { at: 0, given: true, agent } }))).toEqual([{ chat: 'agent chat', who: 'adviser', run: 1, step: 'do' }]);

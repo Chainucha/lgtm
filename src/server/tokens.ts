@@ -1,4 +1,4 @@
-import type { Task } from '../core/task.ts';
+import { isOpen, type Task } from '../core/task.ts';
 import { weigh } from '../core/weigh.ts';
 import { filesOfChat, readSaid } from '../host/usage.ts';
 import type { Store } from '../store/store.ts';
@@ -52,7 +52,9 @@ export function createTokens({ store, folders, limit }: Options) {
     if (!count) return null;
     const rows = count.rows.map((row) => ({ ...row, used: weigh(row.model, row) })).filter(({ used }) => used > 0);
     const used = Math.round(rows.reduce((sum, row) => sum + row.used, 0));
-    return used || count.missing ? { used, limit: limitOf(store.task(id)), missing: count.missing, rows } : null;
+    const task = store.task(id);
+    // A task that ended has nothing left to stop.
+    return used || count.missing ? { used, limit: isOpen(task) ? limitOf(task) : null, missing: count.missing, rows } : null;
   }
 
   return {
