@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { circleProblem, type Link } from '../core/links.ts';
-import { type Limits, nextInQueue, projectIsFull, queueOf, waitsFor } from '../core/schedule.ts';
+import { heldByQueue, type Limits, nextInQueue, projectIsFull, queueOf, waitsFor } from '../core/schedule.ts';
 import {
   apply, type ChatRef, createTask, describe, type HistoryLine, isOpen, type Message, type NewTask, NotAllowed, stepOf, type Task, type TaskEvent,
 } from '../core/task.ts';
@@ -255,7 +255,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     tasksInPlay,
     nextId: () => nextId.get()!.id as number,
 
-    /** In a full project the task goes into the queue. Then its place is not used, because another one can be free when its turn comes. */
+    /** In a full project the task goes into the queue, and so does one that waits for the queue, because it would take up no room. Then its place is not used, because another one can be free when its turn comes. */
     create({ after = [], projectFolder, ...input }: NewTask & { after?: Link[]; projectFolder?: string }, at = Date.now()): Task {
       const secrets = secretsOf(input.project);
       const clean = cleanTask(input, (text) => blankOut(text, secrets));
@@ -263,7 +263,9 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
         const { project, place } = clean;
         const all = tasksInPlay();
         const first = nextInQueue(project, all, limits);
-        const waits = projectIsFull(project, all, limits) ?? (first && `Task ${first.id} came before it and goes first`);
+        const held = heldByQueue(after.map((link) => link.task), all);
+        const waits = projectIsFull(project, all, limits)
+          ?? (held !== undefined ? `It waits for task ${held}, which can not go on before the queue does` : first && `Task ${first.id} came before it and goes first`);
         for (const link of after) task(link.task);
         const id = nextId.get()!.id as number;
         const created = waits

@@ -16,7 +16,7 @@ A task in [the queue](#when-a-project-is-full) has no folder yet. It gets one wh
 
 A project has a limit of open tasks. You set it under [Settings](settings.md#which-value-counts). When a project is full, `lgtm start` puts the new task in the queue of that project. The task has its number, its decisions, and its page from the start, but no step of it runs.
 
-lgtm starts the tasks in the queue by itself when there is room, the first one first. A task that waits for another one lets the next one go before it. An open task that waits for a task in the queue takes up no room, so a project never waits for its own queue. For that reason a project can have more open tasks than its limit for a while.
+lgtm starts the tasks in the queue by itself when there is room, the first one first. A task that waits for another one lets the next one go before it. A new task that waits for a task in the queue goes into the queue too. An open task that you link to one later takes up no room, so a project never waits for its own queue. For that reason a project can have more open tasks than its limit for a while.
 
 On the page [Queue](board.md#queue) you change the order and remove tasks. `lgtm abandon 5 --why "reason"` removes task 5 too. That can't be undone, but its decisions stay on its page.
 

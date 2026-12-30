@@ -73,12 +73,14 @@ export function waitsFor(task: Task, all: Task[], limits: Limits, at: number): s
   return null;
 }
 
-/** A task that can't go on before the queue does, directly or behind other tasks that wait. */
-const waitsForQueue = (task: Task, all: Task[]): boolean =>
-  isWaiting(task) && task.after.some((id) => {
-    const other = all.find((one) => one.id === id);
-    return !!other && (other.state.kind === 'queued' || waitsForQueue(other, all));
+/** The first of these tasks that can't go on before the queue does. It is in the queue, or it waits for one that is. */
+export const heldByQueue = (ids: number[], all: Task[]): number | undefined =>
+  ids.find((id) => {
+    const task = all.find((one) => one.id === id);
+    return !!task && (task.state.kind === 'queued' || waitsForQueue(task, all));
   });
+
+const waitsForQueue = (task: Task, all: Task[]): boolean => isWaiting(task) && heldByQueue(task.after, all) !== undefined;
 
 /** The tasks that take up room in the project. */
 export const takingRoom = (project: string, all: Task[]): Task[] =>

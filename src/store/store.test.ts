@@ -317,6 +317,18 @@ test('a new task never overtakes one that could leave the queue right now', () =
   expect(store.create(input).state.kind).toBe('ready');
 });
 
+test('a new task that waits for the queue goes behind it, so a project with room does not fill up unseen', () => {
+  const [head] = fill([2]);
+  end(1);
+  const direct = store.create({ ...input, after: links(head!) });
+  const behindIt = store.create({ ...input, after: links(direct.id) });
+  expect([direct, behindIt].map(({ state }) => state.kind)).toEqual(['queued', 'queued']);
+  expect(store.history(direct.id)[0]!.why).toBe(`It waits for task ${head}, which can not go on before the queue does`);
+  expect(queueNow()).toEqual([head, direct.id, behindIt.id]);
+  // It leaves the room to a task that can start right away.
+  expect(store.create(input).state.kind).toBe('ready');
+});
+
 test('one free place lets in one task, also when two rounds chose their folders at the same time', () => {
   const [first, second] = fill([], []);
   expect(store.letIn(first!, COPY)).toBeNull();
