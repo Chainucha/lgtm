@@ -151,6 +151,15 @@ test('only what lgtm started is an agent of lgtm, and it tells what it does righ
   expect(chats[0]).toMatchObject({ title: 'lgtm 5 Code review', said: 'Looking', state: 'working' });
 });
 
+test('a chat that left a command running stays on the list, and waits for you', async () => {
+  const pc = computer([{ name: 'lgtm 5 Do 0a1b2c', at: 0, id: 'a1', chat: 'chat-11' }]);
+  pc.chat(10, { status: 'shell' });
+  pc.chat(11, { status: 'shell', kind: 'bg' });
+  // lgtm still waits for its own agent.
+  expect((await pc.read()).map(({ id, state }) => [id, state]).sort()).toEqual([['chat-10', 'idle'], ['chat-11', 'working']]);
+  expect((await pc.now.all())[0]).toMatchObject({ chat: 'chat-10', idleSince: START + 10 });
+});
+
 test('new lines are seen, and a line that is still being written waits', async () => {
   const pc = computer();
   pc.chat(10);

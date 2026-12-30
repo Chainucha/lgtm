@@ -22,7 +22,8 @@ const sessionFile = z.object({
   kind: z.string().nullish(),
   name: z.string().nullish(),
   nameSource: z.string().nullish(),
-  status: z.enum(['busy', 'idle', 'waiting']),
+  // `shell` means its turn is over, and a command that it started still runs.
+  status: z.enum(['busy', 'idle', 'waiting', 'shell']),
   statusUpdatedAt: z.number(),
 });
 type SessionFile = z.infer<typeof sessionFile>;
@@ -46,7 +47,7 @@ const entry = z.object({
 });
 
 const WHERE: Record<string, Chat['where']> = { cli: 'terminal', 'claude-vscode': 'editor' };
-const STATES = { busy: 'working', waiting: 'waiting', idle: 'idle' } as const;
+const STATES = { busy: 'working', waiting: 'waiting', idle: 'idle', shell: 'idle' } as const;
 
 const DAY_MS = 24 * 3_600_000;
 const SILENT_MS = 10 * 60_000;
@@ -219,7 +220,7 @@ export function claudeRuns({ folders = configFolders, processes = realProcesses 
       return files.flatMap((file): Run[] => {
         const process = all.get(file.pid);
         if (!process || !isChat(process, file)) return [];
-        return [{ chat: file.sessionId, pid: file.pid, parents: parentsOf(process, all).map(({ pid }) => pid), idleSince: file.status === 'idle' ? file.statusUpdatedAt : null }];
+        return [{ chat: file.sessionId, pid: file.pid, parents: parentsOf(process, all).map(({ pid }) => pid), idleSince: STATES[file.status] === 'idle' ? file.statusUpdatedAt : null }];
       });
     },
     async chatOf(pid) {
@@ -313,7 +314,7 @@ export function claudeChats({ agents = () => [], folders = configFolders, proces
           asked: words.asked ?? '',
           said: words.said ?? '',
           doing: isAgent && file.status === 'busy' ? doingOf(words.tool?.name, words.tool?.input, file.cwd) : '',
-          state: STATES[file.status],
+          state: isAgent && file.status === 'shell' ? 'working' : STATES[file.status],
           since: file.statusUpdatedAt,
           ...helpers,
         };
