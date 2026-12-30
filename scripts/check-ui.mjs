@@ -2438,7 +2438,7 @@ async function models(demo) {
     check((await chosen(field)) === "Claude's own default" && !(await last.innerText()).includes('opus'), `${where}: a step keeps the model that you took away`);
 
     await page.go('#/settings');
-    const list = page.getByRole('textbox', { name: 'Models, from the cheapest to the strongest' });
+    const list = page.getByRole('textbox', { name: 'Models, cheapest first' });
     check((await list.inputValue()) === 'haiku\nsonnet\nopus', `${where}: Settings begins with the models ${await list.inputValue()}`);
     await list.fill('haiku\nopus --bg');
     await list.scrollIntoViewIfNeeded();

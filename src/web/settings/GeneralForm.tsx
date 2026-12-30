@@ -36,8 +36,8 @@ export function GeneralForm({ line, title, intro, teams, locked, load }: Props) 
       </section>
       <NumberField {...field('agents_at_once')} to={MOST.agents} label="Agents at once" info="How many agents work at the same time, over all projects." />
       <TextField
-        {...field('models')} kind="lines" label="Models, from the cheapest to the strongest"
-        info="The planner can choose one of these for a later step of its task, and so can you on the page of the task. Write one on each line, like opus or claude-opus-5-6. For high-risk work lgtm takes only the last one from the planner."
+        {...field('models')} kind="lines" label="Models, cheapest first"
+        info="The planner can choose one of these for a later step of its task, and so can you on the page of the task. Write one on each line, from the cheapest to the strongest, like opus or claude-opus-5-6. For high-risk work lgtm takes only the last one from the planner."
       />
       <TextField {...field('wiki')} label="Wiki folder (optional)" info="The folder that has the index.md of your wiki. New tasks get the pages that fit, and the adviser adds lessons to it." />
       <NumberField

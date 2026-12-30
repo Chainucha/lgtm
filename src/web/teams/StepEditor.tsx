@@ -105,7 +105,7 @@ export function StepEditor({ team, at, roles, models, problems, savedWho, focus,
           </FieldRow>
         )}
         {isAgent(step) && (
-          <FieldRow label="Model" help={`For one task, ${at ? 'the planner or you' : 'you'} can choose another one.`}>
+          <FieldRow label="Model" help={`For one task, ${at && isAgent(team.steps[0]!) ? 'the planner or you' : 'you'} can choose another one.`}>
             {(props) => (
               <NativeSelect {...props} data-field="model" className="w-full" value={step.model ?? ''} onChange={(event) => onChange({ model: event.target.value || undefined })}>
                 <NativeSelectOption value="">{role ? modelWords(role.model ? { by: 'file', name: role.model } : { by: 'default' }) : "From the agent's file"}</NativeSelectOption>
