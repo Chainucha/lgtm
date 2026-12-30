@@ -164,6 +164,8 @@ export type TaskEvent =
   | ({ kind: 'remarked'; run: number; list: string[] } & Outcome)
   /** `change` means that only other work helps, so it goes back to who can change it, wherever the step goes else. */
   | ({ kind: 'failed'; run: number; change?: true } & Outcome)
+  /** The task's branch is at origin. What comes after the push can still fail, so this is saved on its own. */
+  | { kind: 'pushed'; run: number }
   /** The work is at origin now. `did` is for the history. */
   | { kind: 'sent-away'; run: number; did: string; says: string; asks: boolean; pullRequest?: PullRequest }
   /** What lgtm saw at origin. */
@@ -414,11 +416,13 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
         return { ...task, state: stop || (state.kind === 'running' && state.again) ? { kind: 'needs-you', why, unjudged: true } : { kind: 'paused', until: at + RETRY_AFTER_MS, why } };
       }
       return { ...task, state: { kind: 'paused', until: event.until } };
+    case 'pushed':
+      return state.kind === 'running' && state.run === event.run && stepOf(task).does === 'merge' && !task.wasAtOrigin ? { ...task, wasAtOrigin: true } : task;
     case 'sent-away': {
       if (event.run > task.runs || stepOf(task).does !== 'merge' || !task.testedCommit || !isAtOrigin(landingOf(task.loop))) return refuse();
       if (state.kind !== 'running' || state.run !== event.run) return task;
       const { says, asks, pullRequest } = event;
-      return { ...task, wasAtOrigin: true, ...(pullRequest && { pullRequest }), state: { kind: 'away', run: event.run, since: at, says, asks } };
+      return { ...task, ...(pullRequest && { pullRequest }), state: { kind: 'away', run: event.run, since: at, says, asks } };
     }
     case 'looked':
       if (state.kind !== 'away' || state.run !== event.run || (state.says === event.says && state.asks === event.asks)) return task;
@@ -512,6 +516,7 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
   switch (event.kind) {
     case 'launched':
     case 'given':
+    case 'pushed':
     case 'shows-set':
     case 'part-worked':
     case 'advice-moved':

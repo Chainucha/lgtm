@@ -47,12 +47,13 @@ export function createLandings({ folderOf, checksOf, github, repositoryIn }: Opt
 
   const landingFor = (task: Task): Landing => landingOf(task.loop) ?? { kind: 'here' };
 
-  async function openPullRequest(task: Task, approved: string, landing: Extract<Landing, { kind: 'pull-request' }>, isWanted: () => boolean): Promise<Landed> {
+  async function openPullRequest(task: Task, approved: string, landing: Extract<Landing, { kind: 'pull-request' }>, isWanted: () => boolean, onPushed: () => void): Promise<Landed> {
     const project = folderOf(task.project);
     const branch = branchOf(task.id);
     const repository = await github.ready(await addressOf(project), null);
     if (!isWanted()) return { state: 'stopped' };
     await pushBranch(task, approved);
+    onPushed();
     if (!isWanted()) return { state: 'stopped', did: `${branch} is at origin, without a pull request` };
     const pullRequest = await github.open(repository, { branch, head: approved, into: await mainBranch(project), title: task.title, text: pullRequestText(checksOf(task)) });
     if (landing.then === 'open') return { state: 'opened', pullRequest };
@@ -100,8 +101,8 @@ export function createLandings({ folderOf, checksOf, github, repositoryIn }: Opt
       return main;
     },
 
-    /** Can run again after a crash at any point. The network can be slow, and you can abandon the task meanwhile, so it asks `isWanted` before each step that nobody can undo. */
-    async land(task: Task, tested: string, isWanted: () => boolean): Promise<Landed> {
+    /** Can run again after a crash at any point. The network can be slow, and you can abandon the task meanwhile, so it asks `isWanted` before each step that nobody can undo. It calls `onPushed` as soon as the task's branch is at origin. */
+    async land(task: Task, tested: string, isWanted: () => boolean, onPushed: () => void): Promise<Landed> {
       const landing = landingFor(task);
       const project = folderOf(task.project);
       const leave = async (landed: Landed) => {
@@ -116,11 +117,12 @@ export function createLandings({ folderOf, checksOf, github, repositoryIn }: Opt
         case 'branch': {
           if (!isWanted()) return { state: 'stopped' };
           await pushBranch(task, task.approvedCommit!);
+          onPushed();
           const branch = branchOf(task.id);
           return { state: 'away', did: `${branch} is at origin`, says: `${branch} is at origin and waits until you merge it into ${await mainBranch(project)}`, asks: true };
         }
         case 'pull-request':
-          return leave(await openPullRequest(task, task.approvedCommit!, landing, isWanted));
+          return leave(await openPullRequest(task, task.approvedCommit!, landing, isWanted, onPushed));
         default:
           return landing satisfies never;
       }

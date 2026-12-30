@@ -30,7 +30,7 @@ type Options = {
   check: (task: Task, run: number, signal: AbortSignal) => Promise<Evidence>;
   testTogether: (task: Task, commit: string, run: number, signal: AbortSignal) => Promise<TestedTogether>;
   /** Brings the tested work to the main branch, or on its way there. */
-  merge: (task: Task, tested: string, isWanted: () => boolean) => Promise<Landed>;
+  merge: (task: Task, tested: string, isWanted: () => boolean, onPushed: () => void) => Promise<Landed>;
   /** For work that waits at origin. */
   origin: Pick<Landings, 'look' | 'mergeThere' | 'follow' | 'leave'>;
   versionOf: (folder: string) => Promise<string>;
@@ -145,7 +145,7 @@ export function createDriver({ store, host, post, limits, makePlace, check, test
       const { state } = store.task(task.id);
       return state.kind === 'running' && state.run === run;
     };
-    const merged = await merge(task, task.testedCommit, isWanted);
+    const merged = await merge(task, task.testedCommit, isWanted, () => void store.record(task.id, { kind: 'pushed', run }));
     switch (merged.state) {
       case 'merged': {
         if (landingOf(task.loop)?.kind !== 'push') return ended('passed', `The work is in ${merged.into} on this computer. lgtm did not push it`);

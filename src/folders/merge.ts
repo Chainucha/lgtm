@@ -79,7 +79,9 @@ type Main = { into: string; commit: string; target?: string };
 
 async function mainHere(project: string): Promise<Main> {
   const into = await mainBranch(project);
-  return { into, commit: await git(project, 'rev-parse', `refs/heads/${into}`) };
+  const commit = await gitSays(project, 'rev-parse', '--verify', '--quiet', `refs/heads/${into}`);
+  if (!commit) throw new NeedsYou(`There is no branch ${into} on this computer. Create it, for example with "git branch ${into} origin/${into}", and then try again`);
+  return { into, commit };
 }
 
 /** The newer one of main here and main at origin, or null when each has commits that the other one does not have. */
