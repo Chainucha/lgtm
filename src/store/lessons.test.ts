@@ -97,7 +97,7 @@ test('trouble from before the lesson was given is no rework', () => {
   expect(uses()).toEqual({ tasks: 1, reworked: 0 });
 });
 
-test('a merge that failed because the main branch moved is no rework, and a failed test together is', () => {
+test('a merge that the main branch overtook is no rework, and work that comes back from the merge is', () => {
   const task = newTask();
   task.getsLesson();
   task.ends('passed');
@@ -106,11 +106,13 @@ test('a merge that failed because the main branch moved is no rework, and a fail
   task.pass();
   expect(store.task(task.id).step).toBe('lgtm:merge');
   task.record({ kind: 'started' });
-  task.ends('failed');
+  task.record({ kind: 'overtaken', run: store.task(task.id).runs, why: 'why' });
   expect(uses()).toEqual({ tasks: 1, reworked: 0 });
   expect(store.task(task.id).step).toBe('lgtm:together');
+  task.pass();
   task.record({ kind: 'started' });
-  task.ends('failed');
+  task.record({ kind: 'failed', run: store.task(task.id).runs, why: 'a check on GitHub failed', proof: [], change: true });
+  expect(store.task(task.id).step).toBe('do');
   expect(uses()).toEqual({ tasks: 1, reworked: 1 });
 });
 

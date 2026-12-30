@@ -68,17 +68,15 @@ export function createLessonStore(db: DatabaseSync, { inOneGo, parse, clean }: O
   const saveLearning = db.prepare('INSERT INTO learning (id, body) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET body = excluded.body');
   const dropLearning = db.prepare('DELETE FROM learning');
   const give = db.prepare('INSERT OR IGNORE INTO lessons_given (task_id, run, lesson_id, step, at) VALUES (?, ?, ?, ?, ?)');
-  // A corrected lesson has new words, so what came before them doesn't count. A merge only fails when the main branch moved.
+  // A corrected lesson has new words, so what came before them doesn't count. A merge that the main branch overtook is no failure, see task.ts.
   const countUses = db.prepare(
     `WITH first AS (
        SELECT g.lesson_id, g.task_id, min(g.at) AS at FROM lessons_given g JOIN lessons l ON l.id = g.lesson_id
        WHERE g.at >= l.at GROUP BY g.lesson_id, g.task_id
      )
      SELECT lesson_id AS lesson, count(*) AS tasks, count(*) FILTER (WHERE EXISTS (
-       SELECT 1 FROM history h JOIN tasks t ON t.id = h.task_id
-       WHERE h.task_id = first.task_id AND h.at > first.at AND h.kind IN ('failed', 'changes-requested') AND NOT EXISTS (
-         SELECT 1 FROM json_each(t.body, '$.loop.steps') s
-         WHERE json_extract(s.value, '$.id') = h.step AND json_extract(s.value, '$.does') = 'merge')
+       SELECT 1 FROM history h
+       WHERE h.task_id = first.task_id AND h.at > first.at AND h.kind IN ('failed', 'changes-requested')
      )) AS reworked FROM first GROUP BY lesson_id`,
   );
 
