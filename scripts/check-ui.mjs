@@ -1011,6 +1011,8 @@ async function changes(demo) {
   await page.context().close();
 }
 
+/** The command to copy, with the words to replace by a reason. */
+const OWN_REASON = /^lgtm link \d+ --after "(\d+) \| what it needs from task \1"$/;
 /** Task 11 waits for task 6. Its card, its page and Order say why. */
 async function reasons(demo) {
   const WHY = 'reads the list of skipped scores that the import writes';
@@ -1040,6 +1042,10 @@ async function reasons(demo) {
   const panel = page.getByRole('complementary', { name: 'Order of work' });
   await panel.getByRole('heading', { name: 'Show what the import skipped' }).waitFor();
   check((await panel.getByText(WHY).count()) === 1, 'Order does not say once why a task waits');
+  await page.go('#/task/11');
+  await page.getByRole('button', { name: /Show all steps$/ }).filter({ visible: true }).first().click();
+  const steps = page.getByRole('dialog');
+  check(OWN_REASON.test(await steps.locator('code').first().textContent()) && (await steps.getByText('Replace the words after | with your reason.').isVisible()), 'Steps offers a command without a reason');
   await page.context().close();
 }
 
@@ -1049,6 +1055,7 @@ async function order(demo) {
   await loose.answer('/api/tasks', (all) => all.map((task) => ({ ...task, after: [] })));
   await loose.go('#/graph');
   check((await loose.getByText('No task waits for another').isVisible()) && (await loose.getByRole('main').getByRole('link', { name: /^Search that forgives/ }).count()) === 1, 'Order without arrows does not show what is at work');
+  check(OWN_REASON.test(await loose.locator('main code').textContent()) && (await loose.getByText('Replace the words after | with your reason.').isVisible()), 'Order without arrows offers a command without a reason');
   // Its rows stay under the mouse as well.
   const change = await loose.answer('/api/tasks', (all) => all);
   await loose.go('#/graph');

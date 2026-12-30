@@ -21,10 +21,17 @@ const wait = (task: Task, ...others: Task[]) => waitsFor(task, [task, ...others]
 
 test('a link needs the number of a task and a reason of your own', () => {
   expect(readLink(' 3 |  uses | its\n new table ')).toEqual({ task: 3, why: 'uses | its new table' });
-  expect(linkCommand(5, 3)).toBe('lgtm link 5 --after "3 | what it needs from task 3"');
   for (const input of ['3', '3 |', '3 |  ', '3 | what it needs from task 3', '3 | what it needs from task 5']) expect(() => readLink(input), input).toThrow('--after "3 | what it needs from task 3"');
   for (const input of ['', 'one', '| uses it', 'task 3 | uses it']) expect(() => readLink(input), input).toThrow('Give the number of the task');
   expect(() => readLink('12')).toThrow('--after "12 | what it needs from task 12", not "12". Tasks without a link run side by side');
+});
+
+test('the command to copy is refused until your own reason stands in it', () => {
+  const command = linkCommand(5, 3);
+  expect(command).toBe('lgtm link 5 --after "3 | what it needs from task 3"');
+  const typed = (text: string) => readLink(/"(.*)"$/.exec(text)![1]!);
+  expect(() => typed(command)).toThrow('your own reason');
+  expect(typed(command.replace('what it needs from task 3', 'uses its new table'))).toEqual({ task: 3, why: 'uses its new table' });
 });
 
 test('a circle is refused with the tasks in it', () => {
