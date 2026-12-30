@@ -14,6 +14,9 @@ const TRIES = 'use a whole number, 1 to 5';
 const WHOLE = 'use a whole number, 1 or more';
 const ABOVE_0 = 'use a number above 0';
 const wholeNumber = z.int(WHOLE).min(1, WHOLE);
+const TOKENS = 'use a whole number of tokens, 100000 or more';
+/** Claude takes no smaller size. */
+const compactAt = z.int(TOKENS).min(100_000, TOKENS);
 const minutes = z.number(ABOVE_0).positive(ABOVE_0);
 export const modelName = text.refine(isModelName, MODEL_RULE);
 const stepFile = z.strictObject({
@@ -80,6 +83,8 @@ export const settingsFile = z.strictObject({
   agents_at_once: wholeNumber.default(2),
   /** The models that the planner can choose from for the other steps, from the cheapest to the strongest. You choose from them too, on the page of a task. */
   models: z.array(modelName).min(1, 'needs at least one model').refine((all) => new Set(all).size === all.length, 'the same model is there twice').default(FIRST_MODELS),
+  /** The size in tokens at which the agents of lgtm sum up their conversation. Without it Claude decides. */
+  compact_at: compactAt.optional(),
   team: shared.team.default('build'),
   merge: shared.merge.default('lgtm'),
   pull_request: z.strictObject({ then: shared.pull_request.shape.then.unwrap().default('you'), how: shared.pull_request.shape.how.unwrap().default('merge') }).prefault({}),

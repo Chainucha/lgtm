@@ -18,7 +18,7 @@ When a project has as many open tasks as you allow, a new one waits in [the queu
 
 | Only in General | Only in a project |
 |---|---|
-| Agents at once, models, wiki, lessons, Tailscale | Checks, site, scripts, risky changes |
+| Agents at once, models, compacting, wiki, lessons, Tailscale | Checks, site, scripts, risky changes |
 
 An older project file may already name its team, `merge`, and `env_files`. It keeps those until you choose **Same as General**.
 
@@ -189,6 +189,18 @@ With `checks`:
 While work waits at origin, lgtm looks there every 30 seconds. The task does not count as an open one of its project. **Send it back** on its page returns it to Do with your words, and the next push goes to the same pull request. If you close a pull request for a moment and open it again, the task goes on.
 
 Once the work is in main at origin, main here follows, unless your unsaved work or your own commits are in the way. The history says which. If you abandon a task, its branch and its pull request stay at origin. The page says so if the work went out just before that.
+
+## When agents compact
+
+Claude sums up a long conversation, so that it fits and costs less. It decides by itself when to do that. To choose the size for the agents of lgtm, use **Compact at** under **General**, or `settings.yaml`:
+
+```yaml
+compact_at: 200000   # tokens, at least 100000. Leave this out for Claude's own size
+```
+
+An agent does it shortly before that size. A change counts for agents that start after you save. Your own chats keep their size, also for the steps in your terminal.
+
+A small size has a price. The agent forgets details, and Claude stops an agent that fills the conversation again at once, for example with several big files. lgtm then asks it for its result, and does the step again when none comes.
 
 ## Wiki and lessons
 
