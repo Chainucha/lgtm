@@ -8,7 +8,7 @@ You need Node 26 or later. Run the commands in the `lgtm` folder.
 npm test             # all unit tests
 npm run typecheck
 npm run check-ui     # starts a demo, checks every page in Chrome at several sizes, and stops it
-npm run check-claude # tries how lgtm starts, reads and stops an agent, with one short agent
+npm run check-claude # tries how lgtm starts, reads and stops an agent, also one that leaves a command running
 npm run check-orca   # tries each Orca feature that lgtm needs, with one short chat
 ```
 

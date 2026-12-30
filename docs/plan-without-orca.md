@@ -8,6 +8,7 @@ Written on 30 December 2026, for issue #17.
 - `src/host/orca.ts` stays for the list of chats, opening the page, showing a terminal and, until PR 2, waking your chat.
 - **Show terminal** for an agent opens an Orca terminal that runs `claude attach <id>`, in the workspace of the task's chat. When Orca doesn't answer, the page gives you the command to copy.
 - An agent of lgtm belongs to its task by its chat id. It never shows as a chat of its own on the board or on the page Agents.
+- lgtm keeps a list of the agents that it started, in the table `agents` of its database. Only what stands there counts as an agent of lgtm, never what its name looks like. So a chat of yours named "lgtm 17 fix the queue" stays on the board, and a second lgtm with a home of its own keeps its agents.
 - An open task can hold an agent in the old shape, `{ terminal, pane }`. lgtm treats that agent as gone, so the step gets its second try. Ended tasks with the old shape stay readable.
 - A model for each step comes next, so `host.startAgent` keeps its `model`. It wins over the model in the agent's file. That was tried on 30 December in print mode.
 
@@ -65,7 +66,7 @@ Each PR also updates the README lines about what it changes.
 
 **Depends on:** nothing.
 
-**Files:** new `src/host/agents.ts` with its test, new `scripts/check-claude.ts`, `src/host/{host,orca,fake}.ts`, `src/server/{main,driver,errand,adviser,sessions,app}.ts`, `src/core/task.ts`, `src/web/ShowTerminal.tsx`, and their tests.
+**Files:** new `src/host/agents.ts` with its test, new `scripts/check-claude.ts`, `src/host/{host,orca,fake}.ts`, `src/server/{main,driver,errand,adviser,sessions,app}.ts`, `src/store/agents.ts` with a new step of the database, `src/core/task.ts`, `src/web/ShowTerminal.tsx`, and their tests.
 
 **Data first:** `AgentRef` changes from `{ terminal, pane }` to `{ id, chat }`. `id` is the short one for `claude stop` and `claude attach`. `chat` is Claude's full id, for the transcript and `--resume`.
 
@@ -74,13 +75,17 @@ Each PR also updates the README lines about what it changes.
 - [x] `check-claude.ts` first. It does with one short Haiku agent what `check-orca.ts` does today: start, see it work, read the answer, give more text, stop.
 - [x] `start` takes the brief with it, so `isReady` and the first `giveWork` go away. The most is still 30,000 characters, because of Windows.
 - [x] Pass `--settings '{"worktree":{"bgIsolation":"none"}}'`. Without it, Claude moves an agent that edits files into a worktree of its own, and lgtm would check the wrong folder.
-- [x] `look` goes by `status` first: `busy` is working, `waiting` is waiting, `idle` is idle. A row without a process is idle when its `state` is `done`, and gone when it is `failed` or `stopped`. With `working` or `blocked` it counts as working for up to a minute, because a new agent has no process yet, and Claude starts a crashed one again by itself. One call answers for all tasks of a round.
+- [x] `look` goes by `status` first: `busy` is working, `waiting` is waiting, `idle` is idle. `busy` with the state `done` is resting: its turn is over, and a command that it started still runs. A row without a process is idle when its `state` is `done`, and gone when it is `failed` or `stopped`. With `working` or `blocked` it counts as working for up to a minute, because a new agent has no process yet, and Claude starts a crashed one again by itself. One call answers for all tasks of a round.
 - [x] `more` stops the agent and resumes it with the text. It fails when Claude answers with another id.
-- [x] After its step, `claude rm` stops an agent and takes it off Claude's list. The conversation stays.
-- [x] A new agent takes away one with the same title in the same folder. lgtm never learns the id of an agent when it stops in the middle of a start.
+- [x] A resting agent can wait for its own tests, and a reminder would disturb it. So lgtm takes only a whole result from it. After 15 minutes without one it counts as idle. The adviser and the reader of ended tasks go by the same rule.
+- [x] The time that the computer slept counts for neither limit.
+- [x] After its step, `claude rm` stops an agent and takes it off Claude's list. A command that it left running ends with it. The conversation stays.
+- [x] Each start has a name of its own, such as `lgtm 5 Code review 3fa9c1`, because Claude chooses the id itself. lgtm saves the name before the start, and the ids when Claude answers. When the agent is gone for sure, lgtm forgets it.
+- [x] An agent on that list that no step, advice or reading uses is a leftover. lgtm removes it within 10 seconds, also after a restart, and before it starts another agent. After a start that was cut off it finds the agent by its name. An agent that starts right now is not a leftover.
 - [x] `Workspace not trusted` stops the task and tells you to run `claude` once in that folder. It doesn't try again.
 - [x] Agents use `~/.claude`, also when lgtm was started from an Orca terminal. Orca gives its terminals a folder of its own in `CLAUDE_CONFIG_DIR`, and `claude agents` sees only the agents of one folder. Any other `CLAUDE_CONFIG_DIR` counts.
-- [x] **Show terminal** for an agent opens an Orca terminal with `claude attach <id>`. Without Orca, the page gives you the command.
+- [x] **Show terminal** for an agent opens an Orca terminal with `claude attach <id>`. When Claude could not attach there, the next click closes that terminal and tries again. Without Orca, the page gives you the command.
+- [x] On Windows lgtm starts the `claude.exe` that the `claude.cmd` of npm stands for. A shell in between would read the work text as commands.
 - [x] An agent never shows as a chat of its own. The agents of a task are known by their chat ids.
 - [x] An agent in the old shape counts as gone.
 - [x] Delete the agent functions from `orca.ts`, and `cut` from `Answer`.
@@ -89,7 +94,7 @@ Each PR also updates the README lines about what it changes.
 
 **Verify:**
 
-- [x] Unit: the box above. New tests cover each pair of `status` and `state`, a copy in place of a resume, and the trust error.
+- [x] Unit: the box above. New tests cover each pair of `status` and `state`, a copy in place of a resume, the trust error, a start that was cut off, and an agent that leaves a command running.
 - [ ] Live: `node scripts/check-claude.ts` from Windows Terminal, with Orca closed. Every line says `works`.
 - [x] Live: a task of the team Build goes through code review, because Quick has none. The reviewer reads the folder of the task, and `git worktree list` shows no new worktree.
 - [x] Live: an agent asks for permission. The card turns amber, and goes on after you answer in `claude attach`.
