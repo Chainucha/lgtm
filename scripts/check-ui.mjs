@@ -1082,7 +1082,7 @@ async function order(demo) {
     const zoom = await page.locator('.react-flow__viewport').evaluate((view) => new DOMMatrix(getComputedStyle(view).transform).a);
     check(zoom <= 1.25, `Order is ${zoom} times its size`);
     const beside = await page.getByRole('complementary', { name: 'Order of work' }).locator('a').evaluateAll((all) => all.map((one) => one.hash.replace('#/task/', 'task ')));
-    check(!(await page.locator('.react-flow__node-card').evaluateAll((all, ids) => all.some((one) => ids.includes(one.dataset.id)), beside)) && (more || beside.length === 4), `Beside the order stand ${beside.join(', ')}`);
+    check(!(await page.locator('.react-flow__node-card').evaluateAll((all, ids) => all.some((one) => ids.includes(one.dataset.id)), beside)) && (more || beside.length === 7), `Beside the order stand ${beside.join(', ')}`);
     await page.locator('[data-id="task 6"] button').click();
     const panel = page.getByRole('complementary', { name: 'Order of work' });
     await panel.getByRole('heading', { name: 'Import the scores from the old site' }).waitFor();
@@ -1090,7 +1090,7 @@ async function order(demo) {
     check(width === 320 && x + width === WIDE.width - FRAME, `The chosen task is not at the right: ${x}, ${width}`);
     await page.getByRole('button', { name: 'View' }).click();
     await page.getByRole('menuitemcheckbox', { name: 'Show as text' }).click();
-    check((await page.locator('main [data-task]').count()) === (more ? 8 : 2), 'Order as text has not each task once');
+    check((await page.locator('main [data-task]').count()) === (more ? 8 : 4), 'Order as text has not each task once');
     await page.context().close();
   }
 }
@@ -1876,7 +1876,7 @@ async function everyStrategy(demo) {
 
 /** What something means is behind an i, for a mouse, a finger and the keyboard. */
 async function theI(demo) {
-  const TEXT = 'No new task starts in a project that has this many open.';
+  const TEXT = 'When a project has this many open tasks, a new one waits on the page Queue. It starts by itself when there is room.';
   for (const size of [WIDE, PHONE]) {
     const page = await openPage(demo, size);
     const where = sizeName(size);

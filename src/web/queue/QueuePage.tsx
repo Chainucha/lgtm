@@ -143,7 +143,7 @@ function Row({ task, place, last, now, byId, goesNext, onMove, onRemove }: RowPr
   });
   return (
     <li data-row={id} className="relative flex flex-wrap items-start gap-x-4 gap-y-2 rounded-lg bg-raised p-4 hover:bg-lift">
-      <span className="w-5 shrink-0 text-right font-medium text-soft tabular-nums"><span className="sr-only">Place </span>{place}</span>
+      <span className="w-5 shrink-0 font-medium text-soft tabular-nums"><span className="sr-only">Place </span>{place}</span>
       <div className="min-w-0 flex-1 basis-56">
         <p className="font-medium break-words"><a href={`#/task/${id}`} className={WHOLE}>{title}</a></p>
         <p className="text-label text-soft">{team}, {long === 'now' ? 'just added' : `waits for ${long}`}</p>
