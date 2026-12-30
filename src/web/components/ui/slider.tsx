@@ -26,6 +26,7 @@ function useSideways() {
 function Slider({
   className,
   "aria-label": label,
+  "aria-valuetext": valueText,
   ...props
 }: React.ComponentProps<typeof SliderPrimitive.Root>) {
   return (
@@ -48,6 +49,7 @@ function Slider({
       <SliderPrimitive.Thumb
         data-slot="slider-thumb"
         aria-label={label}
+        aria-valuetext={valueText}
         className="relative block size-4.5 shrink-0 rounded-full border border-primary bg-primary shadow-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       />
     </SliderPrimitive.Root>

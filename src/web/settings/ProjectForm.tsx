@@ -3,7 +3,7 @@ import type { ProjectFile, ProjectLine, ProjectToSave, Settings, SettingsAnswer 
 import { NumberField, OneOf, Part, Rows, Shown, TextField, Tick, useField } from './fields.tsx';
 import { FormFrame } from './FormFrame.tsx';
 import { type CheckText, ENV_FILES, HOW, MERGE, NEW_CHECK, NEW_RISKY, NEW_SCRIPT, type ProjectText, projectText, readProjectText, type RiskyText, sameAsGeneral, type ScriptText, THEN } from './forms.ts';
-import { COUNTS, MEANS, MOST, PullRequestFields, TeamField } from './shared.tsx';
+import { MEANS, MOST, PROJECT_COUNTS, PullRequestFields, TeamField } from './shared.tsx';
 import { useForm } from './useForm.ts';
 
 const bodyOf = (project: ProjectFile): Omit<ProjectToSave, 'version'> => ({ project });
@@ -16,7 +16,7 @@ export function ProjectForm({ line, title, general, teams, locked, load }: Props
   const site = (change: Partial<ProjectText['site']>, at: string) => form.edit((now) => ({ ...now, site: { ...now.site, ...change } }), at);
   const number = (at: 'open_tasks_per_project' | 'silent_minutes') => ({ at, value: text[at], onChange: (value: string) => set(at, value), empty: { value: general[at], text: 'Same as General' }, clear: 'Use General' });
   return (
-    <FormFrame form={form} title={title} intro={<p>What you set here comes before <a href="#/settings" className="rounded-sm underline underline-offset-4 hover:text-text focus-visible:outline-2 focus-visible:outline-ring">General</a>.</p>} locked={locked} counts={COUNTS}>
+    <FormFrame form={form} title={title} intro={<p>What you set here comes before <a href="#/settings" className="rounded-sm underline underline-offset-4 hover:text-text focus-visible:outline-2 focus-visible:outline-ring">General</a>.</p>} locked={locked} counts={PROJECT_COUNTS}>
       <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
         <TextField at="name" label="Name" value={text.name} onChange={(name) => set('name', name)} />
         <Folder folder={text.folder} />

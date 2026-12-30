@@ -20,3 +20,7 @@ export function limitEnds(answer: string, now: number): number | null {
   }
   return end.getTime();
 }
+
+/** Claude stops an agent whose conversation is full again right after it compacted, for example with several big files. Then it can give no result. */
+export const isTooFull = (answer: string): boolean => /^Autocompact is thrashing\b/.test(answer.trim());
+export const TOO_FULL = 'Claude stopped it, because its conversation was full again right after it compacted. A larger size under Settings can help';

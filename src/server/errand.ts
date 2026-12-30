@@ -1,7 +1,7 @@
 import { readResult } from '../core/answer.ts';
 import type { Errand } from '../core/task.ts';
 import type { Agent, AgentState, Host } from '../host/host.ts';
-import { limitEnds } from '../host/usage-limit.ts';
+import { isTooFull, limitEnds, TOO_FULL } from '../host/usage-limit.ts';
 
 /** After this the agent is stopped, so it can't use tokens unseen. */
 export const ERRAND_MOST_MS = 15 * 60_000;
@@ -53,6 +53,7 @@ export async function moveErrand(host: Host, errand: Errand, { role, folder, tit
     if (answer === null) return isLate ? tooLate : waits(state === 'waiting');
     const until = limitEnds(answer, Date.now());
     if (until !== null) return { kind: 'failed', why: 'Usage limit reached', until };
+    if (isTooFull(answer)) return { kind: 'failed', why: TOO_FULL };
     return { kind: 'answered', text: answer };
   } catch (error) {
     return { kind: 'failed', why: (error as Error).message };

@@ -2117,7 +2117,8 @@ async function compacting(demo) {
     await saveButton(page).click();
     await saved(page);
     check((await inGeneral()) === 200_000, `${where}: 200 thousand tokens are saved as ${await inGeneral()}`);
-    await page.getByRole('button', { name: "Claude's own size" }).click();
+    await page.getByRole('button', { name: 'Let Claude decide' }).click();
+    check((await page.getByRole('slider', { name: 'Compact at, in thousand tokens (optional), slider' }).getAttribute('aria-valuetext')) === "Claude's own size", `${where}: the slider of an empty size says a number`);
     await saveButton(page).click();
     await saved(page);
     check((await inGeneral()) === null, `${where}: the size stays after you took it away: ${await inGeneral()}`);

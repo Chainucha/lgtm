@@ -22,7 +22,7 @@ When a project has as many open tasks as you allow, a new one waits in [the queu
 
 An older project file may already name its team, `merge`, and `env_files`. It keeps those until you choose **Same as General**.
 
-A change of the team or the merge strategy counts for tasks that start after you save. Everything else counts at once. The one exception is a copy that a task already has, which keeps its `.env` files.
+A change of the team or the merge strategy counts for tasks that start after you save. Everything else counts at once, with two exceptions. A copy that a task already has keeps its `.env` files, and an agent that already runs keeps [its size for compacting](#when-agents-compact).
 
 ### Files and the page together
 
@@ -192,7 +192,7 @@ Once the work is in main at origin, main here follows, unless your unsaved work 
 
 ## When agents compact
 
-Claude sums up a long conversation, so that it fits and costs less. It decides by itself when to do that. To choose the size for the agents of lgtm, use **Compact at** under **General**, where you type thousands of tokens, or `settings.yaml`:
+Claude sums up a long conversation, so that it fits and costs less. It decides by itself when to do that. The size counts in tokens. A token is a piece of a word, and 100,000 tokens are roughly 75,000 English words. To choose the size for the agents of lgtm, use **Compact at** under **General**, where you type thousands of tokens, or `settings.yaml`:
 
 ```yaml
 compact_at: 200000   # tokens, from 100000 to 1000000. Leave this out for Claude's own size
@@ -200,7 +200,7 @@ compact_at: 200000   # tokens, from 100000 to 1000000. Leave this out for Claude
 
 An agent does it shortly before that size. A change counts for agents that start after you save. Your own chats keep their size, also for the steps in your terminal.
 
-A small size has a price. The agent forgets details, and Claude stops an agent that fills the conversation again at once, for example with several big files. lgtm then asks it for its result, and does the step again when none comes.
+A small size has a price. The agent forgets details, and Claude stops an agent that fills the conversation again at once, for example with several big files. lgtm then does the step once more. If that fails in the same way, the task stops, and its history says why. Choose a larger size and press **Try again**.
 
 ## Wiki and lessons
 

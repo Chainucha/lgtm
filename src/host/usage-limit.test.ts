@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { limitEnds } from './usage-limit.ts';
+import { isTooFull, limitEnds } from './usage-limit.ts';
 
 const now = new Date(2026, 11, 26, 14, 0).getTime();
 const at = (...args: [number, number, number, number, number]) => new Date(...args).getTime();
@@ -16,4 +16,10 @@ test.each([
   ["The page says: You've hit your 5-hour limit · resets 5:40pm", null],
 ])('%s', (answer, expected) => {
   expect(limitEnds(answer, now)).toBe(expected);
+});
+
+test('Claude says when it stopped an agent whose conversation was full again at once', () => {
+  // Recorded with Claude Code 2.1.358 on 31 December 2026.
+  expect(isTooFull('Autocompact is thrashing: the context refilled to the limit')).toBe(true);
+  expect(isTooFull('LGTM: failed - the log says: Autocompact is thrashing')).toBe(false);
 });

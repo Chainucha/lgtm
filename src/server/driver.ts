@@ -15,7 +15,7 @@ import { isOpen, mayAskForNames, type PullRequest, stepOf, type Task, type TaskE
 import { type Look, watchNext } from '../core/watch.ts';
 import type { Together } from '../folders/merge.ts';
 import { type Agent, agentTitle, type Host, NotTrusted, type Session } from '../host/host.ts';
-import { limitEnds } from '../host/usage-limit.ts';
+import { isTooFull, limitEnds, TOO_FULL } from '../host/usage-limit.ts';
 import type { Store } from '../store/store.ts';
 import { answerOf } from './errand.ts';
 import type { Landed, Landings, Tell } from './landings.ts';
@@ -238,7 +238,8 @@ export function createDriver({ store, host, post, limits, letIn, makePlace, chec
     const until = limitEnds(text, Date.now());
     const result = readResult(text, models.list());
     const key = `${task.id}/${run}`;
-    if (until === null && !result && !reminded.has(key)) {
+    const tooFull = isTooFull(text);
+    if (until === null && !result && !tooFull && !reminded.has(key)) {
       reminded.add(key);
       return host.tellAgent(agent, `Your last message has no LGTM line. ${AGAIN}`);
     }
@@ -262,7 +263,7 @@ export function createDriver({ store, host, post, limits, letIn, makePlace, chec
 
     await keepModel(task.id, run, agent);
     if (until !== null) store.record(task.id, { kind: 'limit-hit', run, until });
-    else if (!result) store.record(task.id, { kind: 'broke', run, why: `${stepOf(task).who} gave no result`, proof: [text] });
+    else if (!result) store.record(task.id, { kind: 'broke', run, why: tooFull ? `${stepOf(task).who}: ${TOO_FULL}` : `${stepOf(task).who} gave no result`, proof: [text] });
     else {
       const { parts, unread, unclear } = result;
       const setsParts = result.passed && (parts.length > 0 || unread.length > 0) && !task.parts.length && isBeforeYou(task.loop, task.step);
