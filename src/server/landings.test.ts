@@ -61,7 +61,7 @@ async function away(landing: Landing, since = Date.now()): Promise<Task> {
   const task = await tested(landing);
   const landed = await landings.land(task, task.testedCommit, YES);
   if (landed.state !== 'away') throw new Error(landed.state);
-  return { ...task, ...(landed.pullRequest && { pullRequest: landed.pullRequest }), state: { kind: 'away', run: 1, since, says: landed.says, asks: landed.asks } };
+  return { ...task, wasAtOrigin: true, ...(landed.pullRequest && { pullRequest: landed.pullRequest }), state: { kind: 'away', run: 1, since, says: landed.says, asks: landed.asks } };
 }
 
 beforeEach(() => {
@@ -174,7 +174,7 @@ test('branch: only what you approved is pushed, also when the branch went on, an
   await landings.land(task, task.testedCommit, YES);
   expect(at(server, 'lgtm/task-1')).toBe(approved);
   const theirs = theyPush('theirs.txt', 'x', 'lgtm/task-1');
-  await expect(landings.land(task, task.testedCommit, YES)).rejects.toThrow('origin has other commits on lgtm/task-1');
+  await expect(landings.land({ ...task, wasAtOrigin: true }, task.testedCommit, YES)).rejects.toThrow('origin has other commits on lgtm/task-1');
   expect(at(server, 'lgtm/task-1')).toBe(theirs);
 });
 
@@ -361,7 +361,7 @@ test('commits that the page did not name before your yes never go along', async 
 test('commits of others on the branch at origin send the work back before the long checks', async () => {
   await away(BRANCH);
   theyPush('theirs.txt', 'x', 'lgtm/task-1');
-  const error = await tested(BRANCH).catch((one: unknown) => one);
+  const error = await testedWith(BRANCH, { wasAtOrigin: true }).catch((one: unknown) => one);
   expect(error).toBeInstanceOf(NeedsWork);
   expect((error as Error).message).toContain('merge origin/lgtm/task-1 into lgtm/task-1 and commit');
   git(project, 'fetch', '-q', 'origin', '+lgtm/task-1:refs/remotes/origin/lgtm/task-1');
@@ -379,6 +379,10 @@ test('your normal folder goes back to main once the pull request is open or clos
   git(project, 'switch', '-q', 'lgtm/task-1');
   await landings.leave(task);
   expect(git(project, 'branch', '--show-current')).toBe('main');
+  // Somebody can work in it again by the time that lgtm brings main along, so that alone never moves it.
+  git(project, 'switch', '-q', 'lgtm/task-1');
+  await landings.follow(task);
+  expect(git(project, 'branch', '--show-current')).toBe('lgtm/task-1');
 });
 
 test('before your yes you also see the commits of another task that this one began on', async () => {
@@ -433,4 +437,26 @@ test('push: a commit that somebody takes off main at origin during the push does
   expect(at(project, `${task.testedCommit}^1`)).toBe(theirs);
   expect(await landings.land(task, task.testedCommit, takeOff)).toEqual({ state: 'moved', into: 'main' });
   expect(at(server, 'main')).toBe(first);
+});
+
+test('a branch of the same name that this task never pushed belongs to somebody else, so lgtm asks you', async () => {
+  theyPush('theirs.txt');
+  git(server, 'branch', 'lgtm/task-1', theyPush('colleague.txt'));
+  git(server, 'update-ref', 'refs/heads/main', at(server, 'main^'));
+  for (const landing of [BRANCH, pullRequest('you')]) {
+    const error = await tested(landing).catch((one: unknown) => one);
+    expect(error).toBeInstanceOf(NeedsYou);
+    expect((error as Error).message).toContain('origin already has a branch lgtm/task-1 with other commits, and this task did not push it');
+  }
+});
+
+test('a project that has its main branch only at origin can use a pull request and the branch only', async () => {
+  git(project, 'switch', '-qc', 'dev');
+  git(project, 'fetch', '-q', 'origin', '+main:refs/remotes/origin/main');
+  git(project, 'remote', 'set-head', 'origin', 'main');
+  git(project, 'branch', '-qD', 'main');
+  await away(pullRequest('you'));
+  const task = await away(BRANCH);
+  theyPush('work.txt', 'work');
+  expect(await landings.follow(task)).toBe('The work is in main at origin. main on this computer stays as it was, because there is none');
 });

@@ -15,7 +15,7 @@ export const gh: Gh = async (args) =>
 
 /** "owner/name", or null when the address is not one of github.com. */
 export function repositoryIn(address: string): string | null {
-  const found = /^(?:https?:\/\/(?:[^/@]+@)?|ssh:\/\/(?:[^/@]+@)?|(?:[^/@:]+@))github\.com(?::\d+\/|[/:])([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(address.trim());
+  const found = /^(?:https?:\/\/(?:[^/@]+@)?|ssh:\/\/(?:[^/@]+@)?|(?:[^/@:]+@))(?:ssh\.)?github\.com(?::\d+\/|[/:])([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(address.trim());
   return found ? `${found[1]}/${found[2]}` : null;
 }
 

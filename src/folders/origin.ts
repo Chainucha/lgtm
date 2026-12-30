@@ -25,7 +25,7 @@ const call = async (project: string, timeout: number, ...args: string[]) =>
   (await run('git', ['-C', project, ...args], { windowsHide: true, timeout, env: { ...process.env, ...NO_WINDOWS } })).stdout;
 
 /** The same place can have an address for https and one for ssh. */
-const placeOf = (address: string) => address.trim().replace(/^\w+:\/\//, '').replace(/^[^/@]+@/, '').replace(/^([^/:]+):(?:\d+\/)?(?=[^\\/])/, '$1/').replace(/(\.git)?\/*$/, '').toLowerCase();
+export const placeOf = (address: string) => address.trim().replace(/^\w+:\/\//, '').replace(/^[^/@]+@/, '').replace(/^ssh\.github\.com/i, 'github.com').replace(/^([^/:]+):(?:\d+\/)?(?=[^\\/])/, '$1/').replace(/(\.git)?\/*$/, '').toLowerCase();
 
 export async function addressOf(project: string): Promise<string> {
   const address = await gitSays(project, 'remote', 'get-url', 'origin');

@@ -1,6 +1,5 @@
-import { isAtOrigin } from './landing.ts';
 import { branchOf } from './place.ts';
-import { changeStep, isCheckedNext, landingOf, looksAfterYou, MAIN, workStep, YOU } from './loop.ts';
+import { changeStep, isCheckedNext, looksAfterYou, MAIN, workStep, YOU } from './loop.ts';
 import { lessonText, type Lesson } from './lesson.ts';
 import { SAYS_RULE, SHOWS_FORMS } from './shows.ts';
 import { type HistoryLine, NEW_TRY, saidByYou, stepOf, type Task } from './task.ts';
@@ -159,11 +158,10 @@ Use it for a real fault only. What can wait stands in your text. Leave the line 
 ` : ''}`;
 }
 
-/** After a first yes the branch can be at origin, and others can add to it there. */
-function fromOrigin({ id, loop, step, approvedCommit }: Task): string {
-  if (!approvedCommit || !isAtOrigin(landingOf(loop)) || step !== changeStep(loop)) return '';
+function fromOrigin({ id, loop, step, wasAtOrigin }: Task): string {
+  if (!wasAtOrigin || step !== changeStep(loop)) return '';
   const branch = branchOf(id);
-  return `\nThis branch can be at origin already, with commits of others on it. Before you begin, run "git fetch origin". If origin/${branch} exists, merge it into ${branch}. lgtm never overwrites it, so the work would come back otherwise.\n`;
+  return `\nThis branch is at origin already, and others can have added commits to it there. Before you begin, run "git fetch origin". If origin/${branch} exists, merge it into ${branch}. lgtm never overwrites it, so the work would come back otherwise.\n`;
 }
 
 /** Everything the worker of the running step needs to know. */

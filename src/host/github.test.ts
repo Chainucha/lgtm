@@ -79,6 +79,10 @@ test('a run for the push and one for the pull request both count, so a newer goo
   expect(await twoRuns({ conclusion: 'FAILURE' }, {}, [])).toEqual(['bad', 'good']);
 });
 
+test('the address for ssh through a firewall is GitHub too', async () => {
+  expect(await answering(access).ready('ssh://git@ssh.github.com:443/me/shop.git', null)).toBe('me/shop');
+});
+
 test('the pull request from a fork with the same branch name is never taken for yours', async () => {
   const theirs = { number: 7, url: 'https://github.com/me/shop/pull/7', state: 'OPEN', headRefOid: 'x', isCrossRepository: true };
   const all: object[] = [theirs];

@@ -92,7 +92,7 @@ export function createDriver({ store, host, post, limits, makePlace, check, test
     return turn;
   }
 
-  type Ended = Extract<TaskEvent, { kind: 'passed' | 'failed' | 'broke' | 'misnamed' | 'sent-away' }>;
+  type Ended = Extract<TaskEvent, { kind: 'passed' | 'failed' | 'broke' | 'misnamed' | 'sent-away' | 'overtaken' }>;
 
   async function runChecks(task: Task, run: number, signal: AbortSignal): Promise<Ended> {
     if (task.base) {
@@ -162,7 +162,7 @@ export function createDriver({ store, host, post, limits, makePlace, check, test
         if (merged.did) tellLate(task.id, run, merged.did);
         return null;
       case 'moved':
-        return ended('failed', `${merged.into} got other commits after the test, so lgtm tests again first`);
+        return { kind: 'overtaken', run, why: `${merged.into} got other commits after the test, so lgtm tests again first` };
       case 'in the way':
         return { kind: 'broke', stop: true, run, why: `${merged.folder} has unsaved work in ${merged.files.join(', ')}, and the merge would overwrite it. Commit it or undo it, and then try again`, proof: [] };
       default:
@@ -392,8 +392,9 @@ export function createDriver({ store, host, post, limits, makePlace, check, test
     if (seen.state === 'moved') return void store.record(id, { kind: 'overtaken', run, why: `${seen.into} got other commits after the test, so lgtm tests again before it merges` });
     if (seen.state !== 'merged') return settle(id, run, seen);
     const why = await follow(task);
-    if (!isStillAway(id, run)) return tellLate(id, run, why);
-    store.record(id, { kind: 'passed', run, why, proof: [] });
+    if (isStillAway(id, run)) store.record(id, { kind: 'passed', run, why, proof: [] });
+    else tellLate(id, run, why);
+    if (!isOpen(store.task(id))) await origin.leave(store.task(id));
   }
 
   async function end(id: number, run: number): Promise<void> {

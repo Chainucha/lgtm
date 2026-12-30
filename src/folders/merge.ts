@@ -187,7 +187,8 @@ async function forward(project: string, into: string, from: string, to: string):
 export async function bringMain(project: string): Promise<string | null> {
   const { name, commit } = (await lastSeenMain(project))!;
   const here = await gitSays(project, 'rev-parse', '--verify', '--quiet', `refs/heads/${name}`);
-  if (!here || (await has(project, here, commit))) return null;
+  if (!here) return 'there is none';
+  if (await has(project, here, commit)) return null;
   if (!(await has(project, commit, here))) return 'it has commits that origin does not have';
   const inTheWay = await forward(project, name, here, commit).catch((error: Error) => error);
   if (inTheWay instanceof Error) return 'Git could not move it';
@@ -246,8 +247,9 @@ export async function goesAlong(project: string, commit: string, landing: Landin
   if (landing.kind === 'here') return [];
   const origin = await lastSeenMain(project);
   if (!origin) return [];
-  const { commit: here } = await mainHere(project);
-  const shared = isAtOrigin(landing) ? await gitSays(project, 'merge-base', here, commit) : here;
+  // A project can have its main branch only at origin.
+  const here = await gitSays(project, 'rev-parse', '--verify', '--quiet', `refs/heads/${origin.name}`);
+  const shared = here && isAtOrigin(landing) ? await gitSays(project, 'merge-base', here, commit) : here;
   const under = [shared, base].filter((one) => !!one) as string[];
   return under.length ? linesOf(await git(project, 'log', '--format=%h %s', ...under, `^${origin.commit}`)) : [];
 }

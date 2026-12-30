@@ -42,7 +42,7 @@ function nextAnswers(task: Task): TaskEvent[] {
   }
   if (state.kind !== 'running') return [];
   const own = answers(state.run).filter((answer) => canAnswer(task, answer));
-  if (stepOf(task).does === 'merge') return [...own, { kind: 'sent-away', run: state.run, did: '', says: '', asks: false }];
+  if (stepOf(task).does === 'merge') return [...own, { kind: 'overtaken', run: state.run, why: '' }, { kind: 'sent-away', run: state.run, did: '', says: '', asks: false }];
   if (stepOf(task).does !== 'test-together' || !approvedCommit) return own;
   return [...own, { kind: 'passed', run: state.run, why: '', proof: [], testedCommit: `tested ${approvedCommit}` }];
 }

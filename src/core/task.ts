@@ -127,6 +127,8 @@ export type Task = {
   testedCommit?: string;
   /** The last pull request of the task. It stays after the end, so you can still open it. */
   pullRequest?: PullRequest;
+  /** The task's branch was pushed, so others can add to it there. */
+  wasAtOrigin?: true;
   /** The commits of others that the page named before your yes, because they go to origin with this work. */
   alongSeen?: string[];
   /** A question that waits for your answer. */
@@ -166,7 +168,7 @@ export type TaskEvent =
   | { kind: 'sent-away'; run: number; did: string; says: string; asks: boolean; pullRequest?: PullRequest }
   /** What lgtm saw at origin. */
   | { kind: 'looked'; run: number; says: string; asks: boolean }
-  /** The main branch at origin got other commits, so the work is tested once more. Nobody failed, so it is no failed try. */
+  /** The main branch got other commits, so the work is tested once more. Nobody failed, so it is no failed try. */
   | { kind: 'overtaken'; run: number; why: string }
   /** Somebody closed the pull request without merging it. */
   | { kind: 'closed'; run: number; why: string }
@@ -416,13 +418,14 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       if (event.run > task.runs || stepOf(task).does !== 'merge' || !task.testedCommit || !isAtOrigin(landingOf(task.loop))) return refuse();
       if (state.kind !== 'running' || state.run !== event.run) return task;
       const { says, asks, pullRequest } = event;
-      return { ...task, ...(pullRequest && { pullRequest }), state: { kind: 'away', run: event.run, since: at, says, asks } };
+      return { ...task, wasAtOrigin: true, ...(pullRequest && { pullRequest }), state: { kind: 'away', run: event.run, since: at, says, asks } };
     }
     case 'looked':
       if (state.kind !== 'away' || state.run !== event.run || (state.says === event.says && state.asks === event.asks)) return task;
       return { ...task, state: { ...state, says: event.says, asks: event.asks } };
     case 'overtaken':
-      return state.kind === 'away' && state.run === event.run ? enter(task, stepOf(task).if_fails ?? task.step) : task;
+      if ((state.kind !== 'away' && state.kind !== 'running') || state.run !== event.run || stepOf(task).does !== 'merge') return task;
+      return enter(task, stepOf(task).if_fails ?? task.step);
     case 'closed':
       return state.kind === 'away' && state.run === event.run ? { ...withoutAdvice(task), state: { kind: 'abandoned', why: event.why } } : task;
     case 'went-out':

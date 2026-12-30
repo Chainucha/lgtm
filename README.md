@@ -246,7 +246,7 @@ pull_request:
 
 While work waits at origin, lgtm looks there every 30 seconds, and the task doesn't count as an open one of its project. **Send it back** on its page returns it to Do with your words, and the next push goes to the same pull request. Once the work is in main at origin, main here follows, unless your unsaved work or your own commits are in the way. The history says which. Abandoning a task leaves its branch and its pull request at origin as they are, and the page says when the work went out just before that.
 
-lgtm pushes only the work you approved, never forces a push, and never merges a pull request past a rule of GitHub. When others added commits to the task's branch at origin, the work goes back to Do to take them in. It opens no window to sign in, so Git must be able to push without asking. Pushing to main can put your site live. The agents and your terminal still never push.
+lgtm pushes only the work you approved, never forces a push, and never merges a pull request past a rule of GitHub. When others added commits to the task's branch at origin, the work goes back to Do to take them in. When origin has a branch of that name that the task never pushed, for example from lgtm on another computer, the task stops and asks you. It opens no window to sign in, so Git must be able to push without asking. Pushing to main can put your site live. The agents and your terminal still never push.
 
 Going back to an older lgtm needs a copy of `.lgtm/lgtm.db` from before, because an older one can't open it.
 

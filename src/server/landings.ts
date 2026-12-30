@@ -27,7 +27,13 @@ type Options = {
 
 /** Brings approved work to the main branch, in the way that the task started with. */
 export function createLandings({ folderOf, checksOf, github, repositoryIn }: Options) {
-  const theirCommits = (branch: string) => new NeedsWork(`origin has other commits on ${branch}, and lgtm never overwrites them. Run "git fetch origin", merge origin/${branch} into ${branch} and commit`);
+  /** Another computer with lgtm can use the same number, so a branch that this task never pushed belongs to somebody else. */
+  function theirCommits({ id, wasAtOrigin }: Task): Error {
+    const branch = branchOf(id);
+    return wasAtOrigin
+      ? new NeedsWork(`origin has other commits on ${branch}, and lgtm never overwrites them. Run "git fetch origin", merge origin/${branch} into ${branch} and commit`)
+      : new NeedsYou(`origin already has a branch ${branch} with other commits, and this task did not push it. lgtm never overwrites it. Rename or delete it at origin, and then try again`);
+  }
 
   /** Your yes was for the commits that the page named. More can be there since, or origin was never asked before. */
   async function refuseUnseen(task: Task, landing: Landing): Promise<void> {
@@ -66,7 +72,7 @@ export function createLandings({ folderOf, checksOf, github, repositoryIn }: Opt
   async function pushBranch(task: Task, approved: string): Promise<void> {
     const branch = branchOf(task.id);
     const pushed = await push(folderOf(task.project), approved, branch);
-    if (pushed.state === 'behind') throw theirCommits(branch);
+    if (pushed.state === 'behind') throw theirCommits(task);
     if (pushed.state === 'refused') throw new NeedsYou(`origin does not take a push to ${branch}: ${pushed.why}. Allow it there, and then try again`);
   }
 
@@ -88,9 +94,8 @@ export function createLandings({ folderOf, checksOf, github, repositoryIn }: Opt
       if (landing.kind === 'here') return main;
       await refuseUnseen(task, landing);
       if (isAtOrigin(landing)) {
-        const branch = branchOf(task.id);
-        const there = await fetchBranch(project, branch);
-        if (there && !(await has(project, task.approvedCommit!, there.commit))) throw theirCommits(branch);
+        const there = await fetchBranch(project, branchOf(task.id));
+        if (there && !(await has(project, task.approvedCommit!, there.commit))) throw theirCommits(task);
       }
       return main;
     },
@@ -121,7 +126,7 @@ export function createLandings({ folderOf, checksOf, github, repositoryIn }: Opt
       }
     },
 
-    /** Your normal folder must not stay on the branch of a task that ended, because the next one would begin there. */
+    /** Your normal folder must not stay on the branch of a task that ended, because the next one would begin there. Only for an ended task, because somebody works in it otherwise. */
     async leave(task: Task): Promise<void> {
       if (task.place.kind === 'normal') await backToMain(task.place.folder, branchOf(task.id));
     },
@@ -158,7 +163,6 @@ export function createLandings({ folderOf, checksOf, github, repositoryIn }: Opt
       const project = folderOf(task.project);
       const { name } = await fetchMain(project);
       const kept = await bringMain(project);
-      if (task.place.kind === 'normal') await backToMain(task.place.folder, branchOf(task.id));
       const { number } = task.pullRequest ?? {};
       return `${number ? `Pull request #${number} is merged into` : 'The work is in'} ${name} at origin. ${kept === null ? `${name} on this computer has it too` : `${name} on this computer stays as it was, because ${kept}`}`;
     },
