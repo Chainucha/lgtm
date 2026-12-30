@@ -95,7 +95,7 @@ function makeProject(name: string, home: string, code: string): string {
   git(folder, 'add', '.');
   git(folder, 'commit', '-qm', 'Start');
   const checks = [TYPES, TESTS].map(({ name, run, minutes }) => `  - name: ${name}\n    run: ${run}\n    minutes: ${minutes}`).join('\n');
-  write(join(home, 'projects'), { [`${name}.yaml`]: `name: ${name}\nfolder: ${folder.replaceAll('\\', '/')}\nteam: ${name === 'reff-menu' ? 'design' : 'build'}\nchecks:\n${checks}\n` });
+  write(join(home, 'projects'), { [`${name}.yaml`]: `name: ${name}\nfolder: ${folder.replaceAll('\\', '/')}\nteam: ${name === 'reff-menu' ? 'design' : 'build'}\n${name === 'shop' ? 'open_tasks_per_project: 6\n' : ''}checks:\n${checks}\n` });
   return folder;
 }
 
@@ -279,7 +279,8 @@ export async function seed(demo: string) {
   const folders = Object.fromEntries(PROJECTS.map((name) => [name, makeProject(name, home, code)]));
   const lists = createTestLists(home);
   const shoot = camera(join(demo, 'pictures'));
-  const store = openStore(join(home, 'lgtm.db'), { limits: { agentsAtOnce: 99, openTasksPerProject: () => 99 }, secretsOf: () => [] });
+  let most = 99;
+  const store = openStore(join(home, 'lgtm.db'), { limits: { agentsAtOnce: 99, openTasksPerProject: () => most }, secretsOf: () => [] });
 
   // Each task has its number at once, and what happens to it goes on beside the others.
   const running: (Promise<void> | void)[] = [];
@@ -617,6 +618,20 @@ export async function seed(demo: string) {
   });
 
   await Promise.all(running);
+
+  // 19 to 22 are in the queue, because their projects have as many open tasks as their settings allow.
+  most = 0;
+  const queued = (project: string, title: string, ago: number, decisions: string[], after: Link[] = []) => {
+    const { name, adviser, steps } = READY_MADE.build!;
+    store.create({
+      project, title, after, team: name, terminal: `term-${title}`, parts: [], loop: withMerge({ adviser, steps }),
+      decisions: decisions.map((text, i) => ({ id: `d${i + 1}`, text })), place: { kind: 'normal', folder: folders[project]! },
+    }, now - ago);
+  };
+  queued('reff-menu', 'Daily specials at the top of the menu', 41 * MINUTE, ['The specials of today come first', 'Without specials the menu looks as before']);
+  queued('reff-menu', 'Print the menu on one page', 33 * MINUTE, ['One page of A4, also with long names'], [{ task: 7, why: 'prints the prices that the sheet gives' }]);
+  queued('reff-menu', 'Show which dishes are hot', 14 * MINUTE, ['One to three peppers beside the name']);
+  queued('shop', 'Send a gift card by mail', 8 * MINUTE, ['The mail goes out on the day that you choose']);
 
   const failed = store.history(2).find(({ went }) => went === 'badly');
   store.close();

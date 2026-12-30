@@ -20,7 +20,7 @@ const MIDDLE = { width: 820, height: 1180 };
 const NARROW = { width: 1100, height: 800 };
 const DESK = { width: 1280, height: 800 };
 const WIDE = { width: 1440, height: 900 };
-const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/agents', '#/teams', '#/lessons', '#/settings', '#/settings/shop', ...Array.from({ length: 18 }, (_, i) => `#/task/${i + 1}`), ...[2, 5, 7, 9, 13, 16, 17].map((id) => `#/task/${id}/parts`)];
+const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/queue', '#/agents', '#/teams', '#/lessons', '#/settings', '#/settings/shop', ...Array.from({ length: 22 }, (_, i) => `#/task/${i + 1}`), ...[2, 5, 7, 9, 13, 16, 17].map((id) => `#/task/${id}/parts`)];
 const FINGER = 44;
 
 const failures = [];
@@ -131,10 +131,10 @@ async function theme(demo) {
 // Slice 2: the shell.
 async function shell(demo) {
   const phone = await openPage(demo, PHONE);
-  for (const hash of ['', '#/board', '#/graph', '#/agents', '#/teams', '#/lessons', '#/settings', '#/settings/shop', '#/task/8']) {
+  for (const hash of ['', '#/board', '#/graph', '#/queue', '#/agents', '#/teams', '#/lessons', '#/settings', '#/settings/shop', '#/task/8']) {
     await phone.go(hash);
     const tabs = await phone.locator('[data-bar=tab] a').evaluateAll((all) => all.map((tab) => tab.getBoundingClientRect()).map(({ width, height, bottom }) => ({ width, height, bottom })));
-    check(tabs.length === 5 && tabs.every(({ width, height, bottom }) => Math.min(width, height) >= FINGER && Math.round(bottom) === PHONE.height), `${hash} on a phone has no 5 tabs at the bottom: ${JSON.stringify(tabs)}`);
+    check(tabs.length === 6 && tabs.every(({ width, height, bottom }) => Math.min(width, height) >= FINGER && Math.round(bottom) === PHONE.height), `${hash} on a phone has no 6 tabs at the bottom: ${JSON.stringify(tabs)}`);
     check(!(await phone.getByRole('link', { name: 'lgtm', exact: true }).isVisible()), `${hash} on a phone has the name of the app in it`);
     if (hash === '#/board' || hash === '#/graph') check(!(await phone.locator('.react-flow').count()), `${hash} on a phone is not Home`);
   }
@@ -147,7 +147,7 @@ async function shell(demo) {
   const wide = await openPage(demo, WIDE);
   await wide.go('');
   check(!(await wide.getByRole('button', { name: 'More', exact: true }).count()), 'The menu More is still there');
-  check((await wide.getByRole('navigation', { name: 'Pages' }).getByRole('link').count()) === 4, 'The sidebar has no 4 pages above your work');
+  check((await wide.getByRole('navigation', { name: 'Pages' }).getByRole('link').count()) === 5, 'The sidebar has no 5 pages above your work');
   await wide.getByRole('button', { name: 'View' }).click();
   await wide.getByRole('menuitemcheckbox', { name: 'Show as list' }).click();
   check(wide.url().endsWith('#/list') && !(await wide.locator('.react-flow').count()), 'Show as list does not show the list');
@@ -169,7 +169,7 @@ async function pictures(demo) {
   const empty = await phone.locator('[data-picture]').evaluateAll((all) => all.filter((one) => !(one instanceof HTMLImageElement) && !one.querySelector('[data-step-block], svg')).length);
   check(!empty, `${empty} pictures of work are empty`);
   const linked = await phone.locator('main a[href^="#/task/"]').evaluateAll((all) => all.map((link) => [link.hash, !!link.closest('li, article')?.querySelector('[data-picture]')]));
-  check(linked.length === 18 && linked.every(([, drawn]) => drawn), `Not every task has a picture: ${JSON.stringify(linked)}`);
+  check(linked.length === 22 && linked.every(([, drawn]) => drawn), `Not every task has a picture: ${JSON.stringify(linked)}`);
   await phone.context().close();
 }
 
@@ -808,7 +808,7 @@ async function board(demo) {
   // Everything open stands in one place, either in the list or on the board.
   const once = async (where) => {
     const tasks = await page.evaluate(() => [...document.querySelectorAll('nav[aria-label="Your work"] a, .react-flow__node-card')].map((one) => (one.dataset.id ?? one.hash.replace('#/task/', 'task '))));
-    check(new Set(tasks).size === tasks.length && tasks.filter((one) => one.startsWith('task ')).length === 18, `${where} has these tasks, and not each of them once: ${tasks.sort().join(', ')}`);
+    check(new Set(tasks).size === tasks.length && tasks.filter((one) => one.startsWith('task ')).length === 22, `${where} has these tasks, and not each of them once: ${tasks.sort().join(', ')}`);
   };
   await once('The board');
   check(await page.locator('[data-id="task 8"]').getByText('Edits search.js').isVisible(), 'A card at work does not say what is done right now');
@@ -1560,7 +1560,7 @@ async function importance(demo) {
   // One place for each open task, and none in the list at the left.
   const shownOnce = async (what) => {
     const found = await page.evaluate(() => [...document.querySelectorAll('a[href^="#/task/"], .react-flow__node-card[data-id^="task "]')].map((one) => one.dataset.id ?? one.hash.replace('#/task/', 'task ')));
-    check(new Set(found).size === found.length && found.length === 18, `${what} has these tasks, and not each of them once: ${found.sort().join(', ')}`);
+    check(new Set(found).size === found.length && found.length === 22, `${what} has these tasks, and not each of them once: ${found.sort().join(', ')}`);
   };
   await shownOnce('Importance');
   await page.getByRole('button', { name: 'Hide the list' }).click();
@@ -2255,7 +2255,105 @@ async function waitsAtOrigin(demo, size) {
   await page.context().close();
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, 15: importance, 16: settings, 17: landings, pages: everyPage };
+// Slice 18: the queue.
+const QUEUED = 'ol > li';
+async function queue(demo) {
+  // Each of these changes the order in lgtm itself, so they go one after the other.
+  for (const size of [PHONE, THIN, DESK]) await sorting(demo, size);
+  await Promise.all([PHONE, DESK].map((size) => otherQueues(demo, size)));
+}
+
+async function sorting(demo, size) {
+  const where = `${sizeName(size)} queue`;
+  const page = await openPage(demo, size);
+  await page.go('#/queue');
+  const menu = page.getByRole('region', { name: 'reff-menu', exact: true });
+  const titles = () => menu.locator(`${QUEUED} a[href^="#/task/"]`).allTextContents();
+  const saved = () => page.evaluate(async () => (await (await fetch('/api/tasks')).json()).filter(({ project, queue }) => queue && project === 'reff-menu').sort((a, b) => a.queue.place - b.queue.place).map(({ id }) => id));
+  const before = await titles();
+  check(before.length === 3 && (await saved()).join() === '19,20,21', `${where} has no 3 tasks of reff-menu: ${before.join(' | ')}`);
+  check(await menu.getByText('3 tasks are open. This project may have 3.').isVisible(), `${where} does not say how many tasks are open and may be`);
+  check((await menu.getByRole('link', { name: 'Change the limit of reff-menu' }).getAttribute('href')) === '#/settings/reff-menu', `${where} has no way to the limit`);
+  check((await menu.getByText('Waiting for task 7: prints the prices that the sheet gives').count()) === 1, `${where} does not say what a task waits for`);
+  check((await menu.getByText('Goes next, when there is room.').count()) === 1, `${where} does not say which task goes next`);
+  check(!(await page.locator('main .text-amber, main .text-red').count()), `${where} has a colour although you have nothing to do`);
+  if (size.width < 640) {
+    const small = await smallTargets(page);
+    check(!small.length, `${where} has small targets: ${small.join(' | ')}`);
+    const over = await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('main, main *, nav a')].filter((one) => one.scrollWidth > one.clientWidth + 1 && getComputedStyle(one).display !== 'inline' && !one.closest('.sr-only')).map((one) => `${one.tagName} ${one.textContent.slice(0, 30)}`));
+    check(!over.length, `${where} is wider than the window: ${over.join(' | ')}`);
+    const shut = await page.locator('[data-bar=tab] a').evaluateAll((all) => all.slice(1).filter((tab, i) => tab.getBoundingClientRect().left < all[i].getBoundingClientRect().right - 0.5).length);
+    check(!shut, `${where}: ${shut} tabs lie over the one beside them`);
+  } else check((await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Queue 4 in the queue' }).count()) === 1, `${where}: the sidebar does not say how many wait`);
+
+  // Two moves with one button, so the keyboard must stay on it while its row goes down.
+  const down = menu.getByRole('button', { name: `Move down: ${before[0]}` });
+  if (size.width < 640) {
+    await down.tap();
+    await down.tap();
+  } else {
+    await down.focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    check(await down.evaluate((one) => one === document.activeElement), `${where}: the keyboard is no longer on the button that moved the task`);
+  }
+  check((await titles()).join() === [before[1], before[2], before[0]].join(), `${where} shows another order after two moves down: ${(await titles()).join(' | ')}`);
+  check((await down.getAttribute('aria-disabled')) === 'true' && (await menu.getByRole('status').textContent()) === `${before[0]} is at place 3 now.`, `${where} does not say that the task is the last one now`);
+  await page.waitForTimeout(600);
+  check((await saved()).join() === '20,21,19', `${where} did not save the order: ${(await saved()).join()}`);
+  await page.go('#/queue');
+  check((await titles()).join() === [before[1], before[2], before[0]].join(), `${where} forgets the order`);
+  const up = menu.getByRole('button', { name: `Move up: ${before[0]}` });
+  for (let i = 0; i < 2; i++) await (size.width < 640 ? up.tap() : up.click());
+  await page.waitForTimeout(600);
+  check((await saved()).join() === '19,20,21', `${where} did not bring the first task back: ${(await saved()).join()}`);
+  check(!page.errors.length, `${where} errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+/** Removing, a task that can never start, one task and none. Nothing here reaches lgtm. */
+async function otherQueues(demo, size) {
+  const where = `${sizeName(size)} queue`;
+  const page = await openPage(demo, size);
+  const press = (button) => (size.width < 640 ? button.tap() : button.click());
+  const sent = [];
+  let gone = [];
+  await page.route('**/api/queue/**', (route) => {
+    sent.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
+    gone = [21];
+    return route.fulfill({ status: 204 });
+  });
+  const change = await page.answer('/api/tasks', (all) => all.filter(({ id }) => !gone.includes(id)));
+  await page.go('#/queue');
+  const remove = page.getByRole('button', { name: 'Remove: Show which dishes are hot' });
+  await press(remove);
+  await press(page.getByRole('dialog').getByRole('button', { name: 'Cancel' }));
+  check(!sent.length && (await remove.evaluate((one) => one === document.activeElement)), `${where}: Cancel removes the task, or loses the keyboard`);
+  await press(remove);
+  await press(page.getByRole('dialog').getByRole('button', { name: 'Remove from the queue' }));
+  await page.getByText('Task 21 is removed from the queue.').waitFor({ timeout: 5_000 });
+  check(sent.join() === 'DELETE /api/queue/tasks/21' && !(await remove.count()), `${where}: removing sent ${sent.join(' | ')}, or the task is still there`);
+  check(await page.getByRole('heading', { name: 'Queue', exact: true }).evaluate((one) => one === document.activeElement), `${where}: after removing the keyboard is nowhere`);
+
+  // Task 3 was abandoned.
+  change((all) => all.map((task) => (task.id === 20 ? { ...task, after: [3], alert: 'amber' } : task)).concat({ ...all.find(({ id }) => id === 1), id: 3, state: 'abandoned' }));
+  await page.go('#/queue');
+  check((await page.locator('main .text-amber').allTextContents()).join() === 'Task 3 was abandoned, so this task never starts.', `${where} does not say in colour that a task never starts`);
+  check((await page.getByRole('button', { name: 'Stop waiting for task 3' }).count()) === 1, `${where} has no way out for a task that never starts`);
+
+  change((all) => all.filter(({ id }) => id !== 19 && id !== 20 && id !== 21));
+  await page.go('#/queue');
+  const [up, down] = ['Move up', 'Move down'].map((name) => page.getByRole('button', { name: `${name}: Send a gift card by mail` }));
+  check((await page.locator(`main ${QUEUED}`).count()) === 1 && (await up.getAttribute('aria-disabled')) === 'true' && (await down.getAttribute('aria-disabled')) === 'true', `${where} lets you move the only task`);
+
+  change((all) => all.filter(({ queue }) => !queue));
+  await page.go('#/queue');
+  check((await page.getByText('The queue is empty').isVisible()) && !(await page.locator(`main ${QUEUED}`).count()), `${where} does not say that it is empty`);
+  check(!page.errors.length, `${where} errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, 15: importance, 16: settings, 17: landings, 18: queue, pages: everyPage };
 
 const [slice, given] = process.argv.slice(2);
 const wanted = slice ? slice.split(',') : Object.keys(SLICES);
