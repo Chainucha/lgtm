@@ -11,7 +11,7 @@ import { changesBetween, changesSince, commitOf, versionOf, versionsUpTo } from 
 import { claudeAgents } from '../host/agents.ts';
 import { claudeChats, claudeRuns } from '../host/claude.ts';
 import { orcaHost } from '../host/orca.ts';
-import { claudeFolder } from '../host/roles.ts';
+import { claudeFolder, modelInFile } from '../host/roles.ts';
 import { createGithub, repositoryIn } from '../host/github.ts';
 import { addReadyMadeTeams, readTeam } from '../store/files.ts';
 import { blankOut } from '../store/secrets.ts';
@@ -26,9 +26,11 @@ import { createAdviser } from './adviser.ts';
 import { createApp, type Service } from './app.ts';
 import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
+import { createFoundIn } from './found.ts';
 import { createKnowledge } from './knowledge.ts';
 import { createLandings } from './landings.ts';
 import { createMessages, loadSenderKeys } from './messages.ts';
+import { createModels } from './models.ts';
 import { createPost } from './post.ts';
 import { createProjects } from './projects.ts';
 import { createQueue } from './queue.ts';
@@ -79,6 +81,16 @@ function start(): Service {
   const keepTestsOf = (task: Task) => (version: string, list: TestList) => lists.save(task.project, version, list);
   const proofOf = (task: Task, run: number) => proofFolder(task.id, run);
   const newestCommit = (task: Task) => tipOf(projects.get(task.project).folder, branchOf(task.id));
+  const claude = claudeFolder();
+  const models = createModels({
+    task: store.task,
+    list: () => settings.now().models,
+    forced: model,
+    // Until the task has its own copy, the folder of the project has the same agents.
+    inFile: ({ place, placeReady, project }, agent) => modelInFile(agent, { user: claude, folder: placeReady ? place.folder : projects.get(project).folder }),
+    newestCommit,
+    foundIn: createFoundIn({ projectOf: projects.get, changesSince, changesBetween }),
+  });
   /** The files that a merge of the task's branch would leave out. */
   async function leftOut(task: Task): Promise<string[]> {
     const commit = (await newestCommit(task)) ?? task.base;
@@ -153,7 +165,7 @@ function start(): Service {
     origin: landings,
     baseOf,
     knownFor: knowledge.for,
-    ...(model && { model }),
+    models,
   });
   const command = createCommands({
     home: HOME,
@@ -171,6 +183,7 @@ function start(): Service {
     leftOut,
     findProject: projects.find,
     choosePlace: placeFor,
+    models,
   });
   const reviews = createReviews({
     proofFolder: PROOF,
@@ -190,6 +203,7 @@ function start(): Service {
     changesBetween,
     versionsUpTo,
     testsIn: lists.read,
+    models,
     mergeStateOf,
     newestCommit,
     leftOut,
@@ -225,7 +239,7 @@ function start(): Service {
     task: store.task,
     board: store.board,
     adviser,
-    teams: createTeams({ home: HOME, projects: projects.all, general: settings.now, claude: claudeFolder() }),
+    teams: createTeams({ home: HOME, projects: projects.all, general: settings.now, claude }),
     settings: createSettings(HOME, settings.now),
     messages,
     reviews,

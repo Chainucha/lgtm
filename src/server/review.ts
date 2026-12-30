@@ -8,7 +8,8 @@ import { circleProblem } from '../core/links.ts';
 import { isAtOrigin, type Landing } from '../core/landing.ts';
 import { landingOf, type Step, workStep, YOU } from '../core/loop.ts';
 import { type HistoryRow, type PathLine, pathOf } from '../core/path.ts';
-import { findRisky, type Found } from '../core/risky.ts';
+import { isModelName } from '../core/models.ts';
+import type { Found } from '../core/risky.ts';
 import { type Against, type CheckResult, type Difference, type Evidence, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { isWaiting, type Limits, neverReady, placeInQueue, queueWords, takingRoom, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { type Summary, summaryOf } from '../core/summary.ts';
@@ -19,6 +20,8 @@ import type { MergeTrouble } from '../folders/merge.ts';
 import { answerWords, type MessageView, viewMessage, waitsForChat, whyUntold } from '../core/message.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type AdviceView, viewAdvice } from './adviser.ts';
+import { createFoundIn } from './found.ts';
+import type { StepChoice, StepModels } from './models.ts';
 import { type Picture, readPictures } from './pictures.ts';
 import type { Project } from '../store/files.ts';
 import type { Comment, Store } from '../store/store.ts';
@@ -126,6 +129,9 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   goesAlong: string[];
   /** The steps with who does them, how many tries they have and where they go back to. */
   loop: Step[];
+  /** The model of each step that an agent does, while the task is open. `modelNames` are the ones you can choose. */
+  models: StepChoice[];
+  modelNames: string[];
   /** What really happened, oldest first. The last line is where the task is now. */
   path: PathLine[];
   /** When the usage limit ends, while the task waits for that. */
@@ -158,6 +164,7 @@ type Options = {
   changesBetween: (folder: string, from: string, to: string) => Promise<FileChange[]>;
   versionsUpTo: (folder: string, commit: string) => Promise<string[]>;
   testsIn: (project: string, version: string) => TestList | null;
+  models: StepModels;
 };
 
 /** The page asks for the list every few seconds. Git doesn't have to answer each time. */
@@ -168,7 +175,8 @@ const shorten = (file: FileChange): FileChange =>
 
 export type Reviews = ReturnType<typeof createReviews>;
 
-export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, changesBetween, versionsUpTo, testsIn, mergeStateOf, newestCommit, leftOut, mergeTrouble, goesAlong }: Options) {
+export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, changesBetween, versionsUpTo, testsIn, mergeStateOf, newestCommit, leftOut, mergeTrouble, goesAlong, models }: Options) {
+  const foundIn = createFoundIn({ projectOf, changesSince, changesBetween });
   const merges = new Map<number, { at: number; state: Promise<MergeState | null> }>();
   /** Null when git can't tell, for example because the project folder is gone. */
   function mergeOf(task: Task): Promise<MergeState | null> {
@@ -277,16 +285,6 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
   const changesOf = async (task: Task) =>
     task.base && task.placeReady ? changesSince(task.place.folder, task.base) : { version: '', files: [] };
 
-  /**
-   * Worked out from the code each time, so no worker can leave it out.
-   * It reads the commit that your yes is for, because the folder can hold something else by then. Without a branch there is only the folder.
-   */
-  async function foundIn(task: Task, commit: string | null): Promise<Found[]> {
-    const { risky = [] } = projectOf(task.project);
-    if (!risky.length || !task.base) return [];
-    const files = commit ? await changesBetween(task.place.folder, task.base, commit) : (await changesOf(task)).files;
-    return findRisky(risky, files, task.parts);
-  }
 
   async function overlapsOf(task: Task, code: Promise<{ files: FileChange[] }>): Promise<Review['overlaps']> {
     const others = store.openTasks().filter((other) => other.id !== task.id && other.project === task.project);
@@ -399,7 +397,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const lands = isYours ? landing : null;
       // Each of these asks Git several things, which is slow on Windows. So none waits for another.
       const code = changesOf(task);
-      const [{ version, files }, overlaps, site, left, trouble, along, since, tests, found] = await Promise.all([
+      const [{ version, files }, overlaps, site, left, trouble, along, since, tests, found, chosen] = await Promise.all([
         code,
         overlapsOf(task, code),
         siteOf(task),
@@ -409,6 +407,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         isYours ? sinceOf(task, answers, code, comments) : null,
         isYours ? testsOf(task, evidence) : null,
         isYours ? foundIn(task, commit) : [],
+        isOpen(task) ? models.all(task) : [],
       ]);
       const waits = isWaiting(task) && waitsFor(task, store.tasksInPlay(), limits, Date.now()) !== null;
       return {
@@ -459,6 +458,8 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         mergeTrouble: trouble,
         goesAlong: along,
         loop: task.loop.steps,
+        models: chosen,
+        modelNames: models.list(),
         path,
         pausedUntil: waits && task.state.kind === 'paused' && task.state.why === undefined && task.state.until > Date.now() ? task.state.until : null,
         waits,
@@ -522,6 +523,12 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const { state } = store.task(id);
       if (state.kind !== 'remarks' || state.run !== run) throw new NotAllowed('This choice was made already. Load the page again');
       store.record(id, fix ? { kind: 'changes-requested', why: state.list.join('\n') } : { kind: 'went-on' });
+    },
+
+    /** Null takes your choice back. It counts from the next start of the step. */
+    chooseModel(id: number, step: string, model: string | null): void {
+      if (model !== null && !(isModelName(model) && models.list().includes(model))) throw new NotAllowed(`"${model}" is not on the list of models in Settings. Load the page again`);
+      store.record(id, { kind: 'model-chosen', step, model });
     },
 
     /** The page ends a wait only when it would never end by itself. Every other order is decided in the terminal. */

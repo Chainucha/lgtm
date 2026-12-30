@@ -4,7 +4,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, expect, test, vi } from 'vitest';
 import { AGENT_SCHEMA, createAgentStore } from '../store/agents.ts';
-import { agentEnvironment, answerIn, claudeAgents, claudeProgram } from './agents.ts';
+import { agentEnvironment, answerIn, claudeAgents, claudeProgram, modelIn } from './agents.ts';
 import { type Agent, HostError, NotTrusted } from './host.ts';
 
 // Recorded from Claude Code 2.1.358 on 30 December 2026, with ids changed.
@@ -500,4 +500,15 @@ test('without a Claude that lgtm can start it says what to install, and a folder
   vi.stubEnv('PATH', newFolder());
   await expect(agents.look(agent)).rejects.toThrow('lgtm found no Claude Code that it can start');
   await expect(agents.startAgent({ ...START, folder: 'C:/no/such/folder' })).rejects.toThrow('The folder C:/no/such/folder is gone');
+});
+
+test('the model is the one behind the last message of the agent itself', async () => {
+  const by = (model: string, more = {}) => JSON.stringify({ type: 'assistant', message: { id: 'm', model, content: [{ type: 'text', text: 'x' }] }, ...more });
+  expect(modelIn([by('claude-opus-5-6'), by('claude-haiku-5-5', { isSidechain: true }), by('<synthetic>'), 'cut off', JSON.stringify(asked('go on'))])).toBe('claude-opus-5-6');
+  expect(modelIn([JSON.stringify(asked('go on'))])).toBeNull();
+  const { agents, says } = claude({ '--resume': started(), agents: [row()] });
+  expect(await agents.readModel(agent)).toBeNull();
+  says(JSON.parse(by('claude-opus-5-6')));
+  await agents.tellAgent(agent, 'again');
+  expect([await agents.readModel(agent), await agents.readAnswer(agent)]).toEqual(['claude-opus-5-6', null]);
 });

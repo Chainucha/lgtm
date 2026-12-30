@@ -8,6 +8,8 @@ import { alertOf } from '../core/alert.ts';
 import { type How, NeedsWork, NeedsYou, type Strategy, type Then } from '../core/landing.ts';
 import { quick, workStep } from '../core/loop.ts';
 import { answerWords } from '../core/message.ts';
+import { FIRST_MODELS } from '../core/models.ts';
+import type { Found } from '../core/risky.ts';
 import type { CheckResult, Evidence, ShowsResult } from '../core/proof.ts';
 import { RETRY_AFTER_MS, type Task } from '../core/task.ts';
 import type { Place } from '../core/place.ts';
@@ -19,6 +21,7 @@ import { readTeamFiles, saveTeam } from '../store/teams.ts';
 import { createCommands } from './commands.ts';
 import { createDriver, type TestedTogether } from './driver.ts';
 import type { Landed, Landings, Tell } from './landings.ts';
+import { createModels } from './models.ts';
 import { createPost } from './post.ts';
 import { createQueue, type Queue } from './queue.ts';
 
@@ -46,6 +49,11 @@ let left: number[];
 let queue: Queue;
 let watchOrigin: () => Promise<void>;
 let removeCopy: () => void;
+/** LGTM_MODEL. */
+let forced: string | undefined;
+/** The models in the files of the agents. */
+let inFiles: Record<string, string>;
+let findRisky: () => Promise<Found[]>;
 /** Asking for a project that lgtm doesn't know saves it. */
 let projectsAsked: number;
 let round: () => Promise<void>;
@@ -59,7 +67,8 @@ function connect() {
   const post = createPost({ store, host: orca.host, runs: orca.runs });
   deliver = post.round;
   queue = createQueue({ store, limits, folderOf: () => 'C:/shop', choosePlace: async () => place, oneAtATime: (work) => work() });
-  const driver = createDriver({ store, host: orca.host, post, limits, letIn: queue.letIn, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), origin: { look: (task) => look(task), mergeThere: (task, isWanted) => mergeThere(task, isWanted), follow: async () => 'The work is in main at origin', leave: async ({ id }) => void left.push(id) }, knownFor: () => NOTHING_KNOWN });
+  const models = createModels({ task: store.task, list: () => FIRST_MODELS, forced, inFile: (_, agent) => inFiles[agent] ?? null, newestCommit: async () => 'c1', foundIn: () => findRisky() });
+  const driver = createDriver({ store, host: orca.host, post, limits, letIn: queue.letIn, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), origin: { look: (task) => look(task), mergeThere: (task, isWanted) => mergeThere(task, isWanted), follow: async () => 'The work is in main at origin', leave: async ({ id }) => void left.push(id) }, knownFor: () => NOTHING_KNOWN, models });
   watchOrigin = driver.watchOrigin;
   // A message goes out in one round, and the next one sees that it was read.
   round = async () => {
@@ -71,7 +80,7 @@ function connect() {
     home, store, post, limits, stopWork: driver.stop, versionOf: async () => version, leftOut: async () => leftOut, removeCopy: async () => removeCopy(),
     findProject: async () => (projectsAsked++, { id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: mergeBy, pull_request: pullRequest, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
     choosePlace: async () => place,
-    knownFor: () => NOTHING_KNOWN, askAdviser: (id) => store.record(id, { kind: 'advice-asked' }), readTasks: () => '',
+    knownFor: () => NOTHING_KNOWN, askAdviser: (id) => store.record(id, { kind: 'advice-asked' }), readTasks: () => '', models,
   });
   from = (terminal, ...args) => command({ args, cwd: 'C:/shop', terminal, claude: orca.pidIn(terminal) });
   lgtm = (...args) => from('main-1', ...args);
@@ -95,6 +104,9 @@ beforeEach(() => {
   testTogether = async (task, commit, run) => ({ state: 'tested', into: 'main', commit: `${commit} on main ${task.id}`, evidence: seen(run) });
   merge = async () => MERGED;
   removeCopy = () => {};
+  forced = undefined;
+  inFiles = {};
+  findRisky = async () => [];
   check = async (task, run) => seen(run, task.shows.map((shows) => ({ ...shows, result: 'passed', note: '', pictures: [] })));
   connect();
 });
@@ -286,7 +298,7 @@ test('a link to a running task lets its step finish and holds the next one', asy
   await begin();
   await lgtm('start', 'Another');
   await round();
-  expect(await lgtm('link', '2', '--after', '1 | uses it')).toBe('Saved. Task 2: Plan is being done by tech-lead. The next step waits for task 1.');
+  expect(await lgtm('link', '2', '--after', '1 | uses it')).toBe("Saved. Task 2: Plan is being done by tech-lead (Claude's own default). The next step waits for task 1.");
   orca.says(PLAN);
   await round();
   await round();
@@ -339,7 +351,7 @@ test('a running task keeps the loop it started with, and the next task gets the 
   expect(await lgtm('done', '1', '--run', '2', '--why', 'it filters', '--not-done', 'nothing')).toContain(`Task 1: ${checked!.name}`);
   expect(store.task(1).loop.steps.map(({ name }) => name)).toEqual(['Plan', 'Do', 'Check', 'You check', 'Code review']);
 
-  expect(await lgtm('start', 'Sort the list')).toContain('Steps: Plan, Build it, You check.');
+  expect(await lgtm('start', 'Sort the list')).toContain("Steps: Plan (Claude's own default), Build it, You check.");
   expect(store.task(2)).toMatchObject({ team: 'Short' });
   await round();
   expect(orca.newest().role).toBe('boss');
@@ -1991,4 +2003,116 @@ test('main can move after every test, and the work is tested again each time wit
   for (let i = 0; i < 6; i++) await round();
   expect(store.task(1)).toMatchObject({ state: { kind: 'done' }, approvedCommit: 'c7', fails: {} });
   expect(moves).toBe(5);
+});
+
+const LOW_PLAN = 'PART: low | Filter button\nMODEL: review | haiku\nLGTM: passed - ok';
+const HIGH_PLAN = 'PART: high | Payment\nMODEL: review | haiku\nLGTM: passed - ok';
+const choose = (model: string | null, step = 'review') => store.record(1, { kind: 'model-chosen', step, model });
+/** Brings the task to its code review, and gives back the agent that does it. */
+async function toReview(plan = LOW_PLAN) {
+  await round();
+  orca.says(plan);
+  await round();
+  await round();
+  await lgtm('done', '1', '--run', '2', '--why', 'ok', '--not-done', 'nothing');
+  await round();
+  store.record(1, { kind: 'approved', parts: store.task(1).parts.map(({ id }) => id) });
+  await round();
+  return orca.newest();
+}
+
+test('the planner reads the steps and the models, and its choice starts the later step', async () => {
+  await begin();
+  const reviewer = await toReview();
+  expect(orca.agents()[0]!.told[0]).toContain('MODEL: review | opus');
+  expect(orca.agents()[0]).not.toHaveProperty('model');
+  expect(reviewer).toMatchObject({ role: 'code-reviewer', model: 'haiku' });
+  expect(reviewer.told[0]).not.toContain('You can choose a model');
+  expect(store.history(1).map(({ what }) => what)).toContain('The plan chose haiku for Code review');
+  expect(await lgtm('history', '1')).toContain("Code review is being done by code-reviewer (haiku, the planner's choice)");
+});
+
+test('a cheap model that the planner chose does not review a high-risk part, and the history says why', async () => {
+  inFiles = { 'code-reviewer': 'opus' };
+  await begin();
+  expect(await toReview(HIGH_PLAN)).not.toHaveProperty('model');
+  expect(store.history(1).at(-1)).toMatchObject({
+    what: 'Code review started, done by code-reviewer', model: { by: 'file', name: 'opus' },
+    why: 'The planner chose haiku, but the part "Payment" is high risk. For such work lgtm takes only opus from the planner',
+  });
+});
+
+test('a risky change that lgtm finds only later counts too, and so does Git that gives no answer', async () => {
+  const files = [{ path: 'db/1.sql', added: 1, removed: 0, patch: '' }] as Found['files'];
+  findRisky = async () => [{ id: 'f', name: 'Changes the database', risk: 'high', changesDatabase: true, files }];
+  await begin();
+  expect(await toReview()).not.toHaveProperty('model');
+  expect(store.history(1).at(-1)!.why).toContain('but lgtm found "Changes the database" in the code');
+
+  findRisky = () => Promise.reject(new Error('no git'));
+  store.record(1, { kind: 'limit-hit', run: store.task(1).runs, until: 0 });
+  await round();
+  expect(orca.newest()).not.toHaveProperty('model');
+  expect(store.history(1).at(-1)!.why).toContain('could not look');
+});
+
+test('your choice wins also for high-risk work, stays after a new plan, and a change while the step runs counts from the next try', async () => {
+  await begin();
+  choose('haiku');
+  expect(await toReview(HIGH_PLAN.replace('haiku', 'opus'))).toMatchObject({ model: 'haiku' });
+  choose('sonnet');
+  orca.runsOn('claude-haiku-5-5');
+  orca.says('LGTM: failed - no');
+  await round();
+  expect(store.history(1).findLast(({ what }) => what.startsWith('Code review failed'))!.model).toEqual({ by: 'you', name: 'haiku', ran: 'claude-haiku-5-5' });
+  expect(store.task(1)).toMatchObject({ yourModels: { review: 'sonnet' } });
+});
+
+test('without a choice an agent gets no model, and the file of the agent is only named', async () => {
+  inFiles = { 'tech-lead': 'opus' };
+  const said = await begin();
+  expect(said).toContain("Steps: Plan (opus, from the agent's file), Do, Check, You check, Code review (Claude's own default).");
+  await round();
+  expect(orca.newest()).not.toHaveProperty('model');
+  expect(store.task(1).state).toMatchObject({ model: { by: 'file', name: 'opus' } });
+});
+
+test('the model of a step in the team starts it, and LGTM_MODEL stays on top of everything', async () => {
+  const { version } = readTeamFiles(home).find(({ id }) => id === 'build')!;
+  const team = readTeam(home, 'build');
+  saveTeam(home, 'build', version, { ...team, steps: team.steps.map((step) => (step.id === 'plan' ? { ...step, model: 'sonnet' } : step)) });
+  await begin();
+  await round();
+  expect(orca.newest()).toMatchObject({ role: 'tech-lead', model: 'sonnet' });
+  orca.says('LGTM: failed - no');
+  await round();
+
+  store.close();
+  forced = 'haiku';
+  connect();
+  store.record(1, { kind: 'model-chosen', step: 'plan', model: 'opus' });
+  await round();
+  expect(orca.newest()).toMatchObject({ role: 'tech-lead', model: 'haiku' });
+});
+
+test('an agent that is asked once more, or is gone, still says what it ran on', async () => {
+  await begin();
+  await round();
+  orca.runsOn('claude-opus-5-6');
+  orca.says('no result line');
+  await round();
+  expect(orca.newest().told).toHaveLength(2);
+  orca.becomes('gone');
+  await round();
+  expect(store.history(1).at(-1)).toMatchObject({ kind: 'broke', model: { by: 'default', ran: 'claude-opus-5-6' } });
+});
+
+test('a model that the planner made up, or a step that is not there, never fails the plan', async () => {
+  await begin();
+  await round();
+  orca.says('PART: high, opus, for 1 | Payment\nMODEL: review | gpt-6\nMODEL: tests | opus\nLGTM: passed - ok');
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'do', parts: [{ decisions: ['d1'] }] });
+  expect(store.task(1)).not.toHaveProperty('plannedModels');
+  expect(store.history(1).at(-2)).toMatchObject({ what: 'The plan chose no model', why: 'Left out: "gpt-6" for Code review is not on the list in Settings. There is no step "tests"' });
 });

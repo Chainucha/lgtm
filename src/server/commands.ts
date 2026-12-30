@@ -4,6 +4,7 @@ import { brief, decisionsText, historyText, type Known, knownText } from '../cor
 import { landingFor } from '../core/landing.ts';
 import { linkCommand, readLink } from '../core/links.ts';
 import { isCheckedNext, landingOf, MAIN, quick, withMerge } from '../core/loop.ts';
+import { modelWords } from '../core/models.ts';
 import { readNotDone, wrongPart } from '../core/not-done.ts';
 import { isClear, PART, partFrom } from '../core/parts.ts';
 import { judge } from '../core/proof.ts';
@@ -16,6 +17,7 @@ import { portIsFree } from '../folders/place.ts';
 import { type Project, readTeam } from '../store/files.ts';
 import { readTeamFiles } from '../store/teams.ts';
 import type { Store } from '../store/store.ts';
+import type { StepModels } from './models.ts';
 import type { Caller, Post } from './post.ts';
 
 export type Call = { args: string[]; cwd: string } & Caller;
@@ -35,6 +37,7 @@ type Options = {
   askAdviser: (id: number) => Task;
   readTasks: () => string;
   choosePlace: (task: { id: number; project: string; projectFolder: string }) => Promise<Place>;
+  models: Pick<StepModels, 'all'>;
 };
 
 const USAGE = `lgtm start "title" [--decision "text"]... [--decision "under 1 | text"]... [--part "low|medium|high[, database][, for 1 2][, after 1] | name"]... [--after "3 | what it needs from task 3"]... [--quick] [--team name] [--project folder]
@@ -116,7 +119,7 @@ const ENV_FILES: Record<Project['env_files'], string> = {
   copy: 'This project has .env files. A copy of the project gets them too, because General in Settings says so. lgtm does not start the site by itself, because they may belong to the real site. The settings of the project can change that.',
 };
 
-export function createCommands({ home, store, post, limits, stopWork, versionOf, leftOut, removeCopy, findProject, choosePlace, knownFor, askAdviser, readTasks }: Options) {
+export function createCommands({ home, store, post, limits, stopWork, versionOf, leftOut, removeCopy, findProject, choosePlace, knownFor, askAdviser, readTasks, models }: Options) {
   const taskFrom = (input: string | undefined) => store.task(readId(input, 'lgtm history 3'));
 
   /** For a command that does the task's work: lgtm tells this chat from then on. A plain terminal can't hear anything, so it changes nothing. */
@@ -149,7 +152,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       case 'queued':
         return lower(queueWords(task, store.tasksInPlay()));
       case 'running':
-        return stoppedTerminal(task) ?? `${step.name} is being done by ${step.who === MAIN ? 'the main terminal' : step.who}${state.waiting ? ', which waits for you in its terminal' : ''}`;
+        return stoppedTerminal(task) ?? `${step.name} is being done by ${step.who === MAIN ? 'the main terminal' : step.who}${state.model ? ` (${modelWords(state.model)})` : ''}${state.waiting ? ', which waits for you in its terminal' : ''}`;
       case 'ready':
       case 'paused': {
         const wait = waitsFor(task, store.tasksInPlay(), limits, Date.now());
@@ -232,12 +235,17 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       });
       const isQueued = task.state.kind === 'queued';
       const full = isQueued && projectIsFull(projectId, store.tasksInPlay(), limits);
+      const chosen = await models.all(task);
+      const modelOf = (step: string) => {
+        const auto = chosen.find((one) => one.step === step)?.auto;
+        return auto ? ` (${modelWords(auto)})` : '';
+      };
       return [
         isQueued
           ? `Task ${task.id} did not start yet. It is ${where(task)}.`
           : `Task ${task.id} started in ${project.name}${isNew ? ', a new project for lgtm' : ''}: ${where(task)}.`,
         full ? `${full}. You can put the queue in another order on the page Queue.` : '',
-        `Steps: ${task.loop.steps.map((step) => step.name).join(', ')}.`,
+        `Steps: ${task.loop.steps.map((step) => `${step.name}${modelOf(step.id)}`).join(', ')}.`,
         isNew ? `Checks: ${project.checks.map((check) => check.name).join(', ') || 'none found'}. They are in ${join(home, 'projects', `${projectId}.yaml`)}.` : '',
         isNew ? MERGES[project.merge] : '',
         isNew && findEnvFiles(project.folder).length ? ENV_FILES[project.env_files] : '',

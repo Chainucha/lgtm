@@ -108,7 +108,9 @@ export type Agents = {
   look(agent: Agent): Promise<AgentState>;
   /** The whole reply to the last thing the agent was told, or null while there is none. */
   readAnswer(agent: Agent): Promise<string | null>;
-  /** Gives it more text in the same conversation. */
+  /** What Claude calls the model that answered last, or null when nothing did. */
+  readModel(agent: Agent): Promise<string | null>;
+  /** Gives it more text in the same conversation. Its model stays the same. */
   tellAgent(agent: Agent, text: string): Promise<void>;
   /** Ends it and takes it off Claude's list. The conversation stays. */
   stopAgent(agent: Agent): Promise<void>;

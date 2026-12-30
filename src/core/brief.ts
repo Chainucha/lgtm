@@ -51,8 +51,9 @@ export const cut = (text: string, most: number) => (text.length > most ? `${text
 const list = (items: string[]) => (items.length ? items.map((item) => `- ${item}`).join('\n') : '- none');
 
 export function historyText(history: HistoryLine[], most = LAST_LINES): string {
-  const lines = history.slice(-most).map(({ what, why, model }) => {
-    const said = model ? `${what} (${modelWords(model)})` : what;
+  const lines = history.slice(-most).map(({ what, went, why, model }) => {
+    // The start of the try has it too, and once is enough.
+    const said = model && (went || model.ran) ? `${what} (${modelWords(model)})` : what;
     return why ? `${said}. ${cut(why, LONGEST_WHY)}` : said;
   });
   const older = history.length - lines.length;

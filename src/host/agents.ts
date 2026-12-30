@@ -80,19 +80,27 @@ const line = z.object({
   isMeta: z.boolean().optional(),
   origin: z.object({ kind: z.string().optional() }).nullish(),
   isSidechain: z.boolean().optional(),
-  message: z.object({ id: z.string().optional(), content: z.union([z.string(), z.array(z.object({ type: z.string(), text: z.string().optional() }))]) }).optional(),
+  message: z.object({ id: z.string().optional(), model: z.string().optional(), content: z.union([z.string(), z.array(z.object({ type: z.string(), text: z.string().optional() }))]) }).optional(),
 });
+
+type Line = z.infer<typeof line>;
+const linesIn = (lines: string[]): Line[] =>
+  lines.flatMap((text) => {
+    try {
+      return [line.parse(JSON.parse(text))];
+    } catch {
+      return [];
+    }
+  });
+
+/** The model behind the last message of the agent. Claude also writes messages of its own, such as "You've hit your limit", and calls their model "<synthetic>". */
+export const modelIn = (lines: string[]): string | null =>
+  linesIn(lines).findLast(({ type, isSidechain, message }) => type === 'assistant' && !isSidechain && message?.model && !message.model.startsWith('<'))?.message?.model ?? null;
 
 /** What the agent said last, when nothing came after it. Claude writes each piece of one message on a line of its own. */
 export function answerIn(lines: string[]): string | null {
   let last: { id: string | undefined; text: string[] } | null = null;
-  for (const text of lines) {
-    let row: z.infer<typeof line>;
-    try {
-      row = line.parse(JSON.parse(text));
-    } catch {
-      continue;
-    }
+  for (const row of linesIn(lines)) {
     if (row.isMeta || row.isSidechain || !row.message) continue;
     // Tells the agent that a helper or a command ended. It can arrive after the answer, and often Claude says nothing to it.
     if (row.origin?.kind === 'task-notification') continue;
@@ -162,6 +170,17 @@ export function claudeAgents({
   /** How long the file of a conversation was when the agent got more text. Everything before that is an older answer. */
   const readTo = new Map<string, number>();
   const transcriptOf = transcripts();
+
+  /** The last lines of a conversation, but none from before `from`. */
+  async function endOf(chat: string, from = 0): Promise<string[]> {
+    const file = await transcriptOf(chat, [projects]);
+    if (!file) return [];
+    await using handle = await open(file);
+    const { size } = await handle.stat();
+    const start = Math.min(size, Math.max(from, size - TAIL));
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(size - start), 0, size - start, start);
+    return buffer.toString('utf8', 0, bytesRead).split('\n');
+  }
 
   async function readList(): Promise<Row[]> {
     const { out } = await run(['agents', '--json', '--all']);
@@ -274,22 +293,15 @@ export function claudeAgents({
       return withoutProcess.goesOn(id, asked) < WITHOUT_PROCESS_MS ? 'working' : 'gone';
     },
 
-    async readAnswer({ chat }) {
-      const file = await transcriptOf(chat, [projects]);
-      if (!file) return null;
-      await using handle = await open(file);
-      const { size } = await handle.stat();
-      const from = Math.min(size, Math.max(readTo.get(chat) ?? 0, size - TAIL));
-      const { buffer, bytesRead } = await handle.read(Buffer.alloc(size - from), 0, size - from, from);
-      return answerIn(buffer.toString('utf8', 0, bytesRead).split('\n'));
-    },
+    readAnswer: async ({ chat }) => answerIn(await endOf(chat, readTo.get(chat))),
+    readModel: async ({ chat }) => modelIn(await endOf(chat)),
 
     async tellAgent({ id, chat }, text) {
       const row = id ? await find(id) : undefined;
       if (!row) throw new HostError('The agent is gone');
       resting.ends(id);
       idle.ends(id);
-      // Claude makes a copy of a conversation that still runs.
+      // Claude makes a copy of a conversation that still runs. A stopped one goes on with the options of its start, also with its model.
       await run(['stop', id]);
       const file = await transcriptOf(chat, [projects]);
       if (file) readTo.set(chat, (await stat(file)).size);

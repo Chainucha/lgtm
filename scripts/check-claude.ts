@@ -87,8 +87,17 @@ try {
   const running = agent;
   await step('see that it works', () => until('It did not begin', 30, is(running, 'working')));
   await step('read its whole answer', () => answers(running, 'MANGO'));
+  const model = await step('read which model it is', async () => {
+    const ran = await agents.readModel(running);
+    if (ran !== MODEL) throw new Error(`It runs on ${ran}, and lgtm asked for ${MODEL}`);
+    return ran;
+  });
   await step('give it more text', () => agents.tellAgent(running, `${quietly}\nSay the word PAPAYA, and the last word of your answer before.`));
   await step('read its new answer', () => answers(running, 'PAPAYA'));
+  await step('see that its model stayed the same', async () => {
+    const ran = await agents.readModel(running);
+    if (ran !== model) throw new Error(`It went on with ${ran} in place of ${model}`);
+  });
   await step('let it leave a command running', () => leaveCommand(running));
   await step('read its answer while the command runs', () => answers(running, 'GUAVA', 'resting'));
 } catch {

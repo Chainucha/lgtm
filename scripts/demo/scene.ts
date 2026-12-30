@@ -79,6 +79,7 @@ export const claudeAgents = (): Agents => ({
   startAgent: async () => ({ id: 'demo', chat: 'demo' }),
   look: async () => 'working',
   readAnswer: async () => null,
+  readModel: async () => null,
   tellAgent: nothing,
   stopAgent: nothing,
   removeLeftovers: nothing,
