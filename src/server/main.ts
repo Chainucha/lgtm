@@ -216,6 +216,7 @@ function start(): Service {
       }
       return oneAtATime(() => command(call));
     },
+    queue,
     sessions: createSessions({ host, chats: claudeChats(), openTasks: store.openTasks, projects: projects.all, secretsIn: projects.secretsIn }),
     task: store.task,
     board: store.board,

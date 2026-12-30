@@ -13,6 +13,7 @@ import { isFar, onlyFromPage, requireToken, type Tailscale } from './access.ts';
 import type { Adviser } from './adviser.ts';
 import type { Call } from './commands.ts';
 import type { Messages } from './messages.ts';
+import type { Queue } from './queue.ts';
 import type { Reviews } from './review.ts';
 import type { Sessions } from './sessions.ts';
 import type { SettingsFiles, SettingsProblems } from './settings.ts';
@@ -27,6 +28,7 @@ const phoneBody = z.object({ endpoint: z.string().max(2_000), keys: z.object({ p
 const endpointBody = z.object({ endpoint: z.string().max(2_000) });
 const approveBody = z.object({ parts: z.array(z.string()), version: z.string(), commit: z.string().nullable(), goesAlong: z.array(z.string()).default([]) });
 const remarksBody = z.object({ run: z.number().int(), fix: z.boolean() });
+const queueBody = z.object({ tasks: z.array(z.number().int().positive()).max(1_000) });
 const showBody = z.object({ id: z.string() });
 const noteBody = z.object({ text: z.string().max(5_000) });
 const spot = z.number().min(-1e6).max(1e6).nullable();
@@ -38,7 +40,7 @@ const projectBody = z.object({ version: z.string(), project: z.unknown() });
 const lessonBody = z.object({ state: z.enum(['in use', 'rejected']) });
 const retryBody = z.object({ why: z.string().trim().max(10_000) });
 
-export type Service = { command: (call: Call) => Promise<string>; reviews: Reviews; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore>; teams: Teams; settings: SettingsFiles; adviser: Adviser; messages: Messages };
+export type Service = { command: (call: Call) => Promise<string>; reviews: Reviews; queue: Pick<Queue, 'sort' | 'remove'>; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore>; teams: Teams; settings: SettingsFiles; adviser: Adviser; messages: Messages };
 type Options = { token: string; port: number; tailscale: () => Promise<Tailscale | null>; webDir: string; proofDir: string; service: () => Service };
 
 const idOf = (c: Context) => Number(c.req.param('id'));
@@ -101,6 +103,16 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
   });
   app.delete('/api/board/notes/:note{[a-f0-9-]{36}}', (c) => {
     service().board.dropNote(c.req.param('note'));
+    return c.body(null, 204);
+  });
+
+  app.use('/api/queue/*', onlyFromPage());
+  app.put('/api/queue/:project', async (c) => {
+    service().queue.sort(c.req.param('project'), (await readBody(c, queueBody)).tasks);
+    return c.body(null, 204);
+  });
+  app.delete('/api/queue/tasks/:id{[0-9]+}', (c) => {
+    service().queue.remove(idOf(c));
     return c.body(null, 204);
   });
 
