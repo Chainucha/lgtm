@@ -277,12 +277,13 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
       inOneGo(() => save(withMessage(task(id), words, at), at));
     },
 
+    /** The chat can read a message while sending it still fails. A message that was read takes no problem any more. */
     changeMessage(id: number, seen: Message, change: { sent?: Message['sent']; maybeSent?: true; problem: Message['problem'] | undefined }): void {
       const { problem, sent, maybeSent } = change;
       if (!sent && (!maybeSent || seen.maybeSent) && problem === seen.problem) return;
       withSame(id, seen, ({ message, ...rest }) => {
         const { problem: _, ...old } = message!;
-        return { ...rest, message: { ...old, ...(sent && { sent }), ...(maybeSent && { maybeSent }), ...(problem && { problem }) } };
+        return { ...rest, message: { ...old, ...(sent && { sent }), ...(maybeSent && { maybeSent }), ...(problem && old.readAt === undefined && { problem }) } };
       });
     },
 
