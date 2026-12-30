@@ -293,7 +293,7 @@ export function claudeChats({ agents = () => [], folders = configFolders, proces
   return async () => {
     // Before the chats, so an agent that is removed meanwhile doesn't look like a chat of yours.
     const started = agents();
-    // Claude can still have the process of an agent before lgtm knows its chat.
+    // Claude lists an agent a moment before lgtm knows its chat.
     const isStarted = ({ kind, name, sessionId }: SessionFile) => kind === 'bg' && started.some((one) => (one.id === null ? one.name === name : one.chat === sessionId));
     const configs = folders();
     const projects = realFolders(configs.map((config) => join(config, 'projects')));

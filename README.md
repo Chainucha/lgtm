@@ -19,7 +19,7 @@ You need:
 
 - [Node](https://nodejs.org) 26 or later. Check with `node --version`.
 - [Git](https://git-scm.com).
-- [Claude Code](https://claude.com/claude-code), signed in. Install it with its own installer. On Windows lgtm also finds a Claude Code that npm installed for all projects.
+- [Claude Code](https://claude.com/claude-code), signed in. Install it with its own installer. On Windows lgtm also finds the one of `npm install -g`.
 - [Orca](https://github.com/stablyai/orca), open. lgtm finds your chats there, wakes them, and shows you its agents. The agents themselves run in the background of Claude, so they go on when Orca closes.
 - Chrome or Edge, for pictures of your pages.
 
