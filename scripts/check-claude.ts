@@ -1,16 +1,22 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { claudeAgents } from '../src/host/agents.ts';
 import { type Agent, type AgentState, NotTrusted } from '../src/host/host.ts';
+import { AGENT_SCHEMA, createAgentStore } from '../src/store/agents.ts';
 
 // Tries everything lgtm needs from Claude's background with one short agent on the cheapest model, then removes it.
 // Run it after an update of Claude Code. The folder must be one that Claude trusts outside Orca.
 const [folder = process.cwd(), role = 'code-reviewer'] = process.argv.slice(2);
 const MODEL = 'claude-haiku-5-5';
-const agents = claudeAgents();
+// Its own list of agents, so the ones of the lgtm that runs are safe.
+const db = new DatabaseSync(':memory:');
+db.exec(AGENT_SCHEMA);
+const agents = claudeAgents({ started: createAgentStore(db), inUse: () => (agent ? [agent] : []) });
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let failed = false;
+let agent: Agent | undefined;
 
 async function step<T>(name: string, work: () => Promise<T>): Promise<T> {
   const start = performance.now();
@@ -59,7 +65,6 @@ async function refusesNewFolder(): Promise<void> {
 }
 
 const quietly = 'This is a short test. Skip all startup reading. Do not use tools, and do not read or change files.';
-let agent: Agent | undefined;
 try {
   await step('see that a folder is not trusted', refusesNewFolder);
   agent = await step(`start an agent (${role})`, () =>

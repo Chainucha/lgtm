@@ -4,6 +4,7 @@ import { MAIN } from '../core/loop.ts';
 import { NotAllowed, stepOf, type Task } from '../core/task.ts';
 import { gitPlaceOf, isInside, samePath } from '../folders/copy.ts';
 import { blankOut } from '../store/secrets.ts';
+import type { Store } from '../store/store.ts';
 import { type Agent, type Chat, type Helper, type Host, HostError, type Session, type SessionState } from '../host/host.ts';
 import { sameChats } from './same-chat.ts';
 
@@ -77,6 +78,11 @@ function agentsOf(task: Task): (Agent & { does: string })[] {
     ...(state.kind === 'running' && state.agent ? [{ ...state.agent, does: stepOf(task).name }] : []),
     ...(advice?.kind === 'asked' && advice.agent ? [{ ...advice.agent, does: 'Advice' }] : []),
   ];
+}
+/** The same for all tasks, with the agent that reads ended ones. */
+export function agentsInUse({ openTasks, lessons }: Pick<Store, 'openTasks' | 'lessons'>): Agent[] {
+  const reading = lessons.learning();
+  return [...openTasks().flatMap(agentsOf), ...(reading?.kind === 'running' && reading.agent ? [reading.agent] : [])];
 }
 const startedFor = (session: Session, task: Task) => agentsOf(task).find(({ chat }) => chat === session.id);
 const worksOn = (session: Session, task: Task) => (session.terminal !== null && session.terminal === task.terminal) || startedFor(session, task) !== undefined;
@@ -190,7 +196,7 @@ export function createSessions({ host, chats, openTasks, projects, secretsIn, pl
         return line.private ? line : { ...line, project: nameOf(session) };
       });
 
-      // An agent of lgtm stands only under its task. Between two tasks, while it starts or stops, nobody has to see it.
+      // An agent of lgtm stands only under its task. While it starts or stops, nobody has to see it.
       const isShown = ({ id, where }: Chat) => where !== 'orca' && (where !== 'agent' || tasks.some((task) => agentsOf(task).some(({ chat }) => chat === id)));
       const outside = (chats ?? []).filter(isShown).map(async (chat) => {
         const place = isPrivate(chat.folder) ? null : await placeAt(chat.folder);

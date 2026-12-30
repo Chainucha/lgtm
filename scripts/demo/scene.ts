@@ -81,6 +81,7 @@ export const claudeAgents = (): Agents => ({
   readAnswer: async () => null,
   tellAgent: nothing,
   stopAgent: nothing,
+  removeLeftovers: nothing,
 });
 
 export const claudeChats = () => async (): Promise<Chat[]> => [

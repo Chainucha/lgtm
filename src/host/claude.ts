@@ -5,7 +5,7 @@ import { basename, isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import { readMark } from '../core/parts.ts';
 import { doingOf } from './doing.ts';
-import { type Chat, type Helper, isAgentTitle, type Run, type Runs } from './host.ts';
+import { type Chat, type Helper, type Run, type Runs, type StartedAgent } from './host.ts';
 import { type Process, processes as realProcesses, type Processes } from './processes.ts';
 
 // These files belong to Claude Code and can change with any version. Each shape names only what lgtm uses.
@@ -246,7 +246,7 @@ export function transcripts() {
 }
 
 /** Gives every Claude chat that runs on this computer. It only reads. It throws when it can't tell which chats run. */
-export function claudeChats({ folders = configFolders, processes = realProcesses, now = Date.now }: Options = {}): () => Promise<Chat[]> {
+export function claudeChats({ agents = () => [], folders = configFolders, processes = realProcesses, now = Date.now }: Options & { agents?: () => StartedAgent[] } = {}): () => Promise<Chat[]> {
   const running = new Map<number, { startedAt: number; inOrca: boolean; at: number }>();
   const transcriptOf = transcripts();
   const read = new Map<string, { end: number; words: Words }>();
@@ -290,12 +290,16 @@ export function claudeChats({ folders = configFolders, processes = realProcesses
   }
 
   return async () => {
+    // Before the chats, so an agent that is removed meanwhile doesn't look like a chat of yours.
+    const started = agents();
+    // Claude can still have the process of an agent before lgtm knows its chat.
+    const isStarted = ({ kind, name, sessionId }: SessionFile) => kind === 'bg' && started.some((one) => (one.id === null ? one.name === name : one.chat === sessionId));
     const configs = folders();
     const projects = realFolders(configs.map((config) => join(config, 'projects')));
     const files = await onlyClaude(await readSessions(configs, processes));
     const chats = await Promise.all(
       files.map(async ({ file, inOrca }): Promise<Chat> => {
-        const isAgent = file.kind === 'bg' && isAgentTitle(file.name ?? '');
+        const isAgent = isStarted(file);
         const transcript = await transcriptOf(file.sessionId, projects);
         const words: Words = transcript && (isAgent || !inOrca) ? await lastWords(transcript) : {};
         const helpers = transcript ? await helpersIn(join(transcript.slice(0, -'.jsonl'.length), 'subagents'), now()) : { helpers: [], helpersUnreadable: false };
@@ -304,7 +308,8 @@ export function claudeChats({ folders = configFolders, processes = realProcesses
           folder: file.cwd,
           where: isAgent ? 'agent' : inOrca ? 'orca' : (WHERE[file.entrypoint ?? ''] ?? 'elsewhere'),
           // Claude makes up a name such as "shop-3f" until it knows what the chat is about.
-          title: (file.nameSource !== 'derived' && file.name) || words.title || '',
+          // The ending of an agent's name is only for lgtm.
+          title: isAgent ? (file.name ?? '').replace(/ \w+$/, '') : (file.nameSource !== 'derived' && file.name) || words.title || '',
           asked: words.asked ?? '',
           said: words.said ?? '',
           doing: isAgent && file.status === 'busy' ? doingOf(words.tool?.name, words.tool?.input, file.cwd) : '',

@@ -51,6 +51,7 @@ export function fakeHost() {
       const known = agents.get(agent.id);
       if (known) known.closed = true;
     },
+    async removeLeftovers() {},
     async terminals() {
       works();
       return [...chats].flatMap(([pid, { terminal }]) => (terminal ? [{ terminal, pid: pid * 10 }] : []));

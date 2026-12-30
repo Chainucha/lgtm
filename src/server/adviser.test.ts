@@ -14,6 +14,7 @@ import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
 import { createPost } from './post.ts';
 import { createKnowledge } from './knowledge.ts';
+import { agentsInUse } from './sessions.ts';
 
 let home: string;
 let wiki: string;
@@ -217,6 +218,29 @@ test('an adviser that nobody waits for any more is stopped, also after a restart
   await lgtm('abandon', '1', '--why', 'not needed');
   await adviser.round();
   expect(running()).toEqual([]);
+});
+
+test('an agent of a step, an advice or a reading is in use until that is over, also after a restart of lgtm', async () => {
+  const used = () => {
+    store.close();
+    connect();
+    return agentsInUse(store).map(({ id }) => id);
+  };
+  agentsAtOnce = 3;
+  await fail(1);
+  await adviser.round();
+  await lgtm('start', 'Other');
+  await driver.round();
+  expect(used()).toEqual(['agent-2', 'agent-3']);
+  await lgtm('abandon', '1', '--why', 'not needed');
+  expect(used()).toEqual(['agent-3']);
+  adviser.readTasks();
+  await adviser.round();
+  expect(used()).toEqual(['agent-3', 'agent-4']);
+  orca.says('LGTM: passed - nothing to learn');
+  wikiNow = null;
+  await adviser.round();
+  expect(used()).toEqual(['agent-3']);
 });
 
 test('the adviser counts as one of the agents at work', async () => {

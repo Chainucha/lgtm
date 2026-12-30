@@ -8,6 +8,16 @@ export type Agent = { id: string; chat: string };
 /** `waiting` means the agent needs a person, for example to allow a command. `gone` means its process ended. */
 export type AgentState = 'working' | 'waiting' | 'idle' | 'gone';
 
+/** An agent on lgtm's own list. `name` is unique for each start. `id` and `chat` are null until Claude has told them. */
+export type StartedAgent = { name: string; at: number; id: string | null; chat: string | null };
+/** Every agent that lgtm started and that Claude may still have. Only what stands here counts as an agent of lgtm, whatever its name looks like. */
+export type StartedAgents = {
+  all(): StartedAgent[];
+  add(agent: StartedAgent): void;
+  learned(name: string, agent: Agent): void;
+  drop(name: string): void;
+};
+
 /** `finished` means there is something new you have not looked at. `stopped` means it was interrupted halfway. */
 export type SessionState = 'waiting' | 'working' | 'finished' | 'stopped' | 'idle';
 
@@ -99,6 +109,8 @@ export type Agents = {
   tellAgent(agent: Agent, text: string): Promise<void>;
   /** Ends it and takes it off Claude's list. The conversation stays. */
   stopAgent(agent: Agent): Promise<void>;
+  /** Does the same with every agent that lgtm started and nothing uses any more, also one whose start was cut off. */
+  removeLeftovers(): Promise<void>;
 };
 
 /** What Orca does: its list of chats, its terminals, and the messages between them. */
@@ -121,10 +133,9 @@ export type Terminals = {
 
 export type Host = Terminals & Agents;
 
-/** The names that lgtm gives its agents. By these it knows an agent on a list also when no task holds it any more. */
+/** How you recognise an agent on Claude's list. */
 export const agentTitle = (task: number, does: string) => `lgtm ${task} ${does}`;
 export const LESSONS_TITLE = 'lgtm lessons';
-export const isAgentTitle = (name: string) => name === LESSONS_TITLE || /^lgtm \d+ ./.test(name);
 
 export class HostError extends Error {}
 /** Only you can change this, so another try would not help. */

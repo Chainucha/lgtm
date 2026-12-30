@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { open, stat } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import { z } from 'zod';
 import { transcripts } from './claude.ts';
-import { type Agents, type AgentState, HostError, NotTrusted } from './host.ts';
+import { type Agent, type Agents, type AgentState, HostError, NotTrusted, type StartedAgents } from './host.ts';
 import { claudeFolder, ownConfigFolder } from './roles.ts';
 
 /** Claude writes its notes and mistakes on the second channel. */
@@ -18,6 +19,12 @@ const KEPT_MS = 1_000;
 /** Claude starts a crashed agent again by itself, up to three times with ten seconds between. */
 const WITHOUT_PROCESS_MS = 60_000;
 const LISTED_TRIES = 10;
+/** Claude cuts a name after 200 characters, and that would take away the ending that makes it unique. */
+const LONGEST_TITLE = 100;
+/** A start is given up after a minute, and Claude may still go on with it. After this long it never lists that agent. */
+const NEVER_LISTED_MS = 5 * 60_000;
+/** Whoever started an agent has saved it by then, so an agent that nothing uses is a leftover. */
+const SAVED_MS = 10_000;
 const TAIL = 4 * 1024 * 1024;
 
 /** What a chat, or a terminal of Orca, gives the programs in it. With these an agent would count as a part of that chat. */
@@ -75,17 +82,37 @@ export function answerIn(lines: string[]): string | null {
 /** Windows puts a sign before every quotation mark, and doubles the backslashes in front of it. */
 const lengthInCommand = (text: string) => text.length + [...text.matchAll(/\\*"/g)].reduce((sum, [found]) => sum + found.length, 0);
 
-type Options = { run?: RunClaude; projects?: string; now?: () => number; pause?: (ms: number) => Promise<unknown> };
+/** Claude also puts one space where a name has several. */
+const uniqueName = (title: string) => `${[...title.replace(/\s+/g, ' ')].slice(0, LONGEST_TITLE).join('').trim()} ${randomBytes(3).toString('hex')}`;
+
+type Options = {
+  started: StartedAgents;
+  /** The agents that a step or an errand holds now. */
+  inUse: () => Agent[];
+  run?: RunClaude;
+  projects?: string;
+  now?: () => number;
+  pause?: (ms: number) => Promise<unknown>;
+};
 
 export function claudeAgents({
+  started,
+  inUse,
   run = runClaude,
   projects = join(claudeFolder(), 'projects'),
   now = Date.now,
   pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-}: Options = {}): Agents {
+}: Options): Agents {
   let kept: { at: number; rows: Promise<Row[]> } | null = null;
   /** Since when an agent has no process. */
   const without = new Map<string, number>();
+  /** Until when a new agent, by its name, is no leftover. */
+  const starting = new Map<string, number>();
+  let sweeping: Promise<void> | null = null;
+  function forget(name: string): void {
+    started.drop(name);
+    starting.delete(name);
+  }
   /** How long the file of a conversation was when the agent got more text. Everything before that is an older answer. */
   const readTo = new Map<string, number>();
   const transcriptOf = transcripts();
@@ -113,39 +140,68 @@ export function claudeAgents({
     return { id, err };
   }
 
-  async function remove(id: string): Promise<void> {
+  /** Says whether Claude doesn't have the agent any more. */
+  async function remove(id: string): Promise<boolean> {
     const { ok, out, err } = await run(['rm', id]);
     kept = null;
     without.delete(id);
-    if (ok) return;
+    if (ok) return true;
     const said = (err || out).trim();
-    // Claude also refuses while its background service is off. Then an agent without a process has stopped already.
+    // Claude also refuses while its background service is off. Then an agent without a process has stopped already, and still stands on Claude's list.
     const row = said.includes('No session matching') ? undefined : await find(id);
     if (row?.status) throw new HostError(`Claude did not stop the agent. ${said}`);
+    return !row;
   }
+
+  async function sweep(): Promise<void> {
+    const used = new Set(inUse().map(({ id }) => id));
+    // All at once, because an agent that still starts now can be in use before its turn comes here.
+    const left = started.all().filter(({ name, id }) => now() >= (starting.get(name) ?? 0) && !(id && used.has(id)));
+    let problem: unknown;
+    for (const { name, at, id } of left) {
+      try {
+        // Without an id the start was cut off, and then only the name leads to the agent.
+        const found = id ?? (await list()).find((row) => row.name === name)?.id;
+        if (found ? await remove(found) : now() - at > NEVER_LISTED_MS) forget(name);
+      } catch (error) {
+        problem ??= error;
+      }
+    }
+    if (problem) throw problem;
+  }
+  const removeLeftovers = () => (sweeping ??= sweep().finally(() => (sweeping = null)));
 
   return {
     async startAgent({ role, folder, title, text, model }) {
-      const { id, err } = await inBackground(['--agent', role, ...(model ? ['--model', model] : []), '--name', title, '--settings', SETTINGS], text, folder);
+      // Two must not work in one folder, and a start that was cut off can have left one in this folder.
+      await removeLeftovers().catch(() => {});
+      const name = uniqueName(title);
+      starting.set(name, Infinity);
+      // Before the start, because lgtm can stop at any moment of it.
+      started.add({ name, at: now(), id: null, chat: null });
       try {
-        // Claude only warns, and then does the work without the role.
-        if (err.includes('no agent named')) throw new HostError(`Claude knows no agent with the name ${role}`);
-        for (let tries = 0; tries < LISTED_TRIES; tries++) {
-          const row = await find(id);
-          if (row) {
-            // When lgtm stops in the middle of a start, it never learns the id of that agent. Two must not work in one folder.
-            // Only now, because Claude removes nothing while its background service is off, and the start turned that on.
-            for (const left of await list()) {
-              if (left.id && left.id !== id && left.name === title && relative(left.cwd, folder) === '') await remove(left.id);
+        const { id, err } = await inBackground(['--agent', role, ...(model ? ['--model', model] : []), '--name', name, '--settings', SETTINGS], text, folder);
+        try {
+          // Claude only warns, and then does the work without the role.
+          if (err.includes('no agent named')) throw new HostError(`Claude knows no agent with the name ${role}`);
+          for (let tries = 0; tries < LISTED_TRIES; tries++) {
+            const row = await find(id);
+            if (row) {
+              const agent = { id, chat: row.sessionId };
+              started.learned(name, agent);
+              starting.set(name, now() + SAVED_MS);
+              return agent;
             }
-            return { id, chat: row.sessionId };
+            kept = null;
+            await pause(200);
           }
-          kept = null;
-          await pause(200);
+          throw new HostError('Claude started the agent, and does not list it');
+        } catch (error) {
+          if (await remove(id).catch(() => false)) forget(name);
+          throw error;
         }
-        throw new HostError('Claude started the agent, and does not list it');
       } catch (error) {
-        await remove(id).catch(() => {});
+        starting.delete(name);
         throw error;
       }
     },
@@ -187,7 +243,9 @@ export function claudeAgents({
       try {
         const again = await inBackground(['--resume', chat], text, row.cwd);
         if (again.id === id) return;
-        await remove(again.id).catch(() => {});
+        // The copy has another name, so it stands on the list on its own until it is gone.
+        started.add({ name: again.id, at: now(), id: again.id, chat: null });
+        if (await remove(again.id).catch(() => false)) forget(again.id);
         throw new HostError('Claude began a copy of the conversation in place of going on with it');
       } catch (error) {
         // The agent never got the text, so what it said before is still its answer.
@@ -197,7 +255,10 @@ export function claudeAgents({
     },
 
     async stopAgent({ id }) {
-      if (id) await remove(id);
+      const known = started.all().find((one) => one.id === id);
+      if (known && (await remove(id))) forget(known.name);
     },
+
+    removeLeftovers,
   };
 }

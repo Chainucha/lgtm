@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { claudeChats, claudeRuns, configFolders } from './claude.ts';
+import type { StartedAgent } from './host.ts';
 import { type Process, readProcesses } from './processes.ts';
 
 const NOW = Date.now();
@@ -11,7 +12,7 @@ const START = NOW - 60 * MINUTE;
 const CWD = join(tmpdir(), 'shop');
 
 /** A made-up computer: one config folder of Claude, and the processes that run. */
-function computer() {
+function computer(agents: StartedAgent[] = []) {
   const config = mkdtempSync(join(tmpdir(), 'lgtm-claude-'));
   const project = join(config, 'projects', 'C--code-shop');
   mkdirSync(join(config, 'sessions'), { recursive: true });
@@ -49,6 +50,7 @@ function computer() {
       if (meta !== null) write(`agent-${id}.meta.json`, typeof meta === 'string' ? meta : JSON.stringify({ agentType: 'Explore', description: `About ${id}`, model: 'haiku', spawnDepth: 1, ...(meta as object) }));
     },
     read: claudeChats({
+      agents: () => agents,
       folders: () => [config],
       now: () => now,
       processes,
@@ -127,20 +129,26 @@ test('a chat outside Orca tells what you asked last and what it said last', asyn
   expect((await pc.read())[0]).toMatchObject({ title: 'Blue filters', asked: 'dark', said: 'Done', state: 'waiting', since: START + 10, folder: CWD, helpers: [] });
 });
 
-test('an agent that lgtm started is known by its name, and tells what it does right now', async () => {
-  const pc = computer();
+test('only what lgtm started is an agent of lgtm, and it tells what it does right now', async () => {
+  const pc = computer([
+    { name: 'lgtm 5 Code review 0a1b2c', at: 0, id: 'a1', chat: 'chat-10' },
+    { name: 'lgtm lessons 3d4e5f', at: 0, id: null, chat: null },
+    { name: 'ended', at: 0, id: 'a3', chat: 'chat-13' },
+  ]);
   const uses = (name: string, input: unknown) => ({ type: 'assistant', message: { content: [{ type: 'text', text: 'Looking' }, { type: 'tool_use', name, input }] } });
   const agent = { kind: 'bg', nameSource: 'peer' };
-  pc.chat(10, { ...agent, name: 'lgtm 5 Code review' });
+  pc.chat(10, { ...agent, name: 'lgtm 5 Code review 0a1b2c' });
   pc.says(10, human('Do only this step'), uses('Bash', { command: 'npm test' }), uses('Read', { file_path: join(CWD, 'list.ts') }));
-  pc.chat(11, { ...agent, name: 'lgtm lessons', status: 'idle' });
+  // Claude has not told its id yet.
+  pc.chat(11, { ...agent, name: 'lgtm lessons 3d4e5f', status: 'idle' });
   pc.says(11, uses('Grep', { pattern: 'x' }));
-  pc.chat(12, { ...agent, name: 'lgtm queue fix' });
+  pc.chat(12, { ...agent, name: 'lgtm 17 fix the queue' });
   pc.says(12, uses('Grep', { pattern: 'x' }));
-  pc.chat(13, { name: 'lgtm 5 Code review' });
+  // You went on with the conversation of an agent in a terminal of your own.
+  pc.chat(13, { name: 'lgtm 5 Code review 0a1b2c' });
   const chats = (await pc.read()).sort((a, b) => a.id.localeCompare(b.id));
   expect(chats.map(({ where, doing }) => [where, doing])).toEqual([['agent', 'Reads list.ts'], ['agent', ''], ['terminal', ''], ['terminal', '']]);
-  expect(chats[0]).toMatchObject({ said: 'Looking', state: 'working' });
+  expect(chats[0]).toMatchObject({ title: 'lgtm 5 Code review', said: 'Looking', state: 'working' });
 });
 
 test('new lines are seen, and a line that is still being written waits', async () => {

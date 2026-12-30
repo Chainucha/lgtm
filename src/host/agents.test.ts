@@ -1,36 +1,50 @@
 import { appendFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from 'vitest';
+import { AGENT_SCHEMA, createAgentStore } from '../store/agents.ts';
 import { agentEnvironment, answerIn, claudeAgents } from './agents.ts';
-import { HostError, NotTrusted } from './host.ts';
+import { type Agent, HostError, NotTrusted } from './host.ts';
 
 // Recorded from Claude Code 2.1.358 on 30 December 2026, with ids changed.
 const agent = { id: '28220f2a', chat: '28220f2a-0eac' };
-const row = (more = {}) => ({ pid: 1, id: agent.id, cwd: 'C:/shop', kind: 'background', startedAt: 7, sessionId: agent.chat, name: 'lgtm 5 Review', state: 'working', ...more });
+const NAME = 'lgtm 5 Review 0a1b2c';
+const row = (more = {}) => ({ pid: 1, id: agent.id, cwd: 'C:/shop', kind: 'background', startedAt: 7, sessionId: agent.chat, name: NAME, state: 'working', ...more });
 const yours = { pid: 2, cwd: 'C:/shop', kind: 'interactive', startedAt: 8, sessionId: 'yours', status: 'busy' };
 const started = (id = agent.id) => `backgrounded · ${id} · lgtm 5 Review\n  claude agents             list sessions\n`;
 
 type Answer = { ok?: boolean; out?: string; err?: string };
-/** `answers` goes by the first word of the command. A list gives one answer after the other. */
-function claude(answers: Record<string, Answer | string | unknown[]>) {
+type Answers = Record<string, Answer | string | unknown[] | Promise<Answer>>;
+/** `answers` goes by the first word of the command. lgtm knows the agent from an earlier start, unless `known` says otherwise. */
+function claude(answers: Answers, known: Agent[] = [agent]) {
+  const db = new DatabaseSync(':memory:');
+  db.exec(AGENT_SCHEMA);
+  const started = createAgentStore(db);
+  for (const one of known) started.add({ name: one.id === agent.id ? NAME : one.id, at: 0, ...one });
+  let used = known;
   const projects = mkdtempSync(join(tmpdir(), 'lgtm-agents-'));
   mkdirSync(join(projects, 'C--shop'));
   const calls: { args: string[]; folder: string | undefined }[] = [];
   let now = 0;
   const agents = claudeAgents({
+    started,
+    inUse: () => used,
     projects,
     now: () => now,
     pause: async () => {},
     async run(args, folder) {
       calls.push({ args, folder });
-      const found = answers[args[0]!] ?? (args[0] === 'agents' ? [] : {});
+      const found = (await answers[args[0]!]) ?? (args[0] === 'agents' ? [] : {});
       const answer = Array.isArray(found) ? { out: JSON.stringify(found) } : typeof found === 'string' ? { out: found } : (found as Answer);
       return { ok: true, out: '', err: '', ...answer };
     },
   });
   return {
-    agents, calls, answers,
+    agents, calls, answers, started,
+    uses: (...now: Agent[]) => void (used = now),
+    /** The ids that Claude was told to remove. */
+    removed: () => calls.filter(({ args }) => args[0] === 'rm').map(({ args }) => args[1]),
     commands: () => calls.map(({ args }) => args[0]),
     starts: () => calls.filter(({ args }) => args[0] === '--agent'),
     wait: (ms: number) => (now += ms),
@@ -41,13 +55,134 @@ const START = { role: 'code-reviewer', folder: 'C:/shop', title: 'lgtm 5 Review'
 const said = (text: string, id = 'm1', more = {}) => ({ type: 'assistant', message: { id, content: [{ type: 'text', text }] }, ...more });
 const asked = (content: unknown, more = {}) => ({ type: 'user', message: { content }, ...more });
 
-test('an agent that a cut-off start left behind goes away when the new one starts', async () => {
-  const { agents, calls } = claude({
-    '--agent': started(),
-    agents: [row(), row({ id: 'left', state: 'failed' }), row({ id: 'elsewhere', cwd: 'C:/other' }), row({ id: 'other-step', name: 'lgtm 5 Plan' }), { ...yours, name: 'lgtm 5 Review' }],
-  });
-  expect(await agents.startAgent({ ...START, folder: 'C:/shop/' })).toEqual(agent);
-  expect(calls.filter(({ args }) => args[0] === 'rm').map(({ args }) => args[1])).toEqual(['left']);
+/** What lgtm gave Claude as the name of its last start. */
+const nameIn = ({ starts }: ReturnType<typeof claude>) => {
+  const { args } = starts().at(-1)!;
+  return args[args.indexOf('--name') + 1]!;
+};
+
+test('a new agent leaves every agent alone that lgtm did not start, whatever its name is', async () => {
+  const { agents, removed } = claude({ '--agent': started(), agents: [row(), row({ id: 'yours' }), row({ id: 'of-another-lgtm', name: 'lgtm 5 Review' }), { ...yours, name: 'lgtm 5 Review' }] }, []);
+  expect(await agents.startAgent(START)).toEqual(agent);
+  await agents.removeLeftovers();
+  await agents.stopAgent({ id: 'yours', chat: 'x' });
+  expect(removed()).toEqual([]);
+});
+
+test('each start has a name of its own, and is on the list before Claude hears of it', async () => {
+  const made = claude({ agents: [row()] }, []);
+  let before: unknown;
+  Object.defineProperty(made.answers, '--agent', { get: () => (before ??= made.started.all(), started()) });
+  await made.agents.startAgent(START);
+  const first = nameIn(made);
+  expect(first).toMatch(/^lgtm 5 Review [0-9a-f]{6}$/);
+  expect(before).toEqual([{ name: first, at: 0, id: null, chat: null }]);
+  expect(made.started.all()).toEqual([{ name: first, at: 0, ...agent }]);
+  await made.agents.startAgent(START);
+  expect(nameIn(made)).not.toBe(first);
+  // Claude keeps 200 characters, and one space in place of several.
+  await made.agents.startAgent({ ...START, title: `lgtm 5 ${'Look  \n🙂 '.repeat(50)}` });
+  expect(nameIn(made)).toMatch(/^lgtm 5 (Look 🙂 )+(Lo?o?k? )?[0-9a-f]{6}$/);
+  expect(nameIn(made).length).toBeLessThan(200);
+});
+
+test('an agent that nothing uses any more goes away, and one that is used stays', async () => {
+  const other = { id: 'other', chat: 'other-chat' };
+  const { agents, removed, started, uses } = claude({ agents: [row({ status: 'busy' }), row({ id: 'other', status: 'busy' })] }, [agent, other]);
+  await agents.removeLeftovers();
+  expect(removed()).toEqual([]);
+  uses(agent);
+  await agents.removeLeftovers();
+  expect(removed()).toEqual(['other']);
+  expect(started.all().map(({ id }) => id)).toEqual([agent.id]);
+});
+
+test.each([
+  ['Claude gave no answer in time', new HostError('Claude gave no answer within a minute')],
+  ['Claude answered in another way', { ok: false, err: 'Something else' }],
+])('an agent whose start was cut off is found by its name: %s', async (_name, answer) => {
+  const made = claude({ agents: [] }, []);
+  Object.defineProperty(made.answers, '--agent', { get: () => { if (answer instanceof Error) throw answer; return answer; } });
+  await expect(made.agents.startAgent(START)).rejects.toThrow();
+  // Claude lists it a little later.
+  await made.agents.removeLeftovers();
+  expect(made.removed()).toEqual([]);
+  made.wait(5_000);
+  made.answers.agents = [row({ id: 'yours', name: 'lgtm 5 Review' }), row({ id: 'late', name: nameIn(made), status: 'busy' })];
+  await made.agents.removeLeftovers();
+  expect(made.removed()).toEqual(['late']);
+  expect(made.started.all()).toEqual([]);
+});
+
+test('a start that never became an agent is forgotten after a while', async () => {
+  const { agents, started, wait } = claude({ '--agent': { ok: false, err: 'Something else' }, agents: [] }, []);
+  await expect(agents.startAgent(START)).rejects.toThrow('Something else');
+  wait(60_000);
+  await agents.removeLeftovers();
+  expect(started.all()).toHaveLength(1);
+  wait(5 * 60_000);
+  await agents.removeLeftovers();
+  expect(started.all()).toEqual([]);
+});
+
+test('an agent that starts now is no leftover, and not until its step is saved', async () => {
+  const made = claude({ agents: [row({ status: 'busy' })] }, []);
+  let sweep: Promise<void> | undefined;
+  // The list of Claude has it already while lgtm still waits for the answer to its start.
+  Object.defineProperty(made.answers, '--agent', { get: () => {
+    made.answers.agents = [row({ status: 'busy', name: nameIn(made) })];
+    sweep = made.agents.removeLeftovers();
+    return started();
+  } });
+  await made.agents.startAgent(START);
+  await sweep;
+  await made.agents.removeLeftovers();
+  expect(made.removed()).toEqual([]);
+  // Nobody saved it.
+  made.wait(10_000);
+  await made.agents.removeLeftovers();
+  expect(made.removed()).toEqual([agent.id]);
+});
+
+test('an agent that gets its work while a leftover takes long to go away stays', async () => {
+  const made = claude({ agents: [row({ status: 'busy' }), row({ id: 'left', status: 'busy' })] }, []);
+  let slow: Promise<void> | undefined;
+  Object.defineProperty(made.answers, '--agent', { get: () => {
+    made.answers.agents = [row({ status: 'busy', name: nameIn(made) }), row({ id: 'left', status: 'busy' })];
+    made.started.add({ name: 'left', at: -1, id: 'left', chat: 'x' });
+    slow = made.agents.removeLeftovers();
+    return started();
+  } });
+  Object.defineProperty(made.answers, 'rm', { get: () => start.then(() => {
+    made.uses(agent);
+    made.wait(60_000);
+    return {};
+  }) });
+  const start = made.agents.startAgent(START);
+  await start;
+  await slow;
+  expect(made.removed()).toEqual(['left']);
+});
+
+test('a leftover goes away before the next agent works in its folder', async () => {
+  const made = claude({ '--agent': started('new'), agents: [row({ status: 'busy' }), row({ id: 'new', sessionId: 'new-chat' })] });
+  made.uses();
+  await made.agents.startAgent(START);
+  expect(made.commands().filter((command) => command !== 'agents')).toEqual(['rm', '--agent']);
+});
+
+test('what Claude can not remove now is tried again, and holds up nothing else', async () => {
+  const off = { ok: false, err: "couldn't remove 28220f2a — the background service may be restarting. Try again in a moment." };
+  const { agents, answers, started, uses } = claude({ rm: off, agents: [row({ state: 'failed' })] }, [agent, { id: 'other', chat: 'x' }]);
+  uses();
+  await agents.removeLeftovers();
+  // Claude doesn't list the other one, so that one is gone for sure.
+  expect(started.all().map(({ id }) => id)).toEqual([agent.id]);
+  answers.agents = [row({ status: 'busy' })];
+  await expect(agents.removeLeftovers()).rejects.toThrow('did not stop the agent');
+  answers.rm = 'removed 28220f2a';
+  await agents.removeLeftovers();
+  expect(started.all()).toEqual([]);
 });
 
 test('while the background service of Claude is off, only an agent with a process counts as not stopped', async () => {
@@ -61,7 +196,7 @@ test('an agent starts in its folder with its whole work, and without a worktree 
   expect(await agents.startAgent({ ...START, model: 'haiku' })).toEqual(agent);
   expect(starts()[0]).toEqual({
     folder: 'C:/shop',
-    args: ['--agent', 'code-reviewer', '--model', 'haiku', '--name', 'lgtm 5 Review', '--settings', '{"worktree":{"bgIsolation":"none"}}', '--bg', '--', START.text],
+    args: ['--agent', 'code-reviewer', '--model', 'haiku', '--name', expect.stringMatching(/^lgtm 5 Review \w+$/), '--settings', '{"worktree":{"bgIsolation":"none"}}', '--bg', '--', START.text],
   });
   const other = claude({ '--agent': started(), agents: [row()] });
   await other.agents.startAgent(START);
@@ -193,9 +328,15 @@ test('more text goes on in the same conversation, and only a newer answer counts
 });
 
 test('a copy in place of the same conversation is a fault, and does not stay', async () => {
-  const { agents, calls } = claude({ '--resume': `note: session ${agent.id} is already running in the background, so this started a copy as 727535b6.\n${started('727535b6')}`, agents: [row({ status: 'idle' })] });
+  const { agents, answers, calls, removed } = claude({ '--resume': `note: session ${agent.id} is already running in the background, so this started a copy as 727535b6.\n${started('727535b6')}`, agents: [row({ status: 'idle' })] });
   await expect(agents.tellAgent(agent, 'again')).rejects.toThrow('a copy');
   expect(calls.at(-1)!.args).toEqual(['rm', '727535b6']);
+  answers.rm = { ok: false, err: 'Not now' };
+  answers.agents = [row({ status: 'idle' }), row({ id: '727535b6', status: 'busy', name: 'again' })];
+  await expect(agents.tellAgent(agent, 'again')).rejects.toThrow('a copy');
+  answers.rm = {};
+  await agents.removeLeftovers();
+  expect(removed().slice(1)).toEqual(['727535b6', '727535b6']);
 });
 
 test('when the text does not reach the agent, its old answer still counts', async () => {
@@ -206,13 +347,17 @@ test('when the text does not reach the agent, its old answer still counts', asyn
 });
 
 test('an agent can be stopped twice', async () => {
-  const { agents, answers, calls } = claude({ rm: 'removed 28220f2a', agents: [row({ status: 'busy' })] });
+  const { agents, calls } = claude({ rm: 'removed 28220f2a', agents: [row({ status: 'busy' })] });
   await agents.stopAgent(agent);
   expect(calls).toEqual([{ args: ['rm', agent.id], folder: undefined }]);
-  answers.rm = { ok: false, err: "No session matching '28220f2a'" };
+  // You can go on with its conversation in a chat of your own, and then it has the same id.
   await agents.stopAgent(agent);
-  answers.rm = { ok: false, err: 'Something else' };
-  await expect(agents.stopAgent(agent)).rejects.toThrow(HostError);
+  expect(calls).toHaveLength(1);
+
+  const { agents: others, started } = claude({ rm: { ok: false, err: "No session matching '28220f2a'" }, agents: [] });
+  await others.stopAgent(agent);
+  expect(started.all()).toEqual([]);
+  await expect(claude({ rm: { ok: false, err: 'Something else' }, agents: [row({ status: 'busy' })] }).agents.stopAgent(agent)).rejects.toThrow(HostError);
 });
 
 test('an agent gets nothing from the terminal or the chat that lgtm was started from', () => {

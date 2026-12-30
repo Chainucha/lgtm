@@ -9,6 +9,7 @@ import type { Words } from '../core/message.ts';
 import type { HistoryRow, LineKind } from '../core/path.ts';
 import type { Place } from '../core/place.ts';
 import type { Evidence } from '../core/proof.ts';
+import { AGENT_SCHEMA, createAgentStore } from './agents.ts';
 import { BOARD_SCHEMA, createBoardStore } from './board.ts';
 import { createLessonStore, GIVEN_SCHEMA, LESSON_SCHEMA } from './lessons.ts';
 import { createLookStore, LOOK_AGAIN, LOOK_SCHEMA } from './looks.ts';
@@ -64,6 +65,7 @@ const SCHEMA = [
   GIVEN_SCHEMA,
   // Nothing changes in the tables. An older lgtm does not know a task in the queue and could not even show it, so it must not open this.
   'SELECT 1;',
+  AGENT_SCHEMA,
 ];
 
 // An open task, or one that an open task comes after.
@@ -245,6 +247,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
   }
 
   return {
+    agents: createAgentStore(db),
     board: createBoardStore(db),
     looks: createLookStore(db),
     phones: createPhoneStore(db),
