@@ -112,8 +112,11 @@ test('only the page can choose a model, and null takes the choice back', async (
   const own = { host: page, cookie: `lgtm=${token}`, origin: `http://${page}` };
   expect((await choose({ host: cli, authorization: `Bearer ${token}` }, { step: 'review', model: 'opus' })).status).toBe(403);
   expect((await choose(own, { step: 'review' })).status).toBe(400);
-  for (const model of ['opus', null]) expect((await choose(own, { step: 'review', model })).status).toBe(204);
-  expect(modelsChosen).toEqual([[3, 'review', 'opus'], [3, 'review', null]]);
+  const order = { window: 'a', number: 1 };
+  expect((await choose(own, { step: 'review', model: 'opus', order })).status).toBe(204);
+  // A page from before the update sends no order.
+  expect((await choose(own, { step: 'review', model: null })).status).toBe(204);
+  expect(modelsChosen).toEqual([[3, 'review', 'opus', order], [3, 'review', null, undefined]]);
 });
 
 test('only the page can approve, a command with the right token can not', async () => {

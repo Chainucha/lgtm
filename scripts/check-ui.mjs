@@ -2449,6 +2449,36 @@ async function quickModels(demo, size) {
   await settled();
   check(kept() === 'opus haiku' && !(await page.getByText('was not saved').count()), `${where}: a choice that you repeat keeps ${kept()}, and the page still says that it was not saved`);
 
+  // You go to another page of lgtm while choices wait, and come back.
+  const goTo = async (hash) => {
+    if (await dialog.count()) await dialog.getByRole('button', { name: 'Close' }).click();
+    await page.evaluate((to) => void (location.hash = to), hash);
+    await page.waitForTimeout(200);
+  };
+  savesIn = 1_000;
+  await modelOf('Plan').selectOption('haiku');
+  await modelOf('Plan').selectOption('sonnet');
+  await modelOf('Code review').selectOption('opus');
+  await goTo('#/queue');
+  await goTo('#/task/5');
+  await open();
+  check((await shown()) === 'sonnet opus', `${where}: with choices that still wait, the page that you come back to shows ${await shown()}`);
+  await modelOf('Plan').selectOption('opus');
+  await page.waitForTimeout(5_500);
+  check(kept() === 'opus opus' && (await shown()) === 'opus opus', `${where}: after a visit to another page lgtm keeps ${kept()}, and the page shows ${await shown()}`);
+  refused = 'review haiku';
+  await modelOf('Code review').selectOption('haiku');
+  await goTo('#/queue');
+  await page.waitForTimeout(1_500);
+  await goTo('#/task/5');
+  await lost.waitFor({ timeout: 5_000 }).catch(() => {});
+  check(await lost.isVisible(), `${where}: a choice that failed while you were on another page says nothing when you come back`);
+  refused = '';
+  await open();
+  await modelOf('Code review').selectOption('haiku');
+  await settled();
+  savesIn = 400;
+
   // The page loads slowly, and the next choice does not wait for that.
   answersIn = 3_000;
   sent = [];

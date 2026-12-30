@@ -742,6 +742,20 @@ test('the page gets the model of each step of an agent, who chose it, and the na
   expect((await reviews.read(id)).models[1]!.yours).toBeNull();
 });
 
+test('a choice that arrives after a newer one of the same window does not count', () => {
+  const { id } = store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' } });
+  const yours = () => store.task(id).yourModels;
+  reviews.chooseModel(id, 'review', 'opus', { window: 'a', number: 2 });
+  reviews.chooseModel(id, 'review', 'haiku', { window: 'a', number: 1 });
+  reviews.chooseModel(id, 'plan', 'haiku', { window: 'a', number: 1 });
+  expect(yours()).toEqual({ review: 'opus', plan: 'haiku' });
+  // Another window has numbers of its own, and a choice that lgtm refused is no newer one.
+  expect(() => reviews.chooseModel(id, 'plan', 'gpt-6', { window: 'a', number: 9 })).toThrow('not on the list');
+  reviews.chooseModel(id, 'plan', 'sonnet', { window: 'a', number: 3 });
+  reviews.chooseModel(id, 'review', 'sonnet', { window: 'b', number: 1 });
+  expect(yours()).toEqual({ review: 'sonnet', plan: 'sonnet' });
+});
+
 test.each([['review', 'gpt-6'], ['review', '--bg'], ['do', 'opus'], ['nope', 'opus']])('step "%s" can not get "%s"', (step, model) => {
   const { id } = store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' } });
   expect(() => reviews.chooseModel(id, step, model)).toThrow(/not on the list|No agent does|no step/);

@@ -29,7 +29,7 @@ const endpointBody = z.object({ endpoint: z.string().max(2_000) });
 const approveBody = z.object({ parts: z.array(z.string()), version: z.string(), commit: z.string().nullable(), goesAlong: z.array(z.string()).default([]) });
 const remarksBody = z.object({ run: z.number().int(), fix: z.boolean() });
 const queueBody = z.object({ tasks: z.array(z.number().int().positive()).max(1_000) });
-const modelBody = z.object({ step: z.string(), model: z.string().nullable() });
+const modelBody = z.object({ step: z.string(), model: z.string().nullable(), order: z.object({ window: z.string().max(40), number: z.number() }).optional() });
 const showBody = z.object({ id: z.string() });
 const noteBody = z.object({ text: z.string().max(5_000) });
 const spot = z.number().min(-1e6).max(1e6).nullable();
@@ -212,8 +212,8 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
     return c.body(null, 204);
   });
   app.post('/api/tasks/:id{[0-9]+}/model', async (c) => {
-    const { step, model } = await readBody(c, modelBody);
-    service().reviews.chooseModel(idOf(c), step, model);
+    const { step, model, order } = await readBody(c, modelBody);
+    service().reviews.chooseModel(idOf(c), step, model, order);
     return c.body(null, 204);
   });
   app.delete('/api/tasks/:id{[0-9]+}/after/:other{[0-9]+}', (c) => {

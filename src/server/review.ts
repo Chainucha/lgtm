@@ -175,7 +175,12 @@ const shorten = (file: FileChange): FileChange =>
 
 export type Reviews = ReturnType<typeof createReviews>;
 
+/** Two requests of one window can arrive in the wrong order when it closes. The numbers of a window only go up. */
+type Order = { window: string; number: number };
+
 export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, changesBetween, versionsUpTo, testsIn, mergeStateOf, newestCommit, leftOut, mergeTrouble, goesAlong, models }: Options) {
+  /** The newest choice of a model for each step of a task. */
+  const newest = new Map<string, Order>();
   const foundIn = createFoundIn({ projectOf, changesSince, changesBetween });
   const merges = new Map<number, { at: number; state: Promise<MergeState | null> }>();
   /** Null when git can't tell, for example because the project folder is gone. */
@@ -526,9 +531,13 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     },
 
     /** Null takes your choice back. It counts from the next start of the step. */
-    chooseModel(id: number, step: string, model: string | null): void {
+    chooseModel(id: number, step: string, model: string | null, order?: Order): void {
+      const key = `${id}/${step}`;
+      const last = newest.get(key);
+      if (order && last?.window === order.window && order.number < last.number) return;
       if (model !== null && !(isModelName(model) && models.list().includes(model))) throw new NotAllowed(`"${model}" is not on the list of models in Settings. Load the page again`);
       store.record(id, { kind: 'model-chosen', step, model });
+      if (order) newest.set(key, order);
     },
 
     /** The page ends a wait only when it would never end by itself. Every other order is decided in the terminal. */
