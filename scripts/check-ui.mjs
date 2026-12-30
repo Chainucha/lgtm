@@ -2353,7 +2353,115 @@ async function otherQueues(demo, size) {
   await page.context().close();
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, 15: importance, 16: settings, 17: landings, 18: queue, pages: everyPage };
+/** The model of each step, on the page of a task, in a team and in Settings. */
+async function models(demo) {
+  for (const size of [PHONE, WIDE]) {
+    const page = await openPage(demo, size);
+    const where = sizeName(size);
+    const picture = async (name) => {
+      mkdirSync(join(WEB, '../../dist/proof'), { recursive: true });
+      // A sheet comes in slowly.
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: join(WEB, `../../dist/proof/${name}-${size === WIDE ? 'desk' : 'phone'}.png`) });
+    };
+    const fits = async (what) => {
+      // The lines of the history are lower, with or without a model.
+      const small = size === PHONE ? (await smallTargets(page)).filter((one) => !one.startsWith('What was handed over')) : [];
+      check(!small.length, `${where}: ${what} has small targets: ${small.join(' | ')}`);
+      check(await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('dialog[open], dialog[open] section')].every((one) => one.scrollWidth <= one.clientWidth)), `${where}: ${what} is wider than the screen`);
+    };
+    const section = page.getByRole('dialog').locator('section', { has: page.getByRole('heading', { name: 'Models' }) });
+    const open = async (task) => {
+      await page.go(`#/task/${task}`);
+      await page.getByRole('button', { name: /Show all steps$/ }).filter({ visible: true }).first().click();
+      await page.getByRole('dialog').getByRole('heading', { name: 'What happened' }).waitFor();
+    };
+    const modelOf = (step) => section.getByRole('combobox', { name: new RegExp(`^${step}, done by`) });
+    const chosen = (field) => field.evaluate((one) => one.selectedOptions[0].textContent);
+
+    // The planner chose a cheap one for a task that changes the database.
+    const sent = [];
+    const change = await page.answer('/api/tasks/5', (review) => review);
+    await page.route('**/api/tasks/5/model', async (route) => {
+      const { step, model } = route.request().postDataJSON();
+      sent.push(`${step} ${model}`);
+      change((review) => ({ ...review, models: review.models.map((one) => (one.step === step ? { ...one, yours: model } : one)) }));
+      await route.fulfill({ status: 204 });
+    });
+    await open(5);
+    const review = modelOf('Code review');
+    check((await section.getByRole('combobox').count()) === 2, `${where}: a step that no agent does can get a model, or one of an agent can not`);
+    check((await chosen(modelOf('Plan'))) === "opus, from the agent's file" && (await chosen(review)) === "opus, from the agent's file", `${where}: the models are ${await chosen(modelOf('Plan'))} and ${await chosen(review)}`);
+    check(await section.getByText('The planner chose haiku, but the part "Genre history table and the race between two moderators" changes the database.').isVisible(), `${where} does not say why the planner did not get its model`);
+    check((await section.getByText('Do has the model of your own chat.').count()) === 1, `${where} does not say what model Do has`);
+    check(JSON.stringify(await review.locator('option').allTextContents()) === JSON.stringify(["opus, from the agent's file", 'haiku', 'sonnet', 'opus']), `${where}: you can choose from ${await review.locator('option').allTextContents()}`);
+    await section.scrollIntoViewIfNeeded();
+    await picture('models-task');
+    await fits('the choice of a model');
+    await review.selectOption('haiku');
+    await section.getByText("Without your choice: opus, from the agent's file.").waitFor({ timeout: 5_000 });
+    check((await chosen(review)) === 'haiku, your choice', `${where}: your choice reads "${await chosen(review)}"`);
+    await review.selectOption({ index: 0 });
+    await section.getByText(/^The planner chose haiku/).waitFor({ timeout: 5_000 });
+    check(sent.join() === 'review haiku,review null', `${where}: a choice of a model sends ${sent.join()}`);
+
+    await open(8);
+    check((await modelOf('Code review').inputValue()) === 'haiku' && (await section.getByText("Without your choice: sonnet, the planner's choice.").isVisible()), `${where}: your saved choice of a model does not show`);
+    await open(10);
+    check(await section.getByText("It runs now with opus, the planner's choice. A change counts from the next try.").isVisible(), `${where} does not say what a running step has, and from when a change counts`);
+    await open(2);
+    check(!(await section.count()), `${where}: you can choose a model for a task that ended`);
+    await page.getByRole('dialog').getByText("Opus 5.6, from the agent's file.").last().scrollIntoViewIfNeeded();
+    await picture('models-history');
+    await page.answer('/api/tasks/9', (one) => ({ ...one, models: one.models.map((row) => ({ ...row, auto: { by: 'LGTM_MODEL', name: 'haiku' } })) }));
+    await open(9);
+    check(!(await section.getByRole('combobox').count()) && (await section.getByText('haiku, from LGTM_MODEL').count()) === 2, `${where}: a choice that LGTM_MODEL would not follow is offered`);
+
+    await page.go('#/teams');
+    const loop = (name) => page.getByRole('list', { name: `Steps of ${name}` }).locator('[data-step]');
+    const editor = size === PHONE ? page.getByRole('dialog') : page.getByRole('main');
+    const field = editor.getByLabel('Model', { exact: true });
+    await loop('Build').first().click();
+    check((await chosen(field)) === "opus, from the agent's file", `${where}: a step without a model of its own reads "${await chosen(field)}"`);
+    if (size === PHONE) await editor.getByRole('button', { name: 'Close' }).click();
+    await loop('Build').nth(1).click();
+    await editor.getByLabel('Step name').waitFor();
+    check(!(await field.count()), `${where}: a step of your own chat can get a model in a team`);
+    await page.go('#/teams/research');
+    const last = loop('Research').last();
+    check((await last.innerText()).includes('adviser, opus'), `${where}: the loop does not show the model of a step: ${await last.innerText()}`);
+    await last.click();
+    check((await field.inputValue()) === 'opus', `${where}: the model of a step in a team is not chosen`);
+    await picture('models-team');
+    await fits('a step of a team');
+    await field.selectOption({ index: 0 });
+    check((await chosen(field)) === "Claude's own default" && !(await last.innerText()).includes('opus'), `${where}: a step keeps the model that you took away`);
+
+    await page.go('#/settings');
+    const list = page.getByRole('textbox', { name: 'Models, from the cheapest to the strongest' });
+    check((await list.inputValue()) === 'haiku\nsonnet\nopus', `${where}: Settings begins with the models ${await list.inputValue()}`);
+    await list.fill('haiku\nopus --bg');
+    await list.scrollIntoViewIfNeeded();
+    await saveButton(page).click();
+    await page.getByText('"opus --bg": write one word, like opus or claude-opus-5-6.').waitFor({ timeout: 5_000 });
+    await page.getByRole('textbox', { name: 'Wiki folder (optional)' }).scrollIntoViewIfNeeded();
+    await picture('models-settings');
+    await fits('Settings');
+    await list.fill('haiku\nsonnet\nclaude-opus-5-6\n');
+    await saveButton(page).click();
+    await saved(page);
+    await open(7);
+    check((await section.getByRole('combobox').first().locator('option').allTextContents()).at(-1) === 'claude-opus-5-6', `${where}: a new list of models does not reach the page of a task`);
+    await page.go('#/settings');
+    await list.fill('haiku\nsonnet\nopus');
+    await saveButton(page).click();
+    await saved(page);
+    check(!page.errors.filter((one) => !one.includes('400')).length, `${where} errors with the models: ${page.errors.join(' | ')}`);
+    await page.context().close();
+  }
+}
+
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, 15: importance, 16: settings, 17: landings, 18: queue, 19: models, pages: everyPage };
 
 const [slice, given] = process.argv.slice(2);
 const wanted = slice ? slice.split(',') : Object.keys(SLICES);
