@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { circleProblem } from '../core/links.ts';
+import { circleProblem, type Link } from '../core/links.ts';
 import { type Limits, projectIsFull, waitsFor } from '../core/schedule.ts';
 import {
   apply, type ChatRef, createTask, describe, type HistoryLine, isOpen, type Message, type NewTask, NotAllowed, stepOf, type Task, type TaskEvent,
@@ -98,6 +98,8 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
       return { ...event, question: clean(event.question), ...(event.options && { options: event.options.map(clean) }) };
     case 'decided':
       return { ...event, text: clean(event.text) };
+    case 'linked':
+      return { ...event, after: event.after.map((link) => ({ ...link, why: clean(link.why) })) };
     case 'sent-away':
       return { ...event, did: clean(event.did), says: clean(event.says) };
     case 'looked':
@@ -121,7 +123,6 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
     case 'limit-hit':
     case 'approved':
     case 'went-on':
-    case 'linked':
     case 'unlinked':
     case 'advice-asked':
     case 'advice-moved':
@@ -211,7 +212,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
       if (wait) throw new NotAllowed(`Task ${id} waits for ${wait}`);
     }
     if (clean.kind === 'linked') {
-      const circle = circleProblem(id, clean.after, (other) => task(other).after);
+      const circle = circleProblem(id, clean.after.map((link) => link.task), (other) => task(other).after);
       if (circle) throw new NotAllowed(`${circle}. Nothing changed.`);
     }
     const after = apply(before, clean, at);
@@ -244,13 +245,13 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     tasksInPlay,
     nextId: () => nextId.get()!.id as number,
 
-    create({ after = [], ...input }: NewTask & Partial<Pick<Task, 'after'>>, at = Date.now()): Task {
+    create({ after = [], ...input }: NewTask & { after?: Link[] }, at = Date.now()): Task {
       const secrets = secretsOf(input.project);
       const clean = cleanTask(input, (text) => blankOut(text, secrets));
       return inOneGo(() => {
         const full = projectIsFull(clean.project, openTasks(), limits);
         if (full) throw new NotAllowed(full);
-        for (const id of after) task(id);
+        for (const link of after) task(link.task);
         const created = createTask(nextId.get()!.id as number, clean, at);
         save(created, at);
         log(created.id, at, 'created', { step: created.step, what: `Task created: ${created.title}`, went: null, why: '', proof: [] });

@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { runChecks } from '../../src/checks/checks.ts';
 import { differenceOf } from '../../src/checks/differences.ts';
 import { takePictures } from '../../src/checks/pictures.ts';
+import type { Link } from '../../src/core/links.ts';
 import { quick, withMerge } from '../../src/core/loop.ts';
 import type { Against, Shows, ShowsResult } from '../../src/core/proof.ts';
 import { READY_MADE } from '../../src/core/ready-made.ts';
@@ -107,7 +108,7 @@ type NewTask = {
   team?: 'build' | 'design';
   quickly?: boolean;
   ago: number;
-  after?: number[];
+  after?: Link[];
   files?: Record<string, string>;
   tests?: string[];
   shows?: Shows[];
@@ -469,7 +470,8 @@ export async function seed(demo: string) {
     },
   });
   task({
-    project: 'gamerank', title: 'Show what the import skipped', ago: 90 * MINUTE, after: [stopped], quickly: true,
+    project: 'gamerank', title: 'Show what the import skipped', ago: 90 * MINUTE, quickly: true,
+    after: [{ task: stopped, why: 'reads the list of skipped scores that the import writes, with the reason for each score' }],
     decisions: ['A list of skipped scores, with the reason'],
     then: () => {},
   });

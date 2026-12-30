@@ -12,6 +12,7 @@ import { openStore, type Store } from './store.ts';
 
 const limits = { agentsAtOnce: 2, openTasksPerProject: () => 3 };
 const input: NewTask = { project: 'shop', title: 'Filter', decisions: [], parts: [], loop: READY_MADE.build!, terminal: 'term', place: { kind: 'normal', folder: 'C:/shop' } };
+const links = (...after: number[]) => after.map((task) => ({ task, why: `uses ${task}` }));
 let home: string;
 let store: Store;
 let secrets: string[];
@@ -73,18 +74,18 @@ test('a task saved before tasks could wait for each other waits for none', () =>
 
 test('a task can come after others from the start, and only after tasks that exist', () => {
   store.create(input);
-  expect(() => store.create({ ...input, after: [1, 2] })).toThrow('There is no task 2');
+  expect(() => store.create({ ...input, after: links(1, 2) })).toThrow('There is no task 2');
   expect(store.openTasks()).toHaveLength(1);
 
-  const { id, after } = store.create({ ...input, after: [1] });
+  const { id, after } = store.create({ ...input, after: links(1) });
   expect(after).toEqual([1]);
-  expect(store.history(id).map(({ what }) => what)).toEqual(['Task created: Filter', 'Waits for task 1 from now on']);
+  expect(store.history(id)).toMatchObject([{ what: 'Task created: Filter' }, { what: 'Waits for task 1 from now on', why: 'uses 1' }]);
   expect(() => store.record(id, { kind: 'started' })).toThrow('Task 2 waits for task 1');
 });
 
 test('a link that makes a circle or names no task is refused and leaves no trace', () => {
-  for (const after of [[], [1], [2]]) store.create({ ...input, after });
-  const link = (id: number, ...after: number[]) => store.record(id, { kind: 'linked', after });
+  for (const after of [[], [1], [2]]) store.create({ ...input, after: links(...after) });
+  const link = (id: number, ...after: number[]) => store.record(id, { kind: 'linked', after: links(...after) });
   expect(() => link(1, 3)).toThrow("Task 3 already waits for task 1 (3 after 2, 2 after 1), so task 1 can't wait for task 3");
   expect(() => link(1, 1)).toThrow("Task 1 can't wait for itself");
   expect(() => link(3, 1, 9)).toThrow('There is no task 9');
@@ -93,9 +94,24 @@ test('a link that makes a circle or names no task is refused and leaves no trace
   expect(store.history(1)).toHaveLength(1);
 });
 
+test('a link saved before links had a reason still holds the task, and can get one', () => {
+  store.create(input);
+  const { id } = store.create({ ...input, after: links(1) });
+  const db = new DatabaseSync(join(home, 'lgtm.db'));
+  db.exec("UPDATE tasks SET body = json_remove(body, '$.afterWhy')");
+  db.close();
+  expect(store.task(id).after).toEqual([1]);
+  expect(store.task(id)).not.toHaveProperty('afterWhy');
+  expect(store.tasksInPlay()).toHaveLength(2);
+  expect(() => store.record(id, { kind: 'started' })).toThrow('Task 2 waits for task 1');
+  store.record(id, { kind: 'linked', after: [{ task: 1, why: 'uses its new table' }] });
+  expect(store.task(id)).toMatchObject({ after: [1], afterWhy: { 1: 'uses its new table' } });
+  expect(store.history(id).at(-1)).toMatchObject({ what: 'New reason to wait for task 1', why: 'uses its new table' });
+});
+
 test('what an open task waits for stays in the list, however long ago it ended', () => {
   const end = (id: number) => store.record(id, { kind: 'abandoned', why: 'x' });
-  for (const after of [[], [], [1]]) store.create({ ...input, after });
+  for (const after of [[], [], [1]]) store.create({ ...input, after: links(...after) });
   end(1);
   end(2);
   expect(store.recentTasks(0).map(({ task }) => task.id)).toEqual([3, 1]);
@@ -104,7 +120,7 @@ test('what an open task waits for stays in the list, however long ago it ended',
   expect(store.recentTasks(0)).toEqual([]);
 });
 
-test('values from .env files never reach the database, also not in what the worker did not do', () => {
+test('values from .env files never reach the database, also not in what the worker did not do or in the reason of a link', () => {
   const folder = join(home, 'project');
   mkdirSync(join(folder, 'app'), { recursive: true });
   mkdirSync(join(folder, 'node_modules/x'), { recursive: true });
@@ -126,8 +142,10 @@ test('values from .env files never reach the database, also not in what the work
   store.record(id, { kind: 'started' });
   store.record(id, { kind: 'passed', run: 2, why: 'ok', proof: [], notDone: [{ part: 'shop', text: 'login with nested-secret' }] });
   expect(store.task(id).notDone).toEqual([{ part: 'shop', text: 'login with [hidden]' }]);
+  store.record(store.create(input).id, { kind: 'linked', after: [{ task: id, why: 'uses its nested-secret' }] });
+  expect(store.task(2).afterWhy).toEqual({ [id]: 'uses its [hidden]' });
 
-  const saved = JSON.stringify([store.task(id), store.history(id)]);
+  const saved = JSON.stringify([id, 2].map((one) => [store.task(one), store.history(one)]));
   for (const secret of ['abc-key', 'longer', 'nested-secret', 'second-line-2']) expect(saved).not.toContain(secret);
   expect(saved).toContain('login with [hidden] is true');
   expect(saved).toContain('put-it-here, not-yours');

@@ -44,6 +44,8 @@ let mergeThere: Landings['mergeThere'];
 let left: number[];
 let watchOrigin: () => Promise<void>;
 let removeCopy: () => void;
+/** Asking for a project that lgtm doesn't know saves it. */
+let projectsAsked: number;
 let round: () => Promise<void>;
 let lgtm: (...args: string[]) => Promise<string>;
 let from: (terminal: string, ...args: string[]) => Promise<string>;
@@ -65,7 +67,7 @@ function connect() {
   };
   const command = createCommands({
     home, store, post, limits, stopWork: driver.stop, versionOf: async () => version, leftOut: async () => leftOut, removeCopy: async () => removeCopy(),
-    findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: mergeBy, pull_request: pullRequest, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
+    findProject: async () => (projectsAsked++, { id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: mergeBy, pull_request: pullRequest, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
     choosePlace: async () => place,
     knownFor: () => NOTHING_KNOWN, askAdviser: (id) => store.record(id, { kind: 'advice-asked' }), readTasks: () => '',
   });
@@ -87,6 +89,7 @@ beforeEach(() => {
   left = [];
   mergeThere = async () => ({ state: 'merged' });
   leftOut = [];
+  projectsAsked = 0;
   testTogether = async (task, commit, run) => ({ state: 'tested', into: 'main', commit: `${commit} on main ${task.id}`, evidence: seen(run) });
   merge = async () => MERGED;
   removeCopy = () => {};
@@ -151,11 +154,11 @@ test('every command that is run twice changes nothing the second time', async ()
     ['decide', '1', 'Blue'],
     ['decide', '1', 'Dark blue', '--under', '1'],
     ['decide', '1', 'Blue', '--under', '1'],
-    ['start', 'Another', '--after', '1'],
+    ['start', 'Another', '--after', '1 | uses it'],
     ['start', 'A third'],
-    ['link', '2', '--after', '3', '--after', '1'],
+    ['link', '2', '--after', '3 | uses it', '--after', '1 | uses it'],
     ['unlink', '2', '--after', '3'],
-    ['link', '2', '--after', '3'],
+    ['link', '2', '--after', '3 | uses it'],
     ['unlink', '2', '--after', '3', '--after', '1'],
     ['part', '1', '2'],
     ['part', '1', '2', '--done'],
@@ -223,9 +226,26 @@ async function finishQuick(id: number) {
   store.record(id, { kind: 'approved', parts: [] });
 }
 
+test('a link without a reason of your own is refused, and nothing is saved', async () => {
+  await lgtm('start', 'One', '--quick');
+  await lgtm('start', 'Two', '--quick');
+  const all = () => store.recentTasks().map(({ task }) => ({ task, history: store.history(task.id) }));
+  const [before, asked] = [all(), projectsAsked];
+  for (const link of ['1', '1 |', '1 | what it needs from task 1']) {
+    for (const args of [['start', 'Three', '--after', link], ['link', '2', '--after', link]]) {
+      await expect(lgtm(...args), args.join(' ')).rejects.toThrow(`--after "1 | what it needs from task 1", not "${link}"`);
+    }
+  }
+  expect(all()).toEqual(before);
+  expect(projectsAsked).toBe(asked);
+
+  expect(await lgtm('link', '2', '--after', '1 | uses its new table')).toBe('Saved. Task 2: Do waits for task 1.');
+  expect(await lgtm('history', '2')).toContain('Waits for task 1 from now on. uses its new table');
+});
+
 test('a task that waits for another starts by itself when that one is done', async () => {
   await lgtm('start', 'Saved filters', '--quick');
-  expect(await lgtm('start', 'Share a filter', '--quick', '--after', '1')).toContain('Task 2 started in Shop: Do waits for task 1.');
+  expect(await lgtm('start', 'Share a filter', '--quick', '--after', '1 | uses it')).toContain('Task 2 started in Shop: Do waits for task 1.');
   await round();
   await round();
   expect(orca.wakes.map(({ subject }) => subject)).toEqual(['lgtm task 1: Do']);
@@ -240,7 +260,7 @@ test('a task that waits for another starts by itself when that one is done', asy
 
 test('a waiting task goes on after a new server, also when the task before it ended meanwhile', async () => {
   await lgtm('start', 'One', '--quick');
-  await lgtm('start', 'Two', '--quick', '--after', '1');
+  await lgtm('start', 'Two', '--quick', '--after', '1 | uses it');
   await finishQuick(1);
   store.close();
   connect();
@@ -250,7 +270,7 @@ test('a waiting task goes on after a new server, also when the task before it en
 
 test('a task after an abandoned one says how to go on, and starts when the link is gone', async () => {
   for (const title of ['One', 'Two']) await lgtm('start', title, '--quick');
-  await lgtm('link', '2', '--after', '1');
+  await lgtm('link', '2', '--after', '1 | uses it');
   await lgtm('abandon', '1', '--why', 'not needed');
   await round();
   expect(orca.wakes).toEqual([]);
@@ -264,7 +284,7 @@ test('a link to a running task lets its step finish and holds the next one', asy
   await begin();
   await lgtm('start', 'Another');
   await round();
-  expect(await lgtm('link', '2', '--after', '1')).toBe('Saved. Task 2: Plan is being done by tech-lead. The next step waits for task 1.');
+  expect(await lgtm('link', '2', '--after', '1 | uses it')).toBe('Saved. Task 2: Plan is being done by tech-lead. The next step waits for task 1.');
   orca.says(PLAN);
   await round();
   await round();
@@ -279,7 +299,7 @@ test('checks at work go on when a link comes in between', async () => {
   await lgtm('start', 'Another');
   const working = round();
   await vi.waitFor(() => expect(store.task(1).state.kind).toBe('running'));
-  expect(await lgtm('link', '1', '--after', '2')).toContain('Check is being done by lgtm. The next step waits for task 2');
+  expect(await lgtm('link', '1', '--after', '2 | uses it')).toContain('Check is being done by lgtm. The next step waits for task 2');
   finish();
   await working;
   expect(store.task(1).state.kind).toBe('your-turn');
@@ -290,7 +310,7 @@ test('the copy for a waiting task is made when its turn comes, so it has the lat
   makePlace = async () => void made++;
   await lgtm('start', 'One', '--quick');
   place = { kind: 'copy', folder: 'C:/shop.worktrees/task-2', branch: 'lgtm/task-2', address: 'task-2.localhost', firstPort: 4600 };
-  await lgtm('start', 'Two', '--quick', '--after', '1');
+  await lgtm('start', 'Two', '--quick', '--after', '1 | uses it');
   await finishQuick(1);
   expect(made).toBe(0);
   await round();
@@ -875,12 +895,12 @@ test.each([
   [['history', 'abc'], 'number of the task'],
   [['history', '9'], 'no task 9'],
   [['start', 'x', '--nope'], '--nope'],
-  [['start', 'x', '--after', '9'], 'no task 9'],
+  [['start', 'x', '--after', '9 | uses it'], 'no task 9'],
   [['start', 'x', '--after', 'one'], 'number of the task'],
-  [['link', '1'], 'lgtm link 5 --after 3'],
+  [['link', '1'], 'lgtm link 5 --after "3 | what it needs from task 3"'],
   [['unlink', '1'], 'lgtm unlink 5 --after 3'],
-  [['link', '1', '--after', '9'], 'no task 9'],
-  [['link', '1', '--after', '1'], "can't wait for itself. Nothing changed"],
+  [['link', '1', '--after', '9 | uses it'], 'no task 9'],
+  [['link', '1', '--after', '1 | uses it'], "can't wait for itself. Nothing changed"],
   [['start', 'x', '--part', 'huge | y'], 'Write a part as'],
   [['start', 'x', '--decision', 'a', '--part', 'low, for all | y'], 'Write a part as'],
   [['start', 'x', '--decision', 'a', '--part', 'low, for 1 9 | y'], 'There is no decision 9'],
@@ -1654,7 +1674,7 @@ test('a pull request that you merge stays under Needs you until lgtm sees that i
 
 test('a pull request that somebody closes ends the task, and a task after it does not start', async () => {
   await atOrigin('you');
-  await lgtm('start', 'Next', '--quick', '--after', '1');
+  await lgtm('start', 'Next', '--quick', '--after', '1 | uses it');
   look = async () => ({ state: 'closed' });
   await lookAgain();
   expect(store.task(1).state.kind, 'closing and opening it again starts the checks once more').toBe('away');

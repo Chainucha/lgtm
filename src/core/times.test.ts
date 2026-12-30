@@ -103,7 +103,7 @@ test('a stopped task that you give up counted its stop as yours', () => {
 });
 
 test('nobody works while the task waits for another task, or for a second try', () => {
-  const events: Events = [[0, { kind: 'linked', after: [2] }], [20, start], [25, 'broke'], [26, start], [30, 'passed'], [37, start]];
+  const events: Events = [[0, { kind: 'linked', after: [{ task: 2, why: 'uses it' }] }], [20, start], [25, 'broke'], [26, start], [30, 'passed'], [37, start]];
   expect(timesAt(events, 40).steps).toEqual({ do: { agent: 9, waits: 21 }, check: { checks: 3, waits: 7 } });
 });
 
