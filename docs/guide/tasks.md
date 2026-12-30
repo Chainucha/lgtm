@@ -1,0 +1,107 @@
+# Work with tasks
+
+This guide describes how tasks run, wait, and merge, and what to do when one stops. The number `3` in the examples is the number of a task.
+
+You can run every command yourself, but Claude runs most of them for you.
+
+## Where a task works
+
+The first open task of a project uses your normal folder. While it is open, each further task gets its own copy beside the project, with its own address and ports. `lgtm ports` lists them. Claude may ask once whether you trust a new copy, and the task waits for your answer.
+
+`lgtm remove 3` deletes the copy of an ended task and keeps its branch. If the copy has unsaved work, lgtm keeps it.
+
+## Decisions and parts
+
+A task starts with the decisions that you made in the chat. The review shows proof for each one.
+
+- `lgtm decide 3 "text"` adds a decision to a task.
+- `lgtm decide 3 "text" --under 2` adds one that follows from decision 2. The task page shows such decisions as a tree. At the start, `--decision "under 1 | text"` does the same.
+
+The planner divides the work into parts and marks the risky ones. A high-risk part needs a yes of its own and shows the proof of its own decisions. If the planner expects more than 1,000 changed lines, it names the parts that could be a task of their own, and Claude asks you before the work starts.
+
+Without a plan, Claude names the parts at the start:
+
+```
+--part "low | name"
+--part "high, database, for 1 3 | name"
+--part "low, for 2, after 1 | name"
+```
+
+The numbers after `for` are decisions. The number after `after` is the earlier part that must be finished first.
+
+## Let a task wait for another
+
+| Command | What it does |
+|---|---|
+| `lgtm start "title" --after 3` | Starts a task that waits for task 3 |
+| `lgtm link 5 --after 3` | Makes task 5 wait for task 3 |
+| `lgtm unlink 5 --after 3` | Ends the wait |
+
+A step that already runs goes on, and the next one waits.
+
+Task 5 starts by itself when task 3 is done. If lgtm merges task 3 on this computer, task 5 starts with its code. If you merge by hand, or if a task is done as soon as its pull request is open, lgtm does not wait for that merge, so task 5 mostly starts without the code.
+
+If task 3 is abandoned, task 5 never starts by itself. It moves to "Needs you" and tells you how to go on. A pull request that somebody closes counts as abandoned.
+
+## From your yes to main
+
+Your yes covers the commit that you looked at. What is committed later is not merged. If files are in no commit, `lgtm done` refuses and lists them. Claude then commits them, or leaves them out with `--leave`, and the page names what was left out.
+
+After your yes and the code review, lgtm does two steps itself. A project that you merge by hand does not have them.
+
+**Test together** puts the work on top of your newest main branch, in a folder of its own beside the project, and runs all checks there. Your folder and your main branch stay as they are. Tasks go one after the other, so each is tested with the ones merged before it. If the work clashes or a check fails, it goes back to Do, and you check it again. The second failure stops the task.
+
+**Merge** moves your main branch to exactly what was tested. If main got other commits meanwhile, lgtm tests again first. If the merge would overwrite unsaved work, lgtm changes nothing, stops, and names the files. Commit or undo them and press **Try again**.
+
+By default lgtm merges on this computer only. It does not push or fetch, so get the newest work from your server yourself. To push or open a pull request instead, see [How work reaches main](settings.md#how-work-reaches-main).
+
+## Lessons and the adviser
+
+The adviser is your `adviser` agent.
+
+**When a task fails twice,** lgtm asks the adviser once what to do differently. The answer appears beside the task. It never starts the task again, because that is your choice. A closed terminal or an Orca error does not count as a failed try. You can also press **Ask the adviser** on any task that waits for you. To switch this off for a team, open its **Team actions** menu. Quick tasks have no adviser.
+
+**After a task had trouble,** the adviser can learn from it. Press **Read them now** on the Lessons page, or run `lgtm learn`. One reading covers up to five tasks. lgtm checks that each lesson points to a real line in the history. If nothing proves the cause, the lesson gives none.
+
+A new task gets up to five lessons that fit it, and up to three pages of [your wiki](settings.md#wiki-and-lessons). If none fits, it gets none. lgtm finds them without an agent. It also counts how often a lesson was followed by rework. Those counts change nothing about which lessons a task gets, and they start again when a lesson is corrected.
+
+## When something stops
+
+### A program failed
+
+When the terminal of an agent closes, or Orca or Git fails, nobody has judged the work. The task waits half a minute and tries the step once more. The second time it stops.
+
+- **Try again** repeats only that step. It does not need a second yes from you.
+- If you write what should be different, the work goes back to Do, and you check it again.
+
+### Your terminal does nothing
+
+When it is your terminal's turn and its chat does nothing for five minutes, lgtm reminds it once. If nothing happens in the next five minutes, or if the terminal is closed, the card turns amber and says why. A chat that you open again later gets its reminder then.
+
+The step stays open, so `lgtm done` counts at any time. lgtm leaves a chat alone that waits for you or for its helpers, and a task with an open question.
+
+### Your chat can't be told
+
+lgtm knows your chat by the id that Claude gives it. It finds the chat again when you open it in another terminal with `claude --resume`. It keeps each message until the chat has read it, also when lgtm itself starts again. It never guesses which chat is the right one.
+
+| The page says | What to do |
+|---|---|
+| Your chat is not open | Open it in Orca with the command that the page shows. lgtm then tells it by itself |
+| lgtm can't tell which terminal has your chat | Let the right chat run `lgtm here 3`. This also happens after `/clear`, because that begins a new chat |
+| Your chat did not take the message | Look in its terminal for typed text that you did not send. Orca never writes into that |
+| Orca did not pass the message on | Check that Orca is open, with a project in it. lgtm keeps trying |
+
+## What a worker hands over
+
+`lgtm done` ends a step. The worker adds one line for each thing to look at:
+
+```
+--shows "1 | test | the exact title of the test"
+--shows "2 | page | /shop | The button is green now. Look below the prices."
+--shows "3 | step | 1: open the menu | /shop or a picture file | The menu has one more line."
+--shows "4 | design | A: calm header | /path or a file | Small logo, no picture."
+```
+
+The first number is the decision. A page has a before and a now. Steps are one flow. Designs are versions to choose from, so a task needs at least two of them. `lgtm done` refuses a picture without a sentence on what is different.
+
+If Claude names a test that did not run, the task goes back to it once with the closest names. That does not count as a failed try. The second time, you see the decision without proof.
