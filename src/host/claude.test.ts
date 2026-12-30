@@ -127,6 +127,22 @@ test('a chat outside Orca tells what you asked last and what it said last', asyn
   expect((await pc.read())[0]).toMatchObject({ title: 'Blue filters', asked: 'dark', said: 'Done', state: 'waiting', since: START + 10, folder: CWD, helpers: [] });
 });
 
+test('an agent that lgtm started is known by its name, and tells what it does right now', async () => {
+  const pc = computer();
+  const uses = (name: string, input: unknown) => ({ type: 'assistant', message: { content: [{ type: 'text', text: 'Looking' }, { type: 'tool_use', name, input }] } });
+  const agent = { kind: 'bg', nameSource: 'peer' };
+  pc.chat(10, { ...agent, name: 'lgtm 5 Code review' });
+  pc.says(10, human('Do only this step'), uses('Bash', { command: 'npm test' }), uses('Read', { file_path: join(CWD, 'list.ts') }));
+  pc.chat(11, { ...agent, name: 'lgtm lessons', status: 'idle' });
+  pc.says(11, uses('Grep', { pattern: 'x' }));
+  pc.chat(12, { ...agent, name: 'lgtm queue fix' });
+  pc.says(12, uses('Grep', { pattern: 'x' }));
+  pc.chat(13, { name: 'lgtm 5 Code review' });
+  const chats = (await pc.read()).sort((a, b) => a.id.localeCompare(b.id));
+  expect(chats.map(({ where, doing }) => [where, doing])).toEqual([['agent', 'Reads list.ts'], ['agent', ''], ['terminal', ''], ['terminal', '']]);
+  expect(chats[0]).toMatchObject({ said: 'Looking', state: 'working' });
+});
+
 test('new lines are seen, and a line that is still being written waits', async () => {
   const pc = computer();
   pc.chat(10);

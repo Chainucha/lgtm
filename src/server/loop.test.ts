@@ -12,7 +12,7 @@ import type { CheckResult, Evidence, ShowsResult } from '../core/proof.ts';
 import { RETRY_AFTER_MS, type Task } from '../core/task.ts';
 import type { Place } from '../core/place.ts';
 import { fakeHost } from '../host/fake.ts';
-import { HostError } from '../host/host.ts';
+import { HostError, NotTrusted } from '../host/host.ts';
 import { addReadyMadeTeams, readTeam } from '../store/files.ts';
 import { openStore, type Store } from '../store/store.ts';
 import { readTeamFiles, saveTeam } from '../store/teams.ts';
@@ -61,10 +61,9 @@ function connect() {
   queue = createQueue({ store, limits, folderOf: () => 'C:/shop', choosePlace: async () => place, oneAtATime: (work) => work() });
   const driver = createDriver({ store, host: orca.host, post, limits, letIn: queue.letIn, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), origin: { look: (task) => look(task), mergeThere: (task, isWanted) => mergeThere(task, isWanted), follow: async () => 'The work is in main at origin', leave: async ({ id }) => void left.push(id) }, knownFor: () => NOTHING_KNOWN });
   watchOrigin = driver.watchOrigin;
-  // One round launches an agent and the next one gives it the work. A message goes out in one round, and the next one sees that it was read.
+  // A message goes out in one round, and the next one sees that it was read.
   round = async () => {
     await driver.round();
-    if (store.openTasks().some(({ state }) => state.kind === 'running' && state.agent && !state.given)) await driver.round();
     await post.round();
     await post.round();
   };
@@ -123,7 +122,7 @@ test('a task takes the team by its file or its name, and a wrong name gets the l
 test('a task goes through Plan and Do, and each worker gets what it needs', async () => {
   expect(await begin()).toContain('Task 1 started in Shop');
   await round();
-  expect(orca.newest()).toMatchObject({ role: 'tech-lead', folder: 'C:/shop', beside: 'main-1' });
+  expect(orca.newest()).toMatchObject({ role: 'tech-lead', folder: 'C:/shop', title: 'lgtm 1 Plan' });
   const told = orca.newest().told[0]!;
   expect(told).toContain('Keep the filter in the link');
   expect(told).toContain('Task created: Filter the list');
@@ -708,17 +707,6 @@ test('an agent without a result is asked once more, and then its step is done ag
   expect(store.task(1)).toMatchObject({ step: 'plan', state: { kind: 'paused' }, fails: {} });
 });
 
-test('an answer that was cut off is asked for once more, shorter', async () => {
-  await begin();
-  await round();
-  orca.says(`LGTM: passed - ok\n${'x'.repeat(8000)}`, true);
-  await round();
-  expect(orca.newest().told[1]).toContain('too long');
-  orca.says(PLAN);
-  await round();
-  expect(store.task(1).step).toBe('do');
-});
-
 test('an agent that waits for a permission, and a question, are shown in amber', async () => {
   await begin();
   await round();
@@ -733,30 +721,42 @@ test('an agent that waits for a permission, and a question, are shown in amber',
   expect(alertOf(store.task(1), 1e9, Date.now(), store.openTasks())).toBe('amber');
 });
 
-test('an agent that asks whether you trust the folder waits for you and is not a failed try', async () => {
-  orca.starts('waiting');
+test('a folder that Claude does not trust stops the task at once, because only you can change that', async () => {
+  orca.host.startAgent = async ({ folder }) => Promise.reject(new NotTrusted(folder));
   await begin();
-  for (let i = 0; i < 5; i++) await round();
-  expect(orca.agents()).toHaveLength(1);
-  expect(orca.newest().told).toEqual([]);
-  expect(store.task(1).fails).toEqual({});
-  expect(alertOf(store.task(1), 1e9, Date.now(), store.openTasks())).toBe('amber');
-  orca.starts('ready');
   await round();
-  expect(orca.newest().told).toHaveLength(1);
-  expect(alertOf(store.task(1), 1e9, Date.now(), store.openTasks())).toBe('grey');
+  expect(store.task(1)).toMatchObject({ fails: {}, state: { kind: 'needs-you', unjudged: true, why: expect.stringContaining("Claude doesn't trust the folder C:/shop yet") } });
+  expect(store.history(1).at(-1)).toMatchObject({ kind: 'broke', what: 'Plan could not go on, so the task stopped' });
 });
 
-test('an agent that does not start within a minute is closed, and its step is done again', async () => {
-  vi.useFakeTimers({ now: 0, toFake: ['Date'] });
-  orca.starts('starting');
+test('an agent that can not be asked once more gives its step a second try', async () => {
   await begin();
   await round();
-  expect(store.task(1).state.kind).toBe('running');
-  vi.setSystemTime(60_000);
+  orca.host.tellAgent = async () => Promise.reject(new HostError('The agent is gone'));
+  orca.says('I had a look.');
   await round();
-  expect(store.history(1).at(-1)).toMatchObject({ kind: 'broke', why: 'tech-lead did not start within a minute' });
-  expect(orca.newest().closed).toBe(true);
+  await round();
+  expect(store.history(1).at(-1)).toMatchObject({ kind: 'broke', why: 'tech-lead gave no result' });
+  expect(store.task(1).state.kind).toBe('paused');
+});
+
+// The agents of lgtm ran in terminals until the end of December 2026.
+test.each([true, false])('an agent from before this version is gone, so its step is done again, given: %s', async (given) => {
+  await begin();
+  await round();
+  store.close();
+  const db = new DatabaseSync(join(home, 'lgtm.db'));
+  const task = JSON.parse(db.prepare('SELECT body FROM tasks WHERE id = 1').get()!.body as string);
+  db.prepare('UPDATE tasks SET body = ? WHERE id = 1').run(JSON.stringify({ ...task, state: { ...task.state, given, agent: { terminal: 'term_1', pane: 'tab:leaf' } } }));
+  db.close();
+  connect();
+  expect(await lgtm('history', '1')).toContain('Now: ');
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'plan', fails: {}, state: { kind: 'paused', why: 'tech-lead stopped before it was finished' } });
+  later(RETRY_AFTER_MS);
+  await round();
+  expect(orca.agents()).toHaveLength(2);
+  expect(store.task(1).state).toMatchObject({ kind: 'running', agent: { id: 'agent-2' } });
 });
 
 test('when Orca is not there the task says what it waits for, tries again after a pause, and then stops', async () => {
@@ -1177,10 +1177,10 @@ test('"lgtm history" also counts for a message that may have gone out', async ()
 test('an agent of a step never takes the task over, and neither does a chat that yours started inside itself', async () => {
   await begin();
   await round();
-  const { terminal } = store.task(1).state.kind === 'running' ? (store.task(1).state as { agent: { terminal: string } }).agent : { terminal: '' };
-  orca.opens(terminal, 'chat of tech-lead');
-  await from(terminal, 'decide', '1', 'Blue');
-  await expect(from(terminal, 'here', '1')).rejects.toThrow('lgtm sees no Claude chat here');
+  // Even with the name of a terminal, because an agent can get the environment of one.
+  orca.opens('agent-terminal', 'chat of agent-1');
+  await from('agent-terminal', 'decide', '1', 'Blue');
+  await expect(from('agent-terminal', 'here', '1')).rejects.toThrow('lgtm sees no Claude chat here');
   expect(store.task(1)).toMatchObject({ terminal: 'main-1', chat: { id: 'chat of main-1' } });
 
   const outer = orca.pidIn('main-1')!;
@@ -1477,7 +1477,7 @@ test('an unknown command shows all commands', async () => {
 
 const FOUND = 'LGTM: passed - it filters\n\n- FIX FIRST: src/list.ts:9, an empty list shows an error, when nothing fits the filter\n**FIX FIRST:** src/link.ts:4 loses the filter, when you press Back\n\nThe name `rows` could be shorter.';
 /** Works through the task until its code review said this. Your yes is in between. */
-async function reviewSays(text: string, cut = false) {
+async function reviewSays(text: string) {
   mergeBy = 'lgtm';
   await lgtm('start', 'Filter the list');
   await round();
@@ -1485,7 +1485,7 @@ async function reviewSays(text: string, cut = false) {
   await round();
   await workAndApprove(1);
   await round();
-  orca.says(text, cut);
+  orca.says(text);
   await round();
 }
 
@@ -1552,17 +1552,6 @@ test('a review whose words lgtm can not read is asked once more, and then stops 
   orca.says('LGTM: passed - ok\nPlease FIX FIRST the empty list.');
   await round();
   expect(store.task(1).state).toMatchObject({ kind: 'remarks', list: [expect.stringContaining('could not read')] });
-});
-
-test.each([
-  ['LGTM: passed - ok\nIt starts well', [expect.stringContaining('cut off')]],
-  ['LGTM: passed - ok\nFIX FIRST: a.ts:1 breaks', ['a.ts:1 breaks', expect.stringContaining('There may be more')]],
-])('a review that is cut off twice stops the task, because the end of it is missing: %j', async (text, list) => {
-  await reviewSays(text, true);
-  expect(store.task(1).state.kind).toBe('running');
-  orca.says(text, true);
-  await round();
-  expect(store.task(1).state).toMatchObject({ kind: 'remarks', list });
 });
 
 test('what you wanted fixed stays in the work after a failed check, and goes away with your next answer', async () => {

@@ -3,24 +3,8 @@ import { open, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { transcripts } from './claude.ts';
-import { type AgentState, HostError, NotTrusted } from './host.ts';
+import { type Agents, type AgentState, HostError, NotTrusted } from './host.ts';
 import { claudeFolder, ownConfigFolder } from './roles.ts';
-
-/** `id` is the short one, for "claude attach" and "claude rm". `chat` is Claude's full id of the conversation. */
-export type Agent = { id: string; chat: string };
-
-/** The agents that lgtm starts. They run in Claude's own background service, so they end with no terminal and not with lgtm. */
-export type Agents = {
-  /** Starts the agent with its work. It throws `NotTrusted` when Claude may not work in the folder yet. */
-  startAgent(start: { role: string; folder: string; title: string; text: string; model?: string }): Promise<Agent>;
-  look(agent: Agent): Promise<AgentState>;
-  /** The whole reply to the last thing the agent was told, or null while there is none. */
-  readAnswer(agent: Agent): Promise<string | null>;
-  /** Gives it more text in the same conversation. */
-  tellAgent(agent: Agent, text: string): Promise<void>;
-  /** Ends it and takes it off Claude's list. The conversation stays. */
-  stopAgent(agent: Agent): Promise<void>;
-};
 
 /** Claude writes its notes and mistakes on the second channel. */
 export type RunClaude = (args: string[], folder?: string) => Promise<{ ok: boolean; out: string; err: string }>;
@@ -190,10 +174,16 @@ export function claudeAgents({
       await run(['stop', id]);
       const file = await transcriptOf(chat, [projects]);
       if (file) readTo.set(chat, (await stat(file)).size);
-      const again = await inBackground(['--resume', chat], text, row.cwd);
-      if (again.id === id) return;
-      await remove(again.id).catch(() => {});
-      throw new HostError('Claude began a copy of the conversation in place of going on with it');
+      try {
+        const again = await inBackground(['--resume', chat], text, row.cwd);
+        if (again.id === id) return;
+        await remove(again.id).catch(() => {});
+        throw new HostError('Claude began a copy of the conversation in place of going on with it');
+      } catch (error) {
+        // The agent never got the text, so what it said before is still its answer.
+        readTo.delete(chat);
+        throw error;
+      }
     },
 
     async stopAgent({ id }) {

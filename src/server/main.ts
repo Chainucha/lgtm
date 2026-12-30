@@ -8,6 +8,7 @@ import { branchOf } from '../core/place.ts';
 import { choosePlace } from '../folders/place.ts';
 import { baseOf, goesAlong, mergeTrouble, putTogether, tipOf } from '../folders/merge.ts';
 import { changesBetween, changesSince, commitOf, versionOf, versionsUpTo } from '../folders/snapshot.ts';
+import { claudeAgents } from '../host/agents.ts';
 import { claudeChats, claudeRuns } from '../host/claude.ts';
 import { orcaHost } from '../host/orca.ts';
 import { claudeFolder } from '../host/roles.ts';
@@ -43,7 +44,7 @@ const PROOF = join(HOME, 'proof');
 const proofFolder = (task: number, run: number) => join(PROOF, String(task), String(run));
 
 const token = loadToken(HOME);
-const host = orcaHost();
+const host = { ...orcaHost(), ...claudeAgents() };
 const settings = followSettings(HOME);
 
 function start(): Service {

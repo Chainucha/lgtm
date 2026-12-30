@@ -17,8 +17,10 @@ export type PartWork = { startedAt?: number; doneAt?: number };
  */
 export type Decision = { id: string; text: string; after?: string; at?: number };
 
-/** Where an agent runs, in the words of the host. The core only keeps it. */
-export type AgentRef = { terminal: string; pane: string };
+/** An agent, in the words of the host. The core only keeps it. An older one ran in a terminal and has neither, and then the host says that it is gone. */
+export type AgentRef = { id: string; chat: string };
+/** Your terminal, in the words of the host. */
+export type TerminalRef = { terminal: string; pane: string };
 
 /** `id` is Claude's own and stays the same when you open the chat again. `pid` is the process that gave the last command or got the last message. */
 export type ChatRef = { id: string; pid: number };
@@ -67,14 +69,14 @@ export type Advice =
  * The time counts from `from`, or not at all while your answer is awaited. `remindedAt` is when lgtm noticed that it
  * stopped and reminded it, if its terminal was still open. `stopped` says why the step needs you.
  */
-export type Watch = { chat: AgentRef; from: number | null; remindedAt?: number; stopped?: string };
+export type Watch = { chat: TerminalRef; from: number | null; remindedAt?: number; stopped?: string };
 
 export type TaskState =
   /** The project was full, or the task waits for one in the queue. `turn` only says who comes before whom in the queue of the project, so numbers can be missing. `since` is when it came. */
   | { kind: 'queued'; turn: number; since: number }
   | { kind: 'ready' }
   /**
-   * `given` is false until the work has reached whoever does the step. `waiting` means the agent needs a person.
+   * `given` is false until the work has reached whoever does the step. An agent starts with it. `waiting` means the agent needs a person.
    * `again` means this is the second try after a program failed. `watch` is only there while your terminal does the step.
    */
   | { kind: 'running'; run: number; given: boolean; agent?: AgentRef; version?: string; heardAt?: number; waiting?: boolean; again?: true; watch?: Watch }
@@ -422,7 +424,7 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
     case 'launched':
     case 'given':
       if (state.kind !== 'running' || state.run !== event.run) return task;
-      return { ...task, state: { ...state, ...(event.kind === 'given' ? { given: true } : { agent: event.agent, ...(event.version && { version: event.version }) }) } };
+      return { ...task, state: { ...state, given: true, ...(event.kind === 'launched' && { agent: event.agent, ...(event.version && { version: event.version }) }) } };
     case 'watched':
       return state.kind === 'running' && state.run === event.run ? { ...task, state: { ...state, watch: event.watch } } : task;
     case 'passed':

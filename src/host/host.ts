@@ -1,13 +1,12 @@
 import type { Mark } from '../core/parts.ts';
 
-/** What lgtm needs from the program that runs the agents. Only this folder knows which program that is. */
-export type Agent = { terminal: string; pane: string };
+// Only this folder knows which programs run the agents and show the terminals.
+
+/** An agent that lgtm started. `id` is the short one, for "claude attach" and "claude rm". `chat` is Claude's full id of the conversation. */
+export type Agent = { id: string; chat: string };
 
 /** `waiting` means the agent needs a person, for example to allow a command. `gone` means its process ended. */
 export type AgentState = 'working' | 'waiting' | 'idle' | 'gone';
-
-/** `cut` means the host kept only the start of a long reply. */
-export type Answer = { text: string; cut: boolean };
 
 /** `finished` means there is something new you have not looked at. `stopped` means it was interrupted halfway. */
 export type SessionState = 'waiting' | 'working' | 'finished' | 'stopped' | 'idle';
@@ -57,12 +56,14 @@ export type Helper = {
 export type Chat = {
   id: string;
   folder: string;
-  /** `elsewhere` means outside Orca, and Claude doesn't tell for sure where. */
-  where: 'orca' | 'terminal' | 'editor' | 'elsewhere';
+  /** `agent` means that lgtm started it, in the background. `elsewhere` means outside Orca, and Claude doesn't tell for sure where. */
+  where: 'orca' | 'agent' | 'terminal' | 'editor' | 'elsewhere';
   title: string;
   /** Both are empty for a chat in Orca, because Orca tells them. */
   asked: string;
   said: string;
+  /** What it does right now. Only an agent of lgtm has it, because Orca tells it for its own chats. */
+  doing: string;
   state: 'working' | 'waiting' | 'idle';
   since: number;
   helpers: Helper[];
@@ -87,20 +88,27 @@ export type Runs = {
   chatOf(pid: number): Promise<string | null>;
 };
 
-export type Host = {
+/** The agents that lgtm starts. They run in Claude's own background service, so they end with no terminal and not with lgtm. */
+export type Agents = {
+  /** Starts the agent with its work. It throws `NotTrusted` when Claude may not work in the folder yet. */
+  startAgent(start: { role: string; folder: string; title: string; text: string; model?: string }): Promise<Agent>;
+  look(agent: Agent): Promise<AgentState>;
+  /** The whole reply to the last thing the agent was told, or null while there is none. */
+  readAnswer(agent: Agent): Promise<string | null>;
+  /** Gives it more text in the same conversation. */
+  tellAgent(agent: Agent, text: string): Promise<void>;
+  /** Ends it and takes it off Claude's list. The conversation stays. */
+  stopAgent(agent: Agent): Promise<void>;
+};
+
+/** What Orca does: its list of chats, its terminals, and the messages between them. */
+export type Terminals = {
   openTab(url: string): Promise<void>;
   sessions(): Promise<Session[]>;
   /** Brings a terminal to the front. */
   show(terminal: string): Promise<void>;
-  /** Opens the agent, in the workspace of the terminal `beside`. It can take work once `isReady` says so. */
-  startAgent(start: { role: string; folder: string; title: string; model?: string; beside?: string }): Promise<Agent>;
-  /** `waiting` means Claude asks you something first, for example whether you trust the folder. */
-  isReady(agent: Agent): Promise<'starting' | 'waiting' | 'ready'>;
-  giveWork(agent: Agent, text: string): Promise<void>;
-  look(agent: Agent): Promise<AgentState>;
-  /** The agent's reply to the last thing it was told, or null while there is none. */
-  readAnswer(agent: Agent): Promise<Answer | null>;
-  stopAgent(agent: Agent): Promise<void>;
+  /** Shows an agent in a terminal, in the workspace of the terminal `beside`. */
+  showAgent(agent: Agent, beside?: string): Promise<void>;
   /** The terminals that are open now, each with the process that runs in it. */
   terminals(): Promise<{ terminal: string; pid: number }[]>;
   /**
@@ -110,6 +118,13 @@ export type Host = {
   wake(terminal: string, subject: string, body: string): Promise<string>;
   isRead(message: string): Promise<boolean>;
 };
+
+export type Host = Terminals & Agents;
+
+/** The names that lgtm gives its agents. By these it knows an agent on a list also when no task holds it any more. */
+export const agentTitle = (task: number, does: string) => `lgtm ${task} ${does}`;
+export const LESSONS_TITLE = 'lgtm lessons';
+export const isAgentTitle = (name: string) => name === LESSONS_TITLE || /^lgtm \d+ ./.test(name);
 
 export class HostError extends Error {}
 /** Only you can change this, so another try would not help. */

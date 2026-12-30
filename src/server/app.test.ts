@@ -19,7 +19,7 @@ const phonesAdded: string[] = [];
 const reviews = { approve: async (_id: number, parts: string[]) => void approved.push(parts), choose: (...choice: unknown[]) => void chosen.push(choice), stopWaiting: (...ids: number[]) => void unlinked.push(ids), list: () => tasks } as unknown as Reviews;
 
 const shown: string[] = [];
-const sessions = { list: async () => ({ sessions: [], outsideRead: true, orcaProblem: null }), show: async (id: string) => void shown.push(id), showTask: async () => {} };
+const sessions = { list: async () => ({ sessions: [], outsideRead: true, orcaProblem: null }), show: async (id: string) => (shown.push(id), null), showTask: async () => 'claude attach a1', showAgent: async () => null };
 
 const places: unknown[] = [];
 const queued: unknown[] = [];
@@ -150,7 +150,8 @@ test('only the page can bring a terminal to the front', async () => {
   const show = (headers: Record<string, string>) =>
     app.request(`http://${headers.host}/api/sessions/show`, { method: 'POST', body: JSON.stringify({ id: 'p1' }), headers });
   expect((await show({ host: cli, authorization: `Bearer ${token}` })).status).toBe(403);
-  expect((await show({ host: page, cookie: `lgtm=${token}`, origin: `http://${page}` })).status).toBe(204);
+  const answer = await show({ host: page, cookie: `lgtm=${token}`, origin: `http://${page}` });
+  expect([answer.status, await answer.json()]).toEqual([200, { command: null }]);
   expect(shown).toEqual(['p1']);
 });
 

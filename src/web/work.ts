@@ -80,9 +80,12 @@ export const PRIVATE = "It is not in one of your projects, so lgtm doesn't show 
 
 export const START = 'Start Claude in a project folder on your computer. Type /lgtm when you want proof at the end.';
 
+/** lgtm can show the terminal of these. An agent of lgtm gets one when you ask for it. */
+export const canShow = (where: SessionLine['where']): where is 'orca' | 'agent' => where === 'orca' || where === 'agent';
+
 const RUNS = { terminal: 'Runs in a terminal outside Orca', editor: 'Runs in an editor', elsewhere: 'Runs outside Orca' };
 /** lgtm can only show terminals in Orca. For any other chat it says where to look. */
-export function howToFind({ where, folder, branch }: Pick<SessionLine, 'folder' | 'branch'> & { where: Exclude<SessionLine['where'], 'orca'> }): string {
+export function howToFind({ where, folder, branch }: Pick<SessionLine, 'folder' | 'branch'> & { where: Exclude<SessionLine['where'], 'orca' | 'agent'> }): string {
   // A private chat has no folder, and then the program would tell nothing you could use.
   const start = `${RUNS[folder ? where : 'elsewhere']}. lgtm can't bring it to the front.`;
   if (!folder) return start;

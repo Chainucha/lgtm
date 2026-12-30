@@ -4,7 +4,7 @@ import { MAIN } from '../core/loop.ts';
 import { NotAllowed, stepOf, type Task } from '../core/task.ts';
 import { gitPlaceOf, isInside, samePath } from '../folders/copy.ts';
 import { blankOut } from '../store/secrets.ts';
-import { type Chat, type Helper, type Host, HostError, type Session, type SessionState } from '../host/host.ts';
+import { type Agent, type Chat, type Helper, type Host, HostError, type Session, type SessionState } from '../host/host.ts';
 import { sameChats } from './same-chat.ts';
 
 export type SessionLine = {
@@ -19,13 +19,12 @@ export type SessionLine = {
   doing: string;
   state: SessionState;
   since: number;
-  /** Its terminal is open, so the page can bring it to the front. */
+  /** Its terminal is open, or lgtm can open one for it, so the page can bring it to the front. */
   open: boolean;
   /** The lgtm task it works on. */
   task: number | null;
-  /** The name of the step, when lgtm started this chat for a task. */
+  /** The name of the step, or "Advice", when lgtm started this chat for a task. */
   step: string | null;
-  /** `elsewhere` means outside Orca, and Claude doesn't tell for sure where. */
   where: Chat['where'];
   /** Empty for a private chat. */
   folder: string;
@@ -49,6 +48,9 @@ export type SessionList = {
   orcaProblem: { why: string; seenAt: number | null } | null;
 };
 
+/** What the page gets when it asks for a terminal. `command` is there when Orca could not show an agent, and you can run it yourself. */
+export type ShowAnswer = { command: string | null };
+
 const KEPT_MS = 4_000;
 const PLACE_KEPT_MS = 60_000;
 const LONGEST = 2_000;
@@ -68,8 +70,16 @@ type Options = {
 };
 type Found = { sessions: Session[]; chats: Chat[] | null } & Pick<SessionList, 'orcaProblem'>;
 
-const startedFor = (session: Session, task: Task) => task.state.kind === 'running' && task.state.agent?.pane === session.id;
-const worksOn = (session: Session, task: Task) => (session.terminal !== null && session.terminal === task.terminal) || startedFor(session, task);
+/** The agents that work for a task now, and what each does. */
+function agentsOf(task: Task): (Agent & { does: string })[] {
+  const { state, advice } = task;
+  return [
+    ...(state.kind === 'running' && state.agent ? [{ ...state.agent, does: stepOf(task).name }] : []),
+    ...(advice?.kind === 'asked' && advice.agent ? [{ ...advice.agent, does: 'Advice' }] : []),
+  ];
+}
+const startedFor = (session: Session, task: Task) => agentsOf(task).find(({ chat }) => chat === session.id);
+const worksOn = (session: Session, task: Task) => (session.terminal !== null && session.terminal === task.terminal) || startedFor(session, task) !== undefined;
 const isYourTerminalsTurn = (task: Task) => task.state.kind === 'running' && stepOf(task).who === MAIN;
 /** One terminal can have several tasks. The one it has a step of right now counts, and otherwise the newest. */
 function taskOf(session: Session, tasks: Task[]): Task | null {
@@ -136,9 +146,9 @@ export function createSessions({ host, chats, openTasks, projects, secretsIn, pl
       doing: clean(session.doing),
       state: session.state,
       since: session.since,
-      open: session.terminal !== null,
+      open: session.terminal !== null || chat?.where === 'agent',
       task: task?.id ?? null,
-      step: !quiet && task && startedFor(session, task) ? stepOf(task).name : null,
+      step: (!quiet && task && startedFor(session, task)?.does) || null,
       where: chat?.where ?? 'orca',
       folder: clean(session.folder),
       private: quiet,
@@ -147,6 +157,16 @@ export function createSessions({ host, chats, openTasks, projects, secretsIn, pl
       helperCount: { working: count(helpers, 'working'), done: count(helpers, 'finished') },
       helpersUnreadable: !helpersPrivate && (chat ? chat.helpersUnreadable : session.helperIds.length > 0),
     };
+  }
+
+  async function showAgent(agent: Agent, beside?: string): Promise<string | null> {
+    try {
+      await host.showAgent(agent, beside);
+      return null;
+    } catch (error) {
+      if (!(error instanceof HostError)) throw error;
+      return `claude attach ${agent.id}`;
+    }
   }
 
   return {
@@ -170,14 +190,15 @@ export function createSessions({ host, chats, openTasks, projects, secretsIn, pl
         return line.private ? line : { ...line, project: nameOf(session) };
       });
 
-      const outside = (chats ?? []).filter(({ where }) => where !== 'orca').map(async (chat) => {
+      // An agent of lgtm stands only under its task. Between two tasks, while it starts or stops, nobody has to see it.
+      const isShown = ({ id, where }: Chat) => where !== 'orca' && (where !== 'agent' || tasks.some((task) => agentsOf(task).some(({ chat }) => chat === id)));
+      const outside = (chats ?? []).filter(isShown).map(async (chat) => {
         const place = isPrivate(chat.folder) ? null : await placeAt(chat.folder);
         const top = place?.top ?? chat.folder;
         const main = place?.project ?? chat.folder;
         const neighbour = sessions.find(({ folder }) => samePath(folder, main));
         const session: Session = {
           ...chat,
-          doing: '',
           terminal: null,
           helperIds: [],
           project: nameAt(main) ?? (neighbour ? nameOf(neighbour) : basename(main)),
@@ -190,20 +211,34 @@ export function createSessions({ host, chats, openTasks, projects, secretsIn, pl
       return { sessions: [...inOrca, ...(await Promise.all(outside))], outsideRead: chats !== null, orcaProblem };
     },
 
-    /** The terminal where this task needs you: the agent's own while it asks for something, and otherwise yours. */
-    async showTask({ state, terminal }: Task): Promise<void> {
-      const at = state.kind === 'running' && state.agent ? state.agent.terminal : terminal;
+    /**
+     * Shows the terminal where this task needs you: the agent's own while it does a step or asks for something, and otherwise yours.
+     * Without Orca it answers with the command that shows the agent.
+     */
+    async showTask(task: Task): Promise<string | null> {
+      const { state, advice, terminal } = task;
+      const agent = state.kind === 'running' && state.agent ? state.agent : advice?.kind === 'asked' && advice.waiting ? advice.agent : undefined;
+      if (agent?.id) return showAgent(agent, terminal);
       try {
-        await host.show(at);
+        await host.show(terminal);
       } catch {
         throw new NotAllowed('Orca could not show this terminal. It may be closed');
       }
+      return null;
     },
 
-    async show(id: string): Promise<void> {
+    showAgent,
+
+    /** The same for one chat in the list. */
+    async show(id: string): Promise<string | null> {
+      for (const task of openTasks()) {
+        const agent = agentsOf(task).find(({ chat }) => chat === id);
+        if (agent) return showAgent(agent, task.terminal);
+      }
       const terminal = (await read()).sessions.find((session) => session.id === id)?.terminal;
       if (!terminal) throw new NotAllowed('The terminal of this chat is closed. Open its workspace in Orca to go on with it');
       await host.show(terminal);
+      return null;
     },
   };
 }

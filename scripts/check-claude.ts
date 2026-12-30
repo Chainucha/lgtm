@@ -1,8 +1,8 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type Agent, claudeAgents } from '../src/host/agents.ts';
-import { type AgentState, NotTrusted } from '../src/host/host.ts';
+import { claudeAgents } from '../src/host/agents.ts';
+import { type Agent, type AgentState, NotTrusted } from '../src/host/host.ts';
 
 // Tries everything lgtm needs from Claude's background with one short agent on the cheapest model, then removes it.
 // Run it after an update of Claude Code. The folder must be one that Claude trusts outside Orca.

@@ -305,8 +305,6 @@ test('lgtm keeps which lessons the step of an agent received, and none for a tas
   await lgtm('start', 'Count the rows on the page');
   expect(received()).toEqual([]);
   await driver.round();
-  expect(received()).toEqual([]);
-  await driver.round();
   expect(orca.newest().told[0]).toContain('Count rows with a query');
   expect(received()).toEqual([{ task: 2, run: 1, step: 'plan', lesson: 1 }, { task: 2, run: 1, step: 'plan', lesson: 2 }]);
   await lgtm('start', 'Rename a button');
@@ -349,10 +347,9 @@ test('a step whose work never reached its agent received no lesson', async () =>
   await teach();
   vi.useFakeTimers({ toFake: ['Date'] });
   await lgtm('start', 'Count the rows on the page');
+  orca.breaks('Claude did not start the agent');
   await driver.round();
-  orca.breaks('Orca does not answer');
-  await driver.round();
-  expect(store.task(2).state).toMatchObject({ kind: 'paused', why: 'Orca does not answer' });
+  expect(store.task(2).state).toMatchObject({ kind: 'paused', why: 'Claude did not start the agent' });
   expect(received()).toEqual([]);
   orca.breaks(null);
   vi.setSystemTime(Date.now() + RETRY_AFTER_MS);
@@ -450,7 +447,6 @@ test('an adviser that did not start writing yet hears about the wiki that the se
   await lgtm('abandon', '1', '--why', 'too big');
   store.lessons.learned([store.task(1)], { lessons: [{ kind: 'avoid', text: 'One', cause: null, task: 1, line: lineOf(1, 'Check failed') }], changes: [] });
   await lgtm('learn');
-  await adviser.round();
   wikiNow = join(home, 'other', 'wiki');
   await adviser.round();
   expect(orca.newest().told[0]).toContain(`bring the wiki in ${wikiNow} up to date`);

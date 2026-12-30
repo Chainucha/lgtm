@@ -142,7 +142,7 @@ PART: high, database, for 1 3, after 1 2 | name of a part that changes the datab
 If the whole will likely change more than ${LARGE_TASK} lines and some parts are of use alone, say in the plan which of them could be a task of their own. The next worker asks the user.\n`
     : '';
   return `Do only this step. Don't change the project's files unless the step says so. The next worker reads your last message, so put the whole result in it.
-Keep it under 7,000 characters, because the rest is cut off. Start it with exactly one of these lines:
+Keep it under 7,000 characters. Start it with exactly one of these lines:
 LGTM: passed - why, in one sentence
 LGTM: failed - why, in one sentence
 ${planning}${isCheckedNext(task.loop, task.step) ? `\nThen one line for each decision you can show:\nSHOWS: 1 | test | title of the test\nSHOWS: 2 | page | /path | what is different now, and where to look\n${SHOWS_RULE}\n` : ''}${workStep(task.loop)?.id === task.step ? `${task.parts.length ? `\n${markRule(task.id)}\n` : ''}

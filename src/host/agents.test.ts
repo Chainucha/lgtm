@@ -183,6 +183,13 @@ test('a copy in place of the same conversation is a fault, and does not stay', a
   expect(calls.at(-1)!.args).toEqual(['rm', '727535b6']);
 });
 
+test('when the text does not reach the agent, its old answer still counts', async () => {
+  const { agents, says } = claude({ '--resume': { ok: false, err: 'Something else' }, agents: [row({ status: 'idle' })] });
+  says(asked('go'), said('No result'));
+  await expect(agents.tellAgent(agent, 'again')).rejects.toThrow('Something else');
+  expect(await agents.readAnswer(agent)).toBe('No result');
+});
+
 test('an agent can be stopped twice', async () => {
   const { agents, answers, calls } = claude({ rm: 'removed 28220f2a' });
   await agents.stopAgent(agent);

@@ -4,7 +4,8 @@ import { homedir } from 'node:os';
 import { basename, isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import { readMark } from '../core/parts.ts';
-import type { Chat, Helper, Run, Runs } from './host.ts';
+import { doingOf } from './doing.ts';
+import { type Chat, type Helper, isAgentTitle, type Run, type Runs } from './host.ts';
 import { type Process, processes as realProcesses, type Processes } from './processes.ts';
 
 // These files belong to Claude Code and can change with any version. Each shape names only what lgtm uses.
@@ -18,6 +19,7 @@ const sessionFile = z.object({
   cwd: z.string().refine(isAbsolute),
   startedAt: z.number(),
   entrypoint: z.string().nullish(),
+  kind: z.string().nullish(),
   name: z.string().nullish(),
   nameSource: z.string().nullish(),
   status: z.enum(['busy', 'idle', 'waiting']),
@@ -40,7 +42,7 @@ const entry = z.object({
   isSidechain: z.boolean().optional(),
   isCompactSummary: z.boolean().optional(),
   origin: z.object({ kind: z.string() }).optional(),
-  message: z.object({ content: z.union([z.string(), z.array(z.object({ type: z.string(), text: z.string().optional() }))]) }).optional(),
+  message: z.object({ content: z.union([z.string(), z.array(z.object({ type: z.string(), text: z.string().optional(), name: z.string().optional(), input: z.unknown().optional() }))]) }).optional(),
 });
 
 const WHERE: Record<string, Chat['where']> = { cli: 'terminal', 'claude-vscode': 'editor' };
@@ -115,7 +117,10 @@ const runsInOrca = (process: Process, all: Map<number, Process>) => parentsOf(pr
 /** A process that only got the number of an ended chat started later than that chat wrote its file. */
 const isChat = (process: Pick<Process, 'startedAt'>, file: SessionFile) => process.startedAt <= file.startedAt + START_MS;
 
-type Words = { title?: string; asked?: string; said?: string };
+type Words = { title?: string; asked?: string; said?: string; tool?: { name: string; input: string } };
+
+/** What a tool works on, for those of which lgtm says more than their name. */
+const toolInput = z.object({ file_path: z.string(), notebook_path: z.string(), command: z.string() }).partial().catch({});
 
 /** What the last lines of a transcript tell. The caller cuts them out of the file, so the first one can be half a line. */
 function wordsOf(lines: string[]): Words {
@@ -130,6 +135,11 @@ function wordsOf(lines: string[]): Words {
     if (row.type === 'ai-title' && row.aiTitle) words.title = row.aiTitle;
     if (row.isMeta || row.isSidechain || row.isCompactSummary || !row.message) continue;
     const { content } = row.message;
+    const tool = typeof content !== 'string' && row.type === 'assistant' ? content.findLast((part) => part.type === 'tool_use' && part.name) : undefined;
+    if (tool) {
+      const { file_path, notebook_path, command } = toolInput.parse(tool.input);
+      words.tool = { name: tool.name!, input: file_path ?? notebook_path ?? command ?? '' };
+    }
     const text = (typeof content === 'string' ? content : content.flatMap((part) => (part.type === 'text' ? (part.text ?? []) : [])).join('\n')).trim();
     if (!text) continue;
     if (row.type === 'assistant') words.said = text;
@@ -285,17 +295,19 @@ export function claudeChats({ folders = configFolders, processes = realProcesses
     const files = await onlyClaude(await readSessions(configs, processes));
     const chats = await Promise.all(
       files.map(async ({ file, inOrca }): Promise<Chat> => {
+        const isAgent = file.kind === 'bg' && isAgentTitle(file.name ?? '');
         const transcript = await transcriptOf(file.sessionId, projects);
-        const words: Words = transcript && !inOrca ? await lastWords(transcript) : {};
+        const words: Words = transcript && (isAgent || !inOrca) ? await lastWords(transcript) : {};
         const helpers = transcript ? await helpersIn(join(transcript.slice(0, -'.jsonl'.length), 'subagents'), now()) : { helpers: [], helpersUnreadable: false };
         return {
           id: file.sessionId,
           folder: file.cwd,
-          where: inOrca ? 'orca' : (WHERE[file.entrypoint ?? ''] ?? 'elsewhere'),
+          where: isAgent ? 'agent' : inOrca ? 'orca' : (WHERE[file.entrypoint ?? ''] ?? 'elsewhere'),
           // Claude makes up a name such as "shop-3f" until it knows what the chat is about.
           title: (file.nameSource !== 'derived' && file.name) || words.title || '',
           asked: words.asked ?? '',
           said: words.said ?? '',
+          doing: isAgent && file.status === 'busy' ? doingOf(words.tool?.name, words.tool?.input, file.cwd) : '',
           state: STATES[file.status],
           since: file.statusUpdatedAt,
           ...helpers,

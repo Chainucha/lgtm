@@ -62,7 +62,7 @@ const linesOf = (chat: SessionLine, under: string | null): HelperLine[] => chat.
 function agentLine(chat: SessionLine, task: TaskLine): HelperLine {
   const step = task.steps.find(({ name }) => name === chat.step);
   const state = isBusy(chat) ? (chat.state === 'waiting' ? 'waiting' : 'working') : chat.state === 'stopped' ? 'stopped' : 'finished';
-  return { id: chat.id, parent: null, type: step?.who ?? 'Chat', about: step ? [`Does the step ${step.name}`, chat.doing].filter(Boolean).join('. ') : titleOf(chat), model: null, startedAt: chat.since, heardAt: task.heardAt, state, agent: true };
+  return { id: chat.id, parent: null, type: step?.who ?? (chat.step ? 'adviser' : 'Chat'), about: step ? [`Does the step ${step.name}`, chat.doing].filter(Boolean).join('. ') : chat.step ? 'Gives advice' : titleOf(chat), model: null, startedAt: chat.since, heardAt: task.heardAt, state, agent: true };
 }
 
 /** Null for a task without a chat. */

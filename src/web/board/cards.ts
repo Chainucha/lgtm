@@ -5,7 +5,7 @@ import { helpersAtWork } from '../agents/helpers.ts';
 import { waitingOf } from '../graph/links.ts';
 import { MAIN } from '../../core/loop.ts';
 import { count, timeOf } from '../words.ts';
-import { chatsOf, type Groups, type Item, keepOrder, lineOf, PRIVATE, titleOf } from '../work.ts';
+import { canShow, chatsOf, type Groups, type Item, keepOrder, lineOf, PRIVATE, titleOf } from '../work.ts';
 
 /** How much a card stands out. `old` is work that ended or that nobody touched lately. */
 export type Group = 'needsYou' | 'finished' | 'working' | 'older';
@@ -45,7 +45,7 @@ const OUTSIDE = { waiting: ['Waits for you', 'Waits'], working: ['Working', 'Wor
 type Status = Pick<Card, 'alert' | 'mark' | 'status' | 'short'>;
 /** The chat itself is done, but not what it started. */
 export const waitsForHelpers = (helpers: number, where: SessionLine['where']): Status => ({
-  alert: 'grey', mark: 'working', status: `Waits for ${count(helpers, 'helper')}${where === 'orca' ? '' : ' outside Orca'}`, short: where === 'orca' ? 'Working' : 'Works outside',
+  alert: 'grey', mark: 'working', status: `Waits for ${count(helpers, 'helper')}${canShow(where) ? '' : ' outside Orca'}`, short: canShow(where) ? 'Working' : 'Works outside',
 });
 
 /** What a chat does. The words also say where, when that is not in Orca. */
@@ -55,7 +55,7 @@ export function chatStatus(chat: SessionLine): Status {
   if (helpers && state !== 'working' && state !== 'waiting') return waitsForHelpers(helpers, where);
   const [mark, word] = CHAT[state];
   const base = { alert: mark === 'asks' ? 'amber' : 'grey', mark } as const;
-  if (where === 'orca') return { ...base, status: word };
+  if (canShow(where)) return { ...base, status: word };
   const [long, short] = OUTSIDE[state === 'waiting' || state === 'working' ? state : 'open'];
   return { ...base, status: `${long} outside Orca`, short: `${short} outside` };
 }

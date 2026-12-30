@@ -1,16 +1,10 @@
 import { execFile } from 'node:child_process';
 import { z } from 'zod';
 import { doingOf } from './doing.ts';
-import { type Agent, type AgentState, type Host, HostError, type SessionState, TerminalClosed } from './host.ts';
-import { fitsCommand } from './roles.ts';
+import { HostError, type SessionState, TerminalClosed, type Terminals } from './host.ts';
+import { ownConfigFolder } from './roles.ts';
 
 const ORCA = process.platform === 'win32' ? 'orca.exe' : 'orca';
-const READY_WAIT_MS = 2_000;
-// Windows refuses command lines over 32,767 characters.
-const LONGEST_TEXT = 30_000;
-// "agent read" keeps about 1,200 characters of a reply and marks the cut. "agent list" keeps 8,000 and says nothing.
-const CUT_MARK = '… (truncated)';
-const LONGEST_MESSAGE = 8_000;
 
 /** Runs orca and returns what it printed. Orca prints its reason on stdout, also when it fails. */
 export type RunOrca = (args: string[]) => Promise<string>;
@@ -25,34 +19,11 @@ const runOrca: RunOrca = (args) =>
 
 const envelope = z.union([
   z.object({ ok: z.literal(true), result: z.unknown() }),
-  z.object({ ok: z.literal(false), error: z.object({ code: z.string(), message: z.string() }) }),
+  z.object({ ok: z.literal(false), error: z.object({ message: z.string() }) }),
 ]);
 const anything = z.unknown();
 
-class Refused extends HostError {
-  constructor(command: string, { code, message }: { code: string; message: string }) {
-    super(`Orca refused "orca ${command}": ${message}`);
-    this.code = code;
-  }
-  readonly code: string;
-}
-const createdTerminal = z.object({ terminal: z.object({ handle: z.string(), paneKey: z.string() }) });
-const waited = z.object({ wait: z.object({ satisfied: z.boolean(), blockedReason: z.string().nullish() }) });
-const sent = z.object({ send: z.object({ accepted: z.boolean(), prompt: z.object({ stages: z.array(z.string()) }) }) });
-const agentList = z.object({
-  agents: z.array(
-    z.object({
-      paneKey: z.string().nullish(),
-      orcaSessionId: z.string().nullable(),
-      state: z.enum(['working', 'blocked', 'waiting', 'done']),
-      lastAssistantMessage: z.string().nullish(),
-    }),
-  ),
-});
-const transcript = z.object({
-  entries: z.array(z.object({ kind: z.string(), role: z.string().optional(), text: z.string().optional() })),
-});
-
+const createdTerminal = z.object({ terminal: z.object({ handle: z.string() }) });
 const terminalList = z.object({ terminals: z.array(z.object({ handle: z.string(), tabId: z.string().nullish(), leafId: z.string().nullish(), connected: z.boolean() })) });
 const processList = z.object({ worktrees: z.array(z.object({ sessions: z.array(z.object({ paneKey: z.string().nullish(), pid: z.number().nullish() })) })) });
 const sentMessage = z.object({ messageId: z.string() });
@@ -104,9 +75,17 @@ function sessionState({ state, interrupted, activity }: Row): SessionState {
 /** While only its helpers work, Orca still names the last tool of the chat itself, which can be long over. */
 const doingIn = ({ state, mainAgent, toolName, toolInput }: Row, folder: string) => (state === 'working' && mainAgent?.state === 'working' ? doingOf(toolName, toolInput, folder) : '');
 
-const STATES = { working: 'working', blocked: 'waiting', waiting: 'waiting', done: 'idle' } as const;
+/** Orca gives its terminals a config folder of their own, and Claude doesn't know the agents of lgtm there. */
+function attachCommand(id: string): string {
+  const own = ownConfigFolder();
+  if (process.platform === 'win32') return `set "CLAUDE_CONFIG_DIR=${own ?? ''}" & claude attach ${id}`;
+  return `${own ? `env CLAUDE_CONFIG_DIR='${own.replaceAll("'", `'\\''`)}'` : 'env -u CLAUDE_CONFIG_DIR'} claude attach ${id}`;
+}
 
-export function orcaHost(run: RunOrca = runOrca): Host {
+export function orcaHost(run: RunOrca = runOrca): Terminals {
+  /** The terminals in which you look at an agent, by its id. */
+  const shownAgents = new Map<string, string>();
+
   async function ask<T>(command: string, args: string[], schema: z.ZodType<T>): Promise<T> {
     const output = await run([...command.split(' '), ...args, '--json']);
     const unknown = () => new HostError(`Orca answered "orca ${command}" in a way lgtm doesn't know. Orca may have changed.`);
@@ -116,14 +95,11 @@ export function orcaHost(run: RunOrca = runOrca): Host {
     } catch {
       throw unknown();
     }
-    if (!answer.ok) throw new Refused(command, answer.error);
+    if (!answer.ok) throw new HostError(`Orca refused "orca ${command}": ${answer.error.message}`);
     const result = schema.safeParse(answer.result);
     if (!result.success) throw unknown();
     return result.data;
   }
-
-  const find = async (agent: Agent) =>
-    (await ask('agent list', [], agentList)).agents.find((row) => row.paneKey === agent.pane);
 
   /**
    * lgtm runs without a terminal, so Orca can't tell in which workspace a new one belongs.
@@ -140,9 +116,10 @@ export function orcaHost(run: RunOrca = runOrca): Host {
       [`--worktree=id:${place.worktreeId}`, ...(process.platform === 'win32' ? ['--shell=cmd.exe'] : []), `--title=${title}`, ...(command ? [`--command=${command}`] : [])],
       createdTerminal,
     );
-    return { terminal: terminal.handle, pane: terminal.paneKey };
+    return terminal.handle;
   }
 
+  const show = (terminal: string) => ask('terminal switch', [`--terminal=${terminal}`], anything).then(() => {});
   const closeTerminal = (terminal: string) => ask('terminal close', [`--terminal=${terminal}`, '--tab'], anything);
 
   return {
@@ -171,66 +148,20 @@ export function orcaHost(run: RunOrca = runOrca): Host {
       );
     },
 
-    async show(terminal) {
-      await ask('terminal switch', [`--terminal=${terminal}`], anything);
-    },
+    show,
 
-    async startAgent({ role, folder, title, model, beside }) {
-      for (const word of [role, model ?? '']) {
-        if (!fitsCommand(word)) throw new HostError(`"${word}" can't be used in a command`);
+    async showAgent({ id }, beside) {
+      const known = shownAgents.get(id);
+      if (known) {
+        try {
+          return await show(known);
+        } catch {
+          // You closed that terminal.
+        }
       }
-      if (/["%\r\n]/.test(folder)) throw new HostError(`The folder name ${folder} can't be used in a command`);
-
-      const claude = `claude --agent ${role}${model ? ` --model ${model}` : ''}`;
-      const command = process.platform === 'win32' ? `cd /d "${folder}" && ${claude}` : `cd '${folder.replaceAll("'", `'\\''`)}' && ${claude}`;
-      return openTerminal(title, { beside, command });
-    },
-
-    async isReady(agent) {
-      const { wait } = await ask(
-        'terminal wait',
-        [`--terminal=${agent.terminal}`, '--for=tui-idle', `--timeout-ms=${READY_WAIT_MS}`],
-        waited,
-      ).catch((error: unknown) => {
-        if (error instanceof Refused && error.code === 'timeout') return { wait: null };
-        throw error;
-      });
-      if (!wait) return 'starting';
-      if (wait.satisfied) return 'ready';
-      return wait.blockedReason ? 'waiting' : 'starting';
-    },
-
-    async giveWork(agent, text) {
-      if (text.length > LONGEST_TEXT) throw new HostError(`The work text has ${text.length} characters, the most is ${LONGEST_TEXT}`);
-      const { send } = await ask(
-        'terminal send',
-        [`--terminal=${agent.terminal}`, `--text=${text}`, '--enter', '--wait-submit=15'],
-        sent,
-      );
-      if (!send.prompt.stages.includes('turn_started')) throw new HostError('The agent got its work but did not start on it');
-    },
-
-    async look(agent): Promise<AgentState> {
-      const row = await find(agent);
-      return row ? STATES[row.state] : 'gone';
-    },
-
-    async readAnswer(agent) {
-      const row = await find(agent);
-      if (!row?.orcaSessionId || row.state === 'working') return null;
-      const { entries } = await ask('agent read', [`orca_session_id:${row.orcaSessionId}`], transcript);
-      const last = entries.filter((entry) => entry.kind === 'message').at(-1);
-      if (last?.role !== 'assistant' || !last.text) return null;
-      if (!last.text.endsWith(CUT_MARK)) return { text: last.text, cut: false };
-
-      const start = last.text.slice(0, -CUT_MARK.length).trim();
-      const longer = row.lastAssistantMessage?.trim();
-      if (!longer?.startsWith(start)) return { text: start, cut: true };
-      return { text: longer, cut: longer.length >= LONGEST_MESSAGE - 1 };
-    },
-
-    async stopAgent(agent) {
-      await closeTerminal(agent.terminal);
+      const terminal = await openTerminal(`lgtm agent ${id}`, { beside, command: attachCommand(id) });
+      shownAgents.set(id, terminal);
+      await show(terminal);
     },
 
     async terminals() {
@@ -254,7 +185,7 @@ export function orcaHost(run: RunOrca = runOrca): Host {
       try {
         const { messageId } = await ask(
           'orchestration send',
-          [`--from=${own.terminal}`, `--to=${terminal}`, '--type=handoff', `--subject=${subject}`, `--body=${body}`],
+          [`--from=${own}`, `--to=${terminal}`, '--type=handoff', `--subject=${subject}`, `--body=${body}`],
           sentMessage,
         );
         return messageId;
@@ -263,7 +194,7 @@ export function orcaHost(run: RunOrca = runOrca): Host {
         throw error;
       } finally {
         // The message has gone out, so a tab that stays open is no reason to send it again.
-        await closeTerminal(own.terminal).catch(() => {});
+        await closeTerminal(own).catch(() => {});
       }
     },
   };
