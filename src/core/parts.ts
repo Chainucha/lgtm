@@ -1,4 +1,4 @@
-import { FIRST_MODELS } from './models.ts';
+import { FAMILIES, FIRST_MODELS } from './models.ts';
 import type { Part, Risk, Task } from './task.ts';
 
 /** What a helper works on: a task, and the numbers of its parts. One chat can work on two tasks at once, so the task is always named. */
@@ -35,30 +35,41 @@ const LISTS = {
   after: { fillers: ['part', 'parts'], number: /^p?(\d+)$/, id: 'p' },
 };
 type List = keyof typeof LISTS;
-const wordsIn = (extras: string) => extras.toLowerCase().split(/[\s,&]+/);
+/** Stands where a line named a model. Nobody can type it. */
+const MODEL = '\0';
 
 /** The ids that each list names. A list that says something else is null. */
 function idsIn(extras: string): Record<List, string[] | null> {
   const ids: Record<List, string[] | null> = { for: [], after: [] };
   let list: List = 'for';
-  for (const word of wordsIn(extras)) {
-    if (word === 'for' || word === 'after') {
-      list = word;
-      continue;
+  for (const piece of extras.toLowerCase().split(',')) {
+    // Such as "run it on opus". Its words are about the model, and only a number in it can still mean something else.
+    const isAside = piece.includes(MODEL) && !/\b(for|after)\b/.test(piece);
+    let afterModel = false;
+    for (const word of piece.split(/[\s&]+/)) {
+      if (word === 'for' || word === 'after') {
+        list = word;
+        afterModel = false;
+        continue;
+      }
+      const { fillers, number, id } = LISTS[list];
+      if (word === MODEL) afterModel = true;
+      if (word === MODEL || FILLERS.includes(word) || fillers.includes(word) || (isAside && !/\d/.test(word))) continue;
+      const known = ids[list];
+      const found = afterModel ? null : number.exec(word);
+      ids[list] = found && known && [...new Set([...known, `${id}${Number(found[1])}`])];
     }
-    const { fillers, number, id } = LISTS[list];
-    if (FILLERS.includes(word) || fillers.includes(word)) continue;
-    const known = ids[list];
-    const found = number.exec(word);
-    ids[list] = found && known && [...new Set([...known, `${id}${Number(found[1])}`])];
   }
   return ids;
 }
 
-/** Takes out a model, such as "opus", "model: opus" or "with claude-opus-5-6". A part has none, and an unknown word would cost it its numbers. */
-function withoutModel(extras: string, models: string[]): string {
-  const names = [...models, ...FIRST_MODELS].map((name) => RegExp.escape(name)).join('|');
-  return extras.replace(new RegExp(String.raw`(?<![\w-])(?:(?:model|with|on)\b[\s:=]*)*[("'\x60]*(?:claude-[\w.-]*\w|${names})(?![\w-])(?:\s+\d+\.\d+)?[)"'\x60]*`, 'gi'), ' ');
+/** Marks each model, such as "opus", "Claude Opus 5.6", "model: gpt-6" or "with claude-opus-5-6". A part has none, and its words and its version would cost the part its numbers. */
+function markModels(extras: string, models: string[]): string {
+  const names = [...models, ...FAMILIES].map((name) => RegExp.escape(name)).join('|');
+  const known = String.raw`(?:(?:model|with|on|by)\b[\s:=]*)*[("'\x60]*(?:claude-[\w.-]*\w|(?:claude\s+)?(?:${names})|claude)`;
+  const unknown = String.raw`(?:(?:with|on|by)\s+)?model\s*[:=]\s*["'\x60]*(?!(?:for|after|database)\b)[a-z][\w.-]*`;
+  const version = String.raw`(?:\[\w+\])?(?:[\s-]*\d+(?:[.-]\d+)*)?`;
+  return extras.replace(new RegExp(String.raw`(?<![\w-])[("'\x60]*(?:${known}|${unknown})${version}(?![\w-])(?:\s+model\b)?[)"'\x60]*`, 'gi'), ` ${MODEL} `);
 }
 
 /** Whether all that stands between the risk and the name makes sense. */
@@ -70,10 +81,10 @@ export const isClear = ([, , extras]: RegExpMatchArray) => Object.values(idsIn(e
  */
 export function partFrom(found: RegExpMatchArray, i: number, models: string[] = FIRST_MODELS): Part {
   const [, risk, written, name] = found;
-  const extras = withoutModel(written!, models);
+  const extras = markModels(written!, models);
   const { for: decisions, after } = idsIn(extras);
   return {
-    id: `p${i + 1}`, name: name!.trim(), risk: risk!.toLowerCase() as Risk, changesDatabase: wordsIn(extras).includes('database'),
+    id: `p${i + 1}`, name: name!.trim(), risk: risk!.toLowerCase() as Risk, changesDatabase: extras.toLowerCase().split(/[\s,&]+/).includes('database'),
     ...(decisions?.length && { decisions }), ...(after?.length && { after }),
   };
 }

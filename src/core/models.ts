@@ -3,6 +3,8 @@ import type { Part } from './task.ts';
 
 /** From the cheapest to the strongest, in the words that Claude takes for its models. The planner chooses from the list in Settings, which starts with these. */
 export const FIRST_MODELS = ['haiku', 'sonnet', 'opus'];
+/** The names that Claude's models have, whatever the list says. */
+export const FAMILIES = [...FIRST_MODELS, 'fable'];
 
 /** One word that stays one word in the command that starts an agent, and never reads as an option. Claude also takes an ending such as "[1m]". */
 export const isModelName = (name: string) => /^[a-z0-9][\w.-]{0,99}(\[[a-z0-9]{1,20}\])?$/i.test(name);
@@ -58,14 +60,14 @@ function whyRefused(chosen: string, models: string[], risk: string | null): stri
 export const givenModel = (model: StepModel): string | undefined => (model.by === 'file' || model.by === 'default' ? undefined : model.name);
 
 const FROM = { LGTM_MODEL: 'from LGTM_MODEL', you: 'your choice', planner: "the planner's choice", team: 'from the team', file: "from the agent's file" };
-const FAMILY = /(?<![a-z])(fable|opus|sonnet|haiku)(?![a-z])/i;
+const hasFamily = (name: string) => name.toLowerCase().split(/[^a-z]+/).some((word) => FAMILIES.includes(word));
 /** Once the agent answered, this names the model that really ran. `say` makes a shorter name of it. */
 export function modelWords(model: StepModel, say = (name: string) => name): string {
   const ran = model.ran && say(model.ran);
   if (model.by === 'default') return ran ? `${ran}, Claude's own default` : "Claude's own default";
   const fits = model.ran?.includes(model.name.replace(/\[.*\]$/, '').toLowerCase());
   // Claude can answer with another one, for example when the chosen one is not there. But a name such as "best" leaves the choice to Claude.
-  const instead = FAMILY.test(model.name) ? 'in place of' : 'for';
+  const instead = hasFamily(model.name) ? 'in place of' : 'for';
   return `${!ran ? model.name : fits ? ran : `${ran} ${instead} ${model.name}`}, ${FROM[model.by]}`;
 }
 
