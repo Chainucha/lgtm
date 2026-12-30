@@ -80,7 +80,10 @@ type Main = { into: string; commit: string; target?: string };
 async function mainHere(project: string): Promise<Main> {
   const into = await mainBranch(project);
   const commit = await gitSays(project, 'rev-parse', '--verify', '--quiet', `refs/heads/${into}`);
-  if (!commit) throw new NeedsYou(`There is no branch ${into} on this computer. Create it, for example with "git branch ${into} origin/${into}", and then try again`);
+  if (!commit) {
+    throw new NeedsYou(into === 'HEAD' ? 'No branch is open in the project folder, so lgtm can not tell which one is the main branch. Switch to it, and then try again'
+      : `There is no branch ${into} on this computer. Create it, for example with "git branch ${into} origin/${into}", and then try again`);
+  }
   return { into, commit };
 }
 

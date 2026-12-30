@@ -42,14 +42,14 @@ function nextAnswers(task: Task): TaskEvent[] {
   }
   if (state.kind !== 'running') return [];
   const own = answers(state.run).filter((answer) => canAnswer(task, answer));
-  if (stepOf(task).does === 'merge') return [...own, { kind: 'overtaken', run: state.run, why: '' }, { kind: 'pushed', run: state.run }, { kind: 'sent-away', run: state.run, did: '', says: '', asks: false }];
+  if (stepOf(task).does === 'merge') return [...own, { kind: 'overtaken', run: state.run, why: '' }, { kind: 'pushing', run: state.run }, { kind: 'pushed', run: state.run }, { kind: 'sent-away', run: state.run, did: '', says: '', asks: false }];
   if (stepOf(task).does !== 'test-together' || !approvedCommit) return own;
   return [...own, { kind: 'passed', run: state.run, why: '', proof: [], testedCommit: `tested ${approvedCommit}` }];
 }
 
 function lateAnswers({ state, runs }: Task): TaskEvent[] {
   const run = state.kind === 'running' || state.kind === 'away' ? runs - 1 : runs;
-  return run > 0 ? [...answers(run), { kind: 'overtaken', run, why: '' }, { kind: 'closed', run, why: '' }, { kind: 'went-out', run, why: '' }, { kind: 'pushed', run }] : [];
+  return run > 0 ? [...answers(run), { kind: 'overtaken', run, why: '' }, { kind: 'closed', run, why: '' }, { kind: 'went-out', run, why: '' }, { kind: 'pushing', run }, { kind: 'pushed', run }] : [];
 }
 
 /** A yes to nothing, to each part on its own, and to all of them at once. */

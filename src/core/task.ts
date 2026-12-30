@@ -129,6 +129,8 @@ export type Task = {
   pullRequest?: PullRequest;
   /** The task's branch was pushed, so others can add to it there. */
   wasAtOrigin?: true;
+  /** The commits that lgtm set out to push to that branch. The answer to a push can get lost, and then only origin knows whether it has them. */
+  pushing?: string[];
   /** The commits of others that the page named before your yes, because they go to origin with this work. */
   alongSeen?: string[];
   /** A question that waits for your answer. */
@@ -164,8 +166,8 @@ export type TaskEvent =
   | ({ kind: 'remarked'; run: number; list: string[] } & Outcome)
   /** `change` means that only other work helps, so it goes back to who can change it, wherever the step goes else. */
   | ({ kind: 'failed'; run: number; change?: true } & Outcome)
-  /** The task's branch is at origin. What comes after the push can still fail, so this is saved on its own. */
-  | { kind: 'pushed'; run: number }
+  /** lgtm pushes the task's branch now, or it is at origin. What comes after can still fail, so each is saved on its own. */
+  | { kind: 'pushing' | 'pushed'; run: number }
   /** The work is at origin now. `did` is for the history. */
   | { kind: 'sent-away'; run: number; did: string; says: string; asks: boolean; pullRequest?: PullRequest }
   /** What lgtm saw at origin. */
@@ -416,8 +418,13 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
         return { ...task, state: stop || (state.kind === 'running' && state.again) ? { kind: 'needs-you', why, unjudged: true } : { kind: 'paused', until: at + RETRY_AFTER_MS, why } };
       }
       return { ...task, state: { kind: 'paused', until: event.until } };
-    case 'pushed':
-      return state.kind === 'running' && state.run === event.run && stepOf(task).does === 'merge' && !task.wasAtOrigin ? { ...task, wasAtOrigin: true } : task;
+    case 'pushing':
+    case 'pushed': {
+      const { approvedCommit: commit, pushing = [] } = task;
+      if (state.kind !== 'running' || state.run !== event.run || stepOf(task).does !== 'merge' || !commit) return task;
+      if (event.kind === 'pushed') return task.wasAtOrigin ? task : { ...task, wasAtOrigin: true };
+      return pushing.includes(commit) ? task : { ...task, pushing: [...pushing, commit] };
+    }
     case 'sent-away': {
       if (event.run > task.runs || stepOf(task).does !== 'merge' || !task.testedCommit || !isAtOrigin(landingOf(task.loop))) return refuse();
       if (state.kind !== 'running' || state.run !== event.run) return task;
@@ -516,6 +523,7 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
   switch (event.kind) {
     case 'launched':
     case 'given':
+    case 'pushing':
     case 'pushed':
     case 'shows-set':
     case 'part-worked':

@@ -158,10 +158,13 @@ Use it for a real fault only. What can wait stands in your text. Leave the line 
 ` : ''}`;
 }
 
-function fromOrigin({ id, loop, step, wasAtOrigin }: Task): string {
-  if (!wasAtOrigin || step !== changeStep(loop)) return '';
+function fromOrigin({ id, loop, step, wasAtOrigin, pushing }: Task): string {
+  if (!pushing || step !== changeStep(loop)) return '';
   const branch = branchOf(id);
-  return `\nThis branch is at origin already, and others can have added commits to it there. Before you begin, run "git fetch origin". If origin/${branch} exists, merge it into ${branch}. lgtm never overwrites it, so the work would come back otherwise.\n`;
+  if (!wasAtOrigin) {
+    return `\nlgtm tried to push this branch to origin, and no answer came. Before you begin, run "git fetch origin". Merge origin/${branch} into ${branch} only if it exists and has one of these commits in it: ${pushing.join(', ')}. Without them it is the branch of somebody else, so leave it alone.\n`;
+  }
+  return `\nlgtm pushed this branch to origin before, and others can have added commits to it there. Before you begin, run "git fetch origin". If origin/${branch} exists, merge it into ${branch}. lgtm never overwrites it, so the work would come back otherwise.\n`;
 }
 
 /** Everything the worker of the running step needs to know. */

@@ -113,6 +113,7 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
     case 'started':
     case 'launched':
     case 'given':
+    case 'pushing':
     case 'pushed':
     case 'part-worked':
     case 'watched':

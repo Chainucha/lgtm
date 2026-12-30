@@ -18,7 +18,7 @@ import { openStore, type Store } from '../store/store.ts';
 import { readTeamFiles, saveTeam } from '../store/teams.ts';
 import { createCommands } from './commands.ts';
 import { createDriver, type TestedTogether } from './driver.ts';
-import type { Landed, Landings } from './landings.ts';
+import type { Landed, Landings, Tell } from './landings.ts';
 import { createPost } from './post.ts';
 
 const limits = { agentsAtOnce: 2, openTasksPerProject: () => 3 };
@@ -37,7 +37,7 @@ let mergeBy: Strategy;
 let pullRequest: { then: Then; how: How };
 let leftOut: string[];
 let testTogether: (task: Task, commit: string, run: number) => Promise<TestedTogether>;
-let merge: (task: Task, tested: string, isWanted: () => boolean, onPushed: () => void) => Promise<Landed>;
+let merge: (task: Task, tested: string, isWanted: () => boolean, tell: Tell) => Promise<Landed>;
 let look: Landings['look'];
 let mergeThere: Landings['mergeThere'];
 /** The tasks whose normal folder went back to main. */
@@ -1597,8 +1597,9 @@ test('a step that passed and fails after another try is no wish of yours, and Do
 /** A quick task whose work waits at origin after your yes. */
 async function atOrigin(then: Then = 'checks') {
   pullRequest = { then, how: 'merge' };
-  merge = async (_task, _tested, _isWanted, onPushed) => {
-    onPushed();
+  merge = async (_task, _tested, _isWanted, tell) => {
+    tell('pushing');
+    tell('pushed');
     return { state: 'away', did: 'Pull request #1 is open on GitHub', says: 'Pull request #1 waits', asks: then === 'you', pullRequest: { number: 1, url: 'https://github.com/me/shop/pull/1' } };
   };
   mergeBy = 'pull-request';

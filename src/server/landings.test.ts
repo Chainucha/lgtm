@@ -521,7 +521,7 @@ test('when the push worked and opening the pull request failed, lgtm still knows
   const theirs = theyPush('theirs.txt', 'x', 'lgtm/task-1');
   approved = commitOn(project, approved, 'more.txt', 'more');
   await round();
-  expect(told()).toContain('Before you begin, run "git fetch origin"');
+  expect(told()).toContain('lgtm pushed this branch to origin before');
   record({ kind: 'passed', run: task().runs, why: '', proof: [], notDone: [] });
   await round();
   record({ kind: 'approved', parts: [], commit: approved });
@@ -550,4 +550,46 @@ test('branch only: a commit of somebody else at origin sends the work back to ta
   await workAndApprove();
   expect(task()).toMatchObject({ step: 'do', state: { kind: 'ready' } });
   expect(last().why).toContain('merge origin/lgtm/task-1 into lgtm/task-1 and commit');
+});
+
+test('when origin took the push and its answer never came, a commit that somebody adds there is still taken in', async () => {
+  const { round, task, last, brief: told, workAndApprove } = drive(BRANCH);
+  // The connection breaks off after origin saved the branch.
+  git(project, 'config', 'remote.origin.receivepack', "sh -c 'git-receive-pack \"$1\"; exit 1' --");
+  await workAndApprove();
+  expect(task().state).toMatchObject({ kind: 'paused', why: expect.stringContaining('The push did not work') });
+  expect(at(server, 'lgtm/task-1')).toBe(approved);
+  git(project, 'config', '--unset', 'remote.origin.receivepack');
+  const theirs = theyPush('theirs.txt', 'x', 'lgtm/task-1');
+  vi.useFakeTimers({ now: Date.now() + RETRY_AFTER_MS, toFake: ['Date'] });
+  await round();
+  expect(task()).toMatchObject({ step: 'do', state: { kind: 'ready' } });
+  expect(last().why).toContain('merge origin/lgtm/task-1 into lgtm/task-1 and commit');
+  expect(at(server, 'lgtm/task-1')).toBe(theirs);
+  await round();
+  expect(told()).toContain('Before you begin, run "git fetch origin"');
+});
+
+test('without any main branch and with no branch open, lgtm says that and names no command that Git refuses', async () => {
+  git(project, 'remote', 'remove', 'origin');
+  git(project, 'switch', '-q', '--detach', 'main');
+  git(project, 'branch', '-qD', 'main');
+  await expect(tested({ kind: 'here' })).rejects.toThrow('No branch is open in the project folder');
+});
+
+test('when a push never reached origin, a branch of somebody else with that name stays theirs', async () => {
+  const { round, task, record, brief: told, workAndApprove } = drive(BRANCH);
+  git(project, 'config', 'remote.origin.receivepack', "sh -c 'exit 1' --");
+  await workAndApprove();
+  expect(task().state.kind).toBe('paused');
+  git(project, 'config', '--unset', 'remote.origin.receivepack');
+  const theirs = theyPush('theirs.txt');
+  git(server, 'branch', 'lgtm/task-1', theirs);
+  vi.useFakeTimers({ now: Date.now() + RETRY_AFTER_MS, toFake: ['Date'] });
+  await round();
+  expect(task().state).toMatchObject({ kind: 'needs-you', why: expect.stringContaining('this task did not push it') });
+  record({ kind: 'retried', why: 'Use the short name', change: true });
+  await round();
+  expect(told()).toContain(`only if it exists and has one of these commits in it: ${approved}`);
+  expect(at(server, 'lgtm/task-1')).toBe(theirs);
 });
