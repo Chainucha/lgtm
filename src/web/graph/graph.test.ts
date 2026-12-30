@@ -31,6 +31,24 @@ test('why a task does not start, in words', () => {
   expect(words(task(9, [1], running), task(1, [], running))).toBeNull();
 });
 
+test('the reasons of the links say why it waits, but only for tasks that are not done', () => {
+  const running = { state: 'running' } as const;
+  const afterWhy = { 1: 'uses its new table', 2: 'shows its list.' };
+  const waits = (after: number[], more: Partial<TaskLine> = {}) => task(9, after, { afterWhy, ...more });
+  const one = { text: 'Waiting for task 1', short: 'After task 1', never: false, why: 'uses its new table', about: 'Waiting for task 1: uses its new table' };
+  expect(words(waits([1]), task(1, [], running))).toEqual(one);
+  expect(words(waits([1, 2]), task(1, [], running), task(2, [], done))).toEqual(one);
+  expect(words(waits([1], { state: 'paused' }), task(1, [], running))).toEqual(one);
+  expect(words(waits([1]), task(1, [], { state: 'needs-you', alert: 'red' }))).toEqual({ ...one, text: 'Waiting, task 1 stopped', short: 'Task 1 stopped' });
+  expect(words(waits([1, 2]), task(1, [], running), task(2, [], running))).toMatchObject({
+    text: 'Waiting for 2 tasks', why: 'Task 1: uses its new table. Task 2: shows its list', about: 'Waiting for 2 tasks. Task 1: uses its new table. Task 2: shows its list',
+  });
+  // Task 3 got its link before links had a reason.
+  expect(words(waits([1, 3]), task(1, [], running), task(3, [], running))?.why).toBe('Task 1: uses its new table');
+  expect(words(waits([3]), task(3, [], running))).toEqual({ text: 'Waiting for task 3', short: 'After task 3', never: false });
+  expect(words(waits([1, 2]), task(1, [], running), task(2, [], gone))).toEqual({ text: 'Task 2 was abandoned', short: 'Never starts', never: true });
+});
+
 test('the task that frees the most work comes first, then red, then the oldest', () => {
   const graph = graphOf([
     task(1, [], { alert: 'red', state: 'needs-you' }), task(2, [], { alert: 'amber', state: 'your-turn' }), task(3, [2]), task(4, [3]), task(5, [3], done),

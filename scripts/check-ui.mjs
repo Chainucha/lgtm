@@ -603,7 +603,7 @@ async function states(demo) {
 
   // On another device nothing offers what only the computer can do.
   const away = await openElsewhere(demo, PHONE);
-  for (const [task, says] of [[6, 'Stopped at Check'], [7, 'Question'], [8, 'Your terminal is at work'], [10, 'Answer it in the terminal on your computer.'], [11, 'Do waits for task 6'], [5, '1 of 5']]) {
+  for (const [task, says] of [[6, 'Stopped at Check'], [7, 'Question'], [8, 'Your terminal is at work'], [10, 'Answer it in the terminal on your computer.'], [11, 'Do waits for task 6'], [11, 'Why: reads the list of skipped scores'], [5, '1 of 5']]) {
     await away.go(`#/task/${task}`);
     check(await away.getByText(says).first().isVisible(), `Away from the computer task ${task} does not say "${says}"`);
     check(!(await away.getByRole('button', { name: 'Show terminal' }).count()) && !(await away.locator('a[href*="localhost"]').count()), `Away from the computer task ${task} has a button or link that does nothing there`);
@@ -1011,6 +1011,38 @@ async function changes(demo) {
   await page.context().close();
 }
 
+/** Task 11 waits for task 6. Its card, its page and Order say why. */
+async function reasons(demo) {
+  const WHY = 'reads the list of skipped scores that the import writes';
+  // Large enough for every card at normal size, because one outside of the window is not drawn.
+  const page = await openPage(demo, { width: 3000, height: 1800 });
+  await byProject(page);
+  const tasks = await page.answer('/api/tasks', (all) => all);
+  const about = page.locator('[data-id="task 11"] [data-about]');
+  const title = 'Show what the import skipped, with the reason for each score';
+  for (const change of [(all) => all, (all) => all.map((task) => (task.id === 11 ? { ...task, title } : task))]) {
+    tasks(change);
+    await page.go('');
+    await page.keyboard.press('2');
+    await page.waitForTimeout(500);
+    check((await about.textContent()).startsWith(WHY), 'At normal size a card does not say why its task waits');
+    const [words, steps] = await Promise.all([about, page.locator('[data-id="task 11"] [role=img]')].map((one) => one.boundingBox()));
+    check(words.height < 20 && words.y + words.height <= steps.y, `The reason on a card lies on its steps: ${JSON.stringify([words, steps])}`);
+  }
+  tasks((all) => all.map(({ afterWhy: _, ...task }) => task));
+  await page.go('');
+  await page.keyboard.press('2');
+  await page.waitForTimeout(500);
+  check(!(await about.count()), 'A card whose link has no reason looks different from before');
+  tasks((all) => all);
+  await page.go('#/graph');
+  await page.locator('.react-flow__node-card[data-id="task 11"] button').click();
+  const panel = page.getByRole('complementary', { name: 'Order of work' });
+  await panel.getByRole('heading', { name: 'Show what the import skipped' }).waitFor();
+  check((await panel.getByText(WHY).count()) === 1, 'Order does not say once why a task waits');
+  await page.context().close();
+}
+
 async function order(demo) {
   // Without arrows there is no drawing, but what is at work has no other place here.
   const loose = await openPage(demo, WIDE);
@@ -1121,7 +1153,7 @@ async function lessons(demo) {
   await page.context().close();
 }
 
-const otherPages = async (demo) => void (await Promise.all([board, order, agents, teams, lessons].map((one) => one(demo))));
+const otherPages = async (demo) => void (await Promise.all([board, reasons, order, agents, teams, lessons].map((one) => one(demo))));
 
 // Slice 11: the bell.
 async function bell(demo) {

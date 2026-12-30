@@ -331,7 +331,7 @@ test('the list says what a task waits for, and asks for you when that was abando
   store.create(input);
   const { id } = store.create({ ...input, after: [{ task: 1, why: 'uses it' }] });
   const line = async () => (await reviews.list()).find((task) => task.id === id);
-  expect(await line()).toMatchObject({ after: [1], now: 'Plan waits for task 1', alert: 'grey' });
+  expect(await line()).toMatchObject({ after: [1], afterWhy: { 1: 'uses it' }, now: 'Plan waits for task 1', alert: 'grey' });
   store.record(1, { kind: 'abandoned', why: 'not needed' });
   const stuck = { now: 'Plan waits for task 1, which was abandoned. Run lgtm unlink 2 --after 1 to go on without it, or abandon this one too', alert: 'amber' };
   expect(await line()).toMatchObject(stuck);

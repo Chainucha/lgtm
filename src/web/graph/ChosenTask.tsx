@@ -29,14 +29,15 @@ export function ChosenTask({ task, graph, cards, onChoose, heading }: Props) {
         </div>
         {card && <div className="mt-1"><StatusMark mark={card.mark} alert={card.alert} text={card.status} /></div>}
         <p className="mt-1 text-small text-soft">{task.project}, task {task.id}, {task.team}</p>
-        {card?.about !== card?.status && <p className="mt-2 break-words text-soft">{card?.about}</p>}
+        {/* The reason why it waits stands below, with its task. */}
+        {card && !card.why && card.about !== card.status && <p className="mt-2 break-words text-soft">{card.about}</p>}
         {card && <div className="mt-3 flex flex-wrap items-center gap-2"><Actions card={card} /></div>}
         <p className="mt-3"><a href={partsAddress(task.id)} className="rounded-md text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">Show its parts</a></p>
       </section>
       <Linked title="Waits for" more={further('before', before.length)} moreText="before that">
         {before.map(({ from, kind }) => (
           <li key={from}>
-            <TaskButton task={graph.byId.get(from)!} note={KIND[kind]} onChoose={onChoose} />
+            <TaskButton task={graph.byId.get(from)!} note={KIND[kind]} why={task.afterWhy?.[from]} onChoose={onChoose} />
             {kind === 'never' && <div className="px-2 pb-2"><StopWaiting task={task.id} other={from} /></div>}
           </li>
         ))}
@@ -61,9 +62,10 @@ function Linked({ title, more, moreText, children }: LinkedProps) {
   );
 }
 
-const TaskButton = ({ task, note, onChoose }: { task: TaskLine; note: string; onChoose: (id: number) => void }) => (
+const TaskButton = ({ task, note, why, onChoose }: { task: TaskLine; note: string; why?: string | undefined; onChoose: (id: number) => void }) => (
   <button type="button" onClick={() => onChoose(task.id)} className="block w-full cursor-pointer rounded-md px-2 py-1.5 text-left hover:bg-raised focus-visible:outline-2 focus-visible:outline-ring">
     <span className="block break-words">{task.title}</span>
     <span className="block text-small text-soft">Task {task.id}. {note}</span>
+    {why && <span className="block text-small break-words">Why: {why}</span>}
   </button>
 );

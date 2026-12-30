@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { SessionLine, TaskLine } from '../api.ts';
 import { groupWork } from '../work.ts';
-import { cardsOf, type Drawn, holdStill, keepLanes, type Lane, lanesOf, layOut, type Shape, shapeFor, shortOf, sizeOf, startZoom } from './cards.ts';
+import { besideStatus, cardsOf, type Drawn, holdStill, keepLanes, type Lane, lanesOf, layOut, type Shape, shapeFor, shortOf, sizeOf, startZoom } from './cards.ts';
 
 const NOW = 100 * 24 * 3_600_000;
 const steps = (at: number): TaskLine['steps'] => ['main', 'you', 'code-reviewer'].map((who, i) => ({ name: who, who, state: i < at ? 'past' : i === at ? 'now' : 'next' }));
@@ -62,6 +62,15 @@ test('a card carries the number of helpers only while they work, and not where t
   expect(cardOf({ state: 'finished', helpers })).toMatchObject({ status: 'Waits for 2 helpers', group: 'working' });
   const chats = [chat('main', { task: 1, helpers: [helper('1')] }), chat('agent', { task: 1, step: 'Do', state: 'working', helpers: [helper('2')] })];
   expect(cardsOf(groupWork([task(1)], chats, NOW))[0]!.status).toBe('Working, 2 helpers');
+});
+
+test('a card that waits for a task says why', () => {
+  const card = (more: Partial<TaskLine>) => cardsOf(groupWork([task(1), task(2, { state: 'ready', after: [1], now: 'Do waits for task 1', ...more })], [], NOW)).find(({ key }) => key === 'task 2')!;
+  expect(card({ afterWhy: { 1: 'uses its new table' } })).toMatchObject({ status: 'Waiting for task 1', why: 'uses its new table', about: 'Waiting for task 1: uses its new table' });
+  expect(besideStatus(card({ afterWhy: { 1: 'uses its new table' } }))).toBe('uses its new table');
+  const old = card({});
+  expect(old).toMatchObject({ status: 'Waiting for task 1', about: 'Do waits for task 1' });
+  expect(old).not.toHaveProperty('why');
 });
 
 test('a lane shows a few older chats until you ask for the rest', () => {

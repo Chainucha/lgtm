@@ -32,6 +32,7 @@ export function Stands({ review, standing: { lead, text, tone }, tasks, asker, h
           <a href={`#/task/${id}`} className={`${BLOCK} block border-input px-4 py-3 hover:bg-lift focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring`}>
             <span className="block font-medium break-words">{title}</span>
             <span className="block text-small text-soft">Task {id}. {now}</span>
+            {review.afterWhy?.[id] && <span className="mt-1 block break-words">Why: {review.afterWhy[id]}</span>}
           </a>
           {state === 'abandoned' && review.after.includes(id) && <StopWaiting task={review.id} other={id} />}
         </div>

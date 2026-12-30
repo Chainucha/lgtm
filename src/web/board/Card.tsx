@@ -9,7 +9,7 @@ import { ALERT_TEXT } from '../words.ts';
 import { lines } from '../work.ts';
 import { Actions } from './Actions.tsx';
 import { AtLevel, useLevel } from './AtLevel.tsx';
-import { CARD, type Card, doingOf, isPrivate, type Level, shortOf, sizeOf, ZOOM } from './cards.ts';
+import { besideStatus, CARD, type Card, doingOf, isPrivate, type Level, shortOf, sizeOf, ZOOM } from './cards.ts';
 
 export type CardData = { card: Card; now: number; opened: boolean; stop: boolean; inProject: boolean; onOpen: (key: string) => void };
 export type CardNode = Node<CardData, 'card'>;
@@ -72,8 +72,10 @@ function Live({ data, level }: { data: CardData; level: Level }) {
   const drawn = steps && !needs;
   const room = CARD.width * ZOOM[level] - (close ? 40 : 32);
   const doing = needs ? '' : doingOf(card);
+  // Two lines of title, the reason and the steps only just fit.
+  const tight = !close && !!drawn && card.why !== undefined;
   return (
-    <div className={`flex h-full flex-col gap-1.5 ${close ? 'p-5' : 'p-4'}`}>
+    <div className={`flex h-full flex-col ${tight ? 'gap-1 px-4 py-3.5' : `gap-1.5 ${close ? 'p-5' : 'p-4'}`}`}>
       <div className="flex items-center justify-between gap-3">
         <StatusMark mark={card.mark} alert={card.alert} text={card.status} />
         <When card={card} now={now} project={told || drawn ? project : ''} />
@@ -84,7 +86,7 @@ function Live({ data, level }: { data: CardData; level: Level }) {
       </div>
       {told
         ? <Said asked={session.asked} said={session.said} />
-        : (close || !drawn) && <p className={`text-[15px] leading-[21px] break-words text-soft ${needs && !close ? 'line-clamp-1' : 'line-clamp-2'}`}>{project && !drawn && `${project}. `}{card.about}</p>}
+        : (close || !drawn || tight) && <p data-about className={`break-words text-soft ${tight ? 'text-[13px] leading-[18px]' : 'text-[15px] leading-[21px]'} ${(needs && !close) || tight ? 'line-clamp-1' : 'line-clamp-2'}`}>{project && !drawn && `${project}. `}{besideStatus(card)}</p>}
       <div className="mt-auto space-y-2">
         {(doing || (steps && (close || drawn))) && (
           <div className={close ? 'space-y-2' : 'flex items-center gap-2.5'}>
@@ -122,7 +124,7 @@ function Older({ data, level }: { data: CardData; level: Level }) {
         <Title data={data} size="min-w-0 text-[15px] leading-[21px] font-medium text-soft" cut="block truncate" />
         <When card={card} now={now} />
       </div>
-      <p className={`text-[13px] leading-[18px] break-words text-soft ${level === 'close' ? 'line-clamp-2' : 'line-clamp-1'}`}>{!inProject && `${card.item.project}. `}{status && <span className="text-soft">{status}. </span>}{card.about}</p>
+      <p className={`text-[13px] leading-[18px] break-words text-soft ${level === 'close' ? 'line-clamp-2' : 'line-clamp-1'}`}>{!inProject && `${card.item.project}. `}{status && <span className="text-soft">{status}. </span>}{besideStatus(card)}</p>
     </div>
   );
 }

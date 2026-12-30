@@ -3,7 +3,7 @@ import { memo, type MouseEvent } from 'react';
 import type { TaskLine } from '../api.ts';
 import { AtLevel, useLevel } from '../board/AtLevel.tsx';
 import { frameOf, newsOf } from '../board/Card.tsx';
-import { type Card, shortOf, ZOOM } from '../board/cards.ts';
+import { besideStatus, type Card, shortOf, ZOOM } from '../board/cards.ts';
 import { StatusMark } from '../shell/StatusMark.tsx';
 import { WorkPicture } from '../shell/WorkPicture.tsx';
 import { type GraphLane, HEAD, type Line, NODE } from './layout.ts';
@@ -38,7 +38,7 @@ export const TaskView = memo(function TaskView({ data: { task, card, name, look,
           {!far && card.group === 'needsYou' && <WorkPicture card={card} size="small" />}
           <span className={`-mt-1 line-clamp-2 min-w-0 pt-1 break-words ${title}`}>{task.title}</span>
         </span>
-        {level === 'close' && <span className="mt-2 line-clamp-1 text-[15px] leading-[21px] break-words text-soft">{card.about}</span>}
+        {level === 'close' && <span className="mt-2 line-clamp-1 text-[15px] leading-[21px] break-words text-soft">{besideStatus(card)}</span>}
       </button>
     </AtLevel>
   );
