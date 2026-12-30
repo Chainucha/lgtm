@@ -28,6 +28,8 @@ const RESTING_MS = 15 * 60_000;
 const SETTLED_MS = 10_000;
 /** lgtm looks every few seconds. Without a look for this long, the computer slept. */
 const SLEPT_MS = 30_000;
+/** Claude gets this long for one command. */
+const COMMAND_MS = 60_000;
 const LISTED_TRIES = 10;
 /** Claude cuts a name after 200 characters, and that would take away the ending that makes it unique. */
 const LONGEST_TITLE = 100;
@@ -58,7 +60,7 @@ export function claudeProgram(path = process.env.PATH ?? '', platform = process.
 
 const runClaude: RunClaude = (args, folder) =>
   new Promise((resolve, reject) => {
-    execFile(claudeProgram(), args, { cwd: folder, env: agentEnvironment(), timeout: 60_000, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (error, out, err) => {
+    execFile(claudeProgram(), args, { cwd: folder, env: agentEnvironment(), timeout: COMMAND_MS, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (error, out, err) => {
       // Node says ENOENT also when the folder is gone.
       if (error?.code === 'ENOENT' && folder && !existsSync(folder)) reject(new HostError(`The folder ${folder} is gone`));
       else if (error?.code === 'ENOENT') reject(new HostError('lgtm found no Claude Code that it can start. Install it with its own installer from https://claude.com/claude-code'));
@@ -111,14 +113,15 @@ const uniqueName = (title: string) => `${[...title.replace(/\s+/g, ' ')].slice(0
 
 /**
  * Measures how long something goes on, by the looks of lgtm. The time that the computer slept doesn't count, so after that it begins again.
- * `asked` is when the look began, because Claude itself can take long to answer.
+ * `asked` is when the look began, because Claude itself can take long to answer. A look that takes longer than Claude may need was a sleep too.
  */
 function measure(now: () => number) {
   const seen = new Map<string, { since: number; last: number }>();
   return {
     goesOn(id: string, asked: number): number {
       const known = seen.get(id);
-      const since = known && asked - known.last < SLEPT_MS ? known.since : now();
+      const slept = known && (asked - known.last >= SLEPT_MS || now() - asked >= COMMAND_MS + SLEPT_MS);
+      const since = known && !slept ? known.since : now();
       seen.set(id, { since, last: now() });
       return now() - since;
     },

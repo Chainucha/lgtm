@@ -315,6 +315,17 @@ test('a slow answer of Claude is no sleep of the computer', async () => {
   expect(await made.agents.look(agent)).toBe('idle');
 });
 
+test.each([
+  ['busy', 'done', 'resting'],
+  [undefined, 'working', 'working'],
+])('a sleep of the computer in the middle of a look does not count, with status %s and state %s', async (status, state, expected) => {
+  const made = claude({ agents: [row({ status, state })] });
+  await made.agents.look(agent);
+  made.wait(3_000);
+  Object.defineProperty(made.answers, 'agents', { get: () => (made.wait(8 * 3_600_000), [row({ status, state })]) });
+  expect(await made.agents.look(agent)).toBe(expected);
+});
+
 test('leftovers go at the same time, so a slow one does not hold up the others', async () => {
   const others = ['a1', 'a2', 'a3'].map((id) => ({ id, chat: id }));
   let release = (_: Answer) => {};
