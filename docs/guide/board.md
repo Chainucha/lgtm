@@ -50,7 +50,7 @@ The list does not move while your mouse or keyboard is in it. It catches up a fe
 
 ### Teams
 
-A team is a list of steps. Change the order, the agents, or what happens when a step fails, and then save. On a phone, tap a step to change, move, or remove it. Tap the name of the team to choose another one.
+A team is a list of steps. Change the order, the agents, their models, or what happens when a step fails, and then save. On a phone, tap a step to change, move, or remove it. Tap the name of the team to choose another one.
 
 Tasks that already run keep their old steps. Changes that you did not save stay in your browser.
 

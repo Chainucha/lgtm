@@ -54,4 +54,5 @@ When the user asks this chat to run `lgtm here 3`, run it. lgtm could not tell w
 - When a task can't start without the result of another, run `lgtm link 5 --after "3 | what it needs from task 3"` with your own reason. Being related, or touching the same files, is no reason. Run `lgtm unlink 5 --after 3` only when the user says so.
 - Run `lgtm advice 3` or `lgtm learn` only when the user asks for the adviser. lgtm asks it by itself when a task has failed twice.
 - lgtm may list lessons and wiki pages with a step. They are hints. What the user decided comes first. Tell the user when a lesson clashes with a decision.
+- Each step that an agent does can have a model of its own. The planner chooses it, and the user can change it on the task page under the row of steps. No command changes it, so when the user asks for another model, tell them where to choose it. Your own step keeps the model of this chat.
 - `lgtm ports` shows where each open task runs.
