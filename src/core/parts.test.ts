@@ -141,3 +141,9 @@ test('when one chat works on two tasks, each helper stands on the task it is mar
   expect(namesOn(9, ...chats)).toEqual({ p1: ['for 9'], p2: [], p3: [], whole: ['no mark'] });
   expect(namesOn(10, ...chats)).toEqual({ p1: ['for 10'], p2: [], p3: [], whole: [] });
 });
+
+test.each([
+  ['medium-high', 'high'], ['medium to high', 'high'], ['low/medium', 'medium'], ['low, high for the data', 'high'], ['medium, highlights the row', 'medium'], ['high, was medium', 'high'],
+])('of the risks in "%s" the highest one counts', (risk, expected) => {
+  expect(partsIn(`PART: ${risk} | Pay`)).toMatchObject([{ name: 'Pay', risk: expected }]);
+});

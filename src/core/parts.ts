@@ -93,10 +93,13 @@ export function partFrom(found: RegExpMatchArray, i: number, models: string[] = 
   const extras = plainExtras(found);
   const { for: decisions, after } = idsIn(markModels(extras, models));
   return {
-    id: `p${i + 1}`, name: name!.trim(), risk: risk!.toLowerCase() as Risk, changesDatabase: /\bdatabase\b/i.test(extras),
+    id: `p${i + 1}`, name: name!.trim(), risk: highestIn(`${risk} ${extras}`), changesDatabase: /\bdatabase\b/i.test(extras),
     ...(decisions?.length && { decisions }), ...(after?.length && { after }),
   };
 }
+
+/** Agents also write "medium-high". Then the highest one counts, because a risk that is read too low lets a cheap model do the work. */
+const highestIn = (words: string): Risk => (['high', 'medium', 'low'] as const).find((risk) => new RegExp(String.raw`\b${risk}\b`, 'i').test(words))!;
 
 /** What stands between the risk and the name, without the marks of bold words and code. */
 const plainExtras = ([, , extras]: RegExpMatchArray) => extras!.replace(/[*`]|\b_|_\b/g, '');
