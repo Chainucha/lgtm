@@ -28,6 +28,18 @@ test.each([
   ]);
 });
 
+test.each([
+  'high, opus, for 1 3', 'high, for 1 3, opus', 'high, for 1 3, model: opus', 'high, for 1 3 with claude-opus-5-6', 'high (opus), for 1 and 3', 'high, model=`Opus`, for 1 3',
+  'high, for 1 3, opus 4.6', 'high, best-one, for 1 3',
+])('a model in "%s" does not cost the part its decisions', (start) => {
+  const { parts } = readResult(`PART: ${start} | Payment\nLGTM: passed - ok`, ['best-one', 'opus'])!;
+  expect(parts).toEqual([{ id: 'p1', name: 'Payment', risk: 'high', changesDatabase: false, decisions: ['d1', 'd3'] }]);
+});
+
+test('a model does not hide the database or the order either', () => {
+  expect(partsIn('PART: low | Table\nPART: high, opus, database, for 1, after 1 haiku | Payment')[1]).toEqual({ id: 'p2', name: 'Payment', risk: 'high', changesDatabase: true, decisions: ['d1'], after: ['p1'] });
+});
+
 test('a number that no decision has is dropped, so a part never points at nothing', () => {
   const task = createTask(1, {
     project: 'shop', title: 'Filter', decisions: [{ id: 'd1', text: 'in the link' }], parts: [], terminal: 't1',

@@ -1,6 +1,7 @@
 import { branchOf } from './place.ts';
-import { changeStep, isCheckedNext, looksAfterYou, MAIN, workStep, YOU } from './loop.ts';
+import { changeStep, isCheckedNext, isPlanner, looksAfterYou, MAIN, planned, workStep, YOU } from './loop.ts';
 import { lessonText, type Lesson } from './lesson.ts';
+import { modelWords } from './models.ts';
 import { SAYS_RULE, SHOWS_FORMS } from './shows.ts';
 import { type HistoryLine, NEW_TRY, saidByYou, stepOf, type Task } from './task.ts';
 
@@ -50,7 +51,10 @@ export const cut = (text: string, most: number) => (text.length > most ? `${text
 const list = (items: string[]) => (items.length ? items.map((item) => `- ${item}`).join('\n') : '- none');
 
 export function historyText(history: HistoryLine[], most = LAST_LINES): string {
-  const lines = history.slice(-most).map(({ what, why }) => (why ? `${what}. ${cut(why, LONGEST_WHY)}` : what));
+  const lines = history.slice(-most).map(({ what, why, model }) => {
+    const said = model ? `${what} (${modelWords(model)})` : what;
+    return why ? `${said}. ${cut(why, LONGEST_WHY)}` : said;
+  });
   const older = history.length - lines.length;
   return list(older > 0 ? [`(${older} older lines left out)`, ...lines] : lines);
 }
@@ -131,7 +135,24 @@ Not possible: the same command with --failed, and the reason in --why
 You need the user: lgtm ask ${task.id} "question", ask it here too, then lgtm decide ${task.id} "the answer"${task.decisions.length ? ' (with --under 1 when it follows from decision 1)' : ''}${checked ? `\n\n${SHOWS_RULE}` : ''}`;
 }
 
-function forAgent(task: Task): string {
+/** For the agent that plans. `models` go from the cheapest to the strongest. */
+function modelRule({ loop, step }: Task, models: string[]): string {
+  const later = planned(loop);
+  if (!models.length || !later.length || !isPlanner(loop, step)) return '';
+  const [cheapest, strongest] = [models[0]!, models.at(-1)!];
+  const between = models.slice(1, -1).join(' or ');
+  return `
+You can choose a model for these later steps, so simple work costs less and risky work gets the strongest one:
+${later.map(({ id, name, who }) => `- ${id}: ${name}, done by ${who}`).join('\n')}
+The models, from the cheapest to the strongest: ${models.join(', ')}
+Write one line for each step that you are sure about, with a step and a model from these lists:
+MODEL: ${later.at(-1)!.id} | ${strongest}
+Take ${strongest} for a plan or a review, for high risk, the database, security, money, merging and deleting, and for a step that failed already.${between && ` Take ${between} for clear work that the checks cover.`}${models.length > 1 ? ` Take ${cheapest} only for mechanical work that can be checked fully. When a part is high risk or changes the database, lgtm takes only ${strongest} from you.` : ''}
+When you are not sure, write no line for that step. Don't put a model in a PART line.
+`;
+}
+
+function forAgent(task: Task, models: string[]): string {
   const planning = !task.parts.length && task.loop.steps[0]!.id === task.step
     ? `\nAt the end, split the work into parts, one line each, high when a mistake would be costly.
 After "for" come the numbers of the decisions that the part makes true. The user sees their proof before the yes to a high-risk part.
@@ -145,7 +166,7 @@ If the whole will likely change more than ${LARGE_TASK} lines and some parts are
 Keep it under 7,000 characters. Start it with exactly one of these lines:
 LGTM: passed - why, in one sentence
 LGTM: failed - why, in one sentence
-${planning}${isCheckedNext(task.loop, task.step) ? `\nThen one line for each decision you can show:\nSHOWS: 1 | test | title of the test\nSHOWS: 2 | page | /path | what is different now, and where to look\n${SHOWS_RULE}\n` : ''}${workStep(task.loop)?.id === task.step ? `${task.parts.length ? `\n${markRule(task.id)}\n` : ''}
+${planning}${modelRule(task, models)}${isCheckedNext(task.loop, task.step) ? `\nThen one line for each decision you can show:\nSHOWS: 1 | test | title of the test\nSHOWS: 2 | page | /path | what is different now, and where to look\n${SHOWS_RULE}\n` : ''}${workStep(task.loop)?.id === task.step ? `${task.parts.length ? `\n${markRule(task.id)}\n` : ''}
 At the end, one line for each thing you left out or did differently${task.parts.length ? ', with the number of a part when it is about one' : ''}. The user reads it as it is:
 NOT DONE: what, and why${task.parts.length ? '\nNOT DONE: 1 | why part 1 is not finished' : ''}
 Or this line when nothing is left:
@@ -167,8 +188,8 @@ function fromOrigin({ id, loop, step, wasAtOrigin, pushing }: Task): string {
   return `\nlgtm pushed this branch to origin before, and others can have added commits to it there. Before you begin, run "git fetch origin". If origin/${branch} exists, merge it into ${branch}. lgtm never overwrites it, so the work would come back otherwise.\n`;
 }
 
-/** Everything the worker of the running step needs to know. */
-export function brief(task: Task, history: HistoryLine[], known = NOTHING_KNOWN): string {
+/** Everything the worker of the running step needs to know. `models` is the list in Settings. */
+export function brief(task: Task, history: HistoryLine[], known = NOTHING_KNOWN, models: string[] = []): string {
   const step = stepOf(task);
   if (task.state.kind !== 'running') throw new Error(`Task ${task.id} has no running step`);
   return `lgtm task ${task.id}: ${task.title}
@@ -184,5 +205,5 @@ ${numbered(parts(task))}
 What happened so far:
 ${historyText(history)}
 ${handedOver(task, history)}${knownText(known)}${fromOrigin(task)}
-${step.who === MAIN ? forMain(task, task.state.run) : forAgent(task)}`;
+${step.who === MAIN ? forMain(task, task.state.run) : forAgent(task, models)}`;
 }

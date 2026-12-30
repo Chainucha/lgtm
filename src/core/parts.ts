@@ -1,3 +1,4 @@
+import { FIRST_MODELS } from './models.ts';
 import type { Part, Risk, Task } from './task.ts';
 
 /** What a helper works on: a task, and the numbers of its parts. One chat can work on two tasks at once, so the task is always named. */
@@ -54,6 +55,12 @@ function idsIn(extras: string): Record<List, string[] | null> {
   return ids;
 }
 
+/** Takes out a model, such as "opus", "model: opus" or "with claude-opus-5-6". A part has none, and an unknown word would cost it its numbers. */
+function withoutModel(extras: string, models: string[]): string {
+  const names = [...models, ...FIRST_MODELS].map((name) => RegExp.escape(name)).join('|');
+  return extras.replace(new RegExp(String.raw`(?<![\w-])(?:(?:model|with|on)\b[\s:=]*)*[("'\x60]*(?:claude-[\w.-]*\w|${names})(?![\w-])(?:\s+\d+\.\d+)?[)"'\x60]*`, 'gi'), ' ');
+}
+
 /** Whether all that stands between the risk and the name makes sense. */
 export const isClear = ([, , extras]: RegExpMatchArray) => Object.values(idsIn(extras!)).every((ids) => ids !== null);
 
@@ -61,11 +68,12 @@ export const isClear = ([, , extras]: RegExpMatchArray) => Object.values(idsIn(e
  * Takes what `PART` found. Each number names a decision or a part by its place in the task, as people and agents type it.
  * Agents don't always write it as asked. A part with unclear numbers stays, without them, because a high-risk part that vanishes never asks for its own yes.
  */
-export function partFrom(found: RegExpMatchArray, i: number): Part {
-  const [, risk, extras, name] = found;
-  const { for: decisions, after } = idsIn(extras!);
+export function partFrom(found: RegExpMatchArray, i: number, models: string[] = FIRST_MODELS): Part {
+  const [, risk, written, name] = found;
+  const extras = withoutModel(written!, models);
+  const { for: decisions, after } = idsIn(extras);
   return {
-    id: `p${i + 1}`, name: name!.trim(), risk: risk!.toLowerCase() as Risk, changesDatabase: wordsIn(extras!).includes('database'),
+    id: `p${i + 1}`, name: name!.trim(), risk: risk!.toLowerCase() as Risk, changesDatabase: wordsIn(extras).includes('database'),
     ...(decisions?.length && { decisions }), ...(after?.length && { after }),
   };
 }

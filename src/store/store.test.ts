@@ -229,7 +229,7 @@ test('a full database of version 4 opens, keeps every line and goes on', () => {
   const before = store.history(id);
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
-  db.exec("DROP TABLE agents; DROP TABLE lessons_given; DROP TABLE looks; DROP TABLE phones; ALTER TABLE history DROP COLUMN kind; UPDATE tasks SET body = json_remove(body, '$.decisions[0].at'); PRAGMA user_version = 4");
+  db.exec("DROP TABLE agents; DROP TABLE lessons_given; DROP TABLE looks; DROP TABLE phones; ALTER TABLE history DROP COLUMN kind; UPDATE tasks SET body = json_remove(body, '$.decisions[0].at'); ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 4");
   db.close();
 
   store = open();
@@ -250,7 +250,7 @@ test('a database of version 8 opens with its lessons kept, and counts from then 
   const before = store.lessons.all();
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
-  db.exec('DROP TABLE agents; DROP TABLE lessons_given; PRAGMA user_version = 8');
+  db.exec('DROP TABLE agents; DROP TABLE lessons_given; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 8');
   db.close();
 
   store = open();
@@ -267,7 +267,7 @@ test('a database of version 11 opens, and keeps the agents that lgtm starts from
   const { id } = store.create(input);
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
-  db.exec('DROP TABLE agents; PRAGMA user_version = 11');
+  db.exec('DROP TABLE agents; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 11');
   db.close();
 
   store = open();
@@ -282,12 +282,38 @@ test('a database of version 11 opens, and keeps the agents that lgtm starts from
   expect(store.agents.all().map(({ id }) => id)).toEqual(['a1']);
 });
 
+test('a task from before a step could have a model opens and goes on', () => {
+  const { id } = store.create(input);
+  store.record(id, { kind: 'started' });
+  store.close();
+  const db = new DatabaseSync(join(home, 'lgtm.db'));
+  db.exec('ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 12');
+  db.close();
+
+  store = open();
+  store.record(id, { kind: 'passed', run: 1, why: 'covers all', proof: [] });
+  expect(store.history(id).every((line) => !('model' in line))).toBe(true);
+  store.record(id, { kind: 'model-chosen', step: 'review', model: 'opus' });
+  expect(store.task(id)).toMatchObject({ step: 'do', yourModels: { review: 'opus' } });
+});
+
+test('the history keeps the model of a try', () => {
+  const { id } = store.create(input);
+  const model = { by: 'team', name: 'opus' } as const;
+  store.record(id, { kind: 'started', model });
+  store.record(id, { kind: 'ran', run: 1, model: 'claude-opus-5-6' });
+  store.record(id, { kind: 'failed', run: 1, why: 'too vague', proof: [] });
+  store.close();
+  store = open();
+  expect(store.history(id).map((line) => line.model)).toEqual([undefined, model, { ...model, ran: 'claude-opus-5-6' }]);
+});
+
 test('what you looked at before lgtm kept two times counts as looked at then', () => {
   const { id } = store.create(input);
   store.looks.save(id, 'd1', 'old proof', 100);
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
-  db.exec('DROP TABLE agents; DROP TABLE lessons_given; ALTER TABLE looks DROP COLUMN again; PRAGMA user_version = 7');
+  db.exec('DROP TABLE agents; DROP TABLE lessons_given; ALTER TABLE looks DROP COLUMN again; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 7');
   db.close();
 
   store = open();
@@ -404,13 +430,13 @@ test('an older lgtm does not open the tasks any more, because it would not know 
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
   const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
-  expect(user_version).toBe(12);
-  db.exec('DROP TABLE agents; DROP TABLE lessons_given; PRAGMA user_version = 8');
+  expect(user_version).toBe(13);
+  db.exec('DROP TABLE agents; DROP TABLE lessons_given; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 8');
   db.close();
   store = open();
   store.close();
   const after = new DatabaseSync(join(home, 'lgtm.db'));
-  expect(after.prepare('PRAGMA user_version').get()).toEqual({ user_version: 12 });
+  expect(after.prepare('PRAGMA user_version').get()).toEqual({ user_version: 13 });
   after.close();
   store = open();
 });

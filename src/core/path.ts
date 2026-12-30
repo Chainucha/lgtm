@@ -41,9 +41,9 @@ export function pathOf(task: Task, history: HistoryRow[], now: string): PathLine
   };
 
   history.forEach((line, i) => {
-    const { at, step, what, why, proof } = line;
+    const { at, step, what, why, proof, model } = line;
     reach(step);
-    const own: PathLine = { at, what, why, proof, go: null };
+    const own: PathLine = { at, what, why, proof, ...(model && { model }), go: null };
     const kind = line.kind ?? oldKind(line, steps[placeOf(step)], started !== null);
     /** The result takes the place of its start. */
     const end = (go: Go) => {

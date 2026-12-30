@@ -1,6 +1,7 @@
 import { isAtOrigin, wordsFor } from './landing.ts';
 import type { Link } from './links.ts';
-import { changeStep, isAgent, isBeforeYou, landingOf, type Loop, MAIN, type Step, workStep, YOU } from './loop.ts';
+import { changeStep, isAgent, isBeforeYou, landingOf, type Loop, MAIN, planned, type Step, workStep, YOU } from './loop.ts';
+import { type Models, modelWords, type StepModel } from './models.ts';
 import type { Place } from './place.ts';
 import type { Shows } from './proof.ts';
 
@@ -78,8 +79,9 @@ export type TaskState =
   /**
    * `given` is false until the work has reached whoever does the step. An agent starts with it. `waiting` means the agent needs a person.
    * `again` means this is the second try after a program failed. `watch` is only there while your terminal does the step.
+   * `model` is there when an agent does it, but not for a step that began before 31 December 2026.
    */
-  | { kind: 'running'; run: number; given: boolean; agent?: AgentRef; version?: string; heardAt?: number; waiting?: boolean; again?: true; watch?: Watch }
+  | { kind: 'running'; run: number; given: boolean; model?: StepModel; agent?: AgentRef; version?: string; heardAt?: number; waiting?: boolean; again?: true; watch?: Watch }
   /** With `why`, a program failed and the step gets a second try. Without it, the usage limit was reached. */
   | { kind: 'paused'; until: number; why?: string }
   /** `commit` is the one that the parts in `approved` were approved at. */
@@ -107,6 +109,10 @@ export type Task = {
   shows: Shows[];
   /** A copy, so editing a team never changes a running task. */
   loop: Loop;
+  /** Your own choices of a model for this task. They count more than all the others. */
+  yourModels?: Models;
+  /** What the last plan chose. */
+  plannedModels?: Models;
   step: string;
   state: TaskState;
   runs: number;
@@ -167,7 +173,13 @@ export type TaskEvent =
   | { kind: 'sorted'; turn: number }
   | { kind: 'place-ready' }
   | { kind: 'place-failed'; why: string }
-  | { kind: 'started' }
+  | { kind: 'started'; model?: StepModel }
+  /** The model that really answered, in the words of Claude. */
+  | { kind: 'ran'; run: number; model: string }
+  /** `leftOut` says which lines of the plan lgtm could not use. */
+  | { kind: 'models-planned'; models: Models; leftOut: string[] }
+  /** You chose a model for a step, or took your choice back with null. */
+  | { kind: 'model-chosen'; step: string; model: string | null }
   | { kind: 'launched'; run: number; agent: AgentRef; version?: string }
   | { kind: 'given'; run: number }
   | { kind: 'watched'; run: number; watch: Watch }
@@ -386,8 +398,19 @@ function workOnPart(task: Task, { part: number, done }: Extract<TaskEvent, { kin
   return { ...task, partWork: { ...partWork, [part.id]: now } };
 }
 
+function chooseModel(task: Task, { step: id, model }: Extract<TaskEvent, { kind: 'model-chosen' }>): Task {
+  const step = task.loop.steps.find((one) => one.id === id);
+  if (!step) throw new NotAllowed(`Task ${task.id} has no step "${id}"`);
+  if (!isAgent(step)) throw new NotAllowed(`No agent does "${step.name}", so it can't get a model`);
+  const { yourModels = {}, ...rest } = task;
+  if ((yourModels[id] ?? null) === model) return task;
+  const { [id]: _, ...others } = yourModels;
+  const next = model === null ? others : { ...others, [id]: model };
+  return Object.keys(next).length ? { ...rest, yourModels: next } : rest;
+}
+
 /** What can happen to a task in the queue. Everything else belongs to a step, and none of its steps has started. */
-const IN_QUEUE: TaskEvent['kind'][] = ['let-in', 'sorted', 'asked', 'decided', 'linked', 'unlinked', 'abandoned'];
+const IN_QUEUE: TaskEvent['kind'][] = ['let-in', 'sorted', 'asked', 'decided', 'model-chosen', 'linked', 'unlinked', 'abandoned'];
 
 /** Returns the same task object when the event changes nothing. */
 export function apply(task: Task, event: TaskEvent, at: number): Task {
@@ -419,8 +442,20 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       const run = task.runs + 1;
       const heard = isAgent(stepOf(task)) ? { heardAt: at } : {};
       const again = state.kind === 'paused' && state.why !== undefined ? { again: true as const } : {};
-      return { ...task, runs: run, state: { kind: 'running', run, given: false, ...heard, ...again } };
+      return { ...task, runs: run, state: { kind: 'running', run, given: false, ...(event.model && { model: event.model }), ...heard, ...again } };
     }
+    case 'ran':
+      if (state.kind !== 'running' || state.run !== event.run || !state.model || state.model.ran === event.model) return task;
+      return { ...task, state: { ...state, model: { ...state.model, ran: event.model } } };
+    case 'models-planned': {
+      if (!isOpen(task)) return refuse();
+      const { plannedModels: before, ...rest } = task;
+      const models = Object.fromEntries(Object.entries(event.models).filter(([id]) => planned(task.loop).some((step) => step.id === id)));
+      const some = Object.keys(models).length > 0;
+      return some || before || event.leftOut.length ? { ...rest, ...(some && { plannedModels: models }) } : task;
+    }
+    case 'model-chosen':
+      return isOpen(task) ? chooseModel(task, event) : refuse();
     case 'launched':
     case 'given':
       if (state.kind !== 'running' || state.run !== event.run) return task;
@@ -548,7 +583,8 @@ export function doneWords({ loop, testedCommit }: Task): string {
   return landing && !testedCommit ? 'Done. There was nothing left to merge' : wordsFor(landing).done;
 }
 
-export type HistoryLine = { step: string; what: string; went: 'well' | 'badly' | null; why: string; proof: string[] };
+/** `model` is there on the lines of a try that an agent did. */
+export type HistoryLine = { step: string; what: string; went: 'well' | 'badly' | null; why: string; proof: string[]; model?: StepModel };
 
 export const NEW_TRY = 'You asked for another try';
 /** Your own words need no other proof. */
@@ -559,10 +595,12 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
   const line = (what: string, went: HistoryLine['went'] = null, why = '', proof: string[] = []) => ({
     step: step.id, what, went, why, proof,
   });
+  const ofTry = ({ state }: Task, one: HistoryLine): HistoryLine => (state.kind === 'running' && state.model ? { ...one, model: state.model } : one);
   switch (event.kind) {
     case 'sorted':
     case 'launched':
     case 'given':
+    case 'ran':
     case 'pushing':
     case 'pushed':
     case 'shows-set':
@@ -580,17 +618,25 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'place-failed':
       return line('The copy of the folder could not be made', 'badly', event.why);
     case 'started':
-      return line(`${step.name} started, done by ${step.who}`);
+      return ofTry(after, line(`${step.name} started, done by ${step.who}`, null, event.model?.refused));
+    case 'models-planned': {
+      const chosen = Object.entries(after.plannedModels ?? {}).map(([id, model]) => `${model} for ${stepOf(before, id).name}`);
+      return line(chosen.length ? `The plan chose ${LIST.format(chosen)}` : 'The plan chose no model', null, event.leftOut.length ? `Left out: ${event.leftOut.join('. ')}` : '');
+    }
+    case 'model-chosen': {
+      const { name } = stepOf(before, event.step);
+      return line(event.model === null ? `Model for ${name}: no longer your own choice` : `Model for ${name}: ${modelWords({ by: 'you', name: event.model })}`);
+    }
     case 'passed':
-      return line(`${step.name} passed`, 'well', event.why, event.proof);
+      return ofTry(before, line(`${step.name} passed`, 'well', event.why, event.proof));
     case 'remarked':
-      return line(`${step.name} passed, with ${event.list.length === 1 ? 'one thing' : `${event.list.length} things`} to fix first`, 'well', event.why, event.proof);
+      return ofTry(before, line(`${step.name} passed, with ${event.list.length === 1 ? 'one thing' : `${event.list.length} things`} to fix first`, 'well', event.why, event.proof));
     case 'failed':
-      return line(`${step.name} failed, try ${after.fails[step.id]} of ${step.tries}`, 'badly', event.why, event.proof);
+      return ofTry(before, line(`${step.name} failed, try ${after.fails[step.id]} of ${step.tries}`, 'badly', event.why, event.proof));
     case 'misnamed':
       return line(`${step.name} went back to ${stepOf(after).name}, because a named test did not run`, 'badly', event.why, event.proof);
     case 'broke':
-      return line(`${step.name} could not go on, so ${after.state.kind === 'needs-you' ? 'the task stopped' : 'lgtm tries it once more'}`, null, event.why, event.proof);
+      return ofTry(before, line(`${step.name} could not go on, so ${after.state.kind === 'needs-you' ? 'the task stopped' : 'lgtm tries it once more'}`, null, event.why, event.proof));
     case 'sent-away':
       return line(event.did);
     case 'looked':
@@ -602,7 +648,7 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'went-out':
       return line(isOpen(after) ? 'The work went out just before you sent it back' : 'The work went out just before you abandoned the task', null, event.why);
     case 'limit-hit':
-      return line(`${step.name} paused until ${new Date(event.until).toISOString()}`, null, 'Usage limit reached');
+      return ofTry(before, line(`${step.name} paused until ${new Date(event.until).toISOString()}`, null, 'Usage limit reached'));
     case 'parts-set':
       return line(`Parts set: ${after.parts.map((part) => `${part.name} (${part.risk})`).join(', ') || 'none'}`);
     case 'asked':
