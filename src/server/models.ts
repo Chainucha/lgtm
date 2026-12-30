@@ -1,4 +1,4 @@
-import { isAgent, type Step } from '../core/loop.ts';
+import { isAgent, ofStep, type Step } from '../core/loop.ts';
 import { modelFor, riskIn, type StepModel } from '../core/models.ts';
 import { stepOf, type Task } from '../core/task.ts';
 import type { FoundIn } from './found.ts';
@@ -25,7 +25,7 @@ export function createModels({ task: read, list, forced, inFile, newestCommit, f
   /** What the parts say is enough. Only a cheap choice of the planner is worth a look at the code. */
   async function riskOf(task: Task, steps: Step[]): Promise<string | null> {
     const known = riskIn(task.parts);
-    const isCheap = steps.some(({ id }) => ![undefined, list().at(-1)].includes(task.plannedModels?.[id]));
+    const isCheap = steps.some(({ id }) => ![undefined, list().at(-1)].includes(ofStep(task.plannedModels, id)));
     if (known || !isCheap) return known;
     try {
       const [found] = await foundIn(task, await newestCommit(task));
@@ -58,7 +58,7 @@ export function createModels({ task: read, list, forced, inFile, newestCommit, f
       return steps.map((step) => ({
         step: step.id,
         auto: choose(task, step, risk, {}),
-        yours: task.yourModels?.[step.id] ?? null,
+        yours: ofStep(task.yourModels, step.id) ?? null,
         now: state.kind === 'running' && step.id === task.step ? (state.model ?? null) : null,
       }));
     },

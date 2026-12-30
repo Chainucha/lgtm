@@ -1,6 +1,6 @@
 import { isAtOrigin, wordsFor } from './landing.ts';
 import type { Link } from './links.ts';
-import { changeStep, isAgent, isBeforeYou, landingOf, type Loop, MAIN, planned, type Step, workStep, YOU } from './loop.ts';
+import { changeStep, isAgent, isBeforeYou, landingOf, type Loop, MAIN, ofStep, planned, type Step, workStep, YOU } from './loop.ts';
 import { type Models, modelWords, type StepModel } from './models.ts';
 import type { Place } from './place.ts';
 import type { Shows } from './proof.ts';
@@ -312,7 +312,7 @@ function finishStep(task: Task): Task {
 
 function failStep(task: Task, why: string, at: number, change = false): Task {
   const step = stepOf(task);
-  const count = (task.fails[step.id] ?? 0) + 1;
+  const count = (ofStep(task.fails, step.id) ?? 0) + 1;
   const failed = { ...task, fails: { ...task.fails, [step.id]: count } };
   if (count < step.tries) return enter(failed, (change ? changeStep(task.loop) : undefined) ?? step.if_fails ?? step.id);
   const stopped: Task = { ...failed, state: { kind: 'needs-you', why } };
@@ -403,7 +403,7 @@ function chooseModel(task: Task, { step: id, model }: Extract<TaskEvent, { kind:
   if (!step) throw new NotAllowed(`Task ${task.id} has no step "${id}"`);
   if (!isAgent(step)) throw new NotAllowed(`No agent does "${step.name}", so it can't get a model`);
   const { yourModels = {}, ...rest } = task;
-  if ((yourModels[id] ?? null) === model) return task;
+  if ((ofStep(yourModels, id) ?? null) === model) return task;
   const { [id]: _, ...others } = yourModels;
   const next = model === null ? others : { ...others, [id]: model };
   return Object.keys(next).length ? { ...rest, yourModels: next } : rest;

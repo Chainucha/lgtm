@@ -105,6 +105,21 @@ test('you choose a model only for a step of an agent, also in the queue, and can
   expect(() => apply({ ...task, state: { kind: 'done' } }, choose('review', 'opus'), 0)).toThrow(NotAllowed);
 });
 
+/** Every object has something of its own with this name. */
+const odd: Loop = { ...build, steps: build.steps.map((step) => (step.id === 'review' ? { ...step, id: 'constructor' } : step)) };
+
+test('a step with the id "constructor" has only the choices that somebody made', () => {
+  const step = odd.steps.at(-1)!;
+  expect(modelFor({ step, yours: {}, planner: {}, models: FIRST_MODELS, risk: null, inFile: null })).toEqual({ by: 'default' });
+  const task = make(odd);
+  const taken: TaskEvent = { kind: 'model-chosen', step: step.id, model: null };
+  const other = { ...task, yourModels: { plan: 'opus' } };
+  expect(apply(other, taken, 0)).toBe(other);
+  const chosen = play(task, { ...taken, model: 'opus' });
+  expect(chosen.yourModels).toEqual({ constructor: 'opus' });
+  expect(play(chosen, taken)).toEqual(task);
+});
+
 test('each try keeps the model that it got, and what ran, on its start and on its result', () => {
   const model: StepModel = { by: 'team', name: 'opus', refused: 'why not' };
   const start: TaskEvent = { kind: 'started', model };

@@ -1,4 +1,4 @@
-import { isPlanner, type Loop, MAIN, planned, type Step } from './loop.ts';
+import { isPlanner, type Loop, MAIN, ofStep, planned, type Step } from './loop.ts';
 import type { Part } from './task.ts';
 
 /** From the cheapest to the strongest, in the words that Claude takes for its models. The planner chooses from the list in Settings, which starts with these. */
@@ -33,9 +33,9 @@ type Choices = {
 /** Your choice, then the one of the planner, the team and the agent's file. */
 export function modelFor({ step, forced, yours, planner, models, risk, inFile }: Choices): StepModel {
   if (forced) return { by: 'LGTM_MODEL', name: forced };
-  const own = yours?.[step.id];
+  const own = ofStep(yours, step.id);
   if (own) return { by: 'you', name: own };
-  const chosen = planner?.[step.id];
+  const chosen = ofStep(planner, step.id);
   const refused = chosen === undefined ? null : whyRefused(chosen, models, risk);
   if (chosen !== undefined && !refused) return { by: 'planner', name: chosen };
   const rest: StepModel = step.model ? { by: 'team', name: step.model } : inFile ? { by: 'file', name: inFile } : { by: 'default' };

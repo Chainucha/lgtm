@@ -41,6 +41,8 @@ const cases: [string, ReturnType<typeof play>, string[]][] = [
   ['another try of a stopped task goes back too', play([start, 'passed', start, 'failed', start, 'passed', start, 'failed', { kind: 'advice-asked' }, retry, start]),
     ['do passed 1', 'check failed 3 1 do', 'do passed 5', 'check failed 7 2 do', 'do now 11']],
   ['a step without a way back is tried again itself', play([start, 'failed', start]), ['do failed 1 1 ', 'do now 3']],
+  ['a step with the id "constructor" counts its tries from one', play([start, 'failed'], { loop: { ...quick(READY_MADE.build!), steps: quick(READY_MADE.build!).steps.map((step, i) => (i ? step : { ...step, id: 'constructor' })) } }),
+    ['constructor failed 1 1 ', 'constructor now 2']],
   ['your step ends with the last yes', play([start, 'passed', start, 'passed', approve('p1'), approve('p2')], { parts: [low, high] }),
     ['do passed 1', 'check passed 3', 'you passed 4', 'you now 6']],
   ['one of two approvals is not the end of your step', play([start, 'passed', start, 'passed', approve('p1')], { parts: [low, high] }),
