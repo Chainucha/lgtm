@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest';
-import { knownText, NOTHING_KNOWN, type OnceCheck } from './brief.ts';
+import { brief, knownText, NOTHING_KNOWN, type OnceCheck } from './brief.ts';
+import { READY_MADE } from './ready-made.ts';
+import { apply, createTask, describe, type HistoryLine, type Part, type TaskEvent } from './task.ts';
 
 const at = new Date(2026, 11, 28, 14, 3).getTime();
 const last: NonNullable<OnceCheck['last']> = { ok: true, steady: true, version: 'abcdef0123456789', commit: '1234567890abcdef', at, task: null, log: 'C:/proof/3/2/1-browser.log' };
@@ -34,4 +36,20 @@ test('the scripts of the project come with what they are for', () => {
   const text = knownText({ ...NOTHING_KNOWN, scripts: [{ name: 'seed', run: 'npm run seed', for: 'made-up data' }] });
   expect(text).toContain('Use them before you write your own. When one is broken, fix it in this task. Propose a new one only when a second task needs it:\n- seed: npm run seed (made-up data)\n');
   expect(text).not.toContain('lgtm runs in full');
+});
+
+test('the text for Do lets the rest of a split task start on its own, and links nothing', () => {
+  const part = (id: string): Part => ({ id, name: id, risk: 'low', changesDatabase: false });
+  let task = createTask(3, { project: 'shop', title: 'Filter', decisions: [], parts: [], loop: READY_MADE.build!, terminal: 't', place: { kind: 'normal', folder: 'C:/shop' } }, 0);
+  const history: HistoryLine[] = [];
+  const events: TaskEvent[] = [{ kind: 'started' }, { kind: 'parts-set', parts: [part('p1'), part('p2')] }, { kind: 'passed', run: 1, why: 'covers all', proof: ['Part 2 can be a task of its own.'] }, { kind: 'started' }];
+  for (const event of events) {
+    const next = apply(task, event, 0);
+    history.push(...[describe(task, event, next)].filter((line) => line !== null));
+    task = next;
+  }
+  const text = brief(task, history, NOTHING_KNOWN);
+  expect(text).toContain('Part 2 can be a task of its own.');
+  expect(text).toContain('When they split it, start the rest with lgtm start, and name it with --not-done here.');
+  expect(text).not.toContain('--after');
 });
