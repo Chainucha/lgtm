@@ -1,4 +1,5 @@
 import { isAtOrigin, wordsFor } from './landing.ts';
+import type { Link } from './links.ts';
 import { changeStep, isAgent, isBeforeYou, landingOf, type Loop, MAIN, type Step, workStep, YOU } from './loop.ts';
 import type { Place } from './place.ts';
 import type { Shows } from './proof.ts';
@@ -143,6 +144,8 @@ export type Task = {
   notDone?: NotDone[];
   /** The tasks that must be ready before this one starts its next step. */
   after: number[];
+  /** Why it waits for each of them. A link from before 30 December 2026 has no reason until it gets one. */
+  afterWhy?: Record<number, string>;
   /** Belongs to the stop the task is at, so it goes away when the task moves on. */
   advice?: Advice;
   asks?: number;
@@ -190,7 +193,9 @@ export type TaskEvent =
   | { kind: 'asked'; question: string; options?: string[] }
   /** `under` is the number of the decision this one follows from. */
   | { kind: 'decided'; text: string; under?: number }
-  | { kind: 'linked' | 'unlinked'; after: number[] }
+  /** A link that is there already gets the new reason. */
+  | { kind: 'linked'; after: Link[] }
+  | { kind: 'unlinked'; after: number[] }
   /** `unproven` holds the decisions that nothing showed when you approved. `found` are the risky changes that lgtm saw itself, and each needs a yes like a part. */
   | { kind: 'approved'; parts: string[]; unproven?: string[]; commit?: string; found?: Part[]; along?: string[] }
   /** From your check, or from what an agent found after your yes. */
@@ -214,6 +219,10 @@ export const isOpen = (task: Task) => task.state.kind !== 'done' && task.state.k
 
 const LIST = new Intl.ListFormat('en-GB');
 export const namesOf = (ids: number[]) => `${ids.length === 1 ? 'task' : 'tasks'} ${LIST.format(ids.map(String))}`;
+
+/** The reasons in one line. `named` puts the number of its task before each. */
+export const reasonsOf = (links: Link[], named = links.length > 1): string =>
+  links.map(({ task, why }) => (named ? `Task ${task}: ${why.replace(/\.$/, '')}` : why)).join('. ');
 
 export function stepOf(task: Task, id = task.step): Step {
   const step = task.loop.steps.find((s) => s.id === id);
@@ -461,13 +470,19 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
     }
     case 'decided':
       return isOpen(task) ? decide(task, event, at) : refuse();
-    case 'linked':
+    case 'linked': {
+      const after = [...new Set([...task.after, ...event.after.map((link) => link.task)])];
+      const afterWhy: Task['afterWhy'] = { ...task.afterWhy, ...Object.fromEntries(event.after.map((link) => [link.task, link.why])) };
+      if (after.every((id) => afterWhy[id] === task.afterWhy?.[id])) return task;
+      return isOpen(task) ? { ...task, after, afterWhy } : refuse();
+    }
     case 'unlinked': {
-      const after = event.kind === 'linked'
-        ? [...new Set([...task.after, ...event.after])]
-        : task.after.filter((id) => !event.after.includes(id));
+      const after = task.after.filter((id) => !event.after.includes(id));
       if (after.length === task.after.length) return task;
-      return isOpen(task) ? { ...task, after } : refuse();
+      if (!isOpen(task)) return refuse();
+      const { afterWhy = {}, ...rest } = task;
+      const left = Object.entries(afterWhy).filter(([id]) => after.includes(Number(id)));
+      return { ...rest, after, ...(left.length && { afterWhy: Object.fromEntries(left) }) };
     }
     case 'approved':
       return state.kind === 'your-turn' ? approve(task, stillApproved(state, event.commit), event) : refuse();
@@ -567,8 +582,12 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
       return line(`Question for you: ${event.question}`);
     case 'decided':
       return line(event.under === undefined ? `You decided: ${event.text}` : `You decided, following from ${event.under}: ${event.text}`);
-    case 'linked':
-      return line(`Waits for ${namesOf(after.after.filter((id) => !before.after.includes(id)))} from now on`);
+    case 'linked': {
+      const changed = after.after.filter((id) => after.afterWhy?.[id] !== before.afterWhy?.[id]);
+      const [known, fresh] = [changed.filter((id) => before.after.includes(id)), changed.filter((id) => !before.after.includes(id))];
+      const what = [fresh.length && `Waits for ${namesOf(fresh)} from now on`, known.length && `New reason to wait for ${namesOf(known)}`].filter(Boolean).join('. ');
+      return line(what, null, reasonsOf(changed.map((task) => ({ task, why: after.afterWhy![task]! }))));
+    }
     case 'unlinked':
       return line(`No longer waits for ${namesOf(before.after.filter((id) => !after.after.includes(id)))}`);
     case 'approved': {

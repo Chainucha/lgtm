@@ -1,3 +1,4 @@
+import { reasonsOf } from '../../core/task.ts';
 import type { TaskLine } from '../api.ts';
 import type { Tree } from '../shell/blocks.ts';
 
@@ -69,17 +70,22 @@ export function firstUp(graph: Graph): { task: TaskLine; held: number }[] {
     .sort((a, b) => b.held - a.held || Number(b.task.alert === 'red') - Number(a.task.alert === 'red') || a.task.changedAt - b.task.changedAt);
 }
 
-export type Waiting = { text: string; short: string; never: boolean };
+/** `why` holds the reasons of the links that still hold it up. `about` says the same where `text` does not stand beside it. */
+export type Waiting = { text: string; short: string; never: boolean; why?: string; about?: string };
 
-/** Why a task that has not started does not start, in words. Null when no other task holds it up. */
+/** Why a task does not go on, in words. Null when no other task holds it up. */
 export function waitingOf(task: TaskLine, byId: ReadonlyMap<number, TaskLine>): Waiting | null {
-  if (task.state !== 'ready') return null;
+  if (task.state !== 'ready' && task.state !== 'paused') return null;
   const before = task.after.flatMap((id) => byId.get(id) ?? []).filter((one) => kindOf(one) !== 'ready');
   const never = before.find((one) => kindOf(one) === 'never');
   if (never) return { text: `Task ${never.id} was abandoned`, short: 'Never starts', never: true };
   const [first] = before;
   if (!first) return null;
-  if (before.length > 1) return { text: `Waiting for ${before.length} tasks`, short: `After ${before.length} tasks`, never: false };
-  if (first.alert === 'red') return { text: `Waiting, task ${first.id} stopped`, short: `Task ${first.id} stopped`, never: false };
-  return { text: `Waiting for task ${first.id}`, short: `After task ${first.id}`, never: false };
+  const several = before.length > 1;
+  const text = several ? `Waiting for ${before.length} tasks` : `Waiting for task ${first.id}`;
+  const why = reasonsOf(before.flatMap(({ id }) => (task.afterWhy?.[id] ? [{ task: id, why: task.afterWhy[id] }] : [])), several);
+  const reason = why && { why, about: `${text}${several ? '. ' : ': '}${why}` };
+  if (several) return { text, short: `After ${before.length} tasks`, never: false, ...reason };
+  if (first.alert === 'red') return { text: `Waiting, task ${first.id} stopped`, short: `Task ${first.id} stopped`, never: false, ...reason };
+  return { text, short: `After task ${first.id}`, never: false, ...reason };
 }

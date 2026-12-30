@@ -10,8 +10,11 @@ import { chatsOf, type Groups, type Item, keepOrder, lineOf, PRIVATE, titleOf } 
 /** How much a card stands out. `old` is work that ended or that nobody touched lately. */
 export type Group = 'needsYou' | 'finished' | 'working' | 'older';
 export type Mark = 'ready' | 'asks' | 'merge' | 'stopped' | 'silent' | 'working' | 'waiting' | 'finished' | 'halfway' | 'done';
-/** `small` is how it is drawn. While you point at the board it can differ from the group, so nothing jumps. */
-export type Card = { key: string; item: Item; group: Group; alert: Alert; mark: Mark; status: string; short?: string; title: string; about: string; small: boolean };
+/**
+ * `why` is the reason why it waits for other tasks, and `about` then says for which ones too.
+ * `small` is how it is drawn. While you point at the board it can differ from the group, so nothing jumps.
+ */
+export type Card = { key: string; item: Item; group: Group; alert: Alert; mark: Mark; status: string; short?: string; title: string; about: string; why?: string; small: boolean };
 /** `note` is for people who hear the page. The frames and the count beside Work show the same. */
 export type Lane = { key: string; name: string; note: string; cards: Card[]; hidden: number; canFold: boolean };
 
@@ -77,6 +80,9 @@ const STATE = {
 /** The words of a status where there is little room. */
 export const shortOf = ({ status, short }: Card) => short ?? ({ 'Waits in the terminal': 'Waits for you', 'Finished, not looked at yet': 'Finished' })[status] ?? status;
 
+/** What it is about, where its status stands already. */
+export const besideStatus = ({ why, about }: Card) => why ?? about;
+
 /** What it does right now, as far as Orca says so. */
 export const doingOf = ({ item }: Card): string => chatsOf(item).find(({ doing }) => doing)?.doing ?? '';
 
@@ -98,7 +104,7 @@ function read(item: Item, group: Group, tasks: ReadonlyMap<number, TaskLine>): C
   if (alert === 'grey' && task.open && session?.state === 'waiting') return { ...base, alert: 'amber', mark: 'asks', status: 'Waits in the terminal', title, about: lineOf(session).text || about };
   if (task.asks) return { ...base, alert, mark: 'asks', status: 'Question', title, about: after('Question for you: ') };
   const waiting = waitingOf(task, tasks);
-  if (waiting) return { ...base, alert, mark: 'waiting', status: waiting.text, short: waiting.short, title, about };
+  if (waiting) return { ...base, alert, mark: 'waiting', status: waiting.text, short: waiting.short, title, about: waiting.about ?? about, ...(waiting.why && { why: waiting.why }) };
   if (task.state === 'needs-you') return { ...base, alert, mark: 'stopped', status: step ? `Stopped at ${step.name}` : 'Stopped', short: 'Stopped', title, about: after(`Stopped at ${step?.name}. `) };
   if (alert === 'red') return { ...base, alert, mark: 'silent', status: 'Gone silent', title, about: task.heardAt && step ? `${step.name}, no sign of life since ${timeOf(task.heardAt)}` : about };
   if (task.state === 'your-turn') return { ...base, alert, mark: 'ready', status: 'Ready for you', title, about: eyesOf(task) };

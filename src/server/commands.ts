@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { brief, decisionsText, historyText, type Known, knownText } from '../core/brief.ts';
 import { landingFor } from '../core/landing.ts';
+import { linkCommand, readLink } from '../core/links.ts';
 import { isCheckedNext, landingOf, MAIN, quick, withMerge } from '../core/loop.ts';
 import { readNotDone, wrongPart } from '../core/not-done.ts';
 import { isClear, PART, partFrom } from '../core/parts.ts';
@@ -36,8 +37,8 @@ type Options = {
   choosePlace: (task: { id: number; project: string; projectFolder: string }) => Promise<Place>;
 };
 
-const USAGE = `lgtm start "title" [--decision "text"]... [--decision "under 1 | text"]... [--part "low|medium|high[, database][, for 1 2][, after 1] | name"]... [--after <task>]... [--quick] [--team name] [--project folder]
-lgtm link <task> --after <task>...
+const USAGE = `lgtm start "title" [--decision "text"]... [--decision "under 1 | text"]... [--part "low|medium|high[, database][, for 1 2][, after 1] | name"]... [--after "3 | what it needs from task 3"]... [--quick] [--team name] [--project folder]
+lgtm link <task> --after "3 | what it needs from task 3"...
 lgtm unlink <task> --after <task>...
 lgtm decide <task> "what the user decided" [--under <number of an earlier decision>]
 lgtm ask <task> "question for the user" [--option "answer to choose"]...
@@ -98,8 +99,6 @@ function readId(input: string | undefined, example: string): number {
   if (!input || !/^\d+$/.test(input)) throw new NotAllowed(`Give the number of the task, for example: ${example}`);
   return Number(input);
 }
-
-const readAfter = (after: string[] = []) => after.map((id) => readId(id, '--after 3'));
 
 /** What a new project does after the user's yes, by its merge strategy. */
 const MERGES: Record<Project['merge'], string> = {
@@ -180,11 +179,10 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
     return `${changes ? said : 'Nothing changed.'} Task ${task.id}: ${where(after)}.`;
   }
 
-  function changeLinks(kind: 'linked' | 'unlinked', args: string[], example: string): Promise<string> {
-    const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { after: texts } });
-    const after = readAfter(values.after);
-    if (!after.length) throw new NotAllowed(`Say which task comes first: ${example}`);
-    return change(taskFrom(positionals[0]), { kind, after }, 'Saved.');
+  function changeLinks(args: string[], example: string, eventOf: (after: string[]) => TaskEvent): Promise<string> {
+    const { values: { after }, positionals } = parseArgs({ args, allowPositionals: true, options: { after: texts } });
+    if (!after) throw new NotAllowed(`Say which task comes first: ${example}`);
+    return change(taskFrom(positionals[0]), eventOf(after), 'Saved.');
   }
 
   /** People say the name on the page, or the name of the file. */
@@ -204,12 +202,13 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       const title = positionals.join(' ').trim();
       if (!title) throw new NotAllowed('Give the task a title: lgtm start "title"');
       if (!terminal) throw new NotAllowed('Start a task from a terminal inside Orca, so lgtm can wake it');
+      // Before findProject, which can save a new project.
+      const after = (values.after ?? []).map(readLink);
 
       const { id: projectId, project, isNew } = await findProject(values.project ?? cwd);
       const known = store.openTasks().find((task) => task.project === projectId && task.title === title);
       if (known) return `Nothing changed. Task ${known.id} has this title already: ${where(known)}.`;
 
-      const after = readAfter(values.after);
       const decisions = (values.decision ?? []).map(readDecision);
       const team = readTeam(home, values.team ? teamId(values.team) : project.team);
       const chat = await post.callerOf(call);
@@ -239,8 +238,8 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       ].filter(Boolean).join('\n');
     },
 
-    link: (args) => changeLinks('linked', args, 'lgtm link 5 --after 3'),
-    unlink: (args) => changeLinks('unlinked', args, 'lgtm unlink 5 --after 3'),
+    link: (args) => changeLinks(args, linkCommand(5, 3), (after) => ({ kind: 'linked', after: after.map(readLink) })),
+    unlink: (args) => changeLinks(args, 'lgtm unlink 5 --after 3', (after) => ({ kind: 'unlinked', after: after.map((id) => readId(id, '--after 3')) })),
 
     async decide(args, call) {
       const { words: [id, ...words], under } = readUnder(args);

@@ -1,6 +1,7 @@
 import { Check, GitMerge } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
+import { linkCommand } from '../../core/links.ts';
 import { YOU } from '../../core/loop.ts';
 import type { PathLine } from '../../core/path.ts';
 import type { Review } from '../api.ts';
@@ -27,7 +28,7 @@ export function StepsSheet({ review, onClose }: { review: Review; onClose: () =>
         <div className="space-y-1">
           {again && <p className="text-small text-soft">{again}</p>}
           <TimesLine times={review.times} open={review.open} />
-          {review.couldWaitFor !== null && <WaitHint command={`lgtm link ${review.id} --after ${review.couldWaitFor}`} />}
+          {review.couldWaitFor !== null && <WaitHint command={linkCommand(review.id, review.couldWaitFor)} />}
         </div>
         <StepTimes review={review} />
         <section className="space-y-2">

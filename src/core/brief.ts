@@ -120,7 +120,7 @@ function forMain(task: Task, run: number): string {
     ? `Work in the task's folder. If this session is not in it yet, call EnterWorktree with path ${task.place.folder} first.`
     : `Work on the branch ${branchOf(task.id)}. If it does not exist yet, create it from the branch the folder is on.`;
   const checked = isCheckedNext(task.loop, task.step);
-  const split = task.parts.length > 1 ? `\nIf the plan says that some parts could be a task of their own, and the user did not decide about that yet, ask them with lgtm ask before you begin, with one --option to split and one to keep it together. When they split it, start the rest with lgtm start and --after ${task.id}, and name it with --not-done here.` : '';
+  const split = task.parts.length > 1 ? `\nIf the plan says that some parts could be a task of their own, and the user did not decide about that yet, ask them with lgtm ask before you begin, with one --option to split and one to keep it together. When they split it, start the rest with lgtm start, and name it with --not-done here.` : '';
   const byPart = task.parts.length
     ? `\nShow the user which part you work on: lgtm part ${task.id} 1 when you begin part 1, and lgtm part ${task.id} 1 --done when it is finished, also when a helper did it. ${markRule(task.id)}`
     : '';

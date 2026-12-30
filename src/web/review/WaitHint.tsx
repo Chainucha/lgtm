@@ -8,5 +8,6 @@ export const WaitHint = ({ command }: { command: string }) => (
       <code className="rounded-md bg-well px-3 py-2 font-mono text-text">{command}</code>
       <CopyButton text={command}>Copy</CopyButton>
     </p>
+    <p>Replace the words after | with your reason.</p>
   </div>
 );

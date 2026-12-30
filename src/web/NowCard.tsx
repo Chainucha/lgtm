@@ -1,5 +1,5 @@
 import { buttonVariants } from '@/components/ui/button.tsx';
-import type { Card } from './board/cards.ts';
+import { besideStatus, type Card } from './board/cards.ts';
 import { buttonOf } from './home.ts';
 import { FindIt, Opens, Time, WHOLE } from './SessionRow.tsx';
 import { WorkPicture } from './shell/WorkPicture.tsx';
@@ -10,7 +10,7 @@ type Props = { card: Card; now: number; held: string; onFind?: ((key: string) =>
 
 /** The one thing that comes first. All of it is one link, and the button is the part of it you see. */
 export function NowCard({ card, now, held, onFind }: Props) {
-  const { item, title, alert, status, about } = card;
+  const { item, title, alert, status } = card;
   const button = buttonOf(card);
   return (
     <article data-now-card className="relative overflow-hidden rounded-xl bg-raised transition-[scale] duration-(--fade) motion-safe:has-[a:active]:scale-98 motion-safe:has-[button:active]:scale-98">
@@ -22,7 +22,7 @@ export function NowCard({ card, now, held, onFind }: Props) {
             <span className="flex items-center gap-1"><Time at={item.at} now={now} />{onFind && <FindIt card={card} onFind={onFind} className="relative -my-1.5 -mr-2" />}</span>
           </div>
           <h2 className="mt-1 line-clamp-2 text-lead break-words">{title}</h2>
-          <p className="mt-1 line-clamp-2 break-words text-soft"><span className={`font-medium ${ALERT_TEXT[alert]}`}>{status}.</span> {about}</p>
+          <p className="mt-1 line-clamp-2 break-words text-soft"><span className={`font-medium ${ALERT_TEXT[alert]}`}>{status}.</span> {besideStatus(card)}</p>
           {held && <p className="mt-1 text-small text-soft">{held}</p>}
         </div>
         <Opens card={card} label={`${button}: ${title}, ${item.project}, ${status}, ${ago(item.at, now)} ago`} className={buttonVariants({ size: 'lg', className: `w-full ${WHOLE} after:rounded-xl` })}>{button}</Opens>

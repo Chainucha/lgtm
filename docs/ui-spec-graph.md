@@ -160,7 +160,8 @@ The same panel, with other content. The Board opens `Details` over the card. Her
       Plan           Do             Check          You check       Code review
     ...
     To let a task wait, tell Claude in its terminal, or type:
-    [ lgtm link 5 --after 3 ]  [Copy]
+    [ lgtm link 5 --after "3 | what it needs from task 3" ]  [Copy]
+    Replace the words after | with your reason.
 - `TaskTrack` (new) is a row `relative rounded-lg px-4 py-4 hover:bg-lift`. The title is a link to the task that covers the row. Steps are an `<ol>` with equal parts and dots of 12 px. Past: filled `bg-dim`, line solid. Now: filled `bg-text` with `ring-4 ring-secondary`, or amber or red as the alert says. Next: empty with `border-input`, line dashed. Names 13 px `dim`, now in `text-text`, your step in `font-medium`.
 - In groups by project, needs you first, then by number. The panel stays on the left.
 - The command uses the numbers of two real open tasks. With one task, leave this part out. `Copy` becomes `Copied` for 2 s (`role="status"`).

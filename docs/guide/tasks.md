@@ -33,9 +33,11 @@ The numbers after `for` are decisions. The number after `after` is the earlier p
 
 | Command | What it does |
 |---|---|
-| `lgtm start "title" --after 3` | Starts a task that waits for task 3 |
-| `lgtm link 5 --after 3` | Makes task 5 wait for task 3 |
+| `lgtm start "title" --after "3 \| uses its new table"` | Starts a task that waits for task 3 |
+| `lgtm link 5 --after "3 \| uses its new table"` | Makes task 5 wait for task 3 |
 | `lgtm unlink 5 --after 3` | Ends the wait |
+
+The text after `|` is the reason. lgtm refuses a link without one, and shows it on the card and the task page. Tasks without a link run side by side.
 
 A step that already runs goes on, and the next one waits.
 

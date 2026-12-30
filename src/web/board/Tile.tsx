@@ -5,7 +5,7 @@ import { Opens, Time, WHOLE } from '../SessionRow.tsx';
 import { StatusMark } from '../shell/StatusMark.tsx';
 import { WorkPicture } from '../shell/WorkPicture.tsx';
 import { ago } from '../words.ts';
-import { type Card, doingOf, isPrivate } from './cards.ts';
+import { besideStatus, type Card, doingOf, isPrivate } from './cards.ts';
 
 type Props = { card: Card; now: number; held: string; className: string };
 
@@ -19,7 +19,7 @@ export function Tile({ card, now, held, className }: Props) {
   const button = buttonOf(card);
   const isTask = item.kind === 'task';
   const needs = card.group === 'needsYou';
-  const about = needs ? card.about : doingOf(card) || card.about;
+  const about = (!needs && doingOf(card)) || besideStatus(card);
   return (
     <li data-row={card.key} data-needs={needs || undefined} className={`[container-type:size] ${className}`}>
       <article className="relative flex h-full overflow-hidden rounded-lg bg-raised transition-colors duration-(--fade) hover:bg-lift [@container(min-height:21rem)]:flex-col">

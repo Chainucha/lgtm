@@ -48,6 +48,8 @@ export type TaskLine = {
   decisions: number;
   /** The tasks this one waits for. The list always holds them for an open task, not for an ended one. */
   after: number[];
+  /** Why it waits for each of them. A link from before links had a reason has none. */
+  afterWhy?: Record<number, string>;
   /** How its work looks, small enough for a list. Lists are mostly read on a phone, so a picture at that width comes first. */
   picture: Picture | null;
   /** The same at the width of a computer, for a large place. */
@@ -240,6 +242,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       proven: evidence && judge(task.decisions, evidence, evidence.version).filter(({ verdict }) => verdict === 'proven').length,
       decisions: task.decisions.length,
       after: task.after,
+      ...(task.afterWhy && { afterWhy: task.afterWhy }),
       ...picturesOf(task.id, evidence),
       now: task.question ? `Question for you: ${task.question}` : now(task, merge),
       alert: merge?.state === 'waiting' ? 'amber' : alertOf(task, silentAfterMs(task.project), Date.now(), store.tasksInPlay()),
