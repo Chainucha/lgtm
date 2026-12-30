@@ -32,6 +32,7 @@ export function wordsFor({ id, state, now }: Pick<TaskLine, 'id' | 'state' | 'no
   if (state === 'your-turn') return `Task ${id} is ready for you to check`;
   if (state === 'remarks') return `Task ${id} has something to fix first, and you choose`;
   if (state === 'needs-you') return `Task ${id} stopped and needs you`;
+  if (state === 'away') return `Task ${id} waits for you at origin`;
   return `Task ${id} needs you`;
 }
 

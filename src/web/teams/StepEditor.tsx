@@ -1,5 +1,6 @@
 import { ChevronRight, ChevronsUpDown } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { FieldRow } from '@/components/FieldRow.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select.tsx';
@@ -132,22 +133,6 @@ export function StepEditor({ team, at, roles, problems, savedWho, focus, onChang
         <Button variant="outline" onClick={onAdd}>Add step after</Button>
         {!yours && <Button variant="outline" onClick={onRemove}>Remove step</Button>}
       </footer>
-    </div>
-  );
-}
-
-type RowProps = { id: string; 'aria-invalid': true | undefined; 'aria-describedby': string | undefined };
-function FieldRow({ label, help, problem, children }: { label: string; help?: ReactNode; problem?: StepProblem | undefined; children: (props: RowProps) => ReactNode }) {
-  const id = useId();
-  const wrong = problem?.tone === 'red';
-  return (
-    <div>
-      <label htmlFor={id} className="font-medium">{label}</label>
-      <div className="mt-1.5">{children({ id, 'aria-invalid': wrong || undefined, 'aria-describedby': help || problem ? `${id}-help` : undefined })}</div>
-      <div id={`${id}-help`} className="mt-1 text-small">
-        {help && <p className="text-soft">{help}</p>}
-        {problem && <p className={wrong ? 'text-red' : 'text-amber'}>{problem.text}</p>}
-      </div>
     </div>
   );
 }

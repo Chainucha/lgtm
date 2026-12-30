@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { quick } from './loop.ts';
+import type { Landing } from './landing.ts';
+import { quick, withMerge } from './loop.ts';
 import { type HistoryRow, pathOf } from './path.ts';
 import { READY_MADE } from './ready-made.ts';
 import { apply, createTask, describe, isOpen, type TaskEvent } from './task.ts';
@@ -24,8 +25,8 @@ function inMinutes(times: Times) {
 }
 
 /** Plays a task, each event at its minute, and tells the times in minutes. An `old` history has lines without a kind. */
-function timesAt(events: Events, now: number, { old = false } = {}) {
-  let task = createTask(1, { project: 'shop', title: 'Filter', decisions: [], parts: [], loop: quick(READY_MADE.build!), terminal: 't', place: { kind: 'normal', folder: 'C:/shop' } }, 0);
+function timesAt(events: Events, now: number, { old = false, landing = null as Landing | null } = {}) {
+  let task = createTask(1, { project: 'shop', title: 'Filter', decisions: [], parts: [], loop: withMerge(quick(READY_MADE.build!), landing), terminal: 't', place: { kind: 'normal', folder: 'C:/shop' } }, 0);
   const history: HistoryRow[] = [{ at: 0, kind: 'created', step: task.step, what: 'Task created: Filter', went: null, why: '', proof: [] }];
   for (const [minute, one] of events) {
     const event: TaskEvent = typeof one === 'string' ? { kind: one, run: task.runs, why: '', proof: [] } : one;
@@ -115,4 +116,13 @@ test('old lines without a kind give the same times', () => {
   expect(timesAt(done, 999, { old: true })).toEqual(timesAt(done, 999));
   const stopped: Events = [[0, start], [1, 'passed'], [1, start], [2, 'failed'], [2, start], [3, 'passed'], [5, start], [6, 'failed'], [26, retry], [26, start]];
   expect(timesAt(stopped, 30, { old: true })).toEqual(timesAt(stopped, 30));
+});
+
+test('waiting for your merge on GitHub is your time, and waiting for its checks is nobody\'s', () => {
+  const events = (asks: boolean): Events => [
+    [0, start], [10, 'passed'], [10, start], [12, 'passed'], [20, yes], [20, start], [25, { kind: 'passed', run: 3, why: '', proof: [], testedCommit: 't' }], [25, start],
+    [26, { kind: 'sent-away', run: 4, did: 'open', says: 'waits', asks }], [56, { kind: 'passed', run: 4, why: '', proof: [] }],
+  ];
+  expect(timesAt(events(true), 99, { landing: { kind: 'pull-request', then: 'you', how: 'merge' } }).steps['lgtm:merge']).toEqual({ checks: 1, you: 30 });
+  expect(timesAt(events(false), 99, { landing: { kind: 'pull-request', then: 'checks', how: 'merge' } }).steps['lgtm:merge']).toEqual({ checks: 1, waits: 30 });
 });

@@ -82,7 +82,7 @@ function Reading({ value: { now, waiting, untold, wiki, lessonsAfter, lessons },
       {!wiki && (
         <details className="basis-full text-small text-soft">
           <summary className="w-fit content-center hover:text-text pointer-coarse:min-h-11">Keep lessons in a wiki too</summary>
-          <p className="mt-1">Add "wiki: folder" to .lgtm/settings.yaml. Until then lessons stay in lgtm.</p>
+          <p className="mt-1">Name its folder in <a href="#/settings" className="rounded-sm underline underline-offset-4 hover:text-text focus-visible:outline-2 focus-visible:outline-ring">Settings</a>. Until then lessons stay in lgtm.</p>
         </details>
       )}
     </section>

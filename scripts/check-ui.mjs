@@ -11,6 +11,8 @@ import { viewMessage } from '../src/core/message.ts';
  * Name the port of one that runs already to use that: `node scripts/check-ui.mjs 5 4543`.
  */
 const WEB = join(import.meta.dirname, '../src/web');
+/** The narrowest phone, and a page made four times as large on a computer. */
+const THIN = { width: 320, height: 640 };
 const PHONE = { width: 390, height: 844 };
 const SHORT = { width: 390, height: 660 };
 const MIDDLE = { width: 820, height: 1180 };
@@ -18,7 +20,7 @@ const MIDDLE = { width: 820, height: 1180 };
 const NARROW = { width: 1100, height: 800 };
 const DESK = { width: 1280, height: 800 };
 const WIDE = { width: 1440, height: 900 };
-const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/agents', '#/teams', '#/lessons', ...Array.from({ length: 18 }, (_, i) => `#/task/${i + 1}`), ...[2, 5, 7, 9, 13, 16, 17].map((id) => `#/task/${id}/parts`)];
+const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/agents', '#/teams', '#/lessons', '#/settings', '#/settings/shop', ...Array.from({ length: 18 }, (_, i) => `#/task/${i + 1}`), ...[2, 5, 7, 9, 13, 16, 17].map((id) => `#/task/${id}/parts`)];
 const FINGER = 44;
 
 const failures = [];
@@ -32,13 +34,28 @@ const smallTargets = (page) =>
   page.evaluate((finger) =>
     [...document.querySelectorAll('a, button, summary, input, select, textarea, [role=radio]')].flatMap((element) => {
       const { width, height } = element.getBoundingClientRect();
-      if (!width || !height || element.closest('.sr-only, [inert], .react-flow')) return [];
+      if (!width || !height || element.closest('.sr-only, [inert], .react-flow, input[aria-hidden]')) return [];
       // The whole row or card is the target of its link.
       const after = getComputedStyle(element, '::after');
       if (after.position === 'absolute' && after.content !== 'none' && after.inset === '0px') return [];
       const inSentence = getComputedStyle(element).display === 'inline' && element.closest('p, dd, li');
       return inSentence || Math.min(width, height) >= finger - 0.5 ? [] : [`${element.getAttribute('aria-label') ?? element.textContent.trim().slice(0, 40)} ${Math.round(width)}x${Math.round(height)}`];
     }), FINGER);
+
+/** What is wrong with the way to Settings, or ''. It is one press away on every page, however much work there is. Only a bar with something to do takes the place of the tabs, and a sheet lies over them until you close it. */
+async function wayToSettings(page) {
+  if (await page.locator('[data-bar=action], dialog[open]').count()) return '';
+  const link = page.getByRole('link', { name: 'Settings', exact: true });
+  if ((await link.count()) !== 1) return `there are ${await link.count()} links`;
+  return link.evaluate((one) => {
+    const { left, top, right, bottom } = one.getBoundingClientRect();
+    if (left < 0 || top < 0 || right > innerWidth || bottom > innerHeight) return `it stands at ${[left, top, right, bottom].map(Math.round)}`;
+    if (Math.min(right - left, bottom - top) < 24) return 'it is smaller than 24 px';
+    if (!one.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))) return 'something covers it';
+    const isHere = location.hash.startsWith('#/settings');
+    return (one.getAttribute('aria-current') === 'page') === isHere ? '' : `its aria-current is ${one.getAttribute('aria-current')}`;
+  });
+}
 
 /** Asked on every page and size. */
 async function everyPage(demo) {
@@ -61,6 +78,14 @@ async function everyPage(demo) {
       await page.go(hash);
       const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       check(over <= 0, `${sizeName(size)} ${hash} scrolls sideways by ${over}`);
+      const way = await wayToSettings(page);
+      check(!way, `${sizeName(size)} ${hash} has no way to Settings: ${way}`);
+      if (size.width < 1024) continue;
+      // The list of work is longer than this window.
+      await page.setViewportSize({ ...size, height: 400 });
+      const lowWay = await wayToSettings(page);
+      check(!lowWay, `${size.width}x400 ${hash} has no way to Settings: ${lowWay}`);
+      await page.setViewportSize(size);
     }
     check(!page.errors.length, `${sizeName(size)} errors: ${[...new Set(page.errors)].join(' | ')}`);
     await page.context().close();
@@ -95,7 +120,7 @@ async function theme(demo) {
   }
   for (const ground of ['primary', 'amber', 'red']) check(contrast(colour('primary-foreground'), colour(ground)) >= 4.5, `dark text on ${ground} has too little contrast`);
   const page = await openPage(demo, PHONE);
-  for (const hash of ['#/task/7', '#/task/6', '#/teams']) {
+  for (const hash of ['#/task/7', '#/task/6', '#/teams', '#/settings', '#/settings/shop']) {
     await page.go(hash);
     const small = await page.evaluate(() => [...document.querySelectorAll('input, textarea, select')].filter((field) => parseFloat(getComputedStyle(field).fontSize) < 16).length);
     check(!small, `${hash} has ${small} fields below 16 px, and an iPhone zooms into them`);
@@ -106,10 +131,10 @@ async function theme(demo) {
 // Slice 2: the shell.
 async function shell(demo) {
   const phone = await openPage(demo, PHONE);
-  for (const hash of ['', '#/board', '#/graph', '#/agents', '#/teams', '#/lessons', '#/task/8']) {
+  for (const hash of ['', '#/board', '#/graph', '#/agents', '#/teams', '#/lessons', '#/settings', '#/settings/shop', '#/task/8']) {
     await phone.go(hash);
     const tabs = await phone.locator('[data-bar=tab] a').evaluateAll((all) => all.map((tab) => tab.getBoundingClientRect()).map(({ width, height, bottom }) => ({ width, height, bottom })));
-    check(tabs.length === 4 && tabs.every(({ width, height, bottom }) => Math.min(width, height) >= FINGER && Math.round(bottom) === PHONE.height), `${hash} on a phone has no 4 tabs at the bottom: ${JSON.stringify(tabs)}`);
+    check(tabs.length === 5 && tabs.every(({ width, height, bottom }) => Math.min(width, height) >= FINGER && Math.round(bottom) === PHONE.height), `${hash} on a phone has no 5 tabs at the bottom: ${JSON.stringify(tabs)}`);
     check(!(await phone.getByRole('link', { name: 'lgtm', exact: true }).isVisible()), `${hash} on a phone has the name of the app in it`);
     if (hash === '#/board' || hash === '#/graph') check(!(await phone.locator('.react-flow').count()), `${hash} on a phone is not Home`);
   }
@@ -122,7 +147,7 @@ async function shell(demo) {
   const wide = await openPage(demo, WIDE);
   await wide.go('');
   check(!(await wide.getByRole('button', { name: 'More', exact: true }).count()), 'The menu More is still there');
-  check((await wide.getByRole('navigation', { name: 'Pages' }).getByRole('link').count()) === 4, 'The header has no 4 pages');
+  check((await wide.getByRole('navigation', { name: 'Pages' }).getByRole('link').count()) === 4, 'The sidebar has no 4 pages above your work');
   await wide.getByRole('button', { name: 'View' }).click();
   await wide.getByRole('menuitemcheckbox', { name: 'Show as list' }).click();
   check(wide.url().endsWith('#/list') && !(await wide.locator('.react-flow').count()), 'Show as list does not show the list');
@@ -1361,7 +1386,7 @@ const deaf = (page, within = 'main') => page.locator(within).first().evaluate((p
 
 // Slice 15: the board by importance.
 /** The canvas, where the board opens by importance until you choose. */
-const byProject = (page) => page.evaluate(() => localStorage.setItem('lgtm.board.view', '"project"'));
+const byProject = (page) => page.evaluate(() => localStorage.setItem('lgtm.board.look', '"project"'));
 const TIGHT = { width: 1024, height: 700 };
 
 async function importance(demo) {
@@ -1402,7 +1427,12 @@ async function importance(demo) {
   // A browser that never chose, and one that chose a look that is gone.
   await fresh();
   check((await main.getAttribute('data-large')) === 'needs', 'The board does not open by importance');
-  await page.evaluate(() => localStorage.setItem('lgtm.board.view', '"overall"'));
+  // Before the board could open by importance, a press on a grouping was kept as board.view.
+  await page.evaluate(() => localStorage.setItem('lgtm.board.view', '"project"'));
+  await page.go('');
+  await main.waitFor({ timeout: 5_000 }).catch(() => check(false, 'A browser that kept Project from before Importance does not get Importance'));
+  await page.evaluate(() => localStorage.removeItem('lgtm.board.view'));
+  await page.evaluate(() => localStorage.setItem('lgtm.board.look', '"overall"'));
   await page.go('');
   await main.waitFor({ timeout: 5_000 }).catch(() => check(false, 'A browser that still has Overall does not get Importance'));
 
@@ -1593,7 +1623,518 @@ async function importance(demo) {
   await page.context().close();
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, 15: importance, pages: everyPage };
+// Slice 16: the settings. What it saves it puts back.
+async function settings(demo) {
+  await Promise.all([saving, ownFirst, everyStrategy, theI, slideOrScroll, oldDraft, wrongValues, twoAtOnce, twoTabs, oddWays, onPhones, otherAnswers].map((one) => one(demo)));
+}
+const saveButton = (page) => page.getByRole('button', { name: 'Save', exact: true });
+const canSave = async (page) => (await saveButton(page).getAttribute('aria-disabled')) === null;
+const inFile = (page, id) => page.evaluate(async (wanted) => (await (await fetch('/api/settings')).json()).projects.find((one) => one.id === wanted), id);
+const saved = (page) => page.getByRole('status').filter({ hasText: /^Saved\./ }).waitFor({ timeout: 10_000 });
+/** The page has asked again, and shows the answer. */
+async function refreshed(page) {
+  await page.waitForResponse((answer) => answer.url().endsWith('/api/settings'), { timeout: 15_000 });
+  await page.waitForTimeout(100);
+}
+
+async function saving(demo) {
+  const page = await openPage(demo, WIDE);
+  await page.go('#/settings/shop');
+  check(!(await canSave(page)), 'You can save settings that you did not change');
+  const old = (await inFile(page, 'shop')).project;
+  const merge = page.getByRole('radiogroup', { name: 'Merge strategy' });
+  await merge.getByRole('radio', { name: 'By hand' }).check();
+  await page.getByRole('button', { name: 'Add a check' }).click();
+  await page.waitForTimeout(100);
+  // The first field of the new check has the keyboard.
+  await page.keyboard.type('Links');
+  const added = page.getByRole('listitem', { name: 'Links' });
+  await added.getByLabel('Command').fill('npm run links');
+  await added.getByLabel('Command').press('Enter');
+  await saved(page);
+  check(!(await canSave(page)), 'After a save you can save again');
+  await page.go('#/settings/shop');
+  check(await merge.getByRole('radio', { name: 'By hand' }).isChecked(), 'The merge strategy is not what you saved after the page loads again');
+  check((await added.getByLabel('Command').inputValue()) === 'npm run links', 'The check that you saved is gone after the page loads again');
+  const { project } = await inFile(page, 'shop');
+  check(project.merge === 'hand' && project.checks.at(-1).run === 'npm run links', `The file says ${JSON.stringify(project)}`);
+  await merge.getByRole('radio', { name: /^Same as General/ }).check();
+  await page.getByRole('button', { name: 'Remove Links' }).click();
+  await saveButton(page).click();
+  await saved(page);
+  check(JSON.stringify((await inFile(page, 'shop')).project) === JSON.stringify(old), 'The settings are not what they were before the check');
+
+  await page.go('#/settings');
+  const agents = page.getByRole('textbox', { name: 'Agents at once' });
+  const before = await agents.inputValue();
+  for (const number of ['4', before]) {
+    await agents.fill(number);
+    await saveButton(page).click();
+    await saved(page);
+    await page.go('#/settings');
+    check((await agents.inputValue()) === number, `Agents at once is not the ${number} that you saved`);
+  }
+  check(!page.errors.length, `Settings errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+/** A project follows General, until it has a value of its own. */
+async function ownFirst(demo) {
+  const page = await openPage(demo, WIDE);
+  const answer = await page.answer('/api/settings', (all) => all);
+  answer((all) => ({ ...all, inUse: { ...all.inUse, merge: 'hand', silent_minutes: 25 }, projects: all.projects.map(({ project: { merge: _, silent_minutes: __, ...project }, ...one }) => ({ ...one, project })) }));
+  let sent;
+  await page.route('**/api/settings/projects/gamerank', async (route) => {
+    sent = route.request().postDataJSON().project;
+    await route.fulfill({ status: 400, body: 'Not now' });
+  });
+  const save = async () => {
+    sent = undefined;
+    await saveButton(page).click();
+    await page.getByText('Not now').waitFor({ timeout: 10_000 });
+    return sent;
+  };
+  await page.go('#/settings/gamerank');
+  const merge = page.getByRole('radiogroup', { name: 'Merge strategy' });
+  const silent = page.getByRole('textbox', { name: 'Silent minutes' });
+  const slider = page.getByRole('slider', { name: 'Silent minutes, slider' });
+  check(await merge.getByRole('radio', { name: 'Same as General: By hand' }).isChecked(), 'A project without a merge strategy does not say that it follows General');
+  check((await silent.inputValue()) === '' && (await slider.getAttribute('aria-valuenow')) === '25', 'A project without silent minutes does not show those of General');
+  await slider.press('ArrowRight');
+  check((await silent.inputValue()) === '26', `The slider puts ${await silent.inputValue()} in the field`);
+  await silent.fill('40');
+  check((await slider.getAttribute('aria-valuenow')) === '40', 'The slider does not follow the field');
+  await silent.fill('90');
+  check((await slider.getAttribute('aria-valuenow')) === '60' && (await silent.inputValue()) === '90', 'You can not type more than the slider goes');
+  await merge.getByRole('radio', { name: 'Merge on this computer', exact: true }).check();
+  const own = await save();
+  check(own.merge === 'lgtm' && own.silent_minutes === 90, `The own values of a project are sent as ${JSON.stringify(own)}`);
+  await merge.getByRole('radio', { name: 'Same as General: By hand' }).check();
+  await page.getByRole('button', { name: 'Use General' }).press('Enter');
+  check(await silent.evaluate((one) => one === document.activeElement), 'Going back to General loses your place');
+  await page.getByRole('textbox', { name: 'Name', exact: true }).first().fill('Games');
+  const back = await save();
+  check(!('merge' in back) && !('silent_minutes' in back), `A project that goes back to General is sent as ${JSON.stringify(back)}`);
+  await page.context().close();
+}
+
+/** Every way to merge can be chosen, and what counts only for a pull request shows only then. */
+async function everyStrategy(demo) {
+  for (const size of [WIDE, PHONE]) {
+    const page = await openPage(demo, size);
+    const where = sizeName(size);
+    let sent;
+    await page.route('**/api/settings/projects/gamerank', async (route) => {
+      sent = route.request().postDataJSON().project;
+      await route.fulfill({ status: 400, body: 'Not now' });
+    });
+    await page.answer('/api/settings', (all) => ({ ...all, inUse: { ...all.inUse, pull_request: { then: 'you', how: 'squash' } } }));
+    await page.go('#/settings/gamerank');
+    const group = (name) => page.getByRole('radiogroup', { name });
+    const names = await group('Merge strategy').getByRole('radio').evaluateAll((all) => all.map((one) => document.getElementById(one.getAttribute('aria-labelledby')).textContent));
+    check(names.join('|') === 'Same as General: Merge on this computer|Merge on this computer|Merge here and push to origin|Pull request on GitHub|Push the branch only|By hand', `${where}: the merge strategies are ${names.join('|')}`);
+    check(await group('Merge strategy').getByText('This can put your site live.').first().isVisible(), `${where}: nothing warns that a push can put the site live`);
+    const [then, how] = [group('After the pull request opens'), group('How lgtm merges it')];
+    check(!(await then.count()) && !(await how.count()), `${where}: the choices about a pull request show without one`);
+    await group('Merge strategy').getByRole('radio', { name: 'Pull request on GitHub' }).check();
+    check((await then.getByRole('radio', { name: 'Same as General: You merge it on GitHub' }).isChecked()) && !(await how.count()), `${where}: a pull request does not begin with what General says`);
+    await then.getByRole('radio', { name: 'lgtm merges it when its checks are green', exact: true }).check();
+    check(await how.getByRole('radio', { name: 'Same as General: Squash' }).isChecked(), `${where}: how lgtm merges does not follow General`);
+    await how.getByRole('radio', { name: 'Rebase' }).check();
+    check(size === WIDE || !(await smallTargets(page)).length, `${where}: Settings has small targets: ${(await smallTargets(page)).join(' | ')}`);
+    await then.scrollIntoViewIfNeeded();
+    mkdirSync(join(WEB, '../../dist/proof'), { recursive: true });
+    await page.screenshot({ path: join(WEB, `../../dist/proof/strategies-${size === WIDE ? 'desk' : 'phone'}.png`), fullPage: true });
+    await saveButton(page).click();
+    await page.getByText('Not now').waitFor({ timeout: 10_000 });
+    check(sent.merge === 'pull-request' && JSON.stringify(sent.pull_request) === '{"then":"checks","how":"rebase"}', `${where}: the choices are sent as ${JSON.stringify(sent)}`);
+    check(!page.errors.filter((one) => !one.includes('400')).length, `${where} strategy errors: ${page.errors.join(' | ')}`);
+    await page.context().close();
+  }
+}
+
+/** What something means is behind an i, for a mouse, a finger and the keyboard. */
+async function theI(demo) {
+  const TEXT = 'No new task starts in a project that has this many open.';
+  for (const size of [WIDE, PHONE]) {
+    const page = await openPage(demo, size);
+    const where = sizeName(size);
+    await page.go('#/settings');
+    const i = page.getByRole('button', { name: 'About Open tasks per project' });
+    const said = page.getByRole('dialog').getByText(TEXT);
+    const isOpen = async (open, what) => said.waitFor({ state: open ? 'visible' : 'detached', timeout: 3_000 }).catch(() => check(false, `${where}: ${what}`));
+    check((await page.getByRole('textbox', { name: 'Open tasks per project' }).evaluate((one) => document.getElementById(one.getAttribute('aria-describedby'))?.textContent)) === TEXT, `${where}: a screen reader does not hear what the field means`);
+    for (const [field, means] of [[page.getByRole('radiogroup', { name: 'Merge strategy' }), 'What happens with the work'], [page.getByRole('combobox', { name: 'Who works on a task' }), 'The agents and steps'], [page.getByRole('region', { name: '.env files' }), 'They often hold the keys']]) {
+      const hears = await field.evaluate((one) => (one.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent).join(' '));
+      check(hears.includes(means), `${where}: a screen reader hears only "${hears}"`);
+    }
+    if (size === WIDE) {
+      await i.hover();
+      await isOpen(true, 'a mouse on the i shows nothing');
+      await page.mouse.move(5, 5);
+      await isOpen(false, 'what the i says stays after the mouse has gone');
+      await i.click();
+      await page.mouse.move(5, 5);
+      await page.waitForTimeout(400);
+      await isOpen(true, 'what the i says goes away after a click');
+    } else {
+      await i.tap();
+      await isOpen(true, 'a tap on the i shows nothing');
+      await page.getByRole('heading', { name: 'Merge strategy' }).tap();
+    }
+    await page.keyboard.press('Escape');
+    await isOpen(false, 'what the i says does not close');
+    await i.focus();
+    await page.keyboard.press('Enter');
+    await isOpen(true, 'Enter on the i shows nothing');
+    await page.keyboard.press('Escape');
+    await isOpen(false, 'Escape does not close what the i says');
+    // The i of a choice must not choose it.
+    await page.getByRole('button', { name: 'About By hand' }).click();
+    check(!(await page.getByRole('radio', { name: 'By hand' }).isChecked()), `${where}: the i of a choice also chooses it`);
+    check(!page.errors.length, `${where} i errors: ${page.errors.join(' | ')}`);
+    await page.context().close();
+  }
+}
+
+/** A finger that scrolls changes nothing, and one that goes sideways does. */
+async function slideOrScroll(demo) {
+  const page = await openPage(demo, PHONE);
+  await page.go('#/settings');
+  const silent = page.getByRole('textbox', { name: 'Silent minutes' });
+  const slider = page.locator('[data-slot=slider]').filter({ has: page.getByRole('slider', { name: 'Silent minutes, slider' }) });
+  await slider.scrollIntoViewIfNeeded();
+  const finger = await page.context().newCDPSession(page);
+  const top = () => slider.evaluate((one) => one.getBoundingClientRect().top);
+  const swipe = async (dx, dy) => {
+    const { x, y, width, height } = await slider.boundingBox();
+    const at = (part) => [{ x: x + width / 2 + dx * part, y: y + height / 2 + dy * part }];
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
+    for (let step = 1; step <= 10; step++) await finger.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(step / 10) });
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(300);
+  };
+  const [old, before] = [await silent.inputValue(), await top()];
+  await swipe(0, -150);
+  check((await silent.inputValue()) === old, `Scrolling over a slider changes it from ${old} to ${await silent.inputValue()}`);
+  check(before - (await top()) > 50, 'You can not scroll the page from a slider');
+  await slider.scrollIntoViewIfNeeded();
+  await swipe(80, 0);
+  check(Number(await silent.inputValue()) > 30, `A finger that slides sideways leaves the slider at ${await silent.inputValue()}`);
+  await page.context().close();
+}
+
+/** What you typed before an update of lgtm lacks what is new. */
+async function oldDraft(demo) {
+  const page = await openPage(demo, WIDE);
+  await page.go('#/settings/gamerank');
+  const name = page.getByRole('textbox', { name: 'Name', exact: true }).first();
+  await name.fill('Old words');
+  await page.evaluate(() => {
+    const [key] = Object.keys(localStorage).filter((one) => one.endsWith('settings.drafts'));
+    const drafts = JSON.parse(localStorage.getItem(key));
+    for (const text of [drafts.gamerank.text, drafts.gamerank.from]) for (const field of ['open_tasks_per_project', 'silent_minutes']) delete text[field];
+    localStorage.setItem(key, JSON.stringify(drafts));
+  });
+  await page.go('#/settings/gamerank');
+  let sent;
+  await page.route('**/api/settings/projects/gamerank', async (route) => {
+    sent = route.request().postDataJSON().project;
+    await route.fulfill({ status: 400, body: 'Not now' });
+  });
+  await saveButton(page).click();
+  await page.getByText('Not now').waitFor({ timeout: 10_000 }).catch(() => {});
+  check(sent?.name === 'Old words', 'What you typed before an update can not be saved');
+  await page.context().close();
+}
+
+async function wrongValues(demo) {
+  const page = await openPage(demo, WIDE);
+  const besideOf = (field) => field.evaluate((one) => one.getAttribute('aria-invalid') === 'true' && one.getAttribute('aria-describedby').split(' ').map((id) => document.getElementById(id).textContent).join(' '));
+  await page.go('#/settings/gamerank');
+  const minutes = page.getByRole('listitem', { name: 'Tests' }).getByLabel('Minutes', { exact: true });
+  await minutes.fill('two');
+  await saveButton(page).click();
+  check(String(await besideOf(minutes)).endsWith('Use a number above 0.'), `Beside wrong minutes stands ${await besideOf(minutes)}`);
+  check(await minutes.evaluate((one) => one === document.activeElement), 'A save that did not work does not go to the field');
+  await minutes.fill('1');
+  check(!(await besideOf(minutes)), 'A field that you corrected still says that it is wrong');
+
+  // This rule only the server knows.
+  const command = page.getByRole('listitem', { name: 'Tests' }).getByLabel('Command');
+  const name = page.getByLabel('Name', { exact: true }).first();
+  await name.fill('My games');
+  await command.fill('');
+  await saveButton(page).click();
+  await page.getByText('1 thing to fix.').waitFor({ timeout: 10_000 });
+  check((await besideOf(command)) === 'Must not be empty.', `Beside an empty command stands ${await besideOf(command)}`);
+  check((await name.inputValue()) === 'My games', 'A save that did not work loses what you typed');
+
+  await refreshed(page);
+  check((await name.inputValue()) === 'My games', 'New data takes away what you typed');
+  const list = page.getByRole('complementary', { name: 'Settings of' });
+  await list.getByRole('link', { name: /^General/ }).click();
+  await page.getByRole('textbox', { name: 'Agents at once' }).waitFor();
+  check((await list.getByRole('link', { name: /^gamerank/ }).textContent()).includes('Not saved'), 'The list does not say which project is not saved');
+  await list.getByRole('link', { name: /^gamerank/ }).click();
+  check((await name.inputValue()) === 'My games', 'What you typed is lost when you go to other settings and back');
+  await page.go('#/settings/gamerank');
+  check((await name.inputValue()) === 'My games', 'What you typed is lost when the page loads again');
+  await page.getByRole('button', { name: 'Undo changes' }).click();
+  check((await name.inputValue()) === 'gamerank' && !(await canSave(page)), 'Undo changes does not go back to the file');
+  await page.context().close();
+}
+
+/** Somebody else changes the file while you do. */
+async function twoAtOnce(demo) {
+  const page = await openPage(demo, WIDE);
+  await page.go('#/settings/reff-menu');
+  const change = (what) => page.evaluate(async (more) => {
+    const { version, project } = (await (await fetch('/api/settings')).json()).projects.find(({ id }) => id === 'reff-menu');
+    const answer = await fetch('/api/settings/projects/reff-menu', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version, project: { ...project, ...more } }) });
+    if (!answer.ok) throw new Error(await answer.text());
+  }, what);
+  const { name, team } = (await inFile(page, 'reff-menu')).project;
+  // The page must hear of it from its own save, and not from its regular look.
+  await page.getByLabel('Name', { exact: true }).first().fill('Menu');
+  await change({ team: 'research' });
+  await saveButton(page).click();
+  const again = page.getByRole('button', { name: 'Load it again' });
+  await again.waitFor({ timeout: 10_000 });
+  check((await inFile(page, 'reff-menu')).project.name === name, 'A save overwrote what somebody else saved meanwhile');
+  await again.click();
+  check((await page.getByLabel('Name', { exact: true }).first().inputValue()) === 'Menu', 'Loading a changed file again loses what you typed');
+  check((await page.getByRole('combobox').inputValue()) === 'research', 'Loading a changed file again does not show what changed');
+  await saveButton(page).click();
+  await saved(page);
+  const { project } = await inFile(page, 'reff-menu');
+  check(project.name === 'Menu' && project.team === 'research', `After both changes the file says ${project.name} and ${project.team}`);
+  await change({ name, team });
+  await page.context().close();
+}
+
+/** What you type is in every tab of this browser, so none of them saves what it does not show. */
+async function twoTabs(demo) {
+  const one = await openPage(demo, WIDE);
+  await one.go('#/settings');
+  const other = await one.context().newPage();
+  await other.goto(`${demo.base}/#/settings`);
+  const wiki = (page) => page.getByRole('textbox', { name: 'Wiki folder (optional)' });
+  await wiki(other).waitFor();
+  // Chrome slows a tab down while another one is in front.
+  await one.bringToFront();
+  const old = await wiki(one).inputValue();
+  await wiki(one).fill('C:/two tabs');
+  await other.bringToFront();
+  await other.waitForFunction(() => [...document.querySelectorAll('input')].some(({ value }) => value === 'C:/two tabs'), null, { timeout: 5_000 }).catch(() => check(false, 'Another tab does not show what you typed'));
+  await other.getByRole('button', { name: 'Undo changes' }).click();
+  await one.bringToFront();
+  await one.getByRole('button', { name: 'Undo changes' }).waitFor({ state: 'detached', timeout: 5_000 }).catch(() => check(false, 'A tab still offers changes that you undid in another one'));
+  check((await wiki(one).inputValue()) === old && !(await canSave(one)), 'A tab still shows changes that you undid in another one');
+  await one.context().close();
+}
+
+async function oddWays(demo) {
+  const page = await openPage(demo, NARROW);
+  for (const hash of ['#/settings/%', '#/teams/%']) {
+    await page.go(hash);
+    check(await page.getByRole('link', { name: 'Settings', exact: true }).isVisible(), `${hash} breaks the page`);
+  }
+  await page.go('#/settings/gamerank');
+  const menu = page.locator('h2 button');
+  await menu.focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: /^shop/ }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('heading', { name: 'shop' }).waitFor();
+  await page.waitForTimeout(200);
+  check(await menu.evaluate((one) => one === document.activeElement), 'Choosing a project with the keyboard loses your place');
+
+  await page.go('#/settings');
+  const [wiki, silent] = [page.getByRole('textbox', { name: 'Wiki folder (optional)' }), page.getByRole('textbox', { name: 'Silent minutes' })];
+  await wiki.fill('C:/old words');
+  await page.getByRole('button', { name: 'Undo changes' }).click();
+  await silent.fill('77');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  check((await wiki.inputValue()) === 'C:/old words' && (await silent.inputValue()) === '77', 'Undo takes away what you typed after it');
+  // A slow answer: what you are saving can't be undone meanwhile. The server never gets it.
+  let sent = 0;
+  await page.route('**/api/settings/general', async (route) => {
+    sent++;
+    await new Promise((done) => setTimeout(done, 1_000));
+    await route.fulfill({ status: 400, body: 'Not now' });
+  });
+  await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ห', code: 'KeyS', ctrlKey: true, cancelable: true })));
+  const undo = page.getByRole('button', { name: 'Undo changes' });
+  await page.waitForTimeout(200);
+  await undo.click({ force: true });
+  check((await silent.inputValue()) === '77', 'You can undo changes while they are being saved');
+  await page.getByText('Not now').waitFor({ timeout: 10_000 });
+  check(sent === 1, `Ctrl+S on a Thai keyboard sent ${sent} saves`);
+  await undo.click();
+  check(!page.errors.filter((one) => !one.includes('400')).length, `Settings errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+async function onPhones(demo) {
+  for (const size of [THIN, PHONE]) {
+    const page = await openPage(demo, size);
+    for (const hash of ['#/settings', '#/settings/shop']) {
+      await page.go(hash);
+      if (hash.endsWith('shop')) {
+        for (const add of ['Add a check', 'Add a script', 'Add a risky change']) await page.getByRole('button', { name: add }).tap();
+        await page.getByRole('checkbox', { name: 'lgtm can start the site of this project' }).tap();
+      }
+      const where = `${sizeName(size)} ${hash}`;
+      const over = await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('main, main *, nav a')].filter((one) => one.scrollWidth > one.clientWidth + 1 && getComputedStyle(one).display !== 'inline' && !one.closest('.sr-only') && getComputedStyle(one).overflowX !== 'hidden').map((one) => `${one.tagName} ${one.textContent.slice(0, 30)}`));
+      check(!over.length, `${where} is wider than the window: ${over.join(' | ')}`);
+      const small = await smallTargets(page);
+      check(!small.length, `${where} has small targets: ${small.join(' | ')}`);
+      const way = await wayToSettings(page);
+      check(!way, `${where} has no way to Settings: ${way}`);
+    }
+    // A trial tap says when something lies over the button.
+    await page.getByRole('button', { name: 'Remove the new script' }).tap();
+    await page.getByText('The script is removed.').waitFor();
+    for (const button of [saveButton(page), page.getByRole('button', { name: 'Undo changes' })]) await button.tap({ trial: true, timeout: 2_000 }).catch(() => check(false, `${sizeName(size)}: the words about what you removed lie over the buttons to save`));
+    await page.getByRole('button', { name: 'Undo', exact: true }).tap();
+    check((await page.getByRole('button', { name: 'Remove the new script' }).count()) === 1, 'Undo does not bring back what you removed');
+    await page.getByRole('heading', { name: 'shop' }).getByRole('button').tap();
+    await page.getByRole('menuitem', { name: /^General/ }).tap();
+    await page.getByRole('textbox', { name: 'Agents at once' }).waitFor();
+    check(!page.errors.length, `Settings on a phone errors: ${page.errors.join(' | ')}`);
+    await page.context().close();
+  }
+}
+
+/** What the demo itself never says: locks, files with a mistake, and no projects. */
+async function otherAnswers(demo) {
+  const page = await openPage(demo, WIDE);
+  const LOCK = 'What has a lock can be changed only on the computer that lgtm runs on.';
+  const part = (name) => page.getByRole('region', { name, exact: true });
+  await page.go('#/settings/shop');
+  check(!(await page.getByText(LOCK).count()) && !(await page.getByRole('img', { name: 'Locked' }).count()), 'On its own computer Settings shows a lock');
+  const risky = { name: 'Changes the database', files: ['db/**'], database: true };
+  const change = await page.answer('/api/settings', (all) => ({ ...all, locked: { general: ['wiki'], project: ['risky'] }, projects: all.projects.map((one) => ({ ...one, project: { ...one.project, risky: [risky] } })) }));
+  await page.go('#/settings/shop');
+  check(await page.getByText(LOCK).isVisible(), 'Nothing says where you can change what is locked');
+  check((await part('Risky changes').getByText('db/**').isVisible()) && !(await part('Risky changes').locator('input:enabled, textarea, button:not([aria-label^="About "])').count()), 'What is locked is not shown, or can be changed');
+  check((await part('Checks').getByRole('button', { name: 'Add a check' }).count()) === 1, 'What is not locked can not be changed');
+
+  const mistake = { version: 'x', problem: 'settings.yaml, line 2: agents_at_once: use a whole number, 1 or more' };
+  change((all) => ({ ...all, general: { ...mistake, settings: null }, projects: all.projects.map((one) => ({ ...one, ...mistake, project: null })) }));
+  for (const hash of ['#/settings', '#/settings/shop']) {
+    await page.go(hash);
+    check((await page.getByText(mistake.problem).isVisible()) && !(await page.locator('main form').count()), `${hash} with a mistake in its file does not show the mistake alone`);
+  }
+  change((all) => ({ ...all, projects: [] }));
+  await page.go('#/settings');
+  check(await page.getByText('No projects yet. One appears here when the first task starts in its folder.').isVisible(), 'Without projects Settings does not say where they come from');
+  check(!page.errors.length, `Settings errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+
+  const far = await openPage(demo, PHONE, { away: true });
+  await far.go('#/settings');
+  await far.answer('/api/settings', (all) => ({ ...all, general: { ...all.general, settings: { ...all.general.settings, tailscale: true } } }));
+  await far.go('#/settings');
+  const warning = far.getByText("This device then can't open lgtm any more");
+  check(!(await warning.count()), 'Settings warns before you turn Tailscale off');
+  await far.getByRole('switch').tap();
+  check((await warning.isVisible()) && (await canSave(far)), 'On another device nothing says that turning Tailscale off closes lgtm there, or you can not do it');
+  await far.context().close();
+}
+
+// Slice 17: how approved work reaches main, on the page of a task.
+const PR = { kind: 'pull-request', how: 'merge' };
+async function landings(demo) {
+  await Promise.all([PHONE, THIN, DESK].flatMap((size) => [yesOfEach(demo, size), waitsAtOrigin(demo, size)]));
+}
+
+async function yesOfEach(demo, size) {
+  const page = await openPage(demo, size);
+  const where = sizeName(size);
+  const change = await page.answer('/api/tasks/12', (review) => review);
+  for (const [landing, button, means] of [
+    [{ kind: 'here' }, 'Approve and merge', 'It does not push.'],
+    [{ kind: 'push' }, 'Approve, merge and push', 'pushes main to origin'],
+    [{ kind: 'branch' }, 'Approve and push the branch', 'pushes only the branch'],
+    [{ ...PR, then: 'you' }, 'Approve and open a PR', 'You merge it on GitHub.'],
+    [{ ...PR, then: 'checks' }, 'Approve and open a PR', 'merges it when the checks on GitHub are green'],
+    [null, 'Approve', 'You merge it yourself.'],
+  ]) {
+    change((review) => ({ ...review, landing, goesAlong: landing?.kind === 'push' ? ['a1b2c3d Fix the menu', 'd4e5f6a New colours'] : [] }));
+    await page.go('#/task/12');
+    const yes = bar(page).getByRole('button', { name: button, exact: true });
+    check(await yes.isVisible(), `${where}: ${JSON.stringify(landing)} has no button "${button}"`);
+    check(await page.getByText(means).first().isVisible(), `${where}: ${JSON.stringify(landing)} does not say "${means}"`);
+    const cut = await bar(page).getByRole('button').evaluateAll((all) => all.filter((one) => one.scrollWidth > one.clientWidth + 1 || one.scrollHeight > one.clientHeight + 1).map((one) => one.textContent));
+    check(!cut.length, `${where}: the words do not fit in ${cut.join(' and ')}`);
+    check((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, `${where}: ${button} makes the page scroll sideways`);
+    if (landing?.kind === 'push') {
+      await page.getByRole('button', { name: '2 other commits go to origin too' }).click();
+      check(await page.getByRole('dialog').getByText('a1b2c3d Fix the menu').isVisible(), `${where}: the commits that go along are not named`);
+      await page.keyboard.press('Escape');
+    }
+    await page.screenshot({ path: join(WEB, `../../dist/proof/yes-${landing?.kind ?? 'hand'}-${size.width}.png`) });
+  }
+  check(!page.errors.length, `${where} yes errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+/** The page of a task as it is after your yes, while its pull request waits. */
+const atOrigin = (more) => (review) => ({
+  ...review, state: 'away', isAway: true, yourTurn: false, alert: 'amber', now: 'Pull request #12 waits until you merge it on GitHub', landing: { ...PR, then: 'you' }, changeStep: 'do',
+  pullRequest: { number: 12, url: 'https://github.com/me/shop/pull/12' }, inShort: { ...review.inShort, needed: { text: 'Pull request #12 waits until you merge it on GitHub', kind: 'look' } }, ...more,
+});
+
+async function waitsAtOrigin(demo, size) {
+  const page = await openPage(demo, size);
+  const where = sizeName(size);
+  const sent = await sentBy(page);
+  const change = await page.answer('/api/tasks/12', atOrigin({}));
+  await page.go('#/task/12');
+  check(await page.getByText('Pull request #12 waits until you merge it on GitHub').first().isVisible(), `${where}: the page does not say what the work waits for`);
+  const link = page.getByRole('link', { name: 'Pull request #12' });
+  check((await link.getAttribute('href')) === 'https://github.com/me/shop/pull/12' && (await link.getAttribute('rel')) === 'noreferrer', `${where}: there is no way to the pull request`);
+  await page.screenshot({ path: join(WEB, `../../dist/proof/away-${size.width}.png`) });
+  await bar(page).getByRole('button', { name: 'Send it back' }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: 'Send it back' }).click({ force: true });
+  check(!sent.length, `${where}: work goes back without a word why`);
+  await sheet.getByRole('textbox').fill('Use the short name');
+  check(size === DESK || !(await smallTargets(page)).length, `${where}: sending back has small targets`);
+  await sheet.getByRole('button', { name: 'Send it back' }).dblclick();
+  await page.waitForTimeout(300);
+  check(sent.join() === '/api/tasks/12/retry {"why":"Use the short name"}', `${where}: sending back sent ${sent.join(' | ')}`);
+
+  // The work comes to origin once more while this page stays open.
+  change((review) => ({ ...review, state: 'running', isAway: false, yourTurn: false }));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await bar(page).getByRole('button', { name: 'Send it back' }).waitFor({ state: 'detached' });
+  change(atOrigin({}));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await bar(page).getByRole('button', { name: 'Send it back' }).waitFor();
+  check(!(await page.getByRole('dialog').count()), `${where}: the sheet to send work back opens again by itself`);
+
+  // The same page stays open from your yes until the pull request is there.
+  change((review) => ({ ...review, landing: { ...PR, then: 'you' } }));
+  await page.route('**/api/tasks/12/approve', (route) => route.fulfill({ status: 204 }));
+  await page.go('#/task/12');
+  await page.waitForTimeout(AWAKE);
+  await bar(page).getByRole('button', { name: 'Approve and open a PR' }).click();
+  change(atOrigin({}));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  check(await bar(page).getByRole('button', { name: 'Send it back' }).waitFor({ timeout: 10_000 }).then(() => true, () => false), `${where}: right after your yes the work can not be sent back`);
+
+  // After the end only the link is left.
+  change(atOrigin({ state: 'done', isAway: false, open: false, alert: 'grey', now: 'Done, and merged on GitHub' }));
+  await page.go('#/task/12');
+  check((await link.isVisible()) && !(await page.getByRole('button', { name: 'Send it back' }).count()), `${where}: a merged pull request can not be opened, or can still be sent back`);
+  check(!page.errors.length, `${where} origin errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, 15: importance, 16: settings, 17: landings, pages: everyPage };
 
 const [slice, given] = process.argv.slice(2);
 const wanted = slice ? slice.split(',') : Object.keys(SLICES);

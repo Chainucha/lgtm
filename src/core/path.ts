@@ -82,6 +82,8 @@ export function pathOf(task: Task, history: HistoryRow[], now: string): PathLine
       case 'went-on':
       case 'limit-hit':
       case 'broke':
+      case 'overtaken':
+      case 'went-out':
       case 'misnamed':
       case 'place-ready':
       case 'place-failed':
@@ -92,7 +94,7 @@ export function pathOf(task: Task, history: HistoryRow[], now: string): PathLine
   reach(task.step);
 
   if (task.state.kind === 'abandoned') return path;
-  const running = task.state.kind === 'running' ? (started as PathLine | null) : null;
+  const running = task.state.kind === 'running' || task.state.kind === 'away' ? (started as PathLine | null) : null;
   const from = running?.at ?? arrived;
   return [...path.filter((line) => line !== running), { at: from, what: now, why: '', proof: [], go: { step: task.step, from, went: 'now' } }];
 }

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { openStore } from './store.ts';
 
-const options = { limits: { agentsAtOnce: 2, openTasksPerProject: 3 }, secretsOf: () => [] };
+const options = { limits: { agentsAtOnce: 2, openTasksPerProject: () => 3 }, secretsOf: () => [] };
 const newFile = () => join(mkdtempSync(join(tmpdir(), 'lgtm-board-')), 'lgtm.db');
 
 test('cards and notes are where you left them after a restart', () => {

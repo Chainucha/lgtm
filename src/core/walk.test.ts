@@ -1,4 +1,6 @@
+import { isDeepStrictEqual } from 'node:util';
 import { expect, test } from 'vitest';
+import type { Landing } from './landing.ts';
 import { type Loop, loopProblems, quick, withMerge } from './loop.ts';
 import { READY_MADE } from './ready-made.ts';
 import { apply, isOpen, type Part, stepOf, type Task, type TaskEvent } from './task.ts';
@@ -22,6 +24,7 @@ const once = (loop: Loop): Loop => ({ ...loop, steps: loop.steps.map((step) => (
 const loops = {
   quick: once(withMerge(quick(build))),
   standard: once(withMerge(build)),
+  'pull request': once(withMerge(quick(build), { kind: 'pull-request', then: 'checks', how: 'merge' })),
   'code review before your check': once(withMerge({ ...build, steps: [plan!, work!, review!, check!, yours!] })),
 };
 
@@ -33,7 +36,9 @@ function broken({ steps }: Loop, { commits }: Scene, moves: Move[]): string[] {
   const yourStep = steps.findIndex(({ who }) => who === 'you');
   const rules: Record<string, (move: Move) => boolean> = {
     'a late answer changes nothing': ({ from, event, to }) =>
-      !('run' in event) || (from.state.kind === 'running' && from.state.run === event.run) || to === from,
+      // This one only adds to the history, and to the words of a task that you abandoned.
+      (event.kind === 'went-out' && isDeepStrictEqual(from, to)) ||
+      (event.kind === 'went-out' && from.state.kind === 'abandoned' && to.state.kind === 'abandoned' && stepOf(from).does === 'merge') || !('run' in event) || ((from.state.kind === 'running' || from.state.kind === 'away') && from.state.run === event.run) || to === from,
     'only the commit of your last yes is approved': ({ to, said }) => !isPast(to) || (said.length > 0 && to.approvedCommit === said[0]!.commit),
     'every part has a yes, a high one its own': ({ to, said }) => {
       const found = commits.find(({ commit }) => commit === to.approvedCommit)?.found ?? [];
@@ -42,6 +47,7 @@ function broken({ steps }: Loop, { commits }: Scene, moves: Move[]): string[] {
     },
     'only what was tested from your yes is merged': ({ to }) =>
       stepOf(to).does !== 'merge' || !to.testedCommit || to.testedCommit === `tested ${to.approvedCommit}`,
+    'only tested work goes to origin': ({ to }) => to.state.kind !== 'away' || (to.approvedCommit !== undefined && to.testedCommit === `tested ${to.approvedCommit}`),
   };
   const isPast = ({ step, state }: Move['to']) => state.kind === 'done' || order.indexOf(step) > yourStep;
   return Object.keys(rules).filter((name) => !moves.every(rules[name]!));
@@ -50,7 +56,7 @@ function broken({ steps }: Loop, { commits }: Scene, moves: Move[]): string[] {
 test('only what you approved is merged, on every path', () => {
   expect(Object.values(loops).flatMap(loopProblems)).toEqual([]);
   const found = Object.entries(loops).map(([name, loop]) => [name, broken(loop, scene, walk(loop, scene))]);
-  expect(Object.fromEntries(found)).toEqual({ quick: [], standard: [], 'code review before your check': [] });
+  expect(Object.fromEntries(found)).toEqual({ quick: [], standard: [], 'pull request': [], 'code review before your check': [] });
 });
 
 const EXPECTED: Record<Task['state']['kind'], TaskEvent['kind'][]> = {
@@ -59,13 +65,20 @@ const EXPECTED: Record<Task['state']['kind'], TaskEvent['kind'][]> = {
   'your-turn': ['approved', 'changes-requested'],
   remarks: ['changes-requested', 'went-on', 'abandoned'],
   'needs-you': ['retried', 'abandoned'],
+  away: ['looked', 'passed', 'failed', 'overtaken', 'closed', 'retried', 'abandoned'],
   done: [], abandoned: [],
 };
+
+test('work that is merged on this computer never waits at origin', () => {
+  for (const landing of [{ kind: 'here' }, { kind: 'push' }] as const) {
+    expect(walk(once(withMerge(quick(build), landing)), { plans: [], commits: [{ commit: 'a', found: [] }] }).some(({ to }) => to.state.kind === 'away')).toBe(false);
+  }
+});
 
 // The walk leaves out what the rules refuse, so a rule that refuses too much would otherwise go unseen.
 test('the rules never refuse what must be possible in a state', () => {
   const possible = new Map<Task, Set<string>>();
-  for (const { from, event, to } of walk(loops.standard, scene)) {
+  for (const { from, event, to } of [...walk(loops.standard, scene), ...walk(loops['pull request'], scene)]) {
     if (!possible.has(from)) possible.set(from, new Set());
     if (to !== from) possible.get(from)!.add(event.kind);
   }
@@ -91,9 +104,26 @@ const guards: [string, typeof apply, string][] = [
     const next = apply(task, event, at);
     return event.kind === 'approved' && task.approvedCommit ? { ...next, approvedCommit: task.approvedCommit } : next;
   }, 'only the commit of your last yes is approved'],
+  ['work that nobody tested goes to origin', (task, event, at) =>
+    event.kind === 'sent-away' && !task.testedCommit ? { ...apply({ ...task, testedCommit: 'none' }, event, at), testedCommit: 'none' } : apply(task, event, at), 'only tested work goes to origin'],
 ];
 
 // A later change could make the walk blind, and then the test above would pass whatever the rules do.
 test.each(guards)('the walk notices when a guard is missing', (without, rules, rule) => {
-  expect(broken(loops.standard, scene, walk(loops.standard, scene, rules)), without).toContain(rule);
+  const loop = rule === 'only tested work goes to origin' ? loops['pull request'] : loops.standard;
+  expect(broken(loop, scene, walk(loop, scene, rules)), without).toContain(rule);
+});
+
+test('from origin the work goes back to Do only with a reason, and any new version needs a new yes', () => {
+  const landings: Landing[] = [{ kind: 'branch' }, { kind: 'pull-request', then: 'you', how: 'merge' }, { kind: 'pull-request', then: 'checks', how: 'squash' }];
+  for (const landing of landings) {
+    const loop = withMerge(quick(build), landing);
+    const away = walk(once(loop), { plans: [], commits: [{ commit: 'a', found: [] }] }).filter(({ from, to }) => from.state.kind === 'away' && to !== from);
+    const ends = (kind: TaskEvent['kind'], change?: true) => [...new Set(away.filter(({ event }) => event.kind === kind && ('change' in event) === !!change).map(({ to }) => `${to.step} ${to.state.kind}`))];
+    expect(ends('passed')).toEqual(['lgtm:merge done']);
+    expect(ends('closed')).toEqual(['lgtm:merge abandoned']);
+    expect(ends('overtaken')).toEqual(['lgtm:together ready']);
+    expect(ends('retried', true)).toEqual(['do ready']);
+    expect(ends('retried')).toEqual([]);
+  }
 });

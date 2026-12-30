@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import type { Context } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
 import { APP_HEADER, cliHost, pageHost } from '../address.ts';
@@ -8,6 +9,9 @@ export type Tailscale = { host: string; login: string };
 type Options = { token: string; port: number; tailscale: () => Promise<Tailscale | null> };
 
 const digest = (text: string) => createHash('sha256').update(text).digest();
+
+/** The request comes through Tailscale. Whether it may come in is for requireToken. */
+export const isFar = (c: Context) => !!c.req.header('host')?.endsWith('.ts.net');
 
 export function requireToken({ token, port, tailscale }: Options) {
   const expected = digest(token);
@@ -19,7 +23,7 @@ export function requireToken({ token, port, tailscale }: Options) {
     const denied = () => c.text('lgtm needs its token. Run npm start to open it.', 403);
 
     const host = c.req.header('host');
-    if (host?.endsWith('.ts.net')) {
+    if (isFar(c)) {
       // Tailscale writes the account itself and drops one that the sender made up. It writes none for a request from the internet.
       const own = await tailscale();
       if (!own || host !== own.host || c.req.header('tailscale-user-login') !== own.login) return c.text('lgtm opens only for the Tailscale account of its own computer.', 403);

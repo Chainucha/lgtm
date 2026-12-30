@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ActButton } from '@/components/ActButton.tsx';
+import { wordsFor } from '../../core/landing.ts';
 import { type Review, send } from '../api.ts';
 import { Bar, type Said, saidYes } from './Bar.tsx';
 import type { Sending } from './useSending.ts';
@@ -31,7 +32,7 @@ export function RemarksBar({ review, remarks: { run, list, back }, sending: { bu
   const look = 'px-3 @max-2xl:min-w-0 @max-2xl:flex-1';
   return (
     <Bar problem={problem}>
-      <ActButton size="lg" variant="outline" busy={busy} className={look} onClick={() => choose(false)}>{review.mergedByLgtm ? 'Merge anyway' : 'Go on anyway'}</ActButton>
+      <ActButton size="lg" variant="outline" busy={busy} className={look} onClick={() => choose(false)}>{wordsFor(review.landing).anyway}</ActButton>
       <ActButton size="lg" busy={busy} className={look} onClick={() => choose(true)}>{list.length === 1 ? 'Fix this first' : 'Fix these first'}</ActButton>
     </Bar>
   );

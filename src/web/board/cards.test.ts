@@ -172,3 +172,11 @@ test('a step that your chat did not read yet does not say that it works', () => 
   const [card] = cardsOf(groupWork([task(1, { waitsForChat: true })], [], NOW));
   expect(card).toMatchObject({ status: 'Waits for your chat', alert: 'grey' });
 });
+
+test('work at origin says that it waits there, and for you only when it does', () => {
+  const [mine, theirs] = cardsOf(groupWork([
+    task(1, { state: 'away', alert: 'amber', now: 'Pull request #12 waits until you merge it on GitHub' }), task(2, { state: 'away', now: 'Pull request #13 waits for one check on GitHub' }),
+  ], [], NOW));
+  expect(mine).toMatchObject({ group: 'needsYou', mark: 'waiting', status: 'Waits for you', about: 'Pull request #12 waits until you merge it on GitHub' });
+  expect(theirs).toMatchObject({ group: 'working', status: 'Waits for GitHub', about: 'Pull request #13 waits for one check on GitHub' });
+});

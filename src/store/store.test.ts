@@ -10,7 +10,7 @@ import { addReadyMadeTeams, FileMistake, readProjects, readSettings, readTeam } 
 import { readSecrets } from './secrets.ts';
 import { openStore, type Store } from './store.ts';
 
-const limits = { agentsAtOnce: 2, openTasksPerProject: 3 };
+const limits = { agentsAtOnce: 2, openTasksPerProject: () => 3 };
 const input: NewTask = { project: 'shop', title: 'Filter', decisions: [], parts: [], loop: READY_MADE.build!, terminal: 'term', place: { kind: 'normal', folder: 'C:/shop' } };
 let home: string;
 let store: Store;
@@ -158,7 +158,7 @@ test.each([
 });
 
 test('settings and projects have safe defaults', () => {
-  expect(readSettings(home)).toEqual({ agents_at_once: 2, tailscale: false, open_tasks_per_project: 3, silent_minutes: 10 });
+  expect(readSettings(home)).toEqual({ agents_at_once: 2, tailscale: false, open_tasks_per_project: 3, silent_minutes: 10, team: 'build', merge: 'lgtm', pull_request: { then: 'you', how: 'merge' }, env_files: 'leave' });
   expect(readProjects(home)).toEqual({});
   writeFileSync(join(home, 'projects/shop.yaml'), 'name: Shop\nfolder: C:/project-code/shop\nteam: build\n');
   expect(readProjects(home).shop).toMatchObject({ name: 'Shop', team: 'build' });
@@ -188,7 +188,7 @@ test('a check can be for lgtm only, and a project can list its scripts', () => {
   readProjects(home);
   const write = (...lines: string[]) => writeFileSync(join(home, 'projects/shop.yaml'), ['name: Shop', 'folder: C:/shop', 'team: build', ...lines].join('\n'));
   write('checks:', '  - name: Tests', '    run: npm test');
-  expect(readProjects(home).shop).toEqual({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [{ name: 'Tests', run: 'npm test', minutes: 10 }], env_files: 'leave', merge: 'lgtm' });
+  expect(readProjects(home).shop).toEqual({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [{ name: 'Tests', run: 'npm test', minutes: 10 }], env_files: 'leave', merge: 'lgtm', pull_request: { then: 'you', how: 'merge' }, open_tasks_per_project: 3, silent_minutes: 10 });
   write('checks:', '  - name: Browser', '    run: npm run e2e', '    once: true', 'scripts:', '  - name: seed', '    run: npm run seed', '    for: made-up data');
   expect(readProjects(home).shop).toMatchObject({ checks: [{ once: true }], scripts: [{ name: 'seed', run: 'npm run seed', for: 'made-up data' }] });
   for (const [lines, message] of [
@@ -240,4 +240,42 @@ test('what you looked at before lgtm kept two times counts as looked at then', (
   expect(store.looks.of(id).get('d1')).toEqual({ proof: 'old proof', first: 100, last: 200 });
   store.looks.save(id, 'd1', 'new proof', 300);
   expect(store.looks.of(id).get('d1')).toEqual({ proof: 'new proof', first: 300, last: 300 });
+});
+
+test('each project takes as many open tasks as its own limit says', () => {
+  const own = openStore(join(home, 'limits.db'), { limits: { agentsAtOnce: 2, openTasksPerProject: (project) => (project === 'shop' ? 1 : 2) }, secretsOf: () => [] });
+  const start = (project: string, title: string) => own.create({ ...input, project, title });
+  start('shop', 'one');
+  expect(() => start('shop', 'two')).toThrow('shop already has 1 open tasks');
+  start('games', 'one');
+  start('games', 'two');
+  expect(() => start('games', 'three')).toThrow('games already has 2 open tasks');
+  own.close();
+});
+
+test('a project follows General for each choice about a pull request that it does not make itself', () => {
+  mkdirSync(join(home, 'projects'), { recursive: true });
+  const write = (text: string) => writeFileSync(join(home, 'projects', 'shop.yaml'), `name: Shop\nfolder: C:/shop\nmerge: pull-request\n${text}`);
+  writeFileSync(join(home, 'settings.yaml'), 'pull_request:\n  then: checks\n  how: squash\n');
+  write('');
+  expect(readProjects(home).shop).toMatchObject({ merge: 'pull-request', pull_request: { then: 'checks', how: 'squash' } });
+  write('pull_request:\n  then: open\n');
+  expect(readProjects(home).shop!.pull_request).toEqual({ then: 'open', how: 'squash' });
+  write('pull_request:\n  then: later\n');
+  expect(() => readProjects(home)).toThrow(/shop\.yaml, line 5/);
+});
+
+test('an older lgtm does not open the tasks any more, because it would merge the work of a pull request here', () => {
+  store.close();
+  const db = new DatabaseSync(join(home, 'lgtm.db'));
+  const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
+  expect(user_version).toBe(9);
+  db.exec('PRAGMA user_version = 8');
+  db.close();
+  store = open();
+  store.close();
+  const after = new DatabaseSync(join(home, 'lgtm.db'));
+  expect(after.prepare('PRAGMA user_version').get()).toEqual({ user_version: 9 });
+  after.close();
+  store = open();
 });

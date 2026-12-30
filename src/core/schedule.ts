@@ -3,7 +3,7 @@ import { isOpen, namesOf, stepOf, type Task } from './task.ts';
 
 export type Limits = {
   agentsAtOnce: number;
-  openTasksPerProject: number;
+  openTasksPerProject: (project: string) => number;
   /** Agents that work for no single task, such as the adviser when it reads ended ones. */
   otherAgents?: () => number;
 };
@@ -73,8 +73,9 @@ export function waitsFor(task: Task, all: Task[], limits: Limits, at: number): s
 
 /** Why a new task can't be opened in the project, or null when it can. */
 export function projectIsFull(project: string, all: Task[], limits: Limits): string | null {
-  const open = all.filter((task) => task.project === project && isOpen(task));
-  return open.length >= limits.openTasksPerProject
+  // Work at origin can wait there for days, and nobody works on it here.
+  const open = all.filter((task) => task.project === project && isOpen(task) && task.state.kind !== 'away');
+  return open.length >= limits.openTasksPerProject(project)
     ? `${project} already has ${open.length} open tasks: ${open.map((task) => task.id).join(', ')}`
     : null;
 }

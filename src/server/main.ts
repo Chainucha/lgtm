@@ -6,13 +6,15 @@ import { HOME, PORT } from '../config.ts';
 import { makeCopy, mergeStateOf, removeCopy } from '../folders/copy.ts';
 import { branchOf } from '../core/place.ts';
 import { choosePlace } from '../folders/place.ts';
-import { backToMain, baseOf, mergeTrouble, moveMain, putTogether, tipOf } from '../folders/merge.ts';
+import { baseOf, goesAlong, mergeTrouble, putTogether, tipOf } from '../folders/merge.ts';
 import { changesBetween, changesSince, commitOf, versionOf, versionsUpTo } from '../folders/snapshot.ts';
 import { claudeChats, claudeRuns } from '../host/claude.ts';
 import { orcaHost } from '../host/orca.ts';
 import { claudeFolder } from '../host/roles.ts';
-import { addReadyMadeTeams, readSettings, readTeam } from '../store/files.ts';
+import { createGithub, repositoryIn } from '../host/github.ts';
+import { addReadyMadeTeams, readTeam } from '../store/files.ts';
 import { blankOut } from '../store/secrets.ts';
+import { followSettings } from '../store/settings.ts';
 import { openStore } from '../store/store.ts';
 import { createTestLists } from '../store/test-lists.ts';
 import { lastSeen } from '../core/proof.ts';
@@ -24,11 +26,13 @@ import { createApp, type Service } from './app.ts';
 import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
 import { createKnowledge } from './knowledge.ts';
+import { createLandings } from './landings.ts';
 import { createMessages, loadSenderKeys } from './messages.ts';
 import { createPost } from './post.ts';
 import { createReviews } from './review.ts';
 import { createProjects } from './projects.ts';
 import { createSessions } from './sessions.ts';
+import { createSettings } from './settings.ts';
 import { createTailscale } from './tailscale.ts';
 import { createTeams } from './teams.ts';
 import { loadToken } from './token.ts';
@@ -39,26 +43,30 @@ const proofFolder = (task: number, run: number) => join(PROOF, String(task), Str
 
 const token = loadToken(HOME);
 const host = orcaHost();
+const settings = followSettings(HOME);
 
 function start(): Service {
   addReadyMadeTeams(HOME);
-  const settings = readSettings(HOME);
+  // A mistake in the file stops the start. Later the last good values stay.
+  settings.now();
   const limits: Limits = {
-    agentsAtOnce: settings.agents_at_once,
-    openTasksPerProject: settings.open_tasks_per_project,
+    get agentsAtOnce() {
+      return settings.now().agents_at_once;
+    },
+    openTasksPerProject: (project) => projects.get(project).open_tasks_per_project,
     otherAgents: () => {
       const run = store.lessons.learning();
       return run?.kind === 'running' && run.agent ? 1 : 0;
     },
   };
-  const projects = createProjects(HOME, () => store.openTasks());
+  const projects = createProjects(HOME, () => store.openTasks(), settings.now);
   const store = openStore(join(HOME, 'lgtm.db'), { limits, secretsOf: projects.secretsOf });
-  const wiki = settings.wiki ?? null;
+  const wiki = () => settings.now().wiki ?? null;
   const model = process.env.LGTM_MODEL;
   const knowledge = createKnowledge({ store, wiki, projects: projects.all, proofFolder });
   const adviser = createAdviser({
     store, host, limits, knowledge, wiki,
-    lessonsAfter: settings.lessons_after ?? null,
+    lessonsAfter: () => settings.now().lessons_after ?? null,
     folderOf: (project) => projects.get(project).folder,
     ...(model && { model }),
   });
@@ -73,6 +81,12 @@ function start(): Service {
     return commit ? (await changesSince(task.place.folder, commit)).files.map(({ path }) => path) : [];
   }
   const post = createPost({ store, host, runs: claudeRuns() });
+  const landings = createLandings({
+    folderOf: (project) => projects.get(project).folder,
+    checksOf: (task) => store.history(task.id).findLast(({ step, went }) => task.loop.steps.find(({ id }) => id === step)?.does === 'test-together' && went === 'well')?.proof ?? [],
+    github: createGithub(),
+    repositoryIn,
+  });
   const driver = createDriver({
     store,
     host,
@@ -104,7 +118,7 @@ function start(): Service {
     },
     async testTogether(task, approved, run, signal) {
       const { folder, checks, env_files } = projects.get(task.project);
-      const together = await putTogether(folder, approved, `Merge lgtm task ${task.id}: ${task.title}`, env_files);
+      const together = await putTogether(folder, approved, `Merge lgtm task ${task.id}: ${task.title}`, env_files, await landings.mainFor(task));
       if (together.state !== 'ready') return together;
       // The run of the Check step that you saw when you said yes. A `once` check keeps that result when nothing differs.
       const seen = lastSeen(store.allEvidence(task.id), store.history(task.id));
@@ -121,11 +135,8 @@ function start(): Service {
       });
       return { state: 'tested', into: together.into, commit: together.commit, evidence };
     },
-    async merge(task, tested) {
-      const merged = await moveMain(projects.get(task.project).folder, tested);
-      if (merged.state === 'merged' && task.place.kind === 'normal') await backToMain(task.place.folder, branchOf(task.id));
-      return merged;
-    },
+    merge: landings.land,
+    origin: landings,
     baseOf,
     knownFor: knowledge.for,
     ...(model && { model }),
@@ -151,7 +162,7 @@ function start(): Service {
     proofFolder: PROOF,
     store,
     limits,
-    silentAfterMs: settings.silent_minutes * 60_000,
+    silentAfterMs: (project) => projects.silentMinutes(project) * 60_000,
     projectOf: projects.get,
     teamOf(project) {
       try {
@@ -168,13 +179,18 @@ function start(): Service {
     mergeStateOf,
     newestCommit,
     leftOut,
-    async mergeTrouble(task) {
+    async mergeTrouble(task, landing) {
       const commit = await newestCommit(task);
-      return commit ? mergeTrouble(projects.get(task.project).folder, commit) : null;
+      return commit ? mergeTrouble(projects.get(task.project).folder, commit, landing) : null;
+    },
+    async goesAlong(task, landing) {
+      const commit = await newestCommit(task);
+      return commit ? goesAlong(projects.get(task.project).folder, commit, landing, task.base) : [];
     },
   });
   const messages = createMessages({ phones: store.phones, keys: loadSenderKeys(HOME), list: reviews.list });
   setInterval(driver.round, ROUND_MS);
+  setInterval(() => void driver.watchOrigin().catch((error: Error) => console.error(`Origin: ${error.message}`)), ROUND_MS);
   // On its own, because the driver leaves a task alone while its checks run, and those take minutes.
   setInterval(() => void post.round(), ROUND_MS);
   setInterval(adviser.round, ROUND_MS);
@@ -197,7 +213,8 @@ function start(): Service {
     task: store.task,
     board: store.board,
     adviser,
-    teams: createTeams({ home: HOME, projects: projects.all, claude: claudeFolder() }),
+    teams: createTeams({ home: HOME, projects: projects.all, general: settings.now, claude: claudeFolder() }),
+    settings: createSettings(HOME, settings.now),
     messages,
     reviews,
   };
@@ -208,7 +225,7 @@ let service: Service | undefined;
 const app = createApp({
   token,
   port: PORT,
-  tailscale: createTailscale(() => readSettings(HOME).tailscale),
+  tailscale: createTailscale(settings.tailscale),
   webDir: process.env.LGTM_WEB ?? join(import.meta.dirname, '../../dist/web'),
   proofDir: PROOF,
   service: () => (service ??= start()),

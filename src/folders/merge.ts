@@ -3,8 +3,10 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { promisify } from 'node:util';
+import { isAtOrigin, type Landing, NeedsYou } from '../core/landing.ts';
 import { addEnvFiles, git, gitSays, installPackages, isCopy, mainBranch } from './copy.ts';
 import { findEnvFiles } from './env-files.ts';
+import { type AtOrigin, fetchMain, lastSeenMain, push } from './origin.ts';
 
 /** `commit` is the main branch with the work in it. No branch points to it yet. */
 export type Together =
@@ -19,7 +21,7 @@ export const togetherFolder = (project: string) => `${project}.worktrees/test-to
 export const picturesFolder = (project: string) => `${project}.worktrees/pictures`;
 
 const linesOf = (text: string) => text.split(/\r?\n/).filter(Boolean);
-const has = async (project: string, commit: string, older: string) => (await gitSays(project, 'merge-base', '--is-ancestor', older, commit)) !== null;
+export const has = async (project: string, commit: string, older: string) => (await gitSays(project, 'merge-base', '--is-ancestor', older, commit)) !== null;
 
 /** One copy for the whole project, which only lgtm uses. It throws away what is left there from the last time. */
 async function emptyCopy(project: string, folder: string, at: string): Promise<string> {
@@ -72,12 +74,46 @@ export async function picturesCopy(project: string, at: string, envFiles: 'leave
   return folder;
 }
 
-/** Merges a commit into the newest main branch, in a copy of its own. The main branch and your folder stay as they are. */
-export async function putTogether(project: string, commit: string, message: string, envFiles: 'leave' | 'copy'): Promise<Together> {
+/** `target` is the commit that must have the work in the end, when that is another one. */
+type Main = { into: string; commit: string; target?: string };
+
+async function mainHere(project: string): Promise<Main> {
   const into = await mainBranch(project);
-  const main = await git(project, 'rev-parse', `refs/heads/${into}`);
-  // Merging would change no file, for example because you merged or squashed it yourself.
-  if ((await gitSays(project, 'merge-tree', '--write-tree', main, commit)) === (await git(project, 'rev-parse', `${main}^{tree}`))) return { state: 'nothing', into };
+  const commit = await gitSays(project, 'rev-parse', '--verify', '--quiet', `refs/heads/${into}`);
+  if (!commit) {
+    throw new NeedsYou(into === 'HEAD' ? 'No branch is open in the project folder, so lgtm can not tell which one is the main branch. Switch to it, and then try again'
+      : `There is no branch ${into} on this computer. Create it, for example with "git branch ${into} origin/${into}", and then try again`);
+  }
+  return { into, commit };
+}
+
+/** The newer one of main here and main at origin, or null when each has commits that the other one does not have. */
+async function newerOf(project: string, { name, commit }: AtOrigin): Promise<Main | null> {
+  const here = await mainHere(project);
+  if (await has(project, here.commit, commit)) return { ...here, target: commit };
+  return (await has(project, commit, here.commit)) ? { into: `origin/${name}`, commit } : null;
+}
+
+/** The main branch that the work is tested with, as new as it is anywhere that counts for this landing. */
+export async function newestMain(project: string, landing: Landing): Promise<Main> {
+  if (landing.kind === 'here') return mainHere(project);
+  const origin = await fetchMain(project);
+  const { name, commit } = origin;
+  if (isAtOrigin(landing)) return { into: `origin/${name}`, commit };
+  const newer = await newerOf(project, origin);
+  if (newer) return newer;
+  throw new NeedsYou(`${name} on this computer and ${name} at origin each have commits that the other one does not have. Bring them together first, for example with "git pull" on ${name}, and then try again`);
+}
+
+/** Whether merging would change no file, for example because you merged or squashed it yourself. */
+export async function hasWork(project: string, main: string, commit: string): Promise<boolean> {
+  return (await has(project, main, commit)) || (await gitSays(project, 'merge-tree', '--write-tree', main, commit)) === (await git(project, 'rev-parse', `${main}^{tree}`));
+}
+
+/** Merges a commit into a main branch, in a copy of its own. The main branch and your folder stay as they are. */
+export async function putTogether(project: string, commit: string, message: string, envFiles: 'leave' | 'copy', on?: Main): Promise<Together> {
+  const { into, commit: main, target = main } = on ?? (await mainHere(project));
+  if (await hasWork(project, target, commit)) return { state: 'nothing', into };
 
   const folder = await emptyCopy(project, togetherFolder(project), main);
   try {
@@ -128,20 +164,66 @@ export async function moveMain(project: string, tested: string): Promise<Merged>
   if (await has(project, main, tested)) return { state: 'merged', into };
   if ((await git(project, 'rev-parse', `${tested}^1`)) !== main) return { state: 'moved', into };
 
+  const inTheWay = await forward(project, into, main, tested);
+  return inTheWay ? { state: 'in the way', into, ...inTheWay } : { state: 'merged', into };
+}
+
+type InTheWay = { folder: string; files: string[] };
+
+/** Moves the main branch on to a later commit. It answers with your unsaved files when they are in the way, and then nothing changed. */
+async function forward(project: string, into: string, from: string, to: string): Promise<InTheWay | null> {
   const folder = await folderOn(project, into);
   if (!folder) {
-    await git(project, 'update-ref', `refs/heads/${into}`, tested, main);
-    return { state: 'merged', into };
+    await git(project, 'update-ref', `refs/heads/${into}`, to, from);
+    return null;
   }
   try {
     // Without the flag, Git replaces files that it ignores without a word.
-    await git(folder, 'merge', '--ff-only', '--no-overwrite-ignore', tested);
+    await git(folder, 'merge', '--ff-only', '--no-overwrite-ignore', to);
+    return null;
   } catch (error) {
-    const files = await filesInTheWay(folder, main, tested);
+    const files = await filesInTheWay(folder, from, to);
     if (!files.length) throw error;
-    return { state: 'in the way', into, folder, files };
+    return { folder, files };
   }
-  return { state: 'merged', into };
+}
+
+/** Moves the main branch here on to the one at origin. It answers with the reason when yours stays where it is. */
+export async function bringMain(project: string): Promise<string | null> {
+  const { name, commit } = (await lastSeenMain(project))!;
+  const here = await gitSays(project, 'rev-parse', '--verify', '--quiet', `refs/heads/${name}`);
+  if (!here) return 'there is none';
+  if (await has(project, here, commit)) return null;
+  if (!(await has(project, commit, here))) return 'it has commits that origin does not have';
+  const inTheWay = await forward(project, name, here, commit).catch((error: Error) => error);
+  if (inTheWay instanceof Error) return 'Git could not move it';
+  return inTheWay && `${inTheWay.folder} has unsaved work in ${inTheWay.files.join(', ')}`;
+}
+
+/**
+ * Pushes the commit that was tested to the main branch at origin, and then moves main here. It answers `moved` when one of both
+ * got other commits, because then nobody tested the result. `kept` says why main here stays behind. It can run again after a crash.
+ */
+export async function pushMain(project: string, tested: string, isWanted: () => boolean): Promise<(Merged & { kept?: string }) | { state: 'stopped' }> {
+  const origin = await fetchMain(project);
+  const into = origin.name;
+  if (!(await has(project, origin.commit, tested))) {
+    // Exactly the newest main must be under it. A commit that you took off main since the test would come back otherwise.
+    const newest = await newerOf(project, origin);
+    if (!newest || (newest.commit !== tested && newest.commit !== (await gitSays(project, 'rev-parse', '--verify', '--quiet', `${tested}^1`)))) return { state: 'moved', into };
+    const { commit: here } = await mainHere(project);
+    // Once it is pushed there is no way back, so what would stop main here is looked at first.
+    const folder = await folderOn(project, into);
+    const files = folder ? await filesInTheWay(folder, here, tested) : [];
+    if (folder && files.length) return { state: 'in the way', into, folder, files };
+    if (!isWanted()) return { state: 'stopped' };
+    const pushed = await push(project, tested, into, origin.commit);
+    if (pushed.state === 'behind') return { state: 'moved', into };
+    if (pushed.state === 'refused') throw new NeedsYou(`origin does not take a push to ${into}: ${pushed.why}. Allow it there and try again. For new tasks you can choose a pull request in Settings`);
+    await fetchMain(project);
+  }
+  const kept = await bringMain(project);
+  return { state: 'merged', into, ...(kept !== null && { kept }) };
 }
 
 /** After the merge your normal folder goes back to the main branch, unless it has unsaved changes or you went elsewhere. */
@@ -155,18 +237,42 @@ export async function backToMain(folder: string, branch: string): Promise<void> 
 /** What would stop a merge right now. `folder` has the main branch open, and `unsaved` are its files that the merge would overwrite. */
 export type MergeTrouble = { into: string; clash: string[]; unsaved: string[]; folder: string | null };
 
+/** The same as `newestMain`, but from what this computer knows already, because a page can't wait for origin. */
+async function knownMain(project: string, landing: Landing): Promise<Main | null> {
+  if (landing.kind === 'here') return mainHere(project);
+  const origin = await lastSeenMain(project);
+  const there = origin && { into: `origin/${origin.name}`, commit: origin.commit };
+  if (isAtOrigin(landing)) return there;
+  const here = await mainHere(project);
+  return there && !(await has(project, here.commit, there.commit)) ? there : here;
+}
+
+/** Commits that origin does not have and that are not of this task, newest first. They go along with the work, because it stands on them. `base` is where the task began, which can be the branch of another task. */
+export async function goesAlong(project: string, commit: string, landing: Landing, base?: string): Promise<string[]> {
+  if (landing.kind === 'here') return [];
+  const origin = await lastSeenMain(project);
+  if (!origin) return [];
+  // A project can have its main branch only at origin.
+  const here = await gitSays(project, 'rev-parse', '--verify', '--quiet', `refs/heads/${origin.name}`);
+  const shared = here && isAtOrigin(landing) ? await gitSays(project, 'merge-base', here, commit) : here;
+  const under = [shared, base].filter((one) => !!one) as string[];
+  return under.length ? linesOf(await git(project, 'log', '--format=%h %s', ...under, `^${origin.commit}`)) : [];
+}
+
 /** Looks ahead without changing anything. It is only true for this moment, so the merge itself still decides. */
-export async function mergeTrouble(project: string, commit: string): Promise<MergeTrouble | null> {
-  const into = await mainBranch(project);
-  const main = await git(project, 'rev-parse', `refs/heads/${into}`);
+export async function mergeTrouble(project: string, commit: string, landing: Landing = { kind: 'here' }): Promise<MergeTrouble | null> {
+  const known = await knownMain(project, landing);
+  if (!known) return null;
+  const { into, commit: main } = known;
   const merged = await git(project, 'merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', main, commit).catch((error: { code?: unknown; stdout?: string }) => {
     // Git ends with 1 when the two clash, and lists the files after the result.
     if (error.code === 1 && error.stdout) return error.stdout;
     throw error;
   });
   const [tree, ...clash] = merged.split('\0').filter(Boolean);
-  const folder = await folderOn(project, into);
-  const unsaved = folder ? await filesInTheWay(folder, main, tree!) : [];
+  // A pull request merges at origin, so nothing on this computer can be in its way.
+  const folder = isAtOrigin(landing) ? null : await folderOn(project, await mainBranch(project));
+  const unsaved = folder ? await filesInTheWay(folder, (await mainHere(project)).commit, tree!) : [];
   return clash.length || unsaved.length ? { into, clash, unsaved, folder } : null;
 }
 
@@ -174,6 +280,13 @@ export const tipOf = (project: string, branch: string): Promise<string | null> =
 
 /** Where a task's own changes start. Once the newest main branch is merged into the task, it is that, so its page doesn't show the work of others. */
 export async function baseOf(folder: string, base: string): Promise<string> {
-  const [shared, head] = await Promise.all([gitSays(folder, 'merge-base', `refs/heads/${await mainBranch(folder)}`, 'HEAD'), git(folder, 'rev-parse', 'HEAD')]);
-  return shared && shared !== head && (await has(folder, shared, base)) ? shared : base;
+  const main = await mainBranch(folder);
+  const head = await git(folder, 'rev-parse', 'HEAD');
+  let newest = base;
+  // The one at origin can be newer than yours.
+  for (const ref of [`refs/heads/${main}`, `refs/remotes/origin/${main}`]) {
+    const shared = await gitSays(folder, 'merge-base', ref, 'HEAD');
+    if (shared && shared !== head && (await has(folder, shared, newest))) newest = shared;
+  }
+  return newest;
 }

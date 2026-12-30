@@ -1,5 +1,6 @@
 import { CircleCheck, CircleDashed, Eye, GitMerge, OctagonAlert } from 'lucide-react';
 import { type ReactNode, type Ref, useLayoutEffect, useRef, useState } from 'react';
+import { wordsFor } from '../../core/landing.ts';
 import type { Verdict } from '../../core/proof.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { type Review, send } from '../api.ts';
@@ -233,15 +234,14 @@ function Yes({ review, changes, sending, known, onAsk, stop }: StopProps & { sto
 }
 
 /** What starts with the last yes, step by step. */
-function After({ review: { loop, steps, mergedByLgtm } }: { review: Review }) {
+function After({ review: { loop, steps, landing } }: { review: Review }) {
   const at = steps.findIndex(({ state }) => state === 'now');
   const look = 'border-dashed border-input text-soft';
   const left = loop.slice(at + 1).map(({ id, name, who, does }) => ({ id, name, Icon: does === 'merge' ? GitMerge : iconOf(who), look }));
-  if (mergedByLgtm && !loop.some(({ does }) => does === 'merge')) left.push({ id: 'merge', name: 'Merge', Icon: GitMerge, look });
   return (
     <div className="space-y-3">
       {left.length > 0 && <Chain label="After your yes" links={[{ id: 'you', name: 'Your yes', Icon: iconOf('you'), look: 'border-2 border-amber' }, ...left]} />}
-      <p className="text-small text-soft">{mergedByLgtm ? 'lgtm merges on this computer when all of it passes. It never pushes.' : 'You merge it yourself.'}</p>
+      <p className="text-small text-soft">{wordsFor(landing).means}</p>
     </div>
   );
 }

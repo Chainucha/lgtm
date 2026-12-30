@@ -12,7 +12,7 @@ import { ago, ALERT_TEXT } from '../words.ts';
 import { groupWork } from '../work.ts';
 import { Count } from './Count.tsx';
 import { IconButton } from './IconButton.tsx';
-import { currentOf, type Page, TABS } from './pages.ts';
+import { currentOf, type Page, SETTINGS, TABS } from './pages.ts';
 import { ICON } from './StatusMark.tsx';
 
 type Props = {
@@ -36,6 +36,8 @@ type Props = {
 
 const LINK = 'relative flex items-center rounded-md text-label text-soft hover:bg-frame-lift hover:text-text focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-[current]:text-text aria-[current=page]:bg-frame-lift';
 
+const linkIn = (open: boolean) => `${LINK} ${open ? 'h-8 gap-2.5 px-2' : 'h-9 justify-center'}`;
+
 /** Beside every page on a computer: the pages, and all work that needs you or goes on. */
 export function Sidebar({ page, pageHasAll, work, needs, alert, atWork, tasks, sessions, task, open, onOpen }: Props) {
   const Toggle = open ? PanelLeftClose : PanelLeftOpen;
@@ -49,7 +51,7 @@ export function Sidebar({ page, pageHasAll, work, needs, alert, atWork, tasks, s
         {TABS.map((tab) => {
           const isWork = tab.name === 'Work';
           return (
-            <a key={tab.name} href={isWork ? work : tab.to} title={open ? undefined : tab.name} aria-current={currentOf(tab, page)} className={`${LINK} ${open ? 'h-8 gap-2.5 px-2' : 'h-9 justify-center'}`}>
+            <a key={tab.name} href={isWork ? work : tab.to} title={open ? undefined : tab.name} aria-current={currentOf(tab, page)} className={linkIn(open)}>
               <tab.Icon aria-hidden className="size-4 shrink-0" />
               <span className={open ? 'flex-1' : 'sr-only'}>{tab.name}</span>
               {isWork && <span className={open ? 'flex' : 'absolute -top-1.5 -right-1.5 scale-80'}><Count n={needs} alert={alert} /></span>}
@@ -60,6 +62,12 @@ export function Sidebar({ page, pageHasAll, work, needs, alert, atWork, tasks, s
         })}
       </nav>
       {open && !pageHasAll && <YourWork tasks={tasks} sessions={sessions} task={task} onWork={page === 'board' || page === 'graph'} byKey={page === 'board'} />}
+      <nav aria-label="Settings" className="mt-auto flex h-14 shrink-0 flex-col justify-center border-t border-input/60 px-2">
+        <a href={SETTINGS.to} title={open ? undefined : SETTINGS.name} aria-current={currentOf(SETTINGS, page)} className={linkIn(open)}>
+          <SETTINGS.Icon aria-hidden className="size-4 shrink-0" />
+          <span className={open ? '' : 'sr-only'}>{SETTINGS.name}</span>
+        </a>
+      </nav>
     </div>
   );
 }

@@ -1,14 +1,15 @@
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { brief, decisionsText, historyText, type Known, knownText } from '../core/brief.ts';
-import { isCheckedNext, isMergedByLgtm, MAIN, quick, withMerge } from '../core/loop.ts';
+import { landingFor } from '../core/landing.ts';
+import { isCheckedNext, landingOf, MAIN, quick, withMerge } from '../core/loop.ts';
 import { readNotDone, wrongPart } from '../core/not-done.ts';
 import { isClear, PART, partFrom } from '../core/parts.ts';
 import { judge } from '../core/proof.ts';
 import { readShows, SHOWS_FORMS } from '../core/shows.ts';
 import { branchOf, type Place } from '../core/place.ts';
 import { isWaiting, type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
-import { apply, type Decision, isOpen, NotAllowed, parentProblem, type Part, stepOf, stoppedTerminal, type Task, type TaskEvent } from '../core/task.ts';
+import { apply, type Decision, doneWords, isOpen, NotAllowed, parentProblem, type Part, stepOf, stoppedTerminal, type Task, type TaskEvent } from '../core/task.ts';
 import { findEnvFiles } from '../folders/env-files.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type Project, readTeam } from '../store/files.ts';
@@ -100,6 +101,20 @@ function readId(input: string | undefined, example: string): number {
 
 const readAfter = (after: string[] = []) => after.map((id) => readId(id, '--after 3'));
 
+/** What a new project does after the user's yes, by its merge strategy. */
+const MERGES: Record<Project['merge'], string> = {
+  lgtm: "After the user's yes, lgtm tests the work together with the main branch and merges it on this computer. It does not push. The user can choose another merge strategy in Settings.",
+  push: "After the user's yes, lgtm tests the work together with the main branch, merges it on this computer and pushes main to origin, because General in Settings says so. The user can choose another merge strategy there.",
+  'pull-request': "After the user's yes, lgtm tests the work together with the main branch and opens a pull request on GitHub, because General in Settings says so. The user can choose another merge strategy there.",
+  branch: "After the user's yes, lgtm tests the work together with the main branch and pushes its branch, because General in Settings says so. The user can choose another merge strategy there.",
+  hand: "After the user's yes, the user merges the branch, because General in Settings says so. The user can choose another merge strategy there.",
+};
+/** What happens with the .env files of a new project. lgtm never finds a site by itself where there are any. */
+const ENV_FILES: Record<Project['env_files'], string> = {
+  leave: 'This project has .env files. lgtm does not copy them and does not start the site, because they may belong to the real site. The settings of the project can change that.',
+  copy: 'This project has .env files. A copy of the project gets them too, because General in Settings says so. lgtm does not start the site by itself, because they may belong to the real site. The settings of the project can change that.',
+};
+
 export function createCommands({ home, store, post, limits, stopWork, versionOf, leftOut, removeCopy, findProject, choosePlace, knownFor, askAdviser, readTasks }: Options) {
   const taskFrom = (input: string | undefined) => store.task(readId(input, 'lgtm history 3'));
 
@@ -143,10 +158,18 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
         return `${step.name} passed, but found something to fix first. The user chooses on the page`;
       case 'needs-you':
         return `stopped at ${step.name}, it needs you: ${state.why}`;
-      case 'done':
-        return isMergedByLgtm(task.loop) ? 'done and merged by lgtm' : `done. Merge ${branchOf(task.id)} yourself if you did not yet`;
+      case 'away':
+        return `${state.says}${task.pullRequest ? `: ${task.pullRequest.url}` : ''}`;
+      case 'done': {
+        const landing = landingOf(task.loop);
+        if (!landing) return `done. Merge ${branchOf(task.id)} yourself if you did not yet`;
+        const done = doneWords(task);
+        return `${done.charAt(0).toLowerCase()}${done.slice(1)}${task.pullRequest ? `: ${task.pullRequest.url}` : ''}`;
+      }
       case 'abandoned':
         return `abandoned: ${state.why}`;
+      default:
+        return state satisfies never;
     }
   }
 
@@ -199,7 +222,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
         decisions,
         parts: (values.part ?? []).map((part, i) => readPart(part, i, decisions.length)),
         after,
-        loop: project.merge === 'lgtm' ? withMerge(loop) : loop,
+        loop: withMerge(loop, landingFor(project)),
         terminal,
         ...(chat && { chat }),
         place: await choosePlace({ id, project: projectId, projectFolder: project.folder }),
@@ -208,8 +231,8 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
         `Task ${task.id} started in ${project.name}${isNew ? ', a new project for lgtm' : ''}: ${where(task)}.`,
         `Steps: ${task.loop.steps.map((step) => step.name).join(', ')}.`,
         isNew ? `Checks: ${project.checks.map((check) => check.name).join(', ') || 'none found'}. They are in ${join(home, 'projects', `${projectId}.yaml`)}.` : '',
-        isNew ? "After the user's yes, lgtm tests the work together with the main branch and merges it on this computer. It never pushes. Put merge: hand in the project file when the user wants to merge it themselves." : '',
-        isNew && findEnvFiles(project.folder).length ? 'This project has .env files. lgtm does not copy them and does not start the site, because they may belong to the real site. The project file can change that.' : '',
+        isNew ? MERGES[project.merge] : '',
+        isNew && findEnvFiles(project.folder).length ? ENV_FILES[project.env_files] : '',
         task.place.kind === 'copy' ? `Another task uses the normal folder, so this one gets its own copy: ${task.place.folder}` : '',
         'lgtm wakes this terminal when there is something to do here.',
         knownText(knownFor(task)),
@@ -263,7 +286,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
 --not-done nothing
 --not-done "what you left out, and why"${task.parts.length ? '\n--not-done "1 | why", when it is about part 1' : ''}`);
       }
-      const files = isNow && !values.failed && isMergedByLgtm(task.loop) ? await leftOut(task).catch(() => []) : [];
+      const files = isNow && !values.failed && landingOf(task.loop) ? await leftOut(task).catch(() => []) : [];
       const named = `${files.slice(0, FILES_NAMED).join(', ')}${files.length > FILES_NAMED ? ` and ${files.length - FILES_NAMED} more` : ''}`;
       if (files.length && !values.leave) {
         throw new NotAllowed(`Nothing was saved. These files are in no commit on ${branchOf(task.id)}, so they would not be merged: ${named}. Commit what belongs to this task and run the command again, or add --leave to leave them out`);
@@ -314,9 +337,10 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
     async retry(args, call) {
       const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { why: text } });
       const found = taskFrom(positionals[0]);
-      if (found.state.kind !== 'needs-you') return `Nothing changed. Task ${found.id}: ${where(found)}.`;
+      if (found.state.kind === 'away' && !values.why) throw new NotAllowed(`Nothing changed. The work of task ${found.id} is at origin, and lgtm looks there by itself. To send it back, say what should be different: --why "text"`);
+      if (found.state.kind !== 'needs-you' && found.state.kind !== 'away') return `Nothing changed. Task ${found.id}: ${where(found)}.`;
       const task = await movesTo(found, call);
-      return change(task, { kind: 'retried', why: values.why ?? '', ...(values.why && { change: true }) }, 'Trying again.');
+      return change(task, { kind: 'retried', why: values.why ?? '', ...(values.why && { change: true }) }, found.state.kind === 'away' ? 'Sent back.' : 'Trying again.');
     },
 
     abandon(args) {
