@@ -1,4 +1,5 @@
 import { MAIN } from './loop.ts';
+import { isWaiting } from './schedule.ts';
 import { type Message, stepOf, type Task } from './task.ts';
 
 /** What lgtm tells your chat. Each one only says where to read on, so the newest can always replace an older one. */
@@ -40,7 +41,7 @@ function problemOf({ id, chat, message }: Task): string | null {
 }
 
 /** Only while the task goes on by itself. Else it waits for you already, and the reason for that comes first. */
-export const isUntold = ({ message, state }: Task) => message?.problem !== undefined && (state.kind === 'running' || state.kind === 'ready' || state.kind === 'paused');
+export const isUntold = (task: Task) => task.message?.problem !== undefined && (task.state.kind === 'running' || isWaiting(task));
 
 /** The same as a sentence of its own, for the card. */
 export function whyUntold(task: Task): string | null {

@@ -1,4 +1,5 @@
 import { isBeforeYou, LGTM, looksAfterYou, type Loop } from './loop.ts';
+import type { Place } from './place.ts';
 import { apply, createTask, isOpen, mayAskForNames, NotAllowed, type Part, stepOf, type Task, type TaskEvent } from './task.ts';
 
 /** One yes of yours. `part` is the name of what you approved, because another plan uses the same ids for other work. */
@@ -9,6 +10,7 @@ export type Scene = { plans: Part[][]; commits: { commit?: string; found: Part[]
 export type Move = { from: Task; event: TaskEvent; to: Task; said: Yes[] };
 
 const AT = 0;
+const PLACE: Place = { kind: 'normal', folder: 'f' };
 const PLAIN: Scene = { plans: [], commits: [{ found: [] }] };
 
 type Answer = Extract<TaskEvent, { run: number; why: string } | { kind: 'limit-hit' }>;
@@ -66,13 +68,15 @@ function events(task: Task, scene: Scene): TaskEvent[] {
     ...lateAnswers(task),
     ...scene.plans.map((parts): TaskEvent => ({ kind: 'parts-set', parts })),
     ...yeses(task, scene),
+    { kind: 'let-in', place: PLACE },
+    { kind: 'sorted', turn: 2 },
     { kind: 'started' },
     { kind: 'changes-requested', why: '' },
     { kind: 'went-on' },
     { kind: 'retried', why: '' },
     { kind: 'retried', why: '', change: true },
-    // You can abandon a task in any state, but that always ends it, so these two are enough.
-    ...(task.state.kind === 'remarks' || task.state.kind === 'needs-you' || task.state.kind === 'away' ? [{ kind: 'abandoned' as const, why: '' }] : []),
+    // You can abandon a task in any state, but that always ends it, so these are enough.
+    ...(task.state.kind === 'queued' || task.state.kind === 'remarks' || task.state.kind === 'needs-you' || task.state.kind === 'away' ? [{ kind: 'abandoned' as const, why: '' }] : []),
     ...nextAnswers(task),
   ];
 }
@@ -121,9 +125,9 @@ function tryMove(rules: typeof apply, task: Task, event: TaskEvent): Task | null
   }
 }
 
-/** Every move a task can make in a loop, each once. A move with the same task on both sides changed nothing. */
+/** Every move a task can make in a loop, each once. It begins in the queue, and a task that never was there goes the same ways from its first step on. A move with the same task on both sides changed nothing. */
 export function walk(loop: Loop, scene: Scene = PLAIN, rules: typeof apply = apply): Move[] {
-  const start = createTask(1, { project: 'p', title: 't', decisions: [], parts: [], loop, terminal: 't', place: { kind: 'normal', folder: 'f' } }, AT);
+  const start = createTask(1, { project: 'p', title: 't', decisions: [], parts: [], loop, terminal: 't', place: { kind: 'none', folder: 'f' } }, AT, 1);
   const seen = new Set([label(start) + JSON.stringify([])]);
   const queue: { from: Task; before: Yes[] }[] = [{ from: start, before: [] }];
   const moves: Move[] = [];

@@ -151,7 +151,8 @@ export function createSessions({ host, chats, openTasks, projects, secretsIn, pl
 
   return {
     async list(): Promise<SessionList> {
-      const tasks = openTasks();
+      // No step of a task in the queue has started, so nobody works on it.
+      const tasks = openTasks().filter(({ state }) => state.kind !== 'queued');
       const { sessions, chats, orcaProblem } = await read();
       const known = Object.entries(projects());
       const nameAt = (folder: string) => known.find(([, project]) => samePath(project.folder, folder))?.[0];

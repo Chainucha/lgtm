@@ -3,5 +3,7 @@
 export const branchOf = (task: number) => `lgtm/task-${task}`;
 
 export type Place =
+  /** Not chosen yet, because the task is still in the queue. `folder` is the one of the project. */
+  | { kind: 'none'; folder: string }
   | { kind: 'normal'; folder: string }
   | { kind: 'copy'; folder: string; branch: string; address: string; firstPort: number };

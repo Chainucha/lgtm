@@ -12,6 +12,8 @@ const loops = home && name
   : { 'Quick, team build': withMerge(quick(build)), 'Standard, team build': withMerge(build), 'Quick, with a pull request': withMerge(quick(build), { kind: 'pull-request', then: 'checks', how: 'merge' }) };
 
 const words: Partial<Record<TaskEvent['kind'], string>> = {
+  'let-in': 'leaves the queue',
+  sorted: 'you change the order',
   started: 'starts',
   passed: 'passes',
   failed: 'fails',

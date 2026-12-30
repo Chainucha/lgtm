@@ -70,6 +70,7 @@ function withHelpers(item: Item, status: Status): Status {
 /** What a task does while it needs nothing from you. */
 const STATE = {
   running: ['working', 'Working'],
+  queued: ['waiting', 'In the queue'],
   ready: ['waiting', 'Waiting'],
   paused: ['waiting', 'Waiting'],
   away: ['waiting', 'Waits for GitHub'],

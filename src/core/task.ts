@@ -70,6 +70,8 @@ export type Advice =
 export type Watch = { chat: AgentRef; from: number | null; remindedAt?: number; stopped?: string };
 
 export type TaskState =
+  /** The project was full. `turn` only says who comes before whom in the queue of the project, so numbers can be missing. `since` is when it came. */
+  | { kind: 'queued'; turn: number; since: number }
   | { kind: 'ready' }
   /**
    * `given` is false until the work has reached whoever does the step. `waiting` means the agent needs a person.
@@ -157,6 +159,10 @@ type Outcome = { why: string; proof: string[] };
 
 /** `run` names the start that an answer belongs to, so a late answer from an older run is ignored. */
 export type TaskEvent =
+  /** There is room in the project. Only now is it known which folder is free. */
+  | { kind: 'let-in'; place: Place }
+  /** You changed the order of the queue. */
+  | { kind: 'sorted'; turn: number }
   | { kind: 'place-ready' }
   | { kind: 'place-failed'; why: string }
   | { kind: 'started' }
@@ -243,7 +249,8 @@ function withParts(task: Task, parts: Part[], at: number): Task {
   return parts.some((part) => part.changesDatabase) ? { ...next, databaseSince } : next;
 }
 
-export function createTask(id: number, input: NewTask, at: number): Task {
+/** With a `turn` the task waits in the queue of its project. */
+export function createTask(id: number, input: NewTask, at: number, turn?: number): Task {
   const first = input.loop.steps[0]!;
   const task: Task = {
     ...input,
@@ -251,7 +258,7 @@ export function createTask(id: number, input: NewTask, at: number): Task {
     decisions: input.decisions.map((decision) => ({ ...decision, at })),
     loop: structuredClone(input.loop),
     step: first.id,
-    state: { kind: 'ready' },
+    state: turn === undefined ? { kind: 'ready' } : { kind: 'queued', turn, since: at },
     runs: 0,
     fails: {},
     shows: [],
@@ -377,14 +384,29 @@ function workOnPart(task: Task, { part: number, done }: Extract<TaskEvent, { kin
   return { ...task, partWork: { ...partWork, [part.id]: now } };
 }
 
+/** What can happen to a task in the queue. Everything else belongs to a step, and none of its steps has started. */
+const IN_QUEUE: TaskEvent['kind'][] = ['let-in', 'sorted', 'asked', 'decided', 'linked', 'unlinked', 'abandoned'];
+
 /** Returns the same task object when the event changes nothing. */
 export function apply(task: Task, event: TaskEvent, at: number): Task {
   const { state } = task;
   const refuse = (): never => {
     throw new NotAllowed(`Task ${task.id} is "${state.kind}" at "${stepOf(task).name}", so it can't take "${event.kind}"`);
   };
+  if (state.kind === 'queued' && !IN_QUEUE.includes(event.kind)) {
+    throw new NotAllowed(`Task ${task.id} is in the queue, so none of its steps has started. lgtm starts it by itself when there is room`);
+  }
 
   switch (event.kind) {
+    case 'let-in': {
+      if (state.kind !== 'queued') return refuse();
+      const { place } = event;
+      // It comes after the open tasks that change the database, also after those that came later than this one.
+      return { ...task, state: { kind: 'ready' }, place, placeReady: place.kind === 'normal', ...(task.databaseSince !== undefined && { databaseSince: at }) };
+    }
+    case 'sorted':
+      if (state.kind !== 'queued') return refuse();
+      return state.turn === event.turn ? task : { ...task, state: { ...state, turn: event.turn } };
     case 'place-ready':
       return { ...task, placeReady: true };
     case 'place-failed':
@@ -536,6 +558,7 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     step: step.id, what, went, why, proof,
   });
   switch (event.kind) {
+    case 'sorted':
     case 'launched':
     case 'given':
     case 'pushing':
@@ -548,6 +571,8 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
       const stopped = stoppedTerminal(after);
       return stopped && !stoppedTerminal(before) ? line(stopped) : null;
     }
+    case 'let-in':
+      return line('The task left the queue, because there was room');
     case 'place-ready':
       return line('The copy of the folder is ready');
     case 'place-failed':

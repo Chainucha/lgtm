@@ -10,7 +10,7 @@ import { landingOf, type Step, workStep, YOU } from '../core/loop.ts';
 import { type HistoryRow, type PathLine, pathOf } from '../core/path.ts';
 import { findRisky, type Found } from '../core/risky.ts';
 import { type Against, type CheckResult, type Difference, type Evidence, judge, type Judged, type ShowsResult } from '../core/proof.ts';
-import { isWaiting, type Limits, neverReady, waitsFor, waitsForTasks } from '../core/schedule.ts';
+import { isWaiting, type Limits, neverReady, queueWords, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { type Summary, summaryOf } from '../core/summary.ts';
 import { doneWords, fixStep, isOpen, NotAllowed, type Part, type PartWork, type PullRequest, retryStep, stepOf, stoppedTerminal, type Task } from '../core/task.ts';
 import { compareTests, type TestChange, type TestList } from '../core/test-list.ts';
@@ -187,6 +187,8 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     const step = stepOf(task);
     if (isUntold(task)) return whyUntold(task)!.replaceAll('`', '');
     switch (state.kind) {
+      case 'queued':
+        return queueWords(task, store.tasksInPlay());
       case 'needs-you':
         return `Stopped at ${step.name}. ${state.why}${task.advice?.kind === 'given' ? '. The adviser answered' : ''}`;
       case 'remarks':
@@ -281,7 +283,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
 
   async function siteOf({ project, place }: Task): Promise<Review['site']> {
     const { site } = projectOf(project);
-    if (!site) return null;
+    if (!site || place.kind === 'none') return null;
     const address = place.kind === 'copy' ? `http://${place.address}:${place.firstPort}` : site.address;
     const { port, protocol } = new URL(address);
     const number = port || (protocol === 'https:' ? '443' : '80');
