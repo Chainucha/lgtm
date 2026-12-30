@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input.tsx';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select.tsx';
 import { Textarea } from '@/components/ui/textarea.tsx';
 import { isAgent, LGTM, MAIN, type Step, type Team, YOU } from '../../core/loop.ts';
+import { modelWords } from '../../core/models.ts';
 import type { Role } from '../../server/teams.ts';
 import { whoIs } from '../words.ts';
 import { failText, type Field, isWork, type StepProblem } from './edit.ts';
@@ -107,7 +108,7 @@ export function StepEditor({ team, at, roles, models, problems, savedWho, focus,
           <FieldRow label="Model" help={`For one task, ${at ? 'the planner or you' : 'you'} can choose another one.`}>
             {(props) => (
               <NativeSelect {...props} data-field="model" className="w-full" value={step.model ?? ''} onChange={(event) => onChange({ model: event.target.value || undefined })}>
-                <NativeSelectOption value="">{role?.model ? `${role.model}, from the agent's file` : role ? "Claude's own default" : "From the agent's file"}</NativeSelectOption>
+                <NativeSelectOption value="">{role ? modelWords(role.model ? { by: 'file', name: role.model } : { by: 'default' }) : "From the agent's file"}</NativeSelectOption>
                 {[...new Set([...models, ...(step.model ? [step.model] : [])])].map((name) => <NativeSelectOption key={name} value={name}>{name}</NativeSelectOption>)}
               </NativeSelect>
             )}

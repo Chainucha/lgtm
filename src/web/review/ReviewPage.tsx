@@ -158,7 +158,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
           : review.isAway && <AwayBar onBack={() => setOpen('back')} />;
   const sheets = (
     <>
-      {open === 'steps' && <StepsSheet review={review} onClose={close} />}
+      {open === 'steps' && <StepsSheet review={review} sending={sending} onClose={close} />}
       {open === 'decisions' && <DecisionsSheet review={review} walk={walk} changes={changes.length} onClose={close} />}
       {open === 'back' && review.isAway && <SendBackSheet retry={retry} sending={sending} onClose={close} />}
       {open === 'hint' && <HintSheet retry={retry} onClose={close} />}

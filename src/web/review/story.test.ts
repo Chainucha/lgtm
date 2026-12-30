@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { quick, type Step } from '../../core/loop.ts';
 import type { Go, PathLine } from '../../core/path.ts';
 import { READY_MADE } from '../../core/ready-made.ts';
-import { cameTo, type Route, sayLine, sayStep, stateOf, triesOf, wentBack, whyAgain } from './story.ts';
+import { cameTo, modelNote, type Route, sayLine, sayModel, sayStep, stateOf, triesOf, wentBack, whyAgain } from './story.ts';
 
 const MINUTE = 60_000;
 const NOW = new Date(2026, 11, 25, 14, 5).getTime();
@@ -84,4 +84,24 @@ test('a result says how long it took, and everything else keeps its own words', 
   expect(sayLine({ ...failedOnce.path[0]!, go: null }, loop)).toBe('words');
   const paused = { ...failedOnce.path[0]!, go: null, what: `Do paused until ${new Date(NOW + 24 * 60 * MINUTE).toISOString()}` };
   expect(sayLine(paused, loop)).toMatch(/^Do paused until (26 Dec, )?14:05$/);
+});
+
+test('a choice of a model says only what the list beside it does not', () => {
+  const auto = { by: 'team', name: 'sonnet' } as const;
+  const refused = { ...auto, refused: 'The planner chose haiku, but the part "Payment" is high risk' };
+  const note = (more: Partial<Parameters<typeof modelNote>[0]>, isPast = false) => modelNote({ step: 'review', auto, yours: null, now: null, ...more }, isPast);
+  expect(note({})).toBe('');
+  expect(note({ auto: refused })).toBe('The planner chose haiku, but the part "Payment" is high risk.');
+  expect(note({ auto: refused, yours: 'haiku' })).toBe('Without your choice: sonnet, from the team.');
+  expect(note({ now: { by: 'default' } })).toBe("It runs now with Claude's own default. A change counts from the next try.");
+  expect(note({}, true)).toBe('This step is over. A change counts only when it runs again.');
+});
+
+test('a try that is over names the model that ran, and its start does not say it too', () => {
+  const [passed] = route(['do passed']).path as [PathLine];
+  const model = { by: 'planner', name: 'opus', ran: 'claude-opus-5-6' } as const;
+  expect(sayModel({ ...passed, model })).toBe("Opus 5.6, the planner's choice.");
+  expect(sayModel({ ...passed, model: { by: 'default', refused: 'Why not' } })).toBe("Claude's own default. Why not.");
+  expect(sayModel({ ...passed, go: null, model: { by: 'you', name: 'opus' } })).toBe('');
+  expect(sayModel(passed)).toBe('');
 });

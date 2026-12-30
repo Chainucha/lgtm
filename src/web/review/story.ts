@@ -1,5 +1,7 @@
 import { type Step, YOU } from '../../core/loop.ts';
+import { modelWords } from '../../core/models.ts';
 import type { Go, PathLine } from '../../core/path.ts';
+import { modelName } from '../agents/agents.ts';
 import type { Review } from '../api.ts';
 import { ago, timeOf } from '../words.ts';
 
@@ -98,6 +100,23 @@ export function sayStep(route: Route, i: number, now: number): string {
     : `If it fails, ${if_fails ? `back to ${nameIn(loop, if_fails)}` : 'it is tried again'}, ${tries === 1 ? '1 try' : `${tries} tries`}.`;
   return [`Step ${i + 1} of ${steps.length}. ${where}.`, bad && (who === YOU ? `You asked for changes ${times(bad)}.` : `Failed ${times(bad)}.`), again].filter(Boolean).join(' ');
 }
+
+const LIST = new Intl.ListFormat('en-GB');
+export const namesIn = (steps: Step[]) => LIST.format(steps.map(({ name }) => name));
+
+/** What you have to know beside the choice of a model. Empty when the choice says it all. */
+export function modelNote({ auto, yours, now }: Review['models'][number], isPast: boolean): string {
+  return [
+    now && `It runs now with ${modelWords(now)}. A change counts from the next try.`,
+    isPast && 'This step is over. A change counts only when it runs again.',
+    yours !== null && `Without your choice: ${modelWords(auto)}.`,
+    yours === null && auto.refused && `${auto.refused}.`,
+  ].filter(Boolean).join(' ');
+}
+
+/** The model of a try that is over, and why it is not the one of the planner. The start of a try has it too, but once is enough. */
+export const sayModel = ({ go, model }: PathLine): string =>
+  model && (go || model.ran) ? [modelWords(model, modelName), model.refused].filter(Boolean).map((part) => `${part}.`).join(' ') : '';
 
 const TIME = /\d{4}-\d\d-\d\dT[\d:.]+Z/g;
 
