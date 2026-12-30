@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { readResult } from './answer.ts';
 import { brief } from './brief.ts';
 import { type Loop, quick } from './loop.ts';
-import { FIRST_MODELS, givenModel, isModelName, modelFor, modelWords, readForced, readModels, riskIn, type StepModel } from './models.ts';
+import { FIRST_MODELS, givenModel, isModelName, modelFor, modelWords, readForced, readModels, riskIn, riskOfPlan, type StepModel } from './models.ts';
 import { READY_MADE } from './ready-made.ts';
 import { apply, createTask, describe, NotAllowed, type Part, type Task, type TaskEvent } from './task.ts';
 
@@ -34,6 +34,15 @@ test('risky work takes only the strongest model from the planner, and any model 
   expect(modelFor({ ...risky, yours: { review: 'haiku' } })).toEqual({ by: 'you', name: 'haiku' });
   expect(riskIn([part({ risk: 'medium' })])).toBeNull();
   expect(riskIn([part({ risk: 'high' })])).toBe('the part "Payment" is high risk');
+});
+
+test.each([
+  ['', "there is no part, so lgtm can't tell the risk"],
+  ['PART: low | Button\nPART: hgih | Pay', "lgtm can't read a PART line, so it can't tell the risk"],
+  ['PART: hgih | Pay\nPART: high | Table', 'the part "Table" is high risk'],
+  ['PART: low, for all | Button', null],
+])('the plan "%s" has this risk: %s', (text, risk) => {
+  expect(riskOfPlan(readResult(`${text}\nLGTM: passed - ok`)!)).toBe(risk);
 });
 
 test('a model that left the list in Settings no longer counts for the planner, but your own choice stays', () => {
@@ -105,6 +114,15 @@ test('a plan that says nothing about models leaves no line', () => {
   expect(line(task, { kind: 'models-planned', models: { review: 'opus' }, leftOut: [] })).toMatchObject({ what: 'The plan chose opus for Code review' });
 });
 
+test('the history says how risky a plan is that chose a model, and which of its lines lgtm could not use', () => {
+  const task = make();
+  const risk = "there is no part, so lgtm can't tell the risk";
+  expect(line(task, { kind: 'models-planned', models: { review: 'haiku' }, leftOut: ['one', 'two'], risk })!.why).toBe(`In this plan ${risk}. Left out: one. two`);
+  expect(line(task, { kind: 'models-planned', models: {}, leftOut: ['one'], risk })!.why).toBe('Left out: one');
+  expect(line(task, { kind: 'parts-set', parts: [part()], leftOut: ['one', 'two'] })).toMatchObject({ what: 'Parts set: Payment (low)', why: 'Left out: one. two' });
+  expect(line(task, { kind: 'parts-set', parts: [part()] })!.why).toBe('');
+});
+
 test('you choose a model only for a step of an agent, also in the queue, and can take it back', () => {
   const task = make();
   const choose = (step: string, model: string | null): TaskEvent => ({ kind: 'model-chosen', step, model });
@@ -155,6 +173,7 @@ test('the planner gets the steps, the models and the rules, also when the parts 
     expect(text).toContain('\nMODEL: review | opus\n');
     expect(text).toContain('Take sonnet for clear work');
     expect(text).toContain('When you are not sure, write no line');
+    expect(text).toContain("or lgtm can't tell the risk from your PART lines, lgtm takes only opus from you");
   }
   const example = told(build, FIRST_MODELS);
   expect(read(example.slice(example.indexOf('MODEL: ')).split('\n')[0]!)).toEqual({ models: { review: 'opus' }, leftOut: [] });

@@ -1,4 +1,5 @@
 import { isPlanner, type Loop, MAIN, ofStep, planned, type Step } from './loop.ts';
+import type { PartLines } from './parts.ts';
 import type { Part } from './task.ts';
 
 /** From the cheapest to the strongest, in the words that Claude takes for its models. The planner chooses from the list in Settings, which starts with these. */
@@ -76,6 +77,10 @@ export function riskIn(parts: Part[]): string | null {
   const part = parts.find((one) => one.changesDatabase) ?? parts.find((one) => one.risk === 'high');
   return part ? `the part "${part.name}" ${part.changesDatabase ? 'changes the database' : 'is high risk'}` : null;
 }
+
+/** The same for a plan that chooses models. When lgtm can't tell the risk, the work counts as risky, so a cheap model never gets it by mistake. */
+export const riskOfPlan = ({ parts, unread }: Pick<PartLines, 'parts' | 'unread'>): string | null =>
+  riskIn(parts) ?? (unread.length ? "lgtm can't read a PART line, so it can't tell the risk" : parts.length ? null : "there is no part, so lgtm can't tell the risk");
 
 /** Reads what the planner wrote after "MODEL:". It is only advice, so a line that does not fit is left out and never stops the plan. */
 export function readModels(lines: string[], loop: Loop, models: string[]): { models: Models; leftOut: string[] } {

@@ -27,7 +27,7 @@ export function helpersOf<T extends { mark?: Mark }>(task: Pick<Task, 'id' | 'pa
 }
 
 /** "high, database, for 1 3, after 2 | name". The numbers after "for" are the decisions it makes true, and after "after" the earlier parts it waits for. */
-export const PART = String.raw`(low|medium|high)\b([^|\n]*)\|\s*(.+?)`;
+export const PART = String.raw`(low|medium|high)(?![a-z\d])([^|\n]*)\|[\s*]*(.+?)`;
 
 const FILLERS = ['', 'and', 'database'];
 const LISTS = {
@@ -89,11 +89,42 @@ export const isClear = ([, , extras]: RegExpMatchArray) => Object.values(idsIn(e
  * Agents don't always write it as asked. A part with unclear numbers stays, without them, because a high-risk part that vanishes never asks for its own yes.
  */
 export function partFrom(found: RegExpMatchArray, i: number, models: string[] = FIRST_MODELS): Part {
-  const [, risk, written, name] = found;
-  const extras = markModels(written!, models);
-  const { for: decisions, after } = idsIn(extras);
+  const [, risk, , name] = found;
+  const extras = plainExtras(found);
+  const { for: decisions, after } = idsIn(markModels(extras, models));
   return {
-    id: `p${i + 1}`, name: name!.trim(), risk: risk!.toLowerCase() as Risk, changesDatabase: extras.toLowerCase().split(/[\s,&]+/).includes('database'),
+    id: `p${i + 1}`, name: name!.trim(), risk: risk!.toLowerCase() as Risk, changesDatabase: /\bdatabase\b/i.test(extras),
     ...(decisions?.length && { decisions }), ...(after?.length && { after }),
   };
 }
+
+/** What stands between the risk and the name, without the marks of bold words and code. */
+const plainExtras = ([, , extras]: RegExpMatchArray) => extras!.replace(/[*`]|\b_|_\b/g, '');
+
+const MARKS = String.raw`[\s*_\x60]*`;
+const PART_LINE = new RegExp(String.raw`^[\s*_\x60>#+•-]*(?:\d+[.)])?${MARKS}PART(?:\s*\d+)?${MARKS}:${MARKS}${PART}${MARKS}$`, 'i');
+/** Lines that look like a part. In small letters only one with a "|" does, because a plan can have a heading "Part 2: the table". */
+const LIKE_PART = [/^[^\p{L}]*PART\b.*[:|]/u, /\bPART\s*\d*[\s*_`]*:.*\|/, /^[^\p{L}]*part\s*\d*[\s*_`]*:.*\|/iu];
+
+/** `unread` are the lines of parts that lgtm can't read, so nobody knows their risk. The parts of `unclear` lines stay, without the numbers that they name. */
+export type PartLines = { parts: Part[]; unread: string[]; unclear: string[] };
+
+export function readParts(text: string, models: string[] = FIRST_MODELS): PartLines {
+  const read: PartLines = { parts: [], unread: [], unclear: [] };
+  for (const line of text.split('\n').map((one) => one.trim())) {
+    const found = PART_LINE.exec(line);
+    if (found) {
+      read.parts.push(partFrom(found, read.parts.length, models));
+      const extras = plainExtras(found);
+      const hasList = /\d|\b(for|after)\b/i.test(extras);
+      if (hasList && Object.values(idsIn(markModels(extras, models))).includes(null)) read.unclear.push(line);
+    } else if (LIKE_PART.some((like) => like.test(line))) read.unread.push(line);
+  }
+  return read;
+}
+
+/** For the history. */
+export const leftOutOf = ({ unread, unclear }: Omit<PartLines, 'parts'>): string[] => [
+  ...unread.map((line) => `lgtm can't read "${line.slice(0, 100)}"`),
+  ...unclear.map((line) => `The numbers in "${line.slice(0, 100)}" are not clear`),
+];

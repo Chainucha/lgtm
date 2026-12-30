@@ -148,7 +148,7 @@ ${later.map(({ id, name, who }) => `- ${id}: ${name}, done by ${who}`).join('\n'
 The models, from the cheapest to the strongest: ${models.join(', ')}
 Write one line for each step that you are sure about, with a step and a model from these lists:
 MODEL: ${later.at(-1)!.id} | ${strongest}
-Take ${strongest} for a plan or a review, for high risk, the database, security, money, merging and deleting, and for a step that failed already.${between && ` Take ${between} for clear work that the checks cover.`}${models.length > 1 ? ` Take ${cheapest} only for mechanical work that can be checked fully. When a part is high risk or changes the database, lgtm takes only ${strongest} from you.` : ''}
+Take ${strongest} for a plan or a review, for high risk, the database, security, money, merging and deleting, and for a step that failed already.${between && ` Take ${between} for clear work that the checks cover.`}${models.length > 1 ? ` Take ${cheapest} only for mechanical work that can be checked fully. When a part is high risk or changes the database, or lgtm can't tell the risk from your PART lines, lgtm takes only ${strongest} from you.` : ''}
 When you are not sure, write no line for that step. Don't put a model in a PART line.${known.length ? `
 The parts above stay as the user knows them. But this plan can bring a risk that they do not name, and lgtm needs it for the models. So write one line for each part of this plan too:
 PART: low | name of the part

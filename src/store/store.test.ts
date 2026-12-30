@@ -142,6 +142,8 @@ test('values from .env files never reach the database, also not in what the work
   store.record(id, { kind: 'started' });
   store.record(id, { kind: 'models-planned', models: { review: 'opus' }, leftOut: ['There is no step "abc-key"'], risk: 'the part "Send nested-secret" is high risk' });
   expect(store.task(id).plannedRisk).toBe('the part "Send [hidden]" is high risk');
+  store.record(id, { kind: 'parts-set', parts: store.task(id).parts, leftOut: ['lgtm can\'t read "PART: x | nested-secret"'] });
+  expect(store.history(id).at(-1)!.why).toBe('Left out: lgtm can\'t read "PART: x | [hidden]"');
   store.record(id, { kind: 'passed', run: 2, why: 'ok', proof: [], notDone: [{ part: 'shop', text: 'login with nested-secret' }] });
   expect(store.task(id).notDone).toEqual([{ part: 'shop', text: 'login with [hidden]' }]);
   store.record(store.create(input).id, { kind: 'linked', after: [{ task: id, why: 'uses its nested-secret' }] });

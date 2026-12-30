@@ -4,8 +4,9 @@ import { brief, type Known, minuteOf } from '../core/brief.ts';
 import { NeedsWork, NeedsYou } from '../core/landing.ts';
 import { isBeforeYou, isCheckedNext, isPlanner, landingOf, LGTM, looksAfterYou, MAIN, workStep, YOU } from '../core/loop.ts';
 import { reminderWords, stepWords } from '../core/message.ts';
-import { givenModel, readModels, riskIn } from '../core/models.ts';
+import { givenModel, readModels, riskOfPlan } from '../core/models.ts';
 import { readNotDone } from '../core/not-done.ts';
+import { leftOutOf } from '../core/parts.ts';
 import { type Evidence, whatFailed } from '../core/proof.ts';
 import { readShows } from '../core/shows.ts';
 import { isWaiting, type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
@@ -263,12 +264,14 @@ export function createDriver({ store, host, post, limits, letIn, makePlace, chec
     if (until !== null) store.record(task.id, { kind: 'limit-hit', run, until });
     else if (!result) store.record(task.id, { kind: 'broke', run, why: `${stepOf(task).who} gave no result`, proof: [text] });
     else {
-      if (result.passed && result.parts.length && !task.parts.length && isBeforeYou(task.loop, task.step)) {
-        store.record(task.id, { kind: 'parts-set', parts: result.parts });
-      }
+      const { parts, unread, unclear } = result;
+      const setsParts = result.passed && (parts.length > 0 || unread.length > 0) && !task.parts.length && isBeforeYou(task.loop, task.step);
+      if (setsParts) store.record(task.id, { kind: 'parts-set', parts, leftOut: leftOutOf({ unread, unclear }) });
       if (result.passed && isPlanner(task.loop, task.step)) {
         const read = readModels(result.models, task.loop, models.list());
-        store.record(task.id, { kind: 'models-planned', models: read.models, leftOut: read.leftOut, risk: riskIn(result.parts) });
+        // The parts of a later plan count only for the models, and so do its lines that lgtm can't read.
+        const lost = setsParts || !result.models.length ? [] : leftOutOf({ unread, unclear: [] });
+        store.record(task.id, { kind: 'models-planned', models: read.models, leftOut: [...read.leftOut, ...lost], risk: riskOfPlan(result) });
       }
       if (checked) store.record(task.id, { kind: 'shows-set', shows });
       const before = task.state.kind === 'running' ? task.state.version : undefined;

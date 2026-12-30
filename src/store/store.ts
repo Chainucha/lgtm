@@ -98,7 +98,7 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
     case 'abandoned':
       return { ...event, why: clean(event.why) };
     case 'parts-set':
-      return { ...event, parts: event.parts.map((part) => ({ ...part, name: clean(part.name) })) };
+      return { ...event, parts: event.parts.map((part) => ({ ...part, name: clean(part.name) })), ...(event.leftOut && { leftOut: event.leftOut.map(clean) }) };
     case 'shows-set':
       return { ...event, shows: event.shows.map((shows) => ({ ...shows, what: clean(shows.what), ...(shows.name && { name: clean(shows.name) }) })) };
     case 'asked':

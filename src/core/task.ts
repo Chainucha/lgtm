@@ -113,7 +113,7 @@ export type Task = {
   yourModels?: Models;
   /** What the last plan chose. */
   plannedModels?: Models;
-  /** What that plan calls risky, in the words of `riskIn`. Its parts are not always those of the task, because the task keeps the ones that you know. */
+  /** What that plan calls risky, in the words of `riskOfPlan`. Its parts are not always those of the task, because the task keeps the ones that you know. */
   plannedRisk?: string;
   step: string;
   state: TaskState;
@@ -178,7 +178,7 @@ export type TaskEvent =
   | { kind: 'started'; model?: StepModel }
   /** The model that really answered, in the words of Claude. */
   | { kind: 'ran'; run: number; model: string }
-  /** `leftOut` says which lines of the plan lgtm could not use, and `risk` what its parts say about the risk. */
+  /** `leftOut` says which lines of the plan lgtm could not use, and `risk` is what `riskOfPlan` says about it. */
   | { kind: 'models-planned'; models: Models; leftOut: string[]; risk?: string | null }
   /** You chose a model for a step, or took your choice back with null. */
   | { kind: 'model-chosen'; step: string; model: string | null }
@@ -208,7 +208,8 @@ export type TaskEvent =
   /** The checks passed, but the worker named a test that doesn't exist. */
   | ({ kind: 'misnamed'; run: number } & Outcome)
   | { kind: 'limit-hit'; run: number; until: number }
-  | { kind: 'parts-set'; parts: Part[] }
+  /** `leftOut` says what lgtm could not use in the PART lines of the plan. */
+  | { kind: 'parts-set'; parts: Part[]; leftOut?: string[] }
   /** Your terminal began a part, or finished it. `part` is its number. */
   | { kind: 'part-worked'; part: number; done: boolean }
   | { kind: 'shows-set'; shows: Shows[] }
@@ -597,6 +598,7 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
   const line = (what: string, went: HistoryLine['went'] = null, why = '', proof: string[] = []) => ({
     step: step.id, what, went, why, proof,
   });
+  const leftOutWords = (all: string[] = []) => (all.length ? `Left out: ${all.join('. ')}` : '');
   const ofTry = ({ state }: Task, one: HistoryLine): HistoryLine => (state.kind === 'running' && state.model ? { ...one, model: state.model } : one);
   switch (event.kind) {
     case 'sorted':
@@ -623,7 +625,8 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
       return ofTry(after, line(`${step.name} started, done by ${step.who}`, null, event.model?.refused));
     case 'models-planned': {
       const chosen = Object.entries(after.plannedModels ?? {}).map(([id, model]) => `${model} for ${stepOf(before, id).name}`);
-      return line(chosen.length ? `The plan chose ${LIST.format(chosen)}` : 'The plan chose no model', null, event.leftOut.length ? `Left out: ${event.leftOut.join('. ')}` : '');
+      const why = [chosen.length && event.risk && `In this plan ${event.risk}`, leftOutWords(event.leftOut)].filter(Boolean).join('. ');
+      return line(chosen.length ? `The plan chose ${LIST.format(chosen)}` : 'The plan chose no model', null, why);
     }
     case 'model-chosen': {
       const { name } = stepOf(before, event.step);
@@ -652,7 +655,7 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'limit-hit':
       return ofTry(before, line(`${step.name} paused until ${new Date(event.until).toISOString()}`, null, 'Usage limit reached'));
     case 'parts-set':
-      return line(`Parts set: ${after.parts.map((part) => `${part.name} (${part.risk})`).join(', ') || 'none'}`);
+      return line(`Parts set: ${after.parts.map((part) => `${part.name} (${part.risk})`).join(', ') || 'none'}`, null, leftOutWords(event.leftOut));
     case 'asked':
       return line(`Question for you: ${event.question}`);
     case 'decided':

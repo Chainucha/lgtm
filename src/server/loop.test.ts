@@ -2137,6 +2137,47 @@ test('the risk of a third plan takes the place of the second', async () => {
   expect(await toReview()).toMatchObject({ role: 'code-reviewer', model: 'haiku' });
 });
 
+test.each([
+  ['', "there is no part, so lgtm can't tell the risk", ''],
+  ['PART: low | Button\nPART: hgih | Pay\n', "lgtm can't read a PART line, so it can't tell the risk", '. Left out: lgtm can\'t read "PART: hgih | Pay"'],
+  ['- **PART 1:** high, database | Pay\n', 'the part "Pay" changes the database', ''],
+])('a third plan with the parts "%s" does not make the work safe', async (parts, risk, leftOut) => {
+  await begin();
+  for (const plan of [LOW_PLAN, 'PART: high, database | Saved filters\nMODEL: review | haiku\nLGTM: passed - ok']) {
+    await toYou(plan);
+    store.record(1, { kind: 'changes-requested', why: 'more', to: 'plan' });
+  }
+  const reviewer = await toReview(`${parts}MODEL: review | haiku\nLGTM: passed - ok`);
+  expect(reviewer.role).toBe('code-reviewer');
+  expect(reviewer).not.toHaveProperty('model');
+  expect(store.history(1).at(-1)!.why).toBe(`The planner chose haiku, but in its plan ${risk}. For such work lgtm takes only opus from the planner`);
+  expect(store.history(1).findLast(({ kind }) => kind === 'models-planned')).toMatchObject({ what: 'The plan chose haiku for Code review', why: `In this plan ${risk}${leftOut}` });
+});
+
+test('a plan whose risk nobody knows can still choose the strongest model, and you any', async () => {
+  await begin();
+  expect(await toReview('MODEL: review | opus\nLGTM: passed - ok')).toMatchObject({ role: 'code-reviewer', model: 'opus' });
+  choose('haiku');
+  store.record(1, { kind: 'limit-hit', run: store.task(1).runs, until: 0 });
+  await round();
+  expect(orca.newest()).toMatchObject({ role: 'code-reviewer', model: 'haiku' });
+});
+
+test('the history names the PART lines that lgtm could not use, also when no other part is there', async () => {
+  const setIn = (id: number) => store.history(id).find(({ kind }) => kind === 'parts-set');
+  await begin();
+  await round();
+  orca.says('PART: low, for all | Button\nPART: hgih | Pay\nLGTM: passed - ok');
+  await round();
+  expect(setIn(1)).toMatchObject({ what: 'Parts set: Button (low)', why: 'Left out: lgtm can\'t read "PART: hgih | Pay". The numbers in "PART: low, for all | Button" are not clear' });
+  await lgtm('abandon', '1', '--why', 'no');
+  await begin();
+  await round();
+  orca.says('PART: hgih | Pay\nLGTM: passed - ok');
+  await round();
+  expect(setIn(2)).toMatchObject({ what: 'Parts set: none', why: 'Left out: lgtm can\'t read "PART: hgih | Pay"' });
+});
+
 test('a model that the planner made up, or a step that is not there, never fails the plan', async () => {
   await begin();
   await round();

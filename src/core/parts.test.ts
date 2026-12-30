@@ -29,6 +29,29 @@ test.each([
 });
 
 test.each([
+  ['- **PART:** high, database | Pay', true], ['PART: **high**, database | Pay', true], ['PART 2: high | Pay', false], ['**PART 2:** `high`, _database_ | **Pay**', true], ['PART: _high_ | Pay', false],
+  ['1. PART: high | Pay', false], ['**PART 2**: **high, database** | Pay', true], ['PART: high (database) | Pay', true],
+])('a part written as "%s" is read', (line, changesDatabase) => {
+  expect(readResult(`${line}\nPART: low | Button\nLGTM: passed - ok`)).toMatchObject({ unread: [], unclear: [], parts: [{ id: 'p1', name: 'Pay', risk: 'high', changesDatabase }, { id: 'p2', name: 'Button', risk: 'low', changesDatabase: false }] });
+});
+
+test.each([
+  'PART: hgih, database | Pay', 'PART: high, database: Pay', 'PART: database | Pay', 'PART high | Pay', '- [ ] PART: urgent | Pay', 'PART: low |', 'Part 2: risky | Pay', 'And PART: high | Pay',
+])('a line such as "%s" is no part, and lgtm knows that it could not read it', (line) => {
+  expect(readResult(`${line}\nPART: low | Button\nLGTM: passed - ok`)).toMatchObject({ unread: [line], parts: [{ id: 'p1', name: 'Button' }] });
+});
+
+test('a sentence about parts is no line that lgtm could not read', () => {
+  const text = 'Part 2: the table comes first\nThis part: a | b\nParts: two\nPARTS: 2\nThe PART lines come last.\n| part | risk |';
+  expect(readResult(`${text}\nLGTM: passed - ok`)).toMatchObject({ parts: [], unread: [], unclear: [] });
+});
+
+test('a line whose numbers lgtm leaves out is named, and one that has none is not', () => {
+  const lines = ['PART: high, for 1, two with opus | Payment', 'PART: low, after all | Button', 'PART: high risk | Table', 'PART: low, for 1 3 | Rest'];
+  expect(readResult(`${lines.join('\n')}\nLGTM: passed - ok`)).toMatchObject({ unread: [], unclear: lines.slice(0, 2) });
+});
+
+test.each([
   'high, opus, for 1 3', 'high, for 1 3, opus', 'high, for 1 3, model: opus', 'high, for 1 3 with claude-opus-5-6', 'high (opus), for 1 and 3', 'high, model=`Opus`, for 1 3',
   'high, for 1 3, opus 4.6', 'high, best-one, for 1 3', 'high, opus 5, for 1 3', 'high, for 1, 3, Claude Opus', 'high, claude opus 5.6, for 1 3', 'high, for 1 3, opus-5', 'high, claude 5, for 1 3', 'high, fable, for 1 3',
   'high, for 1 3 on opus model', 'high, for 1 3, on opus model', 'high, by opus, for 1 3', 'high, for 1 3 by opus', 'high, model: gpt-6, for 1 3', 'high, for 1 3 with model: gpt-6', 'high, for 1 3 (model: opus)',
