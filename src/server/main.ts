@@ -39,6 +39,7 @@ import { createQueue } from './queue.ts';
 import { createReviews } from './review.ts';
 import { agentsInUse, createSessions } from './sessions.ts';
 import { createSettings } from './settings.ts';
+import { createStartFrom } from './start-from.ts';
 import { createTailscale } from './tailscale.ts';
 import { createTeams } from './teams.ts';
 import { createTokens } from './tokens.ts';
@@ -123,6 +124,7 @@ function start(): Service {
     last = answer.catch(() => {});
     return answer;
   };
+  const targetFor = (task: Task) => targetOf(projects.get(task.project).folder, task);
   const placeFor = (task: { id: number; projectFolder: string }) => choosePlace(task, store.openTasks());
   const queue = createQueue({ store, limits, folderOf: (project) => projects.get(project).folder, choosePlace: placeFor, oneAtATime });
   const driver = createDriver({
@@ -196,6 +198,8 @@ function start(): Service {
     },
     versionOf,
     leftOut,
+    startFrom: createStartFrom({ task: store.task, folderOf: (project) => projects.get(project).folder }),
+    targetOf: targetFor,
     findProject: projects.find,
     choosePlace: placeFor,
     models,
@@ -219,6 +223,7 @@ function start(): Service {
     versionsUpTo,
     testsIn: lists.read,
     models,
+    targetOf: targetFor,
     mergeStateOf: async (project, branch, task) => mergeStateOf(project, branch, await targetOf(project, task)),
     newestCommit,
     leftOut,

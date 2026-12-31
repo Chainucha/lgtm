@@ -33,6 +33,8 @@ export type TaskLine = {
   title: string;
   project: string;
   team: string;
+  /** The branch it merges into, only when that is not the main branch. */
+  target?: string;
   now: string;
   alert: Alert;
   open: boolean;
@@ -119,6 +121,8 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   advice: AdviceView | null;
   /** What an agent would fix before the task goes on, after your yes. `run` names the look that found it, and `back` the step that would fix it. */
   remarks: { run: number; list: string[]; back: string } | null;
+  /** The branch that the work goes to, or null when Git can't tell. */
+  mergesInto: string | null;
   /** What happens with the work after your yes. Null means that you merge it by hand. */
   landing: Landing | null;
   /** False when there was nothing to merge. */
@@ -158,6 +162,8 @@ type Options = {
   /** The name of the team a project uses now, for a task that did not keep its own. */
   teamOf: (project: string) => string;
   versionOf: (folder: string) => Promise<string>;
+  /** The branch that a task merges into. */
+  targetOf: (task: Task) => Promise<string>;
   /** Asked only for a task that is done. */
   mergeStateOf: (project: string, branch: string, task: Task) => Promise<MergeState>;
   /** The newest commit on the task's branch, or null without a branch. */
@@ -184,7 +190,7 @@ export type Reviews = ReturnType<typeof createReviews>;
 /** Two requests of one window can arrive in the wrong order when it closes. The numbers of a window only go up. */
 type Order = { window: string; number: number };
 
-export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, changesBetween, versionsUpTo, testsIn, mergeStateOf, newestCommit, leftOut, mergeTrouble, goesAlong, models, tokens }: Options) {
+export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, changesBetween, versionsUpTo, testsIn, targetOf, mergeStateOf, newestCommit, leftOut, mergeTrouble, goesAlong, models, tokens }: Options) {
   /** The newest choice of a model for each step of a task. */
   const newest = new Map<string, Order>();
   const foundIn = createFoundIn({ projectOf, changesSince, changesBetween });
@@ -274,6 +280,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       title: task.title,
       project: task.project,
       team: task.team ?? teamOf(task.project),
+      ...(task.target !== undefined && { target: task.target }),
       state: task.state.kind,
       ...queueIn(task),
       steps: task.loop.steps.map(({ name, who, does }, i) => ({ name, who, ...(does && { does }), state: task.state.kind === 'done' || i < at ? 'past' : i === at ? 'now' : 'next' })),
@@ -297,8 +304,9 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     task.base && task.placeReady ? changesSince(task.place.folder, task.base) : { version: '', files: [] };
 
 
+  /** Only tasks that meet in the same branch. */
   async function overlapsOf(task: Task, code: Promise<{ files: FileChange[] }>): Promise<Review['overlaps']> {
-    const others = store.openTasks().filter((other) => other.id !== task.id && other.project === task.project);
+    const others = store.openTasks().filter((other) => other.id !== task.id && other.project === task.project && other.target === task.target);
     const all = await Promise.all(
       others.map(async (other) => {
         const changes = await changesOf(other).catch(() => ({ files: [] }));
@@ -408,8 +416,9 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const lands = isYours ? landing : null;
       // Each of these asks Git several things, which is slow on Windows. So none waits for another.
       const code = changesOf(task);
-      const [{ version, files }, overlaps, site, left, trouble, along, since, tests, found, chosen] = await Promise.all([
+      const [{ version, files }, mergesInto, overlaps, site, left, trouble, along, since, tests, found, chosen] = await Promise.all([
         code,
+        targetOf(task).catch(() => null),
         overlapsOf(task, code),
         siteOf(task),
         lands ? leftOut(task) : [],
@@ -463,6 +472,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         inShort: summaryOf({ task, said: summary, evidence, version, alert: line.alert, now: line.now }),
         advice: viewAdvice(task),
         remarks: task.state.kind === 'remarks' ? { run: task.state.run, list: task.state.list, back: fixStep(task).name } : null,
+        mergesInto,
         landing,
         landed: !!task.testedCommit,
         pullRequest: task.pullRequest ?? null,

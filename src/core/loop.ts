@@ -21,7 +21,7 @@ export type Step = {
   tries: number;
   /** Only in the steps that `withMerge` adds. Any other step of lgtm runs the checks. */
   does?: 'test-together' | 'merge';
-  /** Only in the step `merge`: how the work reaches the main branch. A task from before lgtm had more ways has none, and is merged here. */
+  /** Only in the step `merge`: how the work reaches its target. A task from before lgtm had more ways has none, and is merged here. */
   landing?: Landing;
 };
 
@@ -47,6 +47,9 @@ export function isCheckedNext({ steps }: Loop, id: string): boolean {
 /** The step whose result you look at: the last one before your check that makes something, so no check and no code review. */
 export const workStep = ({ steps }: Loop): Step | undefined => steps.slice(0, steps.findIndex(({ who }) => who === YOU)).findLast(({ who }) => who !== LGTM && who !== REVIEWER);
 
+/** These steps plan or make the work, so they need what the chat knew that started the task. */
+export const makesWork = (loop: Loop, id: string): boolean => isBeforeYou(loop, id) && loop.steps.some((step) => step.id === id && step.who !== LGTM && step.who !== REVIEWER);
+
 /** Nobody approved anything yet in these steps, so what you will look at can still change. */
 export const isBeforeYou = ({ steps }: Loop, id: string): boolean => steps.findIndex((step) => step.id === id) < steps.findIndex(({ who }) => who === YOU);
 
@@ -71,7 +74,7 @@ export function withMerge(loop: Loop, landing: Landing | null = { kind: 'here' }
   const changes = changeStep(loop);
   const together: Step = {
     id: 'lgtm:together', name: 'Test together', who: LGTM, does: 'test-together', tries: 2,
-    hands_over: 'All checks passed on the newest main branch with this work in it', ...(changes !== undefined && { if_fails: changes }),
+    hands_over: 'All checks passed on the newest commit of the branch it merges into, with this work in it', ...(changes !== undefined && { if_fails: changes }),
   };
   const { step, handsOver } = wordsFor(landing);
   const merge: Step = { id: 'lgtm:merge', name: step, who: LGTM, does: 'merge', landing, tries: 2, hands_over: handsOver, if_fails: together.id };
