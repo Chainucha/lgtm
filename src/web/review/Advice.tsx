@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
-import { messageOf, type Review, send } from '../api.ts';
+import { isHere, messageOf, type Review, send } from '../api.ts';
+import { ShowTaskTerminal } from '../ShowTerminal.tsx';
 
 /** The adviser writes its labels between two stars. Everything else is plain text. */
 export const Marked = ({ text, className = 'max-w-[80ch]' }: { text: string; className?: string }) => (
@@ -34,7 +35,7 @@ export function Advice({ review, reload }: { review: Review; reload: () => Promi
       <h2 className="text-label font-bold">The adviser</h2>
       <div role="status" className="space-y-2">
         {advice.kind === 'asked' && (advice.asksInTerminal
-          ? <p className="text-amber">It asks for a permission in the terminal first.</p>
+          ? <><p className="text-amber">It asks for a permission first.</p>{isHere() && <ShowTaskTerminal task={review.id} />}</>
           : advice.late ? <p>No answer after 2 minutes. You can decide without it.</p> : <p className="text-soft">Looks at the failed tries. This takes a few minutes.</p>)}
         {advice.kind === 'none' && <p>No advice. {advice.why}.</p>}
         {advice.kind === 'given' && <Marked text={advice.text} />}

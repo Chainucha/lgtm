@@ -11,11 +11,11 @@ const helper = (more: Partial<Helper> = {}): Helper => ({
   id: 'h1', parent: null, type: 'Explore', about: 'Find the filters', model: 'haiku', startedAt: 1, heardAt: 2, state: 'working', ...more,
 });
 const chat = (more: Partial<Chat> = {}): Chat => ({
-  id: 'c1', folder: 'C:/code/shop', where: 'orca', title: 'Add filters', asked: '', said: '', state: 'idle', since: 5, helpers: [helper()], helpersUnreadable: false, ...more,
+  id: 'c1', folder: 'C:/code/shop', where: 'orca', title: 'Add filters', asked: '', said: '', doing: '', state: 'idle', since: 5, helpers: [helper()], helpersUnreadable: false, ...more,
 });
 type Place = { top: string; project: string; branch: string };
 function sessions(rows: Session[], tasks: Partial<Task>[] = [], chats: Chat[] | Error = [], places: Record<string, Place> = {}) {
-  const { host } = fakeHost();
+  const { host, shown, breaks } = fakeHost();
   const ask = vi.fn(async () => rows);
   const show = vi.fn(async () => {});
   const readChats = async () => {
@@ -24,7 +24,7 @@ function sessions(rows: Session[], tasks: Partial<Task>[] = [], chats: Chat[] | 
   };
   let now = 0;
   return {
-    ask, show, wait: (ms: number) => (now += ms),
+    ask, show, shown, breaks, wait: (ms: number) => (now += ms),
     ...{ list: createSessions({ host: { ...host, sessions: ask, show }, chats: readChats, placeOf: async (folder) => places[folder] ?? null, openTasks: () => tasks as Task[], projects: () => ({ webshop: { folder: 'C:/code/webshop' } }), secretsIn: (folder) => (folder === 'C:/code/api' ? ['top-s3cret'] : ['s3cret']), home: 'C:/Users/me', now: () => now }) },
   };
 }
@@ -45,15 +45,48 @@ test('what a chat does reaches the page without secrets, and never from a privat
   expect((await sessions(rows).list.list()).sessions.map(({ doing }) => doing)).toEqual(['Edits [hidden].ts', '']);
 });
 
+const reviewed = (more: Partial<Task> = {}): Partial<Task> => ({
+  id: 5, terminal: 't9', step: 'review', loop: { steps: [{ id: 'review', name: 'Code review' }] } as never, place: { kind: 'normal', folder: 'C:/code/shop' },
+  state: { kind: 'running', run: 1, given: true, agent: { id: 'a1', chat: 'agent' } }, ...more,
+});
+const asksAdvice = (waiting: boolean): Partial<Task> => reviewed({ id: 6, state: { kind: 'needs-you', why: 'x' }, advice: { kind: 'asked', ask: 1, at: 0, given: true, waiting, agent: { id: 'a2', chat: 'adviser' } } });
+
 test('a chat names the task it works on, as its terminal or as its agent', async () => {
   const { list } = sessions(
-    [session({ id: 'main' }), session({ id: 'agent', terminal: 't2' }), session({ id: 'other', terminal: null })],
-    [
-      { id: 4, terminal: 't1', state: { kind: 'done' } as never },
-      { id: 5, terminal: 't9', step: 'review', loop: { steps: [{ id: 'review', name: 'Code review' }] } as never, state: { kind: 'running', run: 1, given: true, agent: { terminal: 't2', pane: 'agent' } } as never },
-    ],
+    [session({ id: 'main' }), session({ id: 'other', terminal: null })],
+    [{ id: 4, terminal: 't1', state: { kind: 'done' } as never }, reviewed(), asksAdvice(false)],
+    [chat({ id: 'agent', where: 'agent', state: 'working', doing: 'Reads list.ts' }), chat({ id: 'adviser', where: 'agent' })],
   );
-  expect((await list.list()).sessions.map(({ id, task, step }) => [id, task, step])).toEqual([['main', 4, null], ['agent', 5, 'Code review'], ['other', null, null]]);
+  const lines = (await list.list()).sessions;
+  expect(lines.map(({ id, task, step }) => [id, task, step])).toEqual([['main', 4, null], ['other', null, null], ['agent', 5, 'Code review'], ['adviser', 6, 'Advice']]);
+  expect(lines[2]).toMatchObject({ where: 'agent', open: true, doing: 'Reads list.ts', state: 'working' });
+});
+
+test('an agent of lgtm that no open task holds is not a chat of its own', async () => {
+  const { list } = sessions([], [reviewed()], [chat({ id: 'agent', where: 'agent' }), chat({ id: 'ended', where: 'agent' }), chat({ id: 'yours', where: 'terminal' })]);
+  expect((await list.list()).sessions.map(({ id }) => id)).toEqual(['agent', 'yours']);
+});
+
+test('"Show terminal" of a task shows its agent, and without Orca it gives the command', async () => {
+  const { list, show, shown, breaks } = sessions([session({})], [reviewed()], [chat({ id: 'agent', where: 'agent' })]);
+  expect(await list.showTask(reviewed() as Task)).toBeNull();
+  expect(await list.show('agent')).toBeNull();
+  expect(shown).toEqual([{ agent: 'a1', beside: 't9' }, { agent: 'a1', beside: 't9' }]);
+  expect(show).not.toHaveBeenCalled();
+  breaks('Orca gave no answer');
+  expect(await list.showTask(reviewed() as Task)).toBe('claude attach a1');
+  expect(await list.show('agent')).toBe('claude attach a1');
+});
+
+test('"Show terminal" of a stopped task shows its adviser only while that one asks for something', async () => {
+  const { list, show, shown } = sessions([]);
+  await list.showTask(asksAdvice(true) as Task);
+  expect(shown).toEqual([{ agent: 'a2', beside: 't9' }]);
+  await list.showTask(asksAdvice(false) as Task);
+  expect(show).toHaveBeenCalledExactlyOnceWith('t9');
+  // An agent from before it ran in the background is gone, so your own terminal is all there is.
+  await list.showTask(reviewed({ state: { kind: 'running', run: 1, given: true, agent: { terminal: 'x', pane: 'y' } as never } }) as Task);
+  expect(show).toHaveBeenCalledTimes(2);
 });
 
 test('every chat of a repository gets the name lgtm uses for that project', async () => {

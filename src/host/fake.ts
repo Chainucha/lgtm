@@ -1,8 +1,8 @@
-import { type Agent, type AgentState, type Answer, type Host, HostError, type Run, type Runs, type Session, TerminalClosed } from './host.ts';
+import { type Agent, type AgentState, type Host, HostError, type Run, type Runs, type Session, TerminalClosed } from './host.ts';
 
-/** Stands in for Orca in tests. Each agent stays at work until the test says what happens to it. */
+/** Stands in for Orca and Claude in tests. Each agent stays at work until the test says what happens to it. */
 export function fakeHost() {
-  const agents = new Map<string, { role: string; folder: string; beside: string | undefined; told: string[]; state: AgentState; answer: Answer | null; closed: boolean }>();
+  const agents = new Map<string, { role: string; folder: string; title: string; told: string[]; state: AgentState; answer: string | null; closed: boolean }>();
   const wakes: { terminal: string; subject: string; body: string }[] = [];
   /** The Claude processes, by number. The shell of a terminal has ten times the number of its chat. */
   const chats = new Map<number, { terminal: string | null; chat: string; idleSince: number | null }>();
@@ -11,7 +11,6 @@ export function fakeHost() {
   let inboxBroken = false;
   let broken: string | null = null;
   let sessions: Session[] = [];
-  let start: 'starting' | 'waiting' | 'ready' = 'ready';
   const works = () => {
     if (broken) throw new HostError(broken);
   };
@@ -21,7 +20,8 @@ export function fakeHost() {
     all: async () => [...chats].map(([pid, { chat, idleSince }]): Run => ({ chat, pid, parents: [pid * 10, 1], idleSince })),
     chatOf: async (pid) => chats.get(pid)?.chat ?? null,
   };
-  const get = (agent: Agent) => agents.get(agent.terminal)!;
+  const get = (agent: Agent) => agents.get(agent.id)!;
+  const shown: { agent: string; beside: string | undefined }[] = [];
 
   const host: Host = {
     async openTab() {},
@@ -30,23 +30,28 @@ export function fakeHost() {
       return sessions;
     },
     async show() {},
-    async startAgent({ role, folder, beside }) {
+    async showAgent({ id }, beside) {
       works();
-      const terminal = `agent-${agents.size + 1}`;
-      agents.set(terminal, { role, folder, beside, told: [], state: 'idle', answer: null, closed: false });
-      return { terminal, pane: terminal };
+      shown.push({ agent: id, beside });
     },
-    isReady: async () => start,
-    async giveWork(agent, text) {
+    async startAgent({ role, folder, title, text }) {
+      works();
+      const id = `agent-${agents.size + 1}`;
+      agents.set(id, { role, folder, title, told: [text], state: 'working', answer: null, closed: false });
+      return { id, chat: `chat of ${id}` };
+    },
+    async tellAgent(agent, text) {
       works();
       Object.assign(get(agent), { state: 'working', answer: null });
       get(agent).told.push(text);
     },
-    look: async (agent) => get(agent).state,
+    look: async (agent) => agents.get(agent.id)?.state ?? 'gone',
     readAnswer: async (agent) => get(agent).answer,
     async stopAgent(agent) {
-      get(agent).closed = true;
+      const known = agents.get(agent.id);
+      if (known) known.closed = true;
     },
+    async removeLeftovers() {},
     async terminals() {
       works();
       return [...chats].flatMap(([pid, { terminal }]) => (terminal ? [{ terminal, pid: pid * 10 }] : []));
@@ -68,6 +73,7 @@ export function fakeHost() {
     host,
     runs,
     wakes,
+    shown,
     /** Opens a chat in a terminal, or outside Orca without one, and gives the number of its process. */
     opens(terminal: string | null, chat = `chat of ${terminal}`, idleSince: number | null = null): number {
       const pid = 100 + known.size + chats.size;
@@ -93,14 +99,13 @@ export function fakeHost() {
     readsNow: (message = String(wakes.length)) => void read.add(message),
     agents: () => [...agents.values()],
     newest,
-    says: (text: string, cut = false) => Object.assign(newest(), { state: 'idle', answer: { text, cut } }),
+    says: (text: string) => Object.assign(newest(), { state: 'idle', answer: text }),
+    /** Its turn is over, and a command that it started still runs. */
+    rests: (text: string) => Object.assign(newest(), { state: 'resting', answer: text }),
     becomes: (state: AgentState) => Object.assign(newest(), { state }),
     /** The chats that Orca lists. */
     lists: (...chats: Partial<Session>[]) => {
       sessions = chats.map((chat) => ({ id: 'pane-1', terminal: 'main-1', project: 'shop', folder: 'C:/shop', workspace: 'shop', branch: '', title: '', asked: '', said: '', doing: '', state: 'idle', since: 0, helperIds: [], ...chat }));
-    },
-    starts: (how: typeof start) => {
-      start = how;
     },
     breaks: (reason: string | null) => {
       broken = reason;

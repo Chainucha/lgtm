@@ -1,6 +1,6 @@
-import type { Chat, Helper, Host, Runs, Session } from '../../src/host/host.ts';
+import { type Agents, agentTitle, type Chat, type Helper, type Runs, type Session, type Terminals } from '../../src/host/host.ts';
 
-/** Made-up chats and a made-up Orca. Nothing here talks to a real program. */
+/** Made-up chats, and a made-up Orca and Claude. Nothing here talks to a real program. */
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const start = Date.now();
@@ -33,9 +33,7 @@ const inOrca: Line[] = [
     ],
   },
   { id: 's-17', project: 'reff-menu', title: 'Share a dish', asked: 'go on', said: '', state: 'working', ago: 5 * MINUTE, terminal: 'term-17', doing: 'Reads share.js' },
-  { id: 's-task-9', project: 'gamerank', title: 'lgtm 9 Plan', asked: '', said: '', state: 'working', ago: 12 * MINUTE, terminal: 'a9', doing: 'Searches the code' },
   { id: 's-10', project: 'shop', title: 'Pay with PromptPay', asked: 'go on', said: 'The payment works. The review runs now.', state: 'idle', ago: 9 * MINUTE, terminal: 'term-10' },
-  { id: 's-task-10', project: 'shop', title: 'lgtm 10 Code review', asked: '', said: 'May I run npm audit?', state: 'waiting', ago: 3 * MINUTE, terminal: 'a10' },
   {
     id: 's-red', project: 'gamerank', title: 'Gamerank redesign, phase 2', asked: 'make the ranking page like version B', said: 'Done. The ranking page has the new look, 41 tests pass.', state: 'finished', ago: 50 * MINUTE, terminal: 'term-y',
     helpers: finished('s-red', ['Look at the ranking page and list what depends on it', 'Check the contrast of the new colours', 'Read the change', 'Look for old styles', 'Measure the page', 'Read the change again']),
@@ -47,36 +45,49 @@ const inOrca: Line[] = [
 
 const folderOf = (project: string) => `${process.env.DEMO_CODE}/${project}`;
 
+const agent = (task: number, project: string, step: string, more: Pick<Chat, 'said' | 'doing' | 'state' | 'since'>): Chat => ({
+  id: `s-task-${task}`, folder: folderOf(project), where: 'agent', title: agentTitle(task, step), asked: '', helpers: [], helpersUnreadable: false, ...more,
+});
+const agents: Chat[] = [
+  agent(9, 'gamerank', 'Plan', { said: '', doing: 'Searches the code', state: 'working', since: start - 12 * MINUTE }),
+  agent(10, 'shop', 'Code review', { said: 'May I run npm audit?', doing: '', state: 'waiting', since: start - 3 * MINUTE }),
+];
+
 const outside: Chat[] = [
   {
-    id: 'o-edit', folder: folderOf('shop'), where: 'editor', title: 'Sort the price list', asked: 'sort it by price', said: '', state: 'working', since: start - 31 * MINUTE, helpersUnreadable: false,
+    id: 'o-edit', folder: folderOf('shop'), where: 'editor', title: 'Sort the price list', asked: 'sort it by price', said: '', doing: '', state: 'working', since: start - 31 * MINUTE, helpersUnreadable: false,
     helpers: [helper('s1', { type: 'code-reviewer', about: 'Read the change to the price list', state: 'silent', startedAt: start - 30 * MINUTE, heardAt: start - 22 * MINUTE })],
   },
-  { id: 'o-none', folder: 'D:/elsewhere', where: 'elsewhere', title: 'private', asked: 'private', said: 'private', state: 'idle', since: start - 5 * MINUTE, helpers: [], helpersUnreadable: false },
+  { id: 'o-none', folder: 'D:/elsewhere', where: 'elsewhere', title: 'private', asked: 'private', said: 'private', doing: '', state: 'idle', since: start - 5 * MINUTE, helpers: [], helpersUnreadable: false },
 ];
 
 const nothing = async () => {};
 const open = inOrca.flatMap(({ id, terminal }) => (terminal ? [{ id, terminal }] : []));
 
-export const orcaHost = (): Host => ({
+export const orcaHost = (): Terminals => ({
   openTab: nothing,
   sessions: async () =>
     inOrca.map(({ ago, helpers = [], project, doing = '', ...line }) => ({ ...line, doing, project, folder: folderOf(project), workspace: project, branch: 'main', since: start - ago, helperIds: helpers.map(({ id }) => id) })),
   show: nothing,
+  showAgent: nothing,
   terminals: async () => open.map(({ terminal }, i) => ({ terminal, pid: 1000 + i })),
   wake: async () => 'demo',
   isRead: async () => true,
-  giveWork: nothing,
+});
+
+export const claudeAgents = (): Agents => ({
+  startAgent: async () => ({ id: 'demo', chat: 'demo' }),
   look: async () => 'working',
   readAnswer: async () => null,
+  tellAgent: nothing,
   stopAgent: nothing,
-  startAgent: async () => ({ terminal: 'demo', pane: 'demo' }),
-  isReady: async () => 'starting',
+  removeLeftovers: nothing,
 });
 
 export const claudeChats = () => async (): Promise<Chat[]> => [
   ...inOrca.flatMap(({ id, project, title, asked, said, state, ago, helpers }): Chat[] =>
-    helpers ? [{ id: `c-${id}`, folder: folderOf(project), where: 'orca', title, asked, said, state: state === 'working' || state === 'waiting' ? state : 'idle', since: start - ago, helpers, helpersUnreadable: false }] : []),
+    helpers ? [{ id: `c-${id}`, folder: folderOf(project), where: 'orca', title, asked, said, doing: '', state: state === 'working' || state === 'waiting' ? state : 'idle', since: start - ago, helpers, helpersUnreadable: false }] : []),
+  ...agents,
   ...outside,
 ];
 

@@ -8,6 +8,7 @@ import { branchOf } from '../core/place.ts';
 import { choosePlace } from '../folders/place.ts';
 import { baseOf, goesAlong, mergeTrouble, putTogether, tipOf } from '../folders/merge.ts';
 import { changesBetween, changesSince, commitOf, versionOf, versionsUpTo } from '../folders/snapshot.ts';
+import { claudeAgents } from '../host/agents.ts';
 import { claudeChats, claudeRuns } from '../host/claude.ts';
 import { orcaHost } from '../host/orca.ts';
 import { claudeFolder } from '../host/roles.ts';
@@ -32,18 +33,19 @@ import { createPost } from './post.ts';
 import { createProjects } from './projects.ts';
 import { createQueue } from './queue.ts';
 import { createReviews } from './review.ts';
-import { createSessions } from './sessions.ts';
+import { agentsInUse, createSessions } from './sessions.ts';
 import { createSettings } from './settings.ts';
 import { createTailscale } from './tailscale.ts';
 import { createTeams } from './teams.ts';
 import { loadToken } from './token.ts';
 
 const ROUND_MS = 3_000;
+const LEFTOVERS_MS = 10_000;
 const PROOF = join(HOME, 'proof');
 const proofFolder = (task: number, run: number) => join(PROOF, String(task), String(run));
 
 const token = loadToken(HOME);
-const host = orcaHost();
+const orca = orcaHost();
 const settings = followSettings(HOME);
 
 function start(): Service {
@@ -62,6 +64,7 @@ function start(): Service {
   };
   const projects = createProjects(HOME, () => store.openTasks(), settings.now);
   const store = openStore(join(HOME, 'lgtm.db'), { limits, secretsOf: projects.secretsOf });
+  const host = { ...orca, ...claudeAgents({ started: store.agents, inUse: () => agentsInUse(store) }) };
   const wiki = () => settings.now().wiki ?? null;
   const model = process.env.LGTM_MODEL;
   const knowledge = createKnowledge({ store, wiki, projects: projects.all, proofFolder });
@@ -205,6 +208,7 @@ function start(): Service {
   // On its own, because the driver leaves a task alone while its checks run, and those take minutes.
   setInterval(() => void post.round(), ROUND_MS);
   setInterval(adviser.round, ROUND_MS);
+  setInterval(() => void host.removeLeftovers().catch((error: Error) => console.error(`Agents: ${error.message}`)), LEFTOVERS_MS);
   setInterval(() => void messages.round().catch((error: Error) => console.error(`Messages: ${error.message}`)), ROUND_MS);
 
   return {
@@ -217,7 +221,7 @@ function start(): Service {
       return oneAtATime(() => command(call));
     },
     queue,
-    sessions: createSessions({ host, chats: claudeChats(), openTasks: store.openTasks, projects: projects.all, secretsIn: projects.secretsIn }),
+    sessions: createSessions({ host, chats: claudeChats({ agents: store.agents.all }), openTasks: store.openTasks, projects: projects.all, secretsIn: projects.secretsIn }),
     task: store.task,
     board: store.board,
     adviser,
@@ -259,7 +263,7 @@ server.on('error', async (error: NodeJS.ErrnoException) => {
 async function showPage(): Promise<void> {
   if (process.argv[2] === 'serve') return;
   try {
-    await host.openTab(pageUrl(token));
+    await orca.openTab(pageUrl(token));
   } catch (error) {
     console.error(`The page did not open in Orca. ${(error as Error).message.replaceAll(token, '[token]')}`);
     console.error('Run npm start again to retry.');

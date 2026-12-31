@@ -14,6 +14,7 @@ import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
 import { createPost } from './post.ts';
 import { createKnowledge } from './knowledge.ts';
+import { agentsInUse } from './sessions.ts';
 
 let home: string;
 let wiki: string;
@@ -207,6 +208,46 @@ test('a late answer says so, and after 15 minutes the adviser is stopped', async
   expect(running()).toEqual([]);
 });
 
+test('an adviser that leaves a command running still gives its answer, and a note that it waits is none', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  await fail(1);
+  await adviser.round();
+  await adviser.round();
+  orca.rests('I wait for the tests.');
+  await adviser.round();
+  expect(adviceOf(1)?.kind).toBe('asked');
+  orca.rests('**Advice:** change course.');
+  await adviser.round();
+  expect(adviceOf(1)).toMatchObject({ kind: 'given', text: '**Advice:** change course.' });
+  expect(running()).toEqual([]);
+
+  // When the time is up, the last thing it said is better than nothing.
+  await lgtm('advice', '1');
+  await adviser.round();
+  orca.rests('Change course. I still wait for the tests.');
+  await adviser.round();
+  expect(adviceOf(1)?.kind).toBe('asked');
+  vi.setSystemTime(Date.now() + 16 * 60_000);
+  await adviser.round();
+  expect(adviceOf(1)).toMatchObject({ kind: 'given', text: 'Change course. I still wait for the tests.', late: true });
+  expect(running()).toEqual([]);
+});
+
+test('the adviser that reads ended tasks can leave a command running too', async () => {
+  await fail(1);
+  await endWell(1);
+  wikiNow = null;
+  await lgtm('learn');
+  await adviser.round();
+  orca.rests('I look up the lines.');
+  await adviser.round();
+  expect(store.lessons.learning()).toMatchObject({ kind: 'running' });
+  orca.rests(`LGTM: passed - one lesson\nKEEP: 1 | ${lineOf(1, 'Check failed')} | Write the test first | it found the mistake`);
+  await adviser.round();
+  expect(store.lessons.all()).toMatchObject([{ text: 'Write the test first' }]);
+  expect(running()).toEqual([]);
+});
+
 test('an adviser that nobody waits for any more is stopped, also after a restart of lgtm', async () => {
   await fail(1);
   await adviser.round();
@@ -217,6 +258,29 @@ test('an adviser that nobody waits for any more is stopped, also after a restart
   await lgtm('abandon', '1', '--why', 'not needed');
   await adviser.round();
   expect(running()).toEqual([]);
+});
+
+test('an agent of a step, an advice or a reading is in use until that is over, also after a restart of lgtm', async () => {
+  const used = () => {
+    store.close();
+    connect();
+    return agentsInUse(store).map(({ id }) => id);
+  };
+  agentsAtOnce = 3;
+  await fail(1);
+  await adviser.round();
+  await lgtm('start', 'Other');
+  await driver.round();
+  expect(used()).toEqual(['agent-2', 'agent-3']);
+  await lgtm('abandon', '1', '--why', 'not needed');
+  expect(used()).toEqual(['agent-3']);
+  adviser.readTasks();
+  await adviser.round();
+  expect(used()).toEqual(['agent-3', 'agent-4']);
+  orca.says('LGTM: passed - nothing to learn');
+  wikiNow = null;
+  await adviser.round();
+  expect(used()).toEqual(['agent-3']);
 });
 
 test('the adviser counts as one of the agents at work', async () => {
@@ -305,8 +369,6 @@ test('lgtm keeps which lessons the step of an agent received, and none for a tas
   await lgtm('start', 'Count the rows on the page');
   expect(received()).toEqual([]);
   await driver.round();
-  expect(received()).toEqual([]);
-  await driver.round();
   expect(orca.newest().told[0]).toContain('Count rows with a query');
   expect(received()).toEqual([{ task: 2, run: 1, step: 'plan', lesson: 1 }, { task: 2, run: 1, step: 'plan', lesson: 2 }]);
   await lgtm('start', 'Rename a button');
@@ -349,10 +411,9 @@ test('a step whose work never reached its agent received no lesson', async () =>
   await teach();
   vi.useFakeTimers({ toFake: ['Date'] });
   await lgtm('start', 'Count the rows on the page');
+  orca.breaks('Claude did not start the agent');
   await driver.round();
-  orca.breaks('Orca does not answer');
-  await driver.round();
-  expect(store.task(2).state).toMatchObject({ kind: 'paused', why: 'Orca does not answer' });
+  expect(store.task(2).state).toMatchObject({ kind: 'paused', why: 'Claude did not start the agent' });
   expect(received()).toEqual([]);
   orca.breaks(null);
   vi.setSystemTime(Date.now() + RETRY_AFTER_MS);
@@ -450,7 +511,6 @@ test('an adviser that did not start writing yet hears about the wiki that the se
   await lgtm('abandon', '1', '--why', 'too big');
   store.lessons.learned([store.task(1)], { lessons: [{ kind: 'avoid', text: 'One', cause: null, task: 1, line: lineOf(1, 'Check failed') }], changes: [] });
   await lgtm('learn');
-  await adviser.round();
   wikiNow = join(home, 'other', 'wiki');
   await adviser.round();
   expect(orca.newest().told[0]).toContain(`bring the wiki in ${wikiNow} up to date`);

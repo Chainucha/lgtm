@@ -229,7 +229,7 @@ test('a full database of version 4 opens, keeps every line and goes on', () => {
   const before = store.history(id);
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
-  db.exec("DROP TABLE lessons_given; DROP TABLE looks; DROP TABLE phones; ALTER TABLE history DROP COLUMN kind; UPDATE tasks SET body = json_remove(body, '$.decisions[0].at'); PRAGMA user_version = 4");
+  db.exec("DROP TABLE agents; DROP TABLE lessons_given; DROP TABLE looks; DROP TABLE phones; ALTER TABLE history DROP COLUMN kind; UPDATE tasks SET body = json_remove(body, '$.decisions[0].at'); PRAGMA user_version = 4");
   db.close();
 
   store = open();
@@ -250,7 +250,7 @@ test('a database of version 8 opens with its lessons kept, and counts from then 
   const before = store.lessons.all();
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
-  db.exec('DROP TABLE lessons_given; PRAGMA user_version = 8');
+  db.exec('DROP TABLE agents; DROP TABLE lessons_given; PRAGMA user_version = 8');
   db.close();
 
   store = open();
@@ -263,12 +263,31 @@ test('a database of version 8 opens with its lessons kept, and counts from then 
   expect(store.lessons.uses()).toEqual(new Map([[1, { tasks: 1, reworked: 0 }]]));
 });
 
+test('a database of version 11 opens, and keeps the agents that lgtm starts from then on', () => {
+  const { id } = store.create(input);
+  store.close();
+  const db = new DatabaseSync(join(home, 'lgtm.db'));
+  db.exec('DROP TABLE agents; PRAGMA user_version = 11');
+  db.close();
+
+  store = open();
+  expect(store.task(id).title).toBe(input.title);
+  store.agents.add({ name: 'lgtm 1 Plan 0a1b2c', at: 5, id: null, chat: null });
+  store.agents.add({ name: 'lgtm 1 Plan 3d4e5f', at: 6, id: null, chat: null });
+  store.agents.learned('lgtm 1 Plan 3d4e5f', { id: 'a1', chat: 'c1' });
+  store.close();
+  store = open();
+  expect(store.agents.all()).toEqual([{ name: 'lgtm 1 Plan 0a1b2c', at: 5, id: null, chat: null }, { name: 'lgtm 1 Plan 3d4e5f', at: 6, id: 'a1', chat: 'c1' }]);
+  store.agents.drop('lgtm 1 Plan 0a1b2c');
+  expect(store.agents.all().map(({ id }) => id)).toEqual(['a1']);
+});
+
 test('what you looked at before lgtm kept two times counts as looked at then', () => {
   const { id } = store.create(input);
   store.looks.save(id, 'd1', 'old proof', 100);
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
-  db.exec('DROP TABLE lessons_given; ALTER TABLE looks DROP COLUMN again; PRAGMA user_version = 7');
+  db.exec('DROP TABLE agents; DROP TABLE lessons_given; ALTER TABLE looks DROP COLUMN again; PRAGMA user_version = 7');
   db.close();
 
   store = open();
@@ -385,13 +404,13 @@ test('an older lgtm does not open the tasks any more, because it would not know 
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
   const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
-  expect(user_version).toBe(11);
-  db.exec('DROP TABLE lessons_given; PRAGMA user_version = 8');
+  expect(user_version).toBe(12);
+  db.exec('DROP TABLE agents; DROP TABLE lessons_given; PRAGMA user_version = 8');
   db.close();
   store = open();
   store.close();
   const after = new DatabaseSync(join(home, 'lgtm.db'));
-  expect(after.prepare('PRAGMA user_version').get()).toEqual({ user_version: 11 });
+  expect(after.prepare('PRAGMA user_version').get()).toEqual({ user_version: 12 });
   after.close();
   store = open();
 });

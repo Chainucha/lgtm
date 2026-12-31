@@ -12,9 +12,10 @@ import { branchOf } from '../core/place.ts';
 import { isOpen, mayAskForNames, type PullRequest, stepOf, type Task, type TaskEvent } from '../core/task.ts';
 import { type Look, watchNext } from '../core/watch.ts';
 import type { Together } from '../folders/merge.ts';
-import type { Agent, Answer, Host, Session } from '../host/host.ts';
+import { type Agent, agentTitle, type Host, NotTrusted, type Session } from '../host/host.ts';
 import { limitEnds } from '../host/usage-limit.ts';
 import type { Store } from '../store/store.ts';
+import { answerOf } from './errand.ts';
 import type { Landed, Landings, Tell } from './landings.ts';
 import type { Post } from './post.ts';
 
@@ -44,12 +45,13 @@ type Options = {
   model?: string;
 };
 
-const START_LIMIT_MS = 60_000;
 const WATCH_EVERY_MS = 30_000;
+/** An agent that ended its turn without a word gets the usual reminder after this. You may be writing to it in its terminal. */
+const SILENT_MS = 5 * 60_000;
 /** About five minutes. A network that is gone for a moment needs nobody. */
 const MISSES_BEFORE_YOU = 10;
 
-const AGAIN = 'Send the whole result again. Start with "LGTM: passed - why" or "LGTM: failed - why", and stay under 7,000 characters.';
+const AGAIN = 'Send the whole result again. Start with "LGTM: passed - why" or "LGTM: failed - why".';
 
 /** Short lines for the history. The whole output is in the log. */
 const checkLines = ({ checks, shows }: Evidence) => [
@@ -81,6 +83,8 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 export function createDriver({ store, host, post, limits, letIn, makePlace, check, testTogether, merge, origin, versionOf, commitOf, baseOf, knownFor, model }: Options) {
   const busy = new Set<number>();
   const reminded = new Set<string>();
+  /** Since when an agent has ended its turn and said nothing. */
+  const silent = new Map<string, number>();
   const checking = new Map<number, AbortController>();
   let lastChecks: Promise<unknown> = Promise.resolve();
   let watchedAt = 0;
@@ -209,53 +213,41 @@ export function createDriver({ store, host, post, limits, letIn, makePlace, chec
 
   async function launch(task: Task, run: number): Promise<void> {
     const { who, name } = stepOf(task);
-    const title = `lgtm ${task.id} ${name}`;
-    const version = await versionOf(task.place.folder);
-    const agent = await host.startAgent({ role: who, folder: task.place.folder, title, beside: task.terminal, ...(model && { model }) });
-    const { state } = store.record(task.id, { kind: 'launched', run, agent, version });
-    // The task may have been abandoned while the agent was opening.
-    if (state.kind !== 'running' || state.run !== run) await host.stopAgent(agent);
-  }
-
-  async function giveToAgent(task: Task, run: number, agent: Agent, launchedAt: number): Promise<void> {
-    const ready = await host.isReady(agent);
-    if (ready === 'waiting') return store.heard(task.id, true);
-    if (ready === 'starting') {
-      if (Date.now() - launchedAt < START_LIMIT_MS) return;
-      throw new Error(`${stepOf(task).who} did not start within a minute`);
-    }
+    const { folder } = task.place;
+    const version = await versionOf(folder);
     const known = knownFor(task);
-    await host.giveWork(agent, brief(task, store.history(task.id), known));
+    const agent = await host.startAgent({ role: who, folder, title: agentTitle(task.id, name), text: brief(task, store.history(task.id), known), ...(model && { model }) });
+    const { state } = store.record(task.id, { kind: 'launched', run, agent, version });
+    // The task may have been abandoned while the agent was starting.
+    if (state.kind !== 'running' || state.run !== run) return host.stopAgent(agent);
     store.lessons.given({ task: task.id, run, step: task.step }, known.lessons);
-    store.record(task.id, { kind: 'given', run });
     store.heard(task.id);
   }
 
-  async function finish(task: Task, run: number, agent: Agent, { text, cut }: Answer): Promise<void> {
+  async function finish(task: Task, run: number, agent: Agent, text: string): Promise<void> {
     const until = limitEnds(text, Date.now());
     const result = readResult(text);
     const key = `${task.id}/${run}`;
-    if (until === null && (!result || cut) && !reminded.has(key)) {
+    if (until === null && !result && !reminded.has(key)) {
       reminded.add(key);
-      return host.giveWork(agent, `${cut ? 'Your last message was too long and was cut off.' : 'Your last message has no LGTM line.'} ${AGAIN}`);
+      return host.tellAgent(agent, `Your last message has no LGTM line. ${AGAIN}`);
     }
     const checked = isCheckedNext(task.loop, task.step);
     const { shows, problems } = checked && result ? readShows(result.shows, task.decisions) : { shows: [], problems: [] };
     const showsKey = `${key}/shows`;
     if (until === null && result?.passed && problems.length && !reminded.has(showsKey)) {
       reminded.add(showsKey);
-      return host.giveWork(agent, `${problems.join('\n')}\n${AGAIN}`);
+      return host.tellAgent(agent, `${problems.join('\n')}\n${AGAIN}`);
     }
     // After your yes nobody reads the message before the merge, so lgtm never guesses that it says nothing important.
     const last = result?.passed && looksAfterYou(task.loop, task.step) ? result.fixFirst : { list: [], unread: false, more: false };
     const firstKey = `${key}/first`;
     if (until === null && last.unread && !reminded.has(firstKey)) {
       reminded.add(firstKey);
-      return host.giveWork(agent, `lgtm could not read what you would fix first. Write "FIX FIRST: file and line, what goes wrong, and when" once for each, on a line of its own directly after the LGTM line. When there is nothing, leave those words out. ${AGAIN}`);
+      return host.tellAgent(agent, `lgtm could not read what you would fix first. Write "FIX FIRST: file and line, what goes wrong, and when" once for each, on a line of its own directly after the LGTM line. When there is nothing, leave those words out. ${AGAIN}`);
     }
-    const remarks = last.list.length ? [...last.list, ...(last.more || cut ? ['There may be more. Press the row of steps to read its message.'] : [])]
-      : last.unread ? ['It would fix something first, but lgtm could not read what. Press the row of steps to read its message.']
-        : cut && result?.passed && looksAfterYou(task.loop, task.step) ? ['Its message was cut off, so lgtm may not know all that it found. Press the row of steps to read what arrived.'] : [];
+    const remarks = last.list.length ? [...last.list, ...(last.more ? ['There may be more. Press the row of steps to read its message.'] : [])]
+      : last.unread ? ['It would fix something first, but lgtm could not read what. Press the row of steps to read its message.'] : [];
     for (const one of [key, showsKey, firstKey]) reminded.delete(one);
 
     if (until !== null) store.record(task.id, { kind: 'limit-hit', run, until });
@@ -284,8 +276,15 @@ export function createDriver({ store, host, post, limits, letIn, makePlace, chec
       return;
     }
     store.heard(task.id, state === 'waiting');
-    const answer = state === 'idle' ? await host.readAnswer(agent) : null;
-    if (answer) await finish(task, run, agent, answer);
+    const answer = await answerOf(host, agent, state);
+    const key = `${task.id}/${run}`;
+    if (answer === null && state === 'idle') {
+      const since = silent.get(key) ?? Date.now();
+      silent.set(key, since);
+      if (Date.now() - since < SILENT_MS) return;
+    } else if (answer === null) return void silent.delete(key);
+    silent.delete(key);
+    await finish(task, run, agent, answer ?? '');
   }
 
   async function moveOn(task: Task): Promise<void> {
@@ -314,18 +313,17 @@ export function createDriver({ store, host, post, limits, letIn, makePlace, chec
     }
 
     if (state.kind !== 'running') return;
-    if (state.given) return state.agent && follow(task, state.run, state.agent);
+    if (state.agent) return follow(task, state.run, state.agent);
+    if (state.given) return;
     if (stepOf(task).who === MAIN) {
       // The post does the rest. A step that began before 29 December 2026 has no message yet.
       if (!task.message) post.put(task.id, stepWords(task));
       return;
     }
     try {
-      if (state.agent) await giveToAgent(task, state.run, state.agent, state.heardAt ?? 0);
-      else await launch(task, state.run);
+      await launch(task, state.run);
     } catch (error) {
-      if (state.agent) await host.stopAgent(state.agent).catch(() => {});
-      store.record(task.id, { kind: 'broke', run: state.run, why: message(error), proof: [] });
+      store.record(task.id, { kind: 'broke', run: state.run, why: message(error), proof: [], ...(error instanceof NotTrusted && { stop: true }) });
     }
   }
 

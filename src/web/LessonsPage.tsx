@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { ActButton } from '@/components/ActButton.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import type { LessonsAnswer } from '../server/adviser.ts';
-import { messageOf, send, useRepeated } from './api.ts';
+import { isHere, messageOf, send, useRepeated } from './api.ts';
+import { ShowReaderTerminal } from './ShowTerminal.tsx';
 import { WAITS } from './SessionRow.tsx';
 import { EmptyState, GhostCards } from './shell/EmptyState.tsx';
 import { Fold } from './shell/Fold.tsx';
@@ -75,7 +76,8 @@ function Reading({ value: { now, waiting, untold, wiki, lessonsAfter, lessons },
     <section aria-label="Reading ended tasks" className="flex flex-wrap items-center gap-4 rounded-lg bg-panel p-4">
       <div role="status" className="min-w-0 flex-1 basis-72 space-y-1">
         <p>{said}</p>
-        {works && now.asksInTerminal && <p className="text-amber">It asks for a permission in the terminal first.</p>}
+        {works && now.asksInTerminal && <p className="text-amber">It asks for a permission first.</p>}
+        {works && now.asksInTerminal && isHere() && <ShowReaderTerminal />}
         {now.kind === 'failed' && <p className="text-amber">The last reading stopped. {now.why}.</p>}
         {some && !works && <p className="text-small text-soft">{lessonsAfter ? `By itself after ${lessonsAfter}.` : 'Only when you press the button, because it uses your Claude tokens.'}</p>}
       </div>

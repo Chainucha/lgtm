@@ -112,6 +112,7 @@ test('the same name in two places is one row, and a project agent says which pro
 
 test('the Claude folder is the one Claude itself uses', () => {
   expect(claudeFolder({ CLAUDE_CONFIG_DIR: 'D:/claude' }, 'C:/Users/me')).toBe('D:/claude');
+  expect(claudeFolder({ CLAUDE_CONFIG_DIR: 'C:\\Users\\me\\AppData\\Roaming\\orca\\claude-profiles\\1\\home' }, 'C:/Users/me')).toBe(join('C:/Users/me', '.claude'));
   expect(claudeFolder({ CLAUDE_CONFIG_DIR: '' }, 'C:/Users/me')).toBe(join('C:/Users/me', '.claude'));
   expect(claudeFolder({}, 'C:/Users/me')).toBe(join('C:/Users/me', '.claude'));
 });

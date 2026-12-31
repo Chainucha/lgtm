@@ -9,7 +9,7 @@ import { StatusMark } from './shell/StatusMark.tsx';
 import { WorkPicture } from './shell/WorkPicture.tsx';
 import { ShowSessionTerminal } from './ShowTerminal.tsx';
 import { ago, ALERT_TEXT } from './words.ts';
-import { PRIVATE, readable } from './work.ts';
+import { canShow, PRIVATE, readable } from './work.ts';
 
 export const Told = ({ label, text }: { label: string; text: string }) =>
   text ? (
@@ -92,7 +92,7 @@ function ChatSheet({ card, session, onClose }: { card: Card; session: SessionLin
           </>
         )}
         {!isHere() && waits && <p>Answer it in the terminal on your computer.</p>}
-        {isHere() && (where !== 'orca'
+        {isHere() && (!canShow(where)
           ? <div className="flex flex-wrap items-center gap-3"><FindChat session={session} /></div>
           : open ? <ShowSessionTerminal id={session.id} variant={waits ? 'default' : 'outline'} size="lg" /> : <p className="text-soft">Its terminal is closed.</p>)}
       </div>

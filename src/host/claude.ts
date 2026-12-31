@@ -4,7 +4,8 @@ import { homedir } from 'node:os';
 import { basename, isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import { readMark } from '../core/parts.ts';
-import type { Chat, Helper, Run, Runs } from './host.ts';
+import { doingOf } from './doing.ts';
+import { type Chat, type Helper, type Run, type Runs, type StartedAgent } from './host.ts';
 import { type Process, processes as realProcesses, type Processes } from './processes.ts';
 
 // These files belong to Claude Code and can change with any version. Each shape names only what lgtm uses.
@@ -18,9 +19,11 @@ const sessionFile = z.object({
   cwd: z.string().refine(isAbsolute),
   startedAt: z.number(),
   entrypoint: z.string().nullish(),
+  kind: z.string().nullish(),
   name: z.string().nullish(),
   nameSource: z.string().nullish(),
-  status: z.enum(['busy', 'idle', 'waiting']),
+  // `shell` means its turn is over, and a command that it started still runs.
+  status: z.enum(['busy', 'idle', 'waiting', 'shell']),
   statusUpdatedAt: z.number(),
 });
 type SessionFile = z.infer<typeof sessionFile>;
@@ -40,11 +43,11 @@ const entry = z.object({
   isSidechain: z.boolean().optional(),
   isCompactSummary: z.boolean().optional(),
   origin: z.object({ kind: z.string() }).optional(),
-  message: z.object({ content: z.union([z.string(), z.array(z.object({ type: z.string(), text: z.string().optional() }))]) }).optional(),
+  message: z.object({ content: z.union([z.string(), z.array(z.object({ type: z.string(), text: z.string().optional(), name: z.string().optional(), input: z.unknown().optional() }))]) }).optional(),
 });
 
 const WHERE: Record<string, Chat['where']> = { cli: 'terminal', 'claude-vscode': 'editor' };
-const STATES = { busy: 'working', waiting: 'waiting', idle: 'idle' } as const;
+const STATES = { busy: 'working', waiting: 'waiting', idle: 'idle', shell: 'idle' } as const;
 
 const DAY_MS = 24 * 3_600_000;
 const SILENT_MS = 10 * 60_000;
@@ -115,7 +118,10 @@ const runsInOrca = (process: Process, all: Map<number, Process>) => parentsOf(pr
 /** A process that only got the number of an ended chat started later than that chat wrote its file. */
 const isChat = (process: Pick<Process, 'startedAt'>, file: SessionFile) => process.startedAt <= file.startedAt + START_MS;
 
-type Words = { title?: string; asked?: string; said?: string };
+type Words = { title?: string; asked?: string; said?: string; tool?: { name: string; input: string } };
+
+/** What a tool works on, for those of which lgtm says more than their name. */
+const toolInput = z.object({ file_path: z.string(), notebook_path: z.string(), command: z.string() }).partial().catch({});
 
 /** What the last lines of a transcript tell. The caller cuts them out of the file, so the first one can be half a line. */
 function wordsOf(lines: string[]): Words {
@@ -130,6 +136,11 @@ function wordsOf(lines: string[]): Words {
     if (row.type === 'ai-title' && row.aiTitle) words.title = row.aiTitle;
     if (row.isMeta || row.isSidechain || row.isCompactSummary || !row.message) continue;
     const { content } = row.message;
+    const tool = typeof content !== 'string' && row.type === 'assistant' ? content.findLast((part) => part.type === 'tool_use' && part.name) : undefined;
+    if (tool) {
+      const { file_path, notebook_path, command } = toolInput.parse(tool.input);
+      words.tool = { name: tool.name!, input: file_path ?? notebook_path ?? command ?? '' };
+    }
     const text = (typeof content === 'string' ? content : content.flatMap((part) => (part.type === 'text' ? (part.text ?? []) : [])).join('\n')).trim();
     if (!text) continue;
     if (row.type === 'assistant') words.said = text;
@@ -209,7 +220,7 @@ export function claudeRuns({ folders = configFolders, processes = realProcesses 
       return files.flatMap((file): Run[] => {
         const process = all.get(file.pid);
         if (!process || !isChat(process, file)) return [];
-        return [{ chat: file.sessionId, pid: file.pid, parents: parentsOf(process, all).map(({ pid }) => pid), idleSince: file.status === 'idle' ? file.statusUpdatedAt : null }];
+        return [{ chat: file.sessionId, pid: file.pid, parents: parentsOf(process, all).map(({ pid }) => pid), idleSince: STATES[file.status] === 'idle' ? file.statusUpdatedAt : null }];
       });
     },
     async chatOf(pid) {
@@ -221,10 +232,24 @@ export function claudeRuns({ folders = configFolders, processes = realProcesses 
   };
 }
 
+/** Finds the file with the words of a chat in the given folders of projects, and remembers where it is. */
+export function transcripts() {
+  const found = new Map<string, string>();
+  return async (id: string, projects: string[]): Promise<string | null> => {
+    const known = found.get(id);
+    if (known && (await stat(known).catch(() => null))) return known;
+    const places = (await Promise.all(projects.map(async (folder) => (await namesIn(folder)).map((name) => join(folder, name, `${id}.jsonl`))))).flat();
+    const there = await Promise.all(places.map((file) => stat(file).then(() => file, () => null)));
+    const file = there.find((one) => one !== null) ?? null;
+    if (file) found.set(id, file);
+    return file;
+  };
+}
+
 /** Gives every Claude chat that runs on this computer. It only reads. It throws when it can't tell which chats run. */
-export function claudeChats({ folders = configFolders, processes = realProcesses, now = Date.now }: Options = {}): () => Promise<Chat[]> {
+export function claudeChats({ agents = () => [], folders = configFolders, processes = realProcesses, now = Date.now }: Options & { agents?: () => StartedAgent[] } = {}): () => Promise<Chat[]> {
   const running = new Map<number, { startedAt: number; inOrca: boolean; at: number }>();
-  const transcripts = new Map<string, string>();
+  const transcriptOf = transcripts();
   const read = new Map<string, { end: number; words: Words }>();
 
   /** Leaves out a process that only got the number of an ended chat. Asking for all processes is slow, so it happens only for a new number. */
@@ -244,16 +269,6 @@ export function claudeChats({ folders = configFolders, processes = realProcesses
       process.at = now();
       return isChat(process, file) ? { file, inOrca: process.inOrca } : [];
     });
-  }
-
-  async function transcriptOf(id: string, projects: string[]): Promise<string | null> {
-    const known = transcripts.get(id);
-    if (known && (await stat(known).catch(() => null))) return known;
-    const places = (await Promise.all(projects.map(async (folder) => (await namesIn(folder)).map((name) => join(folder, name, `${id}.jsonl`))))).flat();
-    const there = await Promise.all(places.map((file) => stat(file).then(() => file, () => null)));
-    const file = there.find((one) => one !== null) ?? null;
-    if (file) transcripts.set(id, file);
-    return file;
   }
 
   /** The first time it reads the end of the file, and after that only what is new. */
@@ -276,23 +291,30 @@ export function claudeChats({ folders = configFolders, processes = realProcesses
   }
 
   return async () => {
+    // Before the chats, so an agent that is removed meanwhile doesn't look like a chat of yours.
+    const started = agents();
+    // Claude lists an agent a moment before lgtm knows its chat.
+    const isStarted = ({ kind, name, sessionId }: SessionFile) => kind === 'bg' && started.some((one) => (one.id === null ? one.name === name : one.chat === sessionId));
     const configs = folders();
     const projects = realFolders(configs.map((config) => join(config, 'projects')));
     const files = await onlyClaude(await readSessions(configs, processes));
     const chats = await Promise.all(
       files.map(async ({ file, inOrca }): Promise<Chat> => {
+        const isAgent = isStarted(file);
         const transcript = await transcriptOf(file.sessionId, projects);
-        const words: Words = transcript && !inOrca ? await lastWords(transcript) : {};
+        const words: Words = transcript && (isAgent || !inOrca) ? await lastWords(transcript) : {};
         const helpers = transcript ? await helpersIn(join(transcript.slice(0, -'.jsonl'.length), 'subagents'), now()) : { helpers: [], helpersUnreadable: false };
         return {
           id: file.sessionId,
           folder: file.cwd,
-          where: inOrca ? 'orca' : (WHERE[file.entrypoint ?? ''] ?? 'elsewhere'),
+          where: isAgent ? 'agent' : inOrca ? 'orca' : (WHERE[file.entrypoint ?? ''] ?? 'elsewhere'),
           // Claude makes up a name such as "shop-3f" until it knows what the chat is about.
-          title: (file.nameSource !== 'derived' && file.name) || words.title || '',
+          // The ending of an agent's name is only for lgtm.
+          title: isAgent ? (file.name ?? '').replace(/ \w+$/, '') : (file.nameSource !== 'derived' && file.name) || words.title || '',
           asked: words.asked ?? '',
           said: words.said ?? '',
-          state: STATES[file.status],
+          doing: isAgent && file.status === 'busy' ? doingOf(words.tool?.name, words.tool?.input, file.cwd) : '',
+          state: isAgent && file.status === 'shell' ? 'working' : STATES[file.status],
           since: file.statusUpdatedAt,
           ...helpers,
         };

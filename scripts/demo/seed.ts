@@ -195,14 +195,14 @@ function goOn({ store, lists, home, id, root, folder, shoot }: Place, { project,
     record,
     pass(minutes: number, why = 'It follows the plan', notDone?: NotDone[]) {
       starts();
-      record({ kind: 'launched', run, agent: { terminal: `a${id}${run}`, pane: `a${id}${run}` } });
+      record({ kind: 'launched', run, agent: { id: `a${id}${run}`, chat: `a${id}${run}` } });
       at += minutes * MINUTE;
       record({ kind: 'passed', run, why, proof: [], ...(notDone && { notDone }) });
     },
     /** A review passes, but would fix these things first. */
     finds(minutes: number, list: string[]) {
       starts();
-      record({ kind: 'launched', run, agent: { terminal: `a${id}${run}`, pane: `a${id}${run}` } });
+      record({ kind: 'launched', run, agent: { id: `a${id}${run}`, chat: `a${id}${run}` } });
       at += minutes * MINUTE;
       record({ kind: 'remarked', run, why: 'It does what was decided', proof: [`LGTM: passed - It does what was decided\n\n${list.map((one) => `FIX FIRST: ${one}`).join('\n')}`], list });
     },
@@ -245,8 +245,7 @@ function goOn({ store, lists, home, id, root, folder, shoot }: Place, { project,
     /** An agent works on it now, or waits for a permission. */
     agentWorks(waiting = false) {
       starts();
-      record({ kind: 'launched', run, agent: { terminal: `a${id}`, pane: `s-task-${id}` } });
-      record({ kind: 'given', run });
+      record({ kind: 'launched', run, agent: { id: `a${id}`, chat: `s-task-${id}` } });
       store.heard(id, waiting, now);
     },
     /** Your terminal works on it now. */

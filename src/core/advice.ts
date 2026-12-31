@@ -4,6 +4,9 @@ import { FAILS_BEFORE_ADVICE, stepOf } from './task.ts';
 
 const LONGEST_PROOF = 6_000;
 
+/** Whether the adviser gave its advice, in the format that the request asks for. */
+export const isAdvice = (text: string) => /^[\s*_`>#-]*Advice:/i.test(text);
+
 /** What the adviser gets when a task is stuck, or when you ask about one that waits for you. */
 export function adviceRequest(task: Task, history: HistoryLine[], known: Known): string {
   const step = stepOf(task);

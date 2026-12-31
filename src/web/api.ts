@@ -35,6 +35,8 @@ export async function ask(path: string, options?: RequestInit): Promise<Response
 /** Someone changed the same thing meanwhile. */
 export class OutOfDate extends Error {}
 
+export const post = (body: unknown = {}): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
 export async function send(method: 'POST' | 'PUT' | 'DELETE', path: string, body: unknown = {}): Promise<void> {
   await ask(path, { method, headers: { 'content-type': 'application/json' }, ...(method !== 'DELETE' && { body: JSON.stringify(body) }) });
 }

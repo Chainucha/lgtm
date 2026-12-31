@@ -121,14 +121,14 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
 
   /** For a command that does the task's work: lgtm tells this chat from then on. A plain terminal can't hear anything, so it changes nothing. */
   async function movesTo(task: Task, call: Call): Promise<Task> {
-    const chat = call.terminal && !isOurs(call.terminal) && (await post.callerOf(call, task.chat));
-    if (chat) store.setChat(task.id, call.terminal!, chat);
+    const chat = call.terminal && (await post.callerOf(call, task.chat));
+    if (chat && !isOurs(chat.id)) store.setChat(task.id, call.terminal!, chat);
     return store.task(task.id);
   }
 
-  /** An agent that lgtm started for one step can use these commands too, but its terminal closes after that step. */
-  const isOurs = (terminal: string) => store.openTasks().some(({ state, advice }) =>
-    (state.kind === 'running' && state.agent?.terminal === terminal) || (advice?.kind === 'asked' && advice.agent?.terminal === terminal));
+  /** An agent that lgtm started for one step can use these commands too, but it ends after that step. */
+  const isOurs = (chat: string) => store.openTasks().some(({ state, advice }) =>
+    (state.kind === 'running' && state.agent?.chat === chat) || (advice?.kind === 'asked' && advice.agent?.chat === chat));
 
   /** What it prints holds everything a message is about. Only after the message went out, because a helper of the chat can also run this. */
   async function hasRead(task: Task, call: Call): Promise<void> {
@@ -312,8 +312,8 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
     async here(args, call) {
       const task = taskFrom(args[0]);
       if (!isOpen(task)) throw new NotAllowed(`Nothing changed. Task ${task.id} has ended: ${where(task)}`);
-      const chat = call.terminal && !isOurs(call.terminal) && (await post.callerOf(call));
-      if (!chat) throw new NotAllowed('Nothing changed. lgtm sees no Claude chat here. Let the chat that works on the task run this, in a terminal inside Orca');
+      const chat = call.terminal && (await post.callerOf(call));
+      if (!chat || isOurs(chat.id)) throw new NotAllowed('Nothing changed. lgtm sees no Claude chat here. Let the chat that works on the task run this, in a terminal inside Orca');
       store.setChat(task.id, call.terminal!, chat);
       if (task.message && task.message.readAt === undefined) store.told(task.id, task.message);
       return `lgtm tells this chat from now on.\n\n${await commands.history!([String(task.id)], call)}`;

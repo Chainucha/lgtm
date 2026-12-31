@@ -24,8 +24,10 @@ const BUILT_IN: Role[] = [
   { name: 'Plan', description: 'Makes a plan for a change. It has no tools to edit files.', canRunCommands: true, where: 'built-in' },
 ];
 
-/** Orca gives its terminals the same variable, so this is where a started agent is looked up. */
-export const claudeFolder = (env: NodeJS.ProcessEnv = process.env, home = homedir()) => env.CLAUDE_CONFIG_DIR || join(home, '.claude');
+/** The config folder you chose yourself. Orca gives its terminals one of its own, and an agent there would be on a list that you don't see. */
+export const ownConfigFolder = (env: NodeJS.ProcessEnv = process.env) => (/[\\/]orca[\\/]claude-profiles[\\/]/i.test(env.CLAUDE_CONFIG_DIR ?? '') ? undefined : env.CLAUDE_CONFIG_DIR || undefined);
+/** Where Claude keeps the files of the agents that lgtm starts, and looks up their roles. */
+export const claudeFolder = (env: NodeJS.ProcessEnv = process.env, home = homedir()) => ownConfigFolder(env) ?? join(home, '.claude');
 
 function readFront(text: string): Record<string, unknown> {
   const front = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];

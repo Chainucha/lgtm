@@ -1,10 +1,10 @@
 import { dirname } from 'node:path';
-import { adviceRequest } from '../core/advice.ts';
+import { adviceRequest, isAdvice } from '../core/advice.ts';
 import { readResult } from '../core/answer.ts';
 import { askAgain, type Lesson, lessonRequest, readLessons, wikiRequest } from '../core/lesson.ts';
 import { agentsAtWork, type Limits } from '../core/schedule.ts';
-import { ADVICE_LATE_MS, type AgentRef, NotAllowed, type Task } from '../core/task.ts';
-import type { Host } from '../host/host.ts';
+import { ADVICE_LATE_MS, NotAllowed, type Task } from '../core/task.ts';
+import { type Agent, agentTitle, type Host, LESSONS_TITLE } from '../host/host.ts';
 import type { Learning, Uses } from '../store/lessons.ts';
 import type { Store } from '../store/store.ts';
 import { moveErrand } from './errand.ts';
@@ -42,7 +42,7 @@ export type Adviser = ReturnType<typeof createAdviser>;
 
 export function createAdviser({ store, host, limits, knowledge, wiki, lessonsAfter, folderOf, model }: Options) {
   /** The agents this server follows, so that one nobody waits for any more is stopped. */
-  const following = new Map<string, AgentRef>();
+  const following = new Map<string, Agent>();
   let busy = false;
 
   const isFull = () => agentsAtWork(store.tasksInPlay(), limits) >= limits.agentsAtOnce;
@@ -59,7 +59,7 @@ export function createAdviser({ store, host, limits, knowledge, wiki, lessonsAft
     const key = `${task.id}/${ask}`;
     if (errand.agent) following.set(key, errand.agent);
     const news = await moveErrand(host, errand, {
-      role: ROLE, folder: task.place.folder, title: `lgtm ${task.id} advice`, beside: task.terminal, ...(model && { model }),
+      role: ROLE, folder: task.place.folder, title: agentTitle(task.id, 'advice'), isWhole: isAdvice, ...(model && { model }),
       text: () => adviceRequest(task, store.history(task.id), knowledge.for(task)),
     });
     if (!news) return;
@@ -75,7 +75,7 @@ export function createAdviser({ store, host, limits, knowledge, wiki, lessonsAft
   const endedOf = (ids: number[]) => ids.map((id) => store.lessons.withLines(store.task(id)));
 
   /** The stage after the lessons, or null when the wiki has nothing new to hear. */
-  function toWiki(tasks: number[], agent?: AgentRef): Learning | null {
+  function toWiki(tasks: number[], agent?: Agent): Learning | null {
     const telling = store.lessons.untold().map(({ id, state }) => ({ lesson: id, state }));
     if (!wiki() || (!telling.length && !tasks.some((id) => store.task(id).decisions.length))) return null;
     return { kind: 'running', stage: 'wiki', tasks, telling, at: Date.now(), given: false, ...(agent && { agent }) };
@@ -104,7 +104,7 @@ export function createAdviser({ store, host, limits, knowledge, wiki, lessonsAft
     const ended = endedOf(run.tasks);
     const learned = readLessons(text, ended, store.lessons.all());
     if (learned.problems.length && run.stage === 'lessons') {
-      await host.giveWork(run.agent!, askAgain(learned.problems));
+      await host.tellAgent(run.agent!, askAgain(learned.problems));
       return { ...run, stage: 'lessons again' };
     }
     store.lessons.learned(ended.map(({ task }) => task), learned);
@@ -134,7 +134,7 @@ export function createAdviser({ store, host, limits, knowledge, wiki, lessonsAft
     }
     if (!run.agent && isFull()) return;
     const news = await moveErrand(host, run, {
-      role: ROLE, folder: folder ? dirname(folder) : folderOf(store.task(run.tasks[0]!).project), title: 'lgtm lessons', ...(model && { model }),
+      role: ROLE, folder: folder ? dirname(folder) : folderOf(store.task(run.tasks[0]!).project), title: LESSONS_TITLE, ...(model && { model }),
       text: () => requestOf(run, folder),
     });
     if (!news) return;
@@ -176,6 +176,12 @@ export function createAdviser({ store, host, limits, knowledge, wiki, lessonsAft
       store.lessons.setLearning(run);
       const count = run.kind === 'running' ? run.tasks.length : 0;
       return count ? `The adviser reads ${count === 1 ? 'one ended task' : `${count} ended tasks`}. New lessons appear on the Lessons page.` : 'The adviser brings the wiki up to date.';
+    },
+
+    /** The agent that reads the ended tasks now. */
+    reader(): Agent | null {
+      const run = store.lessons.learning();
+      return (run?.kind === 'running' && run.agent) || null;
     },
 
     choose: store.lessons.choose,

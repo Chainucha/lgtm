@@ -15,7 +15,7 @@ import type { Call } from './commands.ts';
 import type { Messages } from './messages.ts';
 import type { Queue } from './queue.ts';
 import type { Reviews } from './review.ts';
-import type { Sessions } from './sessions.ts';
+import type { Sessions, ShowAnswer } from './sessions.ts';
 import type { SettingsFiles, SettingsProblems } from './settings.ts';
 import type { TeamProblems, Teams } from './teams.ts';
 import { BOARD_VIEWS, type createBoardStore } from '../store/board.ts';
@@ -82,8 +82,7 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
   app.use('/api/sessions/*', onlyFromPage());
   app.get('/api/sessions', async (c) => c.json(await service().sessions.list()));
   app.post('/api/sessions/show', async (c) => {
-    await service().sessions.show((await readBody(c, showBody)).id);
-    return c.body(null, 204);
+    return c.json({ command: await service().sessions.show((await readBody(c, showBody)).id) } satisfies ShowAnswer);
   });
 
   app.use('/api/board/*', onlyFromPage());
@@ -143,6 +142,11 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
   app.use('/api/lessons/*', onlyFromPage());
   app.get('/api/lessons', (c) => c.json(service().adviser.lessons()));
   app.post('/api/lessons/read', (c) => c.text(service().adviser.readTasks()));
+  app.post('/api/lessons/show', async (c) => {
+    const agent = service().adviser.reader();
+    if (!agent) throw new NotAllowed('The adviser is not reading now');
+    return c.json({ command: await service().sessions.showAgent(agent) } satisfies ShowAnswer);
+  });
   app.put('/api/lessons/:id{[0-9]+}', async (c) => {
     service().adviser.choose(idOf(c), (await readBody(c, lessonBody)).state);
     return c.body(null, 204);
@@ -171,8 +175,7 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
     return c.body(null, 204);
   });
   app.post('/api/tasks/:id{[0-9]+}/show', async (c) => {
-    await service().sessions.showTask(service().task(idOf(c)));
-    return c.body(null, 204);
+    return c.json({ command: await service().sessions.showTask(service().task(idOf(c))) } satisfies ShowAnswer);
   });
   app.post('/api/tasks/:id{[0-9]+}/answer', async (c) => {
     const { question, text } = await readBody(c, answerBody);
