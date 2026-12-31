@@ -250,7 +250,7 @@ test('a chat that is idle and does not listen gets a word on the page, and a cha
   expect(message().problem).toBeUndefined();
   await longAfter(60);
   expect(message().problem).toBe('not listening');
-  expect(whyUntold(store.task(1))).toBe('Your chat is open and does not hear lgtm. Type anything in that chat. If that does not help, run `npm run setup` in the folder of lgtm and open the chat again');
+  expect(whyUntold(store.task(1))).toBe('Your chat is open and does not hear lgtm. Type anything in that chat. If that does not help, run `npm run setup` in the folder of lgtm, close the window of that chat, and then open the chat again');
   const one = listens(pid);
   await settle();
   expect(one.got).toContain('lgtm task 1');

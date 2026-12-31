@@ -639,7 +639,7 @@ test.each([
   ['closed', 'Saved, but your chat is not open. Open it with `claude --resume abc`, and lgtm tells it by itself.'],
   ['unsure', "Saved, but lgtm can't tell which chat works on this. Tell the right chat to run `lgtm here 1`."],
   ['held', 'Saved, but your chat got the message and did not act on it. Type anything in that chat.'],
-  ['not listening', 'Saved, but your chat is open and does not hear lgtm. Type anything in that chat. If that does not help, run `npm run setup` in the folder of lgtm and open the chat again.'],
+  ['not listening', 'Saved, but your chat is open and does not hear lgtm. Type anything in that chat. If that does not help, run `npm run setup` in the folder of lgtm, close the window of that chat, and then open the chat again.'],
 ] as const)('an answer that nobody got says so, with what you can do: %s', async (problem, text) => {
   const id = toYourTurn();
   store.setChat(id, { id: 'abc', pid: 1 });

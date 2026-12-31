@@ -1292,6 +1292,13 @@ test('a step counts as given only when the chat has read the message, or looked 
   expect(store.task(1).message!.readAt).toBeDefined();
 });
 
+test('"lgtm here" in a second window of the chat moves the task there, also while the first one is open', async () => {
+  await lgtm('start', 'Filter the list', '--quick');
+  const second = orca.opens('second', 'chat of main-1');
+  await from('second', 'here', '1');
+  expect(store.task(1).chat).toEqual({ id: 'chat of main-1', pid: second, terminal: 'second' });
+});
+
 test('"lgtm here" gives the task to the chat that says it, and shows it the step', async () => {
   await lgtm('start', 'Filter the list', '--quick');
   orca.closes(orca.pidIn('main-1')!);

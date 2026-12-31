@@ -127,7 +127,7 @@ Each PR also updates the README lines about what it changes.
 - [x] A third hook, `PostToolUse`, runs only for `lgtm` commands. Claude runs no `Stop` hook after Esc or at the usage limit, so without it a chat that was just woken would hear nothing more.
 - [x] The hooks have a `timeout` of a week. Claude's default is 10 minutes. After a week without a word, the page says that the chat does not hear lgtm.
 - [x] A message counts as taken when a listener took it, and as read when the chat runs `lgtm history`. When it isn't read, it goes out once more after five minutes.
-- [x] `MessageProblem` becomes `closed`, `unsure`, `not listening` and `held`. `not listening` means that the chat runs but the hook doesn't, and the page says to type in that chat, and to run `npm run setup` when that does not help.
+- [x] `MessageProblem` becomes `closed`, `unsure`, `not listening` and `held`. `not listening` means that the chat runs but the hook doesn't, and the page says to type in that chat, and when that does not help, to run `npm run setup`, close that window and open the chat again.
 - [x] `npm run setup` writes the skill, the rules `Bash(lgtm:*)` and `PowerShell(lgtm:*)`, and the hooks. It writes them into `~/.claude` and into every Orca profile there is, so it doesn't matter where you open a chat. It was tested with made-up folders only, never with your real ones.
 - [x] Setup removes the `orca orchestration check` rule. It stops when Claude is older than 2.1.257, the first version that resumes a background chat under the same id.
 - [x] Setup keeps your other hooks and settings, in their order. It puts the new file in place in one move and leaves the old one beside it as `settings.json.before-lgtm`. It stops at an empty settings file.

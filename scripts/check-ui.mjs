@@ -466,7 +466,7 @@ async function states(demo) {
   const rows = [[wentOut, 'Saved. Your chat gets it when it is free.'], [{ problem: 'closed' }, 'Saved, but your chat is not open. Open it with claude --resume abc-123, and lgtm tells it by itself.'],
     [{ problem: 'unsure' }, "Saved, but lgtm can't tell which chat works on this. Tell the right chat to run lgtm here 7."],
     [{ ...wentOut, problem: 'held' }, 'Saved, but your chat got the message and did not act on it. Type anything in that chat.'],
-    [{ problem: 'not listening' }, 'Saved, but your chat is open and does not hear lgtm. Type anything in that chat. If that does not help, run npm run setup in the folder of lgtm and open the chat again.'], [{ ...wentOut, readAt: 1 }, 'Your chat got your answer.']];
+    [{ problem: 'not listening' }, 'Saved, but your chat is open and does not hear lgtm. Type anything in that chat. If that does not help, run npm run setup in the folder of lgtm, close the window of that chat, and then open the chat again.'], [{ ...wentOut, readAt: 1 }, 'Your chat got your answer.']];
   const line = page.locator('main p[role=status]', { hasText: /Saved|Your chat got/ });
   for (const [now, words] of rows) {
     message = now;

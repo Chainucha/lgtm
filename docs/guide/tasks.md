@@ -179,7 +179,7 @@ A message never touches the text that you are typing. Claude Code shows it in th
 | Your chat is not open | Open it in any terminal with the command that the page shows. lgtm then tells it by itself |
 | lgtm can't tell which chat works on this | Let the right chat run `lgtm here 3`. This also happens after `/clear`, because that begins a new chat |
 | Your chat got the message and did not act on it | Type anything in that chat. lgtm also tells it once more after five minutes. Claude Code stops waking a chat that was woken many times in a row and used no tool |
-| Your chat is open and does not hear lgtm | Type anything in that chat. If that does not help, run `npm run setup` in the folder of lgtm and open the chat again. A chat that you left alone for a week also stops listening |
+| Your chat is open and does not hear lgtm | Type anything in that chat. If that does not help, run `npm run setup` in the folder of lgtm, close the window of that chat, and then open the chat again. A chat that you left alone for a week also stops listening |
 
 ## What a worker hands over
 
