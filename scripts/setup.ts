@@ -1,5 +1,5 @@
 import { execFileSync, execSync } from 'node:child_process';
-import { accessSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -34,45 +34,59 @@ if (version && version.localeCompare(OLDEST, 'en', { numeric: true }) < 0) stop(
 mkdirSync(join(homedir(), '.claude'), { recursive: true });
 const read = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8') : '');
 
-function settingsIn(file: string): string {
+/** `before` is the file as it is, or null when there is none. */
+function settingsIn(file: string): { before: Buffer | null; text: string } {
   // A link to a file that is gone is an error, and not a computer without settings.
-  if (!lstatSync(file, { throwIfNoEntry: false })) return '{}';
-  const text = readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+  if (!lstatSync(file, { throwIfNoEntry: false })) return { before: null, text: '{}' };
+  const before = readFileSync(file);
+  const text = before.toString('utf8').replace(/^\uFEFF/, '');
   if (!text.trim()) throw new Error('it is empty, so your settings may be lost. Put them back from a copy, or delete the file if you had none. Then run this again');
-  return text;
+  return { before, text };
 }
 
-/** Puts the new text in the place of the old one in one move, because an open Claude can read the file at any moment. Gives what you should know about it. */
-async function replaceSettings(file: string, text: string): Promise<string[]> {
-  const isThere = existsSync(file);
+/** Puts the new text in the place of the old one in one move, because an open Claude can read the file at any moment. `notes` is what you should know about it. */
+function changeSettings(file: string): { text: string; changes: string[]; notes: string[] } {
+  const { before, text: old } = settingsIn(file);
+  const { text, changes } = withLgtm(old);
+  if (!changes.length) return { text, changes, notes: [] };
   // The file that a link stands for, so the link stays.
-  const target = isThere ? realpathSync(file) : file;
-  const { mode, nlink } = isThere ? statSync(target) : { mode: 0o666, nlink: 1 };
+  const target = before ? realpathSync(file) : file;
+  const { mode, nlink } = before ? statSync(target) : { mode: 0o666, nlink: 1 };
   const backup = `${target}.before-lgtm`;
-  const next = `${target}.lgtm-new`;
-  if (isThere) {
+  // Another setup can run at the same moment.
+  const next = `${target}.lgtm-new-${process.pid}`;
+  if (before) {
     accessSync(target, constants.W_OK);
-    copyFileSync(target, backup);
+    // What was read, because the file can be a newer one by now.
+    writeFileSync(backup, before, { mode });
+    chmodSync(backup, mode);
   }
   try {
     writeFileSync(next, text, { mode, flush: true });
-    for (let tries = 1; ; tries++) {
-      try {
-        renameSync(next, target);
-        break;
-      } catch (error) {
-        // Windows refuses this while another program reads the file.
-        if (tries === 20) throw error;
-        await sleep(100);
-      }
-    }
+    renameSync(next, target);
   } finally {
     rmSync(next, { force: true });
   }
-  return [
-    ...(isThere ? [`The settings from before are in ${backup}`] : []),
-    ...(nlink > 1 ? ['The file had another name too (a hard link). That one still has the settings from before.'] : []),
-  ];
+  return {
+    text,
+    changes,
+    notes: [
+      ...(before ? [`The settings from before are in ${backup}`] : []),
+      ...(nlink > 1 ? ['The file had another name too (a hard link). That one still has the settings from before.'] : []),
+    ],
+  };
+}
+
+/** Windows refuses the move while another program reads the file. Each try begins with reading, because you can save a setting meanwhile. */
+async function changeSettingsPatiently(file: string): Promise<ReturnType<typeof changeSettings>> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return changeSettings(file);
+    } catch (error) {
+      if (tries === 20) throw error;
+      await sleep(100);
+    }
+  }
 }
 
 const folders = configFolders();
@@ -80,7 +94,7 @@ const folders = configFolders();
 for (const folder of folders) {
   const settings = join(folder, 'settings.json');
   try {
-    withLgtm(settingsIn(settings));
+    withLgtm(settingsIn(settings).text);
   } catch (error) {
     stop(`lgtm can't read ${settings}: ${(error as Error).message}.`);
   }
@@ -108,9 +122,7 @@ for (const folder of folders) {
       mkdirSync(join(folder, 'skills/lgtm'), { recursive: true });
       copyFileSync(skill, own);
     }
-    // Read again, because the settings can have changed meanwhile.
-    const { text, changes } = withLgtm(settingsIn(settings));
-    const notes = changes.length ? await replaceSettings(settings, text) : [];
+    const { text, changes, notes } = await changeSettingsPatiently(settings);
     const all = [...(isNew ? ['added the newest /lgtm'] : []), ...changes];
     console.log(`  ${folder}: ${all.join(', ') || 'nothing to change'}`);
     for (const note of notes) console.log(`    ${note}`);

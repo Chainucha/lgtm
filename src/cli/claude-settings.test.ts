@@ -137,6 +137,34 @@ test('setup puts the new settings in the place of the old ones in one move, wait
   expect(readdirSync(at('me/.claude')).sort()).toEqual(['settings.json', 'settings.json.before-lgtm', 'skills']);
 });
 
+// Only Windows refuses the move, so only there setup waits.
+test.runIf(process.platform === 'win32')('a setting that you save while setup waits stays, and the backup has it too', async () => {
+  const { run, at, read } = setup({ [MINE]: '{"model":"opus"}' });
+  const reader = openSync(at(MINE), 'r');
+  const running = run();
+  await expect.poll(() => existsSync(at(`${MINE}.before-lgtm`)), { timeout: 15_000 }).toBe(true);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  writeFileSync(at(MINE), '{"model":"haiku"}');
+  closeSync(reader);
+  expect((await running).code).toBe(0);
+  expect(JSON.parse(read(MINE))).toMatchObject({ model: 'haiku', hooks: { Stop: [{}] } });
+  expect(read(`${MINE}.before-lgtm`)).toBe('{"model":"haiku"}');
+});
+
+test.runIf(process.platform === 'win32')('two setups at the same moment both end well, and the backup has the settings from before both', async () => {
+  const skill = readFileSync(join(import.meta.dirname, '../../skill/lgtm/SKILL.md'), 'utf8');
+  const { run, at, read } = setup({ [MINE]: '{"model":"opus"}', 'me/.claude/skills/lgtm/SKILL.md': skill });
+  const reader = openSync(at(MINE), 'r');
+  const running = [run(), run()];
+  await expect.poll(() => existsSync(at(`${MINE}.before-lgtm`)), { timeout: 15_000 }).toBe(true);
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  closeSync(reader);
+  expect((await Promise.all(running)).map(({ code }) => code)).toEqual([0, 0]);
+  expect(JSON.parse(read(MINE)).hooks.Stop).toHaveLength(1);
+  expect(read(`${MINE}.before-lgtm`)).toBe('{"model":"opus"}');
+  expect(readdirSync(at('me/.claude')).sort()).toEqual(['settings.json', 'settings.json.before-lgtm', 'skills']);
+});
+
 test.skipIf(process.platform === 'darwin')('setup goes on after a folder that it cannot change, and names that one at the end', async () => {
   const { run, at, read } = setup({ [MINE]: '{"model":"opus"}', [PROFILE('one')]: '{}' });
   chmodSync(at(MINE), 0o444);
