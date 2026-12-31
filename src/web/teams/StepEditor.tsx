@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input.tsx';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select.tsx';
 import { Textarea } from '@/components/ui/textarea.tsx';
 import { isAgent, LGTM, MAIN, type Step, type Team, YOU } from '../../core/loop.ts';
+import { modelWords } from '../../core/models.ts';
 import type { Role } from '../../server/teams.ts';
 import { whoIs } from '../words.ts';
 import { failText, type Field, isWork, type StepProblem } from './edit.ts';
@@ -16,6 +17,8 @@ type Props = {
   team: Team;
   at: number;
   roles: Role[];
+  /** The names under General in Settings. */
+  models: string[];
   problems: StepProblem[];
   /** The step's agent as saved. Only a new choice of an agent without commands is worth a warning. */
   savedWho: string | null;
@@ -27,7 +30,7 @@ type Props = {
   onRemove: () => void;
 };
 
-export function StepEditor({ team, at, roles, problems, savedWho, focus, onChange, onLeaveField, onMove, onAdd, onRemove }: Props) {
+export function StepEditor({ team, at, roles, models, problems, savedWho, focus, onChange, onLeaveField, onMove, onAdd, onRemove }: Props) {
   const step = team.steps[at]!;
   const [picking, setPicking] = useState(false);
   const [extra, setExtra] = useState(false);
@@ -54,7 +57,7 @@ export function StepEditor({ team, at, roles, problems, savedWho, focus, onChang
       setPicking(false);
       setTimeout(() => whoButton.current?.focus());
     };
-    return <WhoPicker step={step.name} who={step.who} roles={roles} onBack={back} onPick={(who) => (who !== step.who && onChange({ who }), back())} />;
+    return <WhoPicker step={step.name} who={step.who} roles={roles} onBack={back} onPick={(who) => (who !== step.who && onChange({ who, ...(!isAgent({ who }) && { model: undefined }) }), back())} />;
   }
 
   const Icon = iconOf(step.who);
@@ -98,6 +101,16 @@ export function StepEditor({ team, at, roles, problems, savedWho, focus, onChang
                 </span>
                 <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-soft" />
               </button>
+            )}
+          </FieldRow>
+        )}
+        {isAgent(step) && (
+          <FieldRow label="Model" help={`For one task, ${at && isAgent(team.steps[0]!) ? 'the planner or you' : 'you'} can choose another one.`}>
+            {(props) => (
+              <NativeSelect {...props} data-field="model" className="w-full" value={step.model ?? ''} onChange={(event) => onChange({ model: event.target.value || undefined })}>
+                <NativeSelectOption value="">{role ? modelWords(role.model ? { by: 'file', name: role.model } : { by: 'default' }) : "From the agent's file"}</NativeSelectOption>
+                {[...new Set([...models, ...(step.model ? [step.model] : [])])].map((name) => <NativeSelectOption key={name} value={name}>{name}</NativeSelectOption>)}
+              </NativeSelect>
             )}
           </FieldRow>
         )}

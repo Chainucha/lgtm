@@ -56,7 +56,7 @@ const putProject = (id: string, body: unknown, headers?: Record<string, string>)
 
 test('the page gets the general settings, every project and the teams to choose from', async () => {
   const { general, projects, teams, locked } = await all();
-  expect(general).toEqual({ version: expect.stringMatching(/./), settings: { agents_at_once: 2, open_tasks_per_project: 3, silent_minutes: 10, team: 'build', merge: 'lgtm', pull_request: { then: 'you', how: 'merge' }, env_files: 'leave', tailscale: true }, problem: null });
+  expect(general).toEqual({ version: expect.stringMatching(/./), settings: { agents_at_once: 2, models: ['haiku', 'sonnet', 'opus'], open_tasks_per_project: 3, silent_minutes: 10, team: 'build', merge: 'lgtm', pull_request: { then: 'you', how: 'merge' }, env_files: 'leave', tailscale: true }, problem: null });
   expect(projects).toEqual([{ id: 'shop', version: expect.stringMatching(/./), project: { name: 'shop', folder: 'C:/code/shop', team: 'build', checks: expect.anything(), risky: expect.anything() }, problem: null }]);
   expect(teams.map(({ id }) => id)).toEqual(['build', 'design', 'research']);
   expect(teams[0]!.name).toBe('Build');

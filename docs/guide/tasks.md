@@ -41,6 +41,25 @@ Without a plan, Claude names the parts at the start:
 
 The numbers after `for` are decisions. The number after `after` is the earlier part that must be finished first.
 
+## The model of each step
+
+Each step that an agent does can have a model of its own, so simple work costs less. lgtm takes the first of these that exists:
+
+1. Your choice on the task page
+2. The choice of the planner
+3. The model of the step in the team
+4. The model in the file of the agent
+
+Without any of them, Claude uses its own default.
+
+Press the row of steps on the task page to see **Models**. It shows the model of each step and who chose it. You can choose another one until the step starts. After that, your choice counts from the next try. lgtm saves it at once, also when you close the page right after it. When that fails, the page says so. It stays when the task gets a new plan, while a new plan replaces the choices of the planner.
+
+The planner can choose only names from [the list in Settings](settings.md#models). lgtm leaves out any other name and says so in the history. When a part is high risk or changes the database, or when the code matches one of your [risky changes](settings.md#risky-changes), also before it is committed, lgtm takes only the strongest model from the planner. A risky part in a new plan counts too, while the task keeps the parts that it has. When that plan names no part, or when a line about its risk has words that lgtm doesn't know, lgtm takes only the strongest model too. The page then says why, and the history names each line that lgtm could not use. You can still choose a cheaper one yourself.
+
+lgtm decides this when the step starts, so a part that became risky later counts too. The plan itself runs before the planner can choose. Steps in your terminal have the model of your own chat.
+
+**What happened** shows the model that each try really ran on, beside its result.
+
 ## Let a task wait for another
 
 | Command | What it does |

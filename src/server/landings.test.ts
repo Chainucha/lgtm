@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { brief, NOTHING_KNOWN } from '../core/brief.ts';
 import { type Landing, NeedsWork, NeedsYou } from '../core/landing.ts';
 import { quick, withMerge } from '../core/loop.ts';
+import { FIRST_MODELS } from '../core/models.ts';
 import { READY_MADE } from '../core/ready-made.ts';
 import type { Evidence } from '../core/proof.ts';
 import { createTask, RETRY_AFTER_MS, type Task } from '../core/task.ts';
@@ -16,6 +17,7 @@ import { createGithub, type Github } from '../host/github.ts';
 import { openStore, type Store } from '../store/store.ts';
 import { createDriver } from './driver.ts';
 import { createLandings, type Landings } from './landings.ts';
+import { createModels } from './models.ts';
 import { createPost } from './post.ts';
 
 const PUSH: Landing = { kind: 'push' };
@@ -94,6 +96,7 @@ function drive(landing: Landing) {
       return together.state === 'ready' ? { state: 'tested', into: together.into, commit: together.commit, evidence: passes(run) } : together;
     },
     merge: landings.land, origin: landings,
+    models: createModels({ task: saved.task, list: () => FIRST_MODELS, inFile: () => null, newestCommit: async () => null, foundIn: async () => [] }),
   });
   const { id } = saved.create({ project: 'shop', title: 'Filter the list', decisions: [], parts: [], loop: withMerge(quick(READY_MADE.build!), landing), terminal: 't', place: { kind: 'normal', folder: project } });
   const task = () => saved.task(id);

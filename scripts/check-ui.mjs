@@ -2353,7 +2353,342 @@ async function otherQueues(demo, size) {
   await page.context().close();
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, 15: importance, 16: settings, 17: landings, 18: queue, pages: everyPage };
+/** Models that you choose faster than lgtm answers. The server is made up here, so it can be slow and refuse a choice. */
+async function quickModels(demo, size) {
+  const page = await openPage(demo, size);
+  const where = sizeName(size);
+  const later = (ms) => new Promise((done) => setTimeout(done, ms));
+  const real = await page.evaluate(() => fetch('/api/tasks/5').then((got) => got.json()));
+  const saved = { plan: null, review: null };
+  let sent = [];
+  let refused = '';
+  let answersIn = 500;
+  let savesIn = 400;
+  await page.route('**/api/tasks/5', async (route) => {
+    const json = { ...real, models: real.models.map((one) => ({ ...one, yours: saved[one.step] })) };
+    await later(answersIn);
+    // The page can be gone by then.
+    await route.fulfill({ json }).catch(() => {});
+  });
+  await page.route('**/api/tasks/5/model', async (route) => {
+    const { step, model } = route.request().postDataJSON();
+    sent.push(`${step} ${model}`);
+    const wait = savesIn;
+    await later(wait);
+    // The page gave up on this one.
+    if (wait > 10_000) return route.abort().catch(() => {});
+    if (`${step} ${model}` === refused) return route.fulfill({ status: 400, contentType: 'text/plain', body: 'The disk is full' });
+    saved[step] = model;
+    await route.fulfill({ status: 204 });
+  });
+  const dialog = page.getByRole('dialog');
+  const modelOf = (step) => dialog.getByRole('combobox', { name: new RegExp(`^${step}, done by`) });
+  const shown = async () => `${await modelOf('Plan').inputValue()} ${await modelOf('Code review').inputValue()}`;
+  const kept = () => `${saved.plan} ${saved.review}`;
+  const open = () => page.getByRole('button', { name: /Show all steps$/ }).filter({ visible: true }).first().click();
+  const settled = () => page.waitForTimeout(3_500);
+  await page.go('#/task/5');
+  await open();
+
+  await modelOf('Plan').selectOption('haiku');
+  await page.waitForTimeout(300);
+  await modelOf('Code review').selectOption('sonnet');
+  check((await shown()) === 'haiku sonnet', `${where}: right after two quick choices the page shows ${await shown()}`);
+  await settled();
+  check(kept() === 'haiku sonnet' && (await shown()) === 'haiku sonnet', `${where}: of two quick choices lgtm keeps ${kept()}, and the page shows ${await shown()}`);
+
+  await modelOf('Code review').selectOption({ index: 0 });
+  await settled();
+  sent = [];
+  await modelOf('Code review').focus();
+  for (const model of ['haiku', 'sonnet', 'opus']) {
+    await page.keyboard.press('ArrowDown');
+    check((await shown()) === `haiku ${model}`, `${where}: an arrow key to ${model} shows ${await shown()}`);
+    await page.waitForTimeout(150);
+  }
+  await settled();
+  check(kept() === 'haiku opus' && (await shown()) === 'haiku opus', `${where}: three quick arrow keys to opus keep ${kept()}, and the page shows ${await shown()}. It sent ${sent.join()}`);
+  check(await modelOf('Code review').evaluate((one) => one === document.activeElement), `${where}: saving a model takes the focus away`);
+
+  refused = 'review haiku';
+  await modelOf('Code review').selectOption('haiku');
+  await modelOf('Plan').selectOption('sonnet');
+  await settled();
+  check(kept() === 'sonnet opus' && (await shown()) === 'sonnet opus', `${where}: when one choice fails lgtm keeps ${kept()}, and the page shows ${await shown()}`);
+  check(await dialog.getByText('haiku was not saved. The disk is full').isVisible(), `${where} does not say that a model was not saved`);
+  mkdirSync(join(WEB, '../../dist/proof'), { recursive: true });
+  await page.screenshot({ path: join(WEB, `../../dist/proof/models-not-saved-${size === WIDE ? 'desk' : 'phone'}.png`) });
+  refused = '';
+  await modelOf('Code review').selectOption('sonnet');
+  check(!(await dialog.getByText('was not saved').count()), `${where}: an old problem stays beside a new choice`);
+  await settled();
+
+  // The page stays right when you close the steps at once, and when an answer from before the choice comes last.
+  answersIn = 2_500;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.waitForTimeout(100);
+  answersIn = 200;
+  await modelOf('Plan').selectOption('opus');
+  await modelOf('Code review').selectOption('haiku');
+  await modelOf('Code review').selectOption({ index: 0 });
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await open();
+  check((await shown()) === 'opus ', `${where}: the steps that you open again show ${await shown()}`);
+  await settled();
+  check(kept() === 'opus null' && (await shown()) === 'opus ', `${where}: after an old answer lgtm keeps ${kept()}, and the page shows ${await shown()}`);
+
+  // A failed choice shows on the page too, because the steps can be closed by then.
+  refused = 'review haiku';
+  await modelOf('Code review').selectOption('haiku');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await settled();
+  const lost = page.getByRole('alert').filter({ hasText: 'Model for Code review: haiku was not saved. The disk is full' });
+  check(await lost.isVisible(), `${where}: the page does not say that a model was not saved when the steps are closed`);
+  await page.screenshot({ path: join(WEB, `../../dist/proof/models-not-saved-page-${size === WIDE ? 'desk' : 'phone'}.png`) });
+  refused = '';
+  await open();
+  check(!(await lost.count()) && (await dialog.getByText('haiku was not saved. The disk is full').isVisible()), `${where}: the open steps do not say alone that a model was not saved`);
+  await modelOf('Code review').selectOption('haiku');
+  await settled();
+  check(kept() === 'opus haiku' && !(await page.getByText('was not saved').count()), `${where}: a choice that you repeat keeps ${kept()}, and the page still says that it was not saved`);
+
+  // You go to another page of lgtm while choices wait, and come back.
+  const goTo = async (hash) => {
+    if (await dialog.count()) await dialog.getByRole('button', { name: 'Close' }).click();
+    await page.evaluate((to) => void (location.hash = to), hash);
+    await page.waitForTimeout(200);
+  };
+  savesIn = 1_000;
+  await modelOf('Plan').selectOption('haiku');
+  await modelOf('Plan').selectOption('sonnet');
+  await modelOf('Code review').selectOption('opus');
+  await goTo('#/queue');
+  await goTo('#/task/5');
+  await open();
+  check((await shown()) === 'sonnet opus', `${where}: with choices that still wait, the page that you come back to shows ${await shown()}`);
+  await modelOf('Plan').selectOption('opus');
+  await page.waitForTimeout(5_500);
+  check(kept() === 'opus opus' && (await shown()) === 'opus opus', `${where}: after a visit to another page lgtm keeps ${kept()}, and the page shows ${await shown()}`);
+  refused = 'review haiku';
+  await modelOf('Code review').selectOption('haiku');
+  await goTo('#/queue');
+  await page.waitForTimeout(1_500);
+  await goTo('#/task/5');
+  await lost.waitFor({ timeout: 5_000 }).catch(() => {});
+  check(await lost.isVisible(), `${where}: a choice that failed while you were on another page says nothing when you come back`);
+  refused = '';
+  await open();
+  await modelOf('Code review').selectOption('haiku');
+  await settled();
+
+  // The browser can bring a page back that sent its choices while it went away. By then another window can have chosen again.
+  await modelOf('Plan').selectOption('haiku');
+  await modelOf('Plan').selectOption('sonnet');
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  await settled();
+  check(kept() === 'sonnet haiku' && (await shown()) === 'sonnet haiku', `${where}: a page that comes back shows ${await shown()}, and lgtm keeps ${kept()}`);
+  saved.plan = 'opus';
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.waitForTimeout(1_500);
+  check((await shown()) === 'opus haiku', `${where}: after a choice in another window, a page that came back shows ${await shown()}`);
+
+  // An answer that never comes does not hold up the next choice.
+  if (size === WIDE) {
+    savesIn = 11_000;
+    await modelOf('Plan').selectOption('haiku');
+    await page.waitForTimeout(200);
+    savesIn = 400;
+    await modelOf('Code review').selectOption('opus');
+    await page.waitForTimeout(12_500);
+    check(kept().endsWith(' opus') && (await shown()).endsWith(' opus'), `${where}: after an answer that never came lgtm keeps ${kept()}, and the page shows ${await shown()}`);
+  }
+  savesIn = 400;
+
+  // The page loads slowly, and the next choice does not wait for that.
+  answersIn = 3_000;
+  sent = [];
+  await modelOf('Plan').selectOption('haiku');
+  await page.waitForTimeout(700);
+  await modelOf('Code review').selectOption('sonnet');
+  await page.waitForTimeout(300);
+  check(sent.join() === 'plan haiku,review sonnet', `${where}: while the page loads, lgtm got only ${sent.join()}`);
+  await page.waitForTimeout(4_000);
+  check(kept() === 'haiku sonnet' && (await shown()) === 'haiku sonnet', `${where}: after a choice during a slow load lgtm keeps ${kept()}, and the page shows ${await shown()}`);
+
+  // Two choices wait for a slow save when you load the page again. What a page sends while it goes away reaches the real server, so that one is asked.
+  savesIn = 3_000;
+  sent = [];
+  const ask = async () => {
+    const got = await fetch(`http://127.0.0.1:${new URL(demo.base).port}/api/tasks/5`, { headers: { authorization: `Bearer ${demo.token}` } });
+    return (await got.json()).models.map(({ yours }) => yours).join();
+  };
+  await modelOf('Plan').selectOption('sonnet');
+  await modelOf('Plan').selectOption('opus');
+  await modelOf('Code review').selectOption('haiku');
+  await page.waitForTimeout(100);
+  check(sent.join() === 'plan sonnet', `${where}: before the page goes away it sent ${sent.join()}`);
+  await page.reload();
+  await page.waitForTimeout(500);
+  const there = await ask();
+  check(there === 'opus,haiku', `${where}: when the page goes away with two choices, lgtm keeps ${there}`);
+  await page.unroute('**/api/tasks/5/model');
+  await page.evaluate(async () => {
+    for (const step of ['plan', 'review']) await fetch('/api/tasks/5/model', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ step, model: null }) });
+  });
+  check((await ask()) === ',', `${where}: the choices of this check stay in the demo`);
+  check(page.errors.every((one) => one.includes('400')), `${where} errors with quick choices of a model: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+/** Saving a model and another button of the page do not touch each other. */
+async function modelBesideButton(demo, size) {
+  const page = await openPage(demo, size);
+  const where = sizeName(size);
+  const change = await page.answer('/api/tasks/6', (review) => review);
+  let answers = [];
+  await page.route('**/api/tasks/6/model', async (route) => {
+    const { step, model } = route.request().postDataJSON();
+    await new Promise((done) => answers.push(done));
+    change((review) => ({ ...review, models: review.models.map((one) => (one.step === step ? { ...one, yours: model } : one)) }));
+    await route.fulfill({ status: 204 });
+  });
+  let tries = 0;
+  await page.route('**/api/tasks/6/retry', (route) => {
+    tries++;
+    return route.fulfill({ status: 400, contentType: 'text/plain', body: 'The project is full' });
+  });
+  await page.go('#/task/6');
+  const again = page.getByRole('button', { name: /^Try again( with advice)?$/ }).filter({ visible: true }).first();
+  const problem = page.getByRole('alert').filter({ hasText: 'The project is full' });
+  const steps = page.getByRole('button', { name: /Show all steps$/ }).filter({ visible: true }).first();
+  const dialog = page.getByRole('dialog');
+  await again.click();
+  await problem.waitFor({ timeout: 5_000 });
+  await steps.click();
+  await dialog.getByRole('combobox', { name: /^Code review, done by/ }).selectOption('sonnet');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.waitForTimeout(300);
+  check(answers.length === 1 && (await again.getAttribute('aria-disabled')) === null, `${where}: "Try again" waits until a model is saved`);
+  await again.click();
+  await page.waitForTimeout(300);
+  check(tries === 2, `${where}: "Try again" was sent ${tries} times, and not also while a model is being saved`);
+  for (const answer of answers) answer();
+  await page.waitForTimeout(1_000);
+  check(await problem.isVisible(), `${where}: a saved model takes away the problem of "Try again"`);
+  await page.context().close();
+}
+
+/** The model of each step, on the page of a task, in a team and in Settings. */
+async function models(demo) {
+  for (const size of [PHONE, WIDE]) {
+    await quickModels(demo, size);
+    await modelBesideButton(demo, size);
+    const page = await openPage(demo, size);
+    const where = sizeName(size);
+    const picture = async (name) => {
+      mkdirSync(join(WEB, '../../dist/proof'), { recursive: true });
+      // A sheet comes in slowly.
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: join(WEB, `../../dist/proof/${name}-${size === WIDE ? 'desk' : 'phone'}.png`) });
+    };
+    const fits = async (what) => {
+      // The lines of the history are lower, with or without a model.
+      const small = size === PHONE ? (await smallTargets(page)).filter((one) => !one.startsWith('What was handed over')) : [];
+      check(!small.length, `${where}: ${what} has small targets: ${small.join(' | ')}`);
+      check(await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('dialog[open], dialog[open] section')].every((one) => one.scrollWidth <= one.clientWidth)), `${where}: ${what} is wider than the screen`);
+    };
+    const section = page.getByRole('dialog').locator('section', { has: page.getByRole('heading', { name: 'Models' }) });
+    const open = async (task) => {
+      await page.go(`#/task/${task}`);
+      await page.getByRole('button', { name: /Show all steps$/ }).filter({ visible: true }).first().click();
+      await page.getByRole('dialog').getByRole('heading', { name: 'What happened' }).waitFor();
+    };
+    const modelOf = (step) => section.getByRole('combobox', { name: new RegExp(`^${step}, done by`) });
+    const chosen = (field) => field.evaluate((one) => one.selectedOptions[0].textContent);
+
+    // The planner chose a cheap one for a task that changes the database.
+    const sent = [];
+    const change = await page.answer('/api/tasks/5', (review) => review);
+    await page.route('**/api/tasks/5/model', async (route) => {
+      const { step, model } = route.request().postDataJSON();
+      sent.push(`${step} ${model}`);
+      change((review) => ({ ...review, models: review.models.map((one) => (one.step === step ? { ...one, yours: model } : one)) }));
+      await route.fulfill({ status: 204 });
+    });
+    await open(5);
+    const review = modelOf('Code review');
+    check((await section.getByRole('combobox').count()) === 2, `${where}: a step that no agent does can get a model, or one of an agent can not`);
+    check((await chosen(modelOf('Plan'))) === "opus, from the agent's file" && (await chosen(review)) === "opus, from the agent's file", `${where}: the models are ${await chosen(modelOf('Plan'))} and ${await chosen(review)}`);
+    check(await section.getByText('The planner chose haiku, but the part "Genre history table and the race between two moderators" changes the database.').isVisible(), `${where} does not say why the planner did not get its model`);
+    check((await section.getByText('Do has the model of your own chat.').count()) === 1, `${where} does not say what model Do has`);
+    check(JSON.stringify(await review.locator('option').allTextContents()) === JSON.stringify(["opus, from the agent's file", 'haiku', 'sonnet', 'opus']), `${where}: you can choose from ${await review.locator('option').allTextContents()}`);
+    await section.scrollIntoViewIfNeeded();
+    await picture('models-task');
+    await fits('the choice of a model');
+    await review.selectOption('haiku');
+    await section.getByText("Without your choice: opus, from the agent's file.").waitFor({ timeout: 5_000 });
+    check((await chosen(review)) === 'haiku, your choice', `${where}: your choice reads "${await chosen(review)}"`);
+    await review.selectOption({ index: 0 });
+    await section.getByText(/^The planner chose haiku/).waitFor({ timeout: 5_000 });
+    check(sent.join() === 'review haiku,review null', `${where}: a choice of a model sends ${sent.join()}`);
+
+    await open(8);
+    check((await modelOf('Code review').inputValue()) === 'haiku' && (await section.getByText("Without your choice: sonnet, the planner's choice.").isVisible()), `${where}: your saved choice of a model does not show`);
+    await open(10);
+    check(await section.getByText("It runs now with opus, the planner's choice. A change counts from the next try.").isVisible(), `${where} does not say what a running step has, and from when a change counts`);
+    await open(2);
+    check(!(await section.count()), `${where}: you can choose a model for a task that ended`);
+    await page.getByRole('dialog').getByText("Opus 5.6, from the agent's file.").last().scrollIntoViewIfNeeded();
+    await picture('models-history');
+    await page.answer('/api/tasks/9', (one) => ({ ...one, models: one.models.map((row) => ({ ...row, auto: { by: 'LGTM_MODEL', name: 'haiku' } })) }));
+    await open(9);
+    check(!(await section.getByRole('combobox').count()) && (await section.getByText('haiku, from LGTM_MODEL').count()) === 2, `${where}: a choice that LGTM_MODEL would not follow is offered`);
+
+    await page.go('#/teams');
+    const loop = (name) => page.getByRole('list', { name: `Steps of ${name}` }).locator('[data-step]');
+    const editor = size === PHONE ? page.getByRole('dialog') : page.getByRole('main');
+    const field = editor.getByLabel('Model', { exact: true });
+    await loop('Build').first().click();
+    check((await chosen(field)) === "opus, from the agent's file", `${where}: a step without a model of its own reads "${await chosen(field)}"`);
+    if (size === PHONE) await editor.getByRole('button', { name: 'Close' }).click();
+    await loop('Build').nth(1).click();
+    await editor.getByLabel('Step name').waitFor();
+    check(!(await field.count()), `${where}: a step of your own chat can get a model in a team`);
+    await page.go('#/teams/research');
+    const last = loop('Research').last();
+    check((await last.innerText()).includes('adviser, opus'), `${where}: the loop does not show the model of a step: ${await last.innerText()}`);
+    await last.click();
+    check((await field.inputValue()) === 'opus', `${where}: the model of a step in a team is not chosen`);
+    await picture('models-team');
+    await fits('a step of a team');
+    await field.selectOption({ index: 0 });
+    check((await chosen(field)) === "Claude's own default" && !(await last.innerText()).includes('opus'), `${where}: a step keeps the model that you took away`);
+
+    await page.go('#/settings');
+    const list = page.getByRole('textbox', { name: 'Models, cheapest first' });
+    check((await list.inputValue()) === 'haiku\nsonnet\nopus', `${where}: Settings begins with the models ${await list.inputValue()}`);
+    await list.fill('haiku\nopus --bg');
+    await list.scrollIntoViewIfNeeded();
+    await saveButton(page).click();
+    await page.getByText('"opus --bg": write one word, like opus or claude-opus-5-6.').waitFor({ timeout: 5_000 });
+    await page.getByRole('textbox', { name: 'Wiki folder (optional)' }).scrollIntoViewIfNeeded();
+    await picture('models-settings');
+    await fits('Settings');
+    await list.fill('haiku\nsonnet\nclaude-opus-5-6\n');
+    await saveButton(page).click();
+    await saved(page);
+    await open(7);
+    check((await section.getByRole('combobox').first().locator('option').allTextContents()).at(-1) === 'claude-opus-5-6', `${where}: a new list of models does not reach the page of a task`);
+    await page.go('#/settings');
+    await list.fill('haiku\nsonnet\nopus');
+    await saveButton(page).click();
+    await saved(page);
+    check(!page.errors.filter((one) => !one.includes('400')).length, `${where} errors with the models: ${page.errors.join(' | ')}`);
+    await page.context().close();
+  }
+}
+
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, 15: importance, 16: settings, 17: landings, 18: queue, 19: models, pages: everyPage };
 
 const [slice, given] = process.argv.slice(2);
 const wanted = slice ? slice.split(',') : Object.keys(SLICES);

@@ -40,7 +40,8 @@ const renamed: Team = { ...build, name: 'Ours' };
 
 test('the page gets every team and the agents a step can use, but never the words of an agent', async () => {
   const text = await (await send('GET', '/api/teams')).text();
-  const { teams, roles } = JSON.parse(text) as TeamsAnswer;
+  const { teams, roles, models } = JSON.parse(text) as TeamsAnswer;
+  expect(models).toEqual(['haiku', 'sonnet', 'opus']);
   expect(teams.map(({ id }) => id)).toEqual(['build', 'design', 'research']);
   expect(teams[0]).toEqual({ id: 'build', version: expect.stringMatching(/./), team: build, mode: 'standard', readyMade: true, usedBy: ['General in Settings', 'shop'], problem: null });
   expect(roles.slice(0, 2)).toEqual([

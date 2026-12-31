@@ -16,7 +16,7 @@ export type TeamLine = TeamFile & {
   usedBy: string[];
 };
 /** What GET /api/teams gives. */
-export type TeamsAnswer = { teams: TeamLine[]; roles: Role[] };
+export type TeamsAnswer = { teams: TeamLine[]; roles: Role[]; /** The models under General, from the cheapest to the strongest. */ models: string[] };
 /** What PUT /api/teams/:id takes. `version` is null for a new team. */
 export type TeamToSave = { version: string | null; team: Team };
 /** What a save with broken rules answers, with status 400. Any other refusal is plain text. */
@@ -42,7 +42,7 @@ export function createTeams({ home, projects, general, claude }: Options) {
   return {
     list(): TeamsAnswer {
       const folders = Object.fromEntries(Object.entries(projects()).map(([id, { folder }]) => [id, folder]));
-      return { teams: lines(), roles: readRoles({ user: claude, projects: folders }) };
+      return { teams: lines(), roles: readRoles({ user: claude, projects: folders }), models: general().models };
     },
 
     save(id: string, version: string | null, team: unknown): TeamLine {

@@ -50,6 +50,13 @@ test('a usage limit pauses the task, continues at the same step and is not a fai
   expect(play(again, fail(4)).state.kind).toBe('ready');
 });
 
+test('a step with the id "constructor" stops after its tries like any other', () => {
+  const odd = { ...build, steps: [{ ...build.steps[0]!, id: 'constructor', tries: 2 }, ...build.steps.slice(1)] };
+  const once = play(make(1, { loop: odd }), start, fail(1));
+  expect(once).toMatchObject({ state: { kind: 'ready' }, fails: { constructor: 1 } });
+  expect(play(once, start, fail(2))).toMatchObject({ state: { kind: 'needs-you' }, fails: { constructor: 2 } });
+});
+
 test('a program that fails keeps the task at its step: first a pause, then a stop, and another try repeats only that step', () => {
   const broke = (run: number): TaskEvent => ({ kind: 'broke', run, why: 'Orca is closed', proof: [] });
   const paused = play(atCheck(), broke(3));

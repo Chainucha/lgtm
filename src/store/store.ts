@@ -66,6 +66,8 @@ const SCHEMA = [
   // Nothing changes in the tables. An older lgtm does not know a task in the queue and could not even show it, so it must not open this.
   'SELECT 1;',
   AGENT_SCHEMA,
+  // The model of a try, on its start and its result. A line without a try has none, and neither has an older one.
+  'ALTER TABLE history ADD COLUMN model TEXT;',
 ];
 
 // An open task, or one that an open task comes after.
@@ -96,7 +98,7 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
     case 'abandoned':
       return { ...event, why: clean(event.why) };
     case 'parts-set':
-      return { ...event, parts: event.parts.map((part) => ({ ...part, name: clean(part.name) })) };
+      return { ...event, parts: event.parts.map((part) => ({ ...part, name: clean(part.name) })), ...(event.leftOut && { leftOut: event.leftOut.map(clean) }) };
     case 'shows-set':
       return { ...event, shows: event.shows.map((shows) => ({ ...shows, what: clean(shows.what), ...(shows.name && { name: clean(shows.name) }) })) };
     case 'asked':
@@ -117,10 +119,14 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
       return { ...event, why: clean(event.why) };
     case 'advised':
       return { ...event, text: clean(event.text) };
+    case 'models-planned':
+      return { ...event, leftOut: event.leftOut.map(clean), ...(event.risk && { risk: clean(event.risk) }) };
     case 'let-in':
     case 'sorted':
     case 'place-ready':
     case 'started':
+    case 'ran':
+    case 'model-chosen':
     case 'launched':
     case 'given':
     case 'pushing':
@@ -176,10 +182,10 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
   );
   const saveBody = db.prepare('UPDATE tasks SET body = ? WHERE id = ?');
   const addHistory = db.prepare(
-    'INSERT INTO history (task_id, at, step, kind, what, went, why, proof) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO history (task_id, at, step, kind, what, went, why, proof, model) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
   );
   const readHistory = db.prepare(
-    'SELECT at, step, kind, what, went, why, proof FROM history WHERE task_id = ? ORDER BY id',
+    'SELECT at, step, kind, what, went, why, proof, model FROM history WHERE task_id = ? ORDER BY id',
   );
 
   const saveEvidence = db.prepare('INSERT OR REPLACE INTO evidence (task_id, run, body) VALUES (?, ?, ?)');
@@ -205,7 +211,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     saveTask.run(task.id, task.project, Number(isOpen(task)), JSON.stringify(task), at);
   };
   const log = (id: number, at: number, kind: LineKind, line: HistoryLine) =>
-    addHistory.run(id, at, line.step, kind, line.what, line.went, line.why, JSON.stringify(line.proof));
+    addHistory.run(id, at, line.step, kind, line.what, line.went, line.why, JSON.stringify(line.proof), line.model ? JSON.stringify(line.model) : null);
 
   const task = (id: number): Task => {
     const row = oneTask.get(id);
@@ -390,7 +396,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     },
 
     history: (id: number): HistoryRow[] =>
-      readHistory.all(id).map((row) => ({ ...row, proof: JSON.parse(row.proof as string) }) as HistoryRow),
+      readHistory.all(id).map(({ model, ...row }) => ({ ...row, proof: JSON.parse(row.proof as string), ...(model !== null && { model: JSON.parse(model as string) }) }) as HistoryRow),
 
     close: () => db.close(),
   };

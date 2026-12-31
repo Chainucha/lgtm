@@ -38,7 +38,7 @@ Claude can use these agents in your other chats too, because they are in your us
 ## Make them your own
 
 - **Add the rules of your team.** Each file ends with **Rules of this team**. Replace "None yet." with what a new colleague would need to know, for example "Never change the public API without a new version" or "Reply in Thai".
-- **Choose a model.** Add a line such as `model: opus` at the top of the file. Without it, the agent uses your normal model.
+- **Choose a model.** Add a line such as `model: opus` at the top of the file. Without it, the agent uses your normal model. A team, the planner or you can choose another one for [a step](tasks.md#the-model-of-each-step).
 - **Change what an agent can do.** `tools` at the top lists its tools. Keep both `Bash` and `PowerShell` for an agent that runs commands, because some Windows computers have only one of them.
 - **Keep the name.** lgtm finds an agent by the `name` at the top of its file. If you change it, choose the new name on the **Teams** page. Keep `adviser` and `code-reviewer`, because lgtm looks for these two names itself.
 

@@ -11,13 +11,14 @@ import { changesBetween, changesSince, commitOf, versionOf, versionsUpTo } from 
 import { claudeAgents } from '../host/agents.ts';
 import { claudeChats, claudeRuns } from '../host/claude.ts';
 import { orcaHost } from '../host/orca.ts';
-import { claudeFolder } from '../host/roles.ts';
+import { claudeFolder, modelInFile } from '../host/roles.ts';
 import { createGithub, repositoryIn } from '../host/github.ts';
 import { addReadyMadeTeams, readTeam } from '../store/files.ts';
 import { blankOut } from '../store/secrets.ts';
 import { followSettings } from '../store/settings.ts';
 import { openStore } from '../store/store.ts';
 import { createTestLists } from '../store/test-lists.ts';
+import { readForced } from '../core/models.ts';
 import { lastSeen } from '../core/proof.ts';
 import type { Limits } from '../core/schedule.ts';
 import type { Task } from '../core/task.ts';
@@ -26,9 +27,11 @@ import { createAdviser } from './adviser.ts';
 import { createApp, type Service } from './app.ts';
 import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
+import { createFoundIn } from './found.ts';
 import { createKnowledge } from './knowledge.ts';
 import { createLandings } from './landings.ts';
 import { createMessages, loadSenderKeys } from './messages.ts';
+import { createModels } from './models.ts';
 import { createPost } from './post.ts';
 import { createProjects } from './projects.ts';
 import { createQueue } from './queue.ts';
@@ -48,6 +51,14 @@ const token = loadToken(HOME);
 const orca = orcaHost();
 const settings = followSettings(HOME);
 
+let model: string | undefined;
+try {
+  model = readForced(process.env.LGTM_MODEL);
+} catch (error) {
+  console.error(`lgtm did not start. ${(error as Error).message}.`);
+  process.exit(1);
+}
+
 function start(): Service {
   addReadyMadeTeams(HOME);
   // A mistake in the file stops the start. Later the last good values stay.
@@ -66,7 +77,6 @@ function start(): Service {
   const store = openStore(join(HOME, 'lgtm.db'), { limits, secretsOf: projects.secretsOf });
   const host = { ...orca, ...claudeAgents({ started: store.agents, inUse: () => agentsInUse(store) }) };
   const wiki = () => settings.now().wiki ?? null;
-  const model = process.env.LGTM_MODEL;
   const knowledge = createKnowledge({ store, wiki, projects: projects.all, proofFolder });
   const adviser = createAdviser({
     store, host, limits, knowledge, wiki,
@@ -79,6 +89,16 @@ function start(): Service {
   const keepTestsOf = (task: Task) => (version: string, list: TestList) => lists.save(task.project, version, list);
   const proofOf = (task: Task, run: number) => proofFolder(task.id, run);
   const newestCommit = (task: Task) => tipOf(projects.get(task.project).folder, branchOf(task.id));
+  const claude = claudeFolder();
+  const models = createModels({
+    task: store.task,
+    list: () => settings.now().models,
+    forced: model,
+    // Until the task has its own copy, the folder of the project has the same agents.
+    inFile: ({ place, placeReady, project }, agent) => modelInFile(agent, { user: claude, folder: placeReady ? place.folder : projects.get(project).folder }),
+    newestCommit,
+    foundIn: createFoundIn({ projectOf: projects.get, changesSince, changesBetween }),
+  });
   /** The files that a merge of the task's branch would leave out. */
   async function leftOut(task: Task): Promise<string[]> {
     const commit = (await newestCommit(task)) ?? task.base;
@@ -153,7 +173,7 @@ function start(): Service {
     origin: landings,
     baseOf,
     knownFor: knowledge.for,
-    ...(model && { model }),
+    models,
   });
   const command = createCommands({
     home: HOME,
@@ -171,6 +191,7 @@ function start(): Service {
     leftOut,
     findProject: projects.find,
     choosePlace: placeFor,
+    models,
   });
   const reviews = createReviews({
     proofFolder: PROOF,
@@ -190,6 +211,7 @@ function start(): Service {
     changesBetween,
     versionsUpTo,
     testsIn: lists.read,
+    models,
     mergeStateOf,
     newestCommit,
     leftOut,
@@ -225,7 +247,7 @@ function start(): Service {
     task: store.task,
     board: store.board,
     adviser,
-    teams: createTeams({ home: HOME, projects: projects.all, general: settings.now, claude: claudeFolder() }),
+    teams: createTeams({ home: HOME, projects: projects.all, general: settings.now, claude }),
     settings: createSettings(HOME, settings.now),
     messages,
     reviews,

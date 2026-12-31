@@ -2,7 +2,7 @@ import { type Agent, type AgentState, type Host, HostError, type Run, type Runs,
 
 /** Stands in for Orca and Claude in tests. Each agent stays at work until the test says what happens to it. */
 export function fakeHost() {
-  const agents = new Map<string, { role: string; folder: string; title: string; told: string[]; state: AgentState; answer: string | null; closed: boolean }>();
+  const agents = new Map<string, { role: string; folder: string; title: string; model?: string; ran: string | null; told: string[]; state: AgentState; answer: string | null; closed: boolean }>();
   const wakes: { terminal: string; subject: string; body: string }[] = [];
   /** The Claude processes, by number. The shell of a terminal has ten times the number of its chat. */
   const chats = new Map<number, { terminal: string | null; chat: string; idleSince: number | null }>();
@@ -34,10 +34,10 @@ export function fakeHost() {
       works();
       shown.push({ agent: id, beside });
     },
-    async startAgent({ role, folder, title, text }) {
+    async startAgent({ role, folder, title, text, model }) {
       works();
       const id = `agent-${agents.size + 1}`;
-      agents.set(id, { role, folder, title, told: [text], state: 'working', answer: null, closed: false });
+      agents.set(id, { role, folder, title, ...(model && { model }), ran: null, told: [text], state: 'working', answer: null, closed: false });
       return { id, chat: `chat of ${id}` };
     },
     async tellAgent(agent, text) {
@@ -47,6 +47,7 @@ export function fakeHost() {
     },
     look: async (agent) => agents.get(agent.id)?.state ?? 'gone',
     readAnswer: async (agent) => get(agent).answer,
+    readModel: async (agent) => agents.get(agent.id)?.ran ?? null,
     async stopAgent(agent) {
       const known = agents.get(agent.id);
       if (known) known.closed = true;
@@ -99,6 +100,8 @@ export function fakeHost() {
     readsNow: (message = String(wakes.length)) => void read.add(message),
     agents: () => [...agents.values()],
     newest,
+    /** What Claude calls the model that the newest agent runs on. */
+    runsOn: (ran: string) => Object.assign(newest(), { ran }),
     says: (text: string) => Object.assign(newest(), { state: 'idle', answer: text }),
     /** Its turn is over, and a command that it started still runs. */
     rests: (text: string) => Object.assign(newest(), { state: 'resting', answer: text }),

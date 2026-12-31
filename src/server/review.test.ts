@@ -6,6 +6,7 @@ import { readPatch, sameLines } from '../core/changes.ts';
 import type { Landing } from '../core/landing.ts';
 import { type Loop, withMerge } from '../core/loop.ts';
 import { stepWords } from '../core/message.ts';
+import { FIRST_MODELS } from '../core/models.ts';
 import type { Difference, Evidence } from '../core/proof.ts';
 import { READY_MADE } from '../core/ready-made.ts';
 import type { RiskyRule } from '../core/risky.ts';
@@ -13,6 +14,7 @@ import type { Part } from '../core/task.ts';
 import type { TestList } from '../core/test-list.ts';
 import type { MergeTrouble } from '../folders/merge.ts';
 import { openStore, type Store } from '../store/store.ts';
+import { createModels } from './models.ts';
 import { readPictures } from './pictures.ts';
 import { createReviews, type Reviews } from './review.ts';
 
@@ -67,6 +69,7 @@ beforeEach(() => {
     changesSince: async (folder, from) => ({ version, files: sinceCommit[from] ?? files[folder] ?? [] }),
     versionsUpTo: async () => ['newest', 'older', 'oldest'],
     testsIn: (_project, name) => lists[name] ?? null,
+    models: createModels({ task: store.task, list: () => FIRST_MODELS, inFile: (_, agent) => (agent === 'tech-lead' ? 'opus' : null), newestCommit: async () => commit, foundIn: async () => [] }),
   });
 });
 afterEach(() => store.close());
@@ -723,4 +726,44 @@ test('your yes counts only for the other commits that the page named, and the ta
   await expect(reviews.approve(id, [], { version: 'v1', commit, goesAlong })).rejects.toThrow('Other commits of your main branch would go to origin');
   await reviews.approve(id, [], { version: 'v1', commit, goesAlong: along });
   expect(store.task(id).alongSeen).toEqual(along);
+});
+
+test('the page gets the model of each step of an agent, who chose it, and the names to choose from', async () => {
+  const { id } = store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' } });
+  store.record(id, { kind: 'started', model: { by: 'file', name: 'opus' } });
+  reviews.chooseModel(id, 'review', 'haiku');
+  const { models, modelNames } = await reviews.read(id);
+  expect(modelNames).toEqual(['haiku', 'sonnet', 'opus']);
+  expect(models).toEqual([
+    { step: 'plan', auto: { by: 'file', name: 'opus' }, yours: null, now: { by: 'file', name: 'opus' } },
+    { step: 'review', auto: { by: 'default' }, yours: 'haiku', now: null },
+  ]);
+  reviews.chooseModel(id, 'review', null);
+  expect((await reviews.read(id)).models[1]!.yours).toBeNull();
+});
+
+test('a choice that arrives after a newer one of the same window does not count', () => {
+  const { id } = store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' } });
+  const yours = () => store.task(id).yourModels;
+  reviews.chooseModel(id, 'review', 'opus', { window: 'a', number: 2 });
+  reviews.chooseModel(id, 'review', 'haiku', { window: 'a', number: 1 });
+  reviews.chooseModel(id, 'plan', 'haiku', { window: 'a', number: 1 });
+  expect(yours()).toEqual({ review: 'opus', plan: 'haiku' });
+  // Another window has numbers of its own, and a choice that lgtm refused is no newer one.
+  expect(() => reviews.chooseModel(id, 'plan', 'gpt-6', { window: 'a', number: 9 })).toThrow('not on the list');
+  reviews.chooseModel(id, 'plan', 'sonnet', { window: 'a', number: 3 });
+  reviews.chooseModel(id, 'review', 'sonnet', { window: 'b', number: 1 });
+  expect(yours()).toEqual({ review: 'sonnet', plan: 'sonnet' });
+});
+
+test.each([['review', 'gpt-6'], ['review', '--bg'], ['do', 'opus'], ['nope', 'opus']])('step "%s" can not get "%s"', (step, model) => {
+  const { id } = store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' } });
+  expect(() => reviews.chooseModel(id, step, model)).toThrow(/not on the list|No agent does|no step/);
+  expect(store.task(id)).not.toHaveProperty('yourModels');
+});
+
+test('a task that ended shows no models to choose', async () => {
+  const id = toYourTurn();
+  store.record(id, { kind: 'abandoned', why: 'no' });
+  expect((await reviews.read(id)).models).toEqual([]);
 });

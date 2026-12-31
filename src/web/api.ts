@@ -104,12 +104,19 @@ export function useReview(id: number, changedAt: number | undefined) {
   const offline = useOffline();
   const [review, setReview] = useState<Review | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const asked = useRef(0);
+  const shown = useRef(0);
   const load = useCallback(async () => {
+    const at = ++asked.current;
     try {
-      setReview((await (await ask(`/api/tasks/${id}`)).json()) as Review);
+      const now = (await (await ask(`/api/tasks/${id}`)).json()) as Review;
+      // An answer to an earlier question can come last, and it would bring back what you just changed.
+      if (at < shown.current) return;
+      shown.current = at;
+      setReview(now);
       setProblem(null);
     } catch (error) {
-      if (!(error instanceof Offline)) setProblem(messageOf(error));
+      if (!(error instanceof Offline) && at > shown.current) setProblem(messageOf(error));
     }
   }, [id]);
   useEffect(() => void (offline || load()), [load, changedAt, offline]);

@@ -9,11 +9,14 @@ import { runChecks } from '../../src/checks/checks.ts';
 import { differenceOf } from '../../src/checks/differences.ts';
 import { takePictures } from '../../src/checks/pictures.ts';
 import type { Link } from '../../src/core/links.ts';
-import { quick, withMerge } from '../../src/core/loop.ts';
+import { isAgent, quick, withMerge } from '../../src/core/loop.ts';
+import { FIRST_MODELS, modelFor, type Models, riskIn } from '../../src/core/models.ts';
 import type { Against, Shows, ShowsResult } from '../../src/core/proof.ts';
 import { READY_MADE } from '../../src/core/ready-made.ts';
-import type { Decision, NotDone, Part, Risk, TaskEvent } from '../../src/core/task.ts';
+import { type Decision, type NotDone, type Part, type Risk, stepOf, type TaskEvent } from '../../src/core/task.ts';
+import { addReadyMadeTeams, readTeam } from '../../src/store/files.ts';
 import { openStore, type Store } from '../../src/store/store.ts';
+import { readTeamFiles, saveTeam } from '../../src/store/teams.ts';
 import { createTestLists } from '../../src/store/test-lists.ts';
 
 const MINUTE = 60_000;
@@ -22,6 +25,9 @@ const now = Date.now();
 const PROJECTS = ['shop', 'gamerank', 'reff-menu'];
 const TYPES = { name: 'Types', run: `node -e "console.log('no errors')"`, minutes: 1 };
 const TESTS = { name: 'Tests', run: 'node junit.mjs {results}', minutes: 1 };
+/** The agents, with the model in their files. */
+const AGENTS: Record<string, string | null> = { 'tech-lead': 'opus', 'ux-ui-designer': 'opus', 'code-reviewer': 'opus', researcher: 'sonnet', adviser: null };
+const RAN: Record<string, string> = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5', opus: 'claude-opus-5-6' };
 
 const git = (folder: string, ...args: string[]) =>
   execFileSync('git', ['-C', folder, '-c', 'user.name=Demo', '-c', 'user.email=demo@example.com', '-c', 'core.autocrlf=false', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -186,17 +192,34 @@ function goOn({ store, lists, home, id, root, folder, shoot }: Place, { project,
   const tip = () => git(folder, 'rev-parse', 'HEAD');
   const record = (event: TaskEvent) => store.record(id, event, at);
   const starts = () => {
-    record({ kind: 'started' });
+    const task = store.task(id);
+    const step = stepOf(task);
+    record({ kind: 'started', ...(isAgent(step) && { model: modelFor({ step, yours: task.yourModels, planner: task.plannedModels, models: FIRST_MODELS, risk: riskIn(task.parts), inFile: AGENTS[step.who] ?? null }) }) });
     run++;
+  };
+  /** An agent did the step, and this is what it ran on. */
+  const ends = () => {
+    const { state } = store.task(id);
+    if (state.kind === 'running' && state.model) record({ kind: 'ran', run, model: 'name' in state.model ? RAN[state.model.name]! : RAN.opus! });
   };
   record({ kind: 'place-ready' });
   store.setBase(id, tip(), at);
   return {
     record,
+    /** The plan chooses a model for later steps. */
+    plan(minutes: number, models: Models, leftOut: string[] = []) {
+      starts();
+      record({ kind: 'launched', run, agent: { id: `a${id}${run}`, chat: `a${id}${run}` } });
+      at += minutes * MINUTE;
+      ends();
+      record({ kind: 'models-planned', models, leftOut });
+      record({ kind: 'passed', run, why: 'It covers all decisions', proof: [] });
+    },
     pass(minutes: number, why = 'It follows the plan', notDone?: NotDone[]) {
       starts();
       record({ kind: 'launched', run, agent: { id: `a${id}${run}`, chat: `a${id}${run}` } });
       at += minutes * MINUTE;
+      ends();
       record({ kind: 'passed', run, why, proof: [], ...(notDone && { notDone }) });
     },
     /** A review passes, but would fix these things first. */
@@ -204,6 +227,7 @@ function goOn({ store, lists, home, id, root, folder, shoot }: Place, { project,
       starts();
       record({ kind: 'launched', run, agent: { id: `a${id}${run}`, chat: `a${id}${run}` } });
       at += minutes * MINUTE;
+      ends();
       record({ kind: 'remarked', run, why: 'It does what was decided', proof: [`LGTM: passed - It does what was decided\n\n${list.map((one) => `FIX FIRST: ${one}`).join('\n')}`], list });
     },
     write(more: Record<string, string> = {}, all = tests) {
@@ -273,8 +297,11 @@ export async function seed(demo: string) {
   const home = join(demo, 'home');
   const code = join(demo, 'code');
   const claude = join(demo, 'claude');
-  write(claude, Object.fromEntries(['tech-lead', 'ux-ui-designer', 'code-reviewer', 'researcher', 'adviser'].map((name) => [`agents/${name}.md`, `---\nname: ${name}\ndescription: Made up for the demo\n---\n`])));
-  mkdirSync(join(home, 'teams'), { recursive: true });
+  write(claude, Object.fromEntries(Object.entries(AGENTS).map(([name, model]) => [`agents/${name}.md`, `---\nname: ${name}\ndescription: Made up for the demo\n${model ? `model: ${model}\n` : ''}---\n`])));
+  addReadyMadeTeams(home);
+  // The last step of Research has a model of its own.
+  const research = readTeam(home, 'research');
+  saveTeam(home, 'research', readTeamFiles(home).find(({ id }) => id === 'research')!.version, { ...research, steps: research.steps.map((step, i, { length }) => (i === length - 1 ? { ...step, model: 'opus' } : step)) });
   const folders = Object.fromEntries(PROJECTS.map((name) => [name, makeProject(name, home, code)]));
   const lists = createTestLists(home);
   const shoot = camera(join(demo, 'pictures'));
@@ -397,7 +424,7 @@ export async function seed(demo: string) {
     tests: ['changes the genre from the queue', 'keeps the old genre', 'tells the second moderator', 'reads the errors out'],
     shows: [test(1, 'changes the genre from the queue'), onSite(1, '/queue', 'Each game has a menu for its Genre, beside the name.'), test(2, 'keeps the old genre'), test(3, 'tells the second moderator'), test(4, 'reads the errors out')],
     async then(go) {
-      go.pass(11);
+      go.plan(11, { review: 'haiku' });
       go.write();
       go.pass(55, 'All five decisions are built, tests first');
       await go.check(3);
@@ -443,7 +470,8 @@ export async function seed(demo: string) {
     decisions: ['A search finds the game with one wrong letter', 'Results appear while you type'],
     parts: [['medium', 'Search'], ['low', 'Results while typing']],
     then(go) {
-      go.pass(7);
+      go.plan(7, { review: 'sonnet' }, ['There is no step "tests"']);
+      go.record({ kind: 'model-chosen', step: 'review', model: 'haiku' });
       go.terminalWorks();
     },
   });
@@ -459,7 +487,7 @@ export async function seed(demo: string) {
     files: { 'src/pay.js': 'export const pay = (order) => qr(order);\n' },
     tests: ['makes a QR code', 'waits for the bank'], shows: [test(1, 'makes a QR code'), test(2, 'waits for the bank')],
     async then(go) {
-      go.pass(9);
+      go.plan(9, { review: 'opus' });
       go.write();
       go.pass(22);
       await go.check();

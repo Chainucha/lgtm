@@ -16,6 +16,7 @@ test('Custom appears with an edit and leaves when the loop is the same again', (
   const edited = changeStep(build, 'do', { extra: 'Use Thai' });
   expect([modeOf('build', build), modeOf('build', edited), modeOf('build', changeStep(edited, 'do', { extra: undefined }))]).toEqual(['standard', 'custom', 'standard']);
   expect(modeOf('build', { ...build, name: 'My build' })).toBe('standard');
+  expect(modeOf('build', changeStep(build, 'plan', { model: 'opus' }))).toBe('custom');
   expect(modeOf('build', withMode('build', edited, 'quick'))).toBe('quick');
   expect(modeOf('docs', build)).toBeNull();
 });

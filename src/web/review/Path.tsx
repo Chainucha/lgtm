@@ -12,14 +12,16 @@ import { Sheet } from '../shell/Sheet.tsx';
 import { useWidth } from '../shell/useWidth.ts';
 import { lasted, timeOf, whoIs } from '../words.ts';
 import { Marked } from './Advice.tsx';
+import { Models } from './Models.tsx';
 import { TimesLine } from './Since.tsx';
 import { WaitHint } from './WaitHint.tsx';
-import { cameTo, sayLine, sayStep, stateOf, triesOf, wentBack, whyAgain } from './story.ts';
+import { cameTo, sayLine, sayModel, sayStep, stateOf, triesOf, wentBack, whyAgain } from './story.ts';
+import type { ModelChoices } from './useModelChoices.ts';
 
 const SHOWN = 8;
 
-/** All steps with their names, how long they took, and what really happened. */
-export function StepsSheet({ review, onClose }: { review: Review; onClose: () => void }) {
+/** All steps with their names, their models, how long they took, and what really happened. */
+export function StepsSheet({ review, choices, onClose }: { review: Review; choices: ModelChoices; onClose: () => void }) {
   const again = whyAgain(review);
   return (
     <Sheet title="Steps" wide onClose={onClose}>
@@ -30,6 +32,7 @@ export function StepsSheet({ review, onClose }: { review: Review; onClose: () =>
           <TimesLine times={review.times} open={review.open} />
           {review.couldWaitFor !== null && <WaitHint command={linkCommand(review.id, review.couldWaitFor)} />}
         </div>
+        <Models review={review} choices={choices} />
         <StepTimes review={review} />
         <section className="space-y-2">
           <h3 className="text-label font-bold">What happened</h3>
@@ -153,11 +156,13 @@ function Line({ line, review }: { line: PathLine; review: Review }) {
   // Why something went well is only the worker's word, so it waits with what was handed over.
   const quiet = go?.went === 'passed' && review.loop.find(({ id }) => id === go.step)?.who !== YOU;
   const handed = [...(quiet && why ? [why] : []), ...proof];
+  const model = sayModel(line);
   return (
     <li className="col-span-2 grid grid-cols-subgrid">
       <time className="text-small text-soft tabular-nums">{timeOf(at)}</time>
       <div className="min-w-0 break-words">
         <p>{sayLine(line, review.loop)}</p>
+        {model && <p className="text-small text-soft">{model}</p>}
         {why && !quiet && <Marked text={why} className="text-small text-soft" />}
         {handed.length > 0 && (
           <details className="text-small text-soft">

@@ -31,7 +31,7 @@ export function pathOf(task: Task, history: HistoryRow[], now: string): PathLine
   const { steps } = task.loop;
   const placeOf = (id: string) => steps.findIndex((step) => step.id === id);
   const path: PathLine[] = [];
-  let fails: Record<string, number> = {};
+  const fails = new Map<string, number>();
   let started: PathLine | null = null;
   let arrived = history[0]?.at ?? 0;
   let bad: Extract<Go, { back: string | null }> | null = null;
@@ -41,9 +41,9 @@ export function pathOf(task: Task, history: HistoryRow[], now: string): PathLine
   };
 
   history.forEach((line, i) => {
-    const { at, step, what, why, proof } = line;
+    const { at, step, what, why, proof, model } = line;
     reach(step);
-    const own: PathLine = { at, what, why, proof, go: null };
+    const own: PathLine = { at, what, why, proof, ...(model && { model }), go: null };
     const kind = line.kind ?? oldKind(line, steps[placeOf(step)], started !== null);
     /** The result takes the place of its start. */
     const end = (go: Go) => {
@@ -59,15 +59,16 @@ export function pathOf(task: Task, history: HistoryRow[], now: string): PathLine
         return;
       case 'passed':
       case 'remarked':
-        delete fails[step];
+        fails.delete(step);
         return end({ step, from: started?.at ?? arrived, went: 'passed', to: at });
       case 'failed': {
-        fails[step] = (fails[step] ?? 0) + 1;
-        bad = { step, from: started?.at ?? arrived, went: 'failed', to: at, tryNo: fails[step], back: null };
+        const tryNo = (fails.get(step) ?? 0) + 1;
+        fails.set(step, tryNo);
+        bad = { step, from: started?.at ?? arrived, went: 'failed', to: at, tryNo, back: null };
         return end(bad);
       }
       case 'changes-requested':
-        fails = {};
+        fails.clear();
         bad = { step, from: arrived, went: 'sent back', to: at, back: null };
         return end(bad);
       case 'approved': {
@@ -76,7 +77,7 @@ export function pathOf(task: Task, history: HistoryRow[], now: string): PathLine
         return movedOn ? end({ step, from: arrived, went: 'passed', to: at }) : void path.push(own);
       }
       case 'retried':
-        fails = {};
+        fails.clear();
         arrived = at;
         break;
       case 'let-in':

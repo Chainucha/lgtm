@@ -2,9 +2,11 @@ import { isDeepStrictEqual } from 'node:util';
 import { readResult } from '../core/answer.ts';
 import { brief, type Known, minuteOf } from '../core/brief.ts';
 import { NeedsWork, NeedsYou } from '../core/landing.ts';
-import { isBeforeYou, isCheckedNext, landingOf, LGTM, looksAfterYou, MAIN, workStep, YOU } from '../core/loop.ts';
+import { isBeforeYou, isCheckedNext, isPlanner, landingOf, LGTM, looksAfterYou, MAIN, workStep, YOU } from '../core/loop.ts';
 import { reminderWords, stepWords } from '../core/message.ts';
+import { givenModel, readModels, riskOfPlan } from '../core/models.ts';
 import { readNotDone } from '../core/not-done.ts';
+import { leftOutOf } from '../core/parts.ts';
 import { type Evidence, whatFailed } from '../core/proof.ts';
 import { readShows } from '../core/shows.ts';
 import { isWaiting, type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
@@ -17,6 +19,7 @@ import { limitEnds } from '../host/usage-limit.ts';
 import type { Store } from '../store/store.ts';
 import { answerOf } from './errand.ts';
 import type { Landed, Landings, Tell } from './landings.ts';
+import type { StepModels } from './models.ts';
 import type { Post } from './post.ts';
 
 /** The approved work on top of the newest main branch, with what the checks said about both together. */
@@ -41,8 +44,7 @@ type Options = {
   /** Where the task's own changes start by now. */
   baseOf: (folder: string, base: string) => Promise<string>;
   knownFor: (task: Task) => Known;
-  /** For the cheap model in tests. */
-  model?: string;
+  models: Pick<StepModels, 'of' | 'list'>;
 };
 
 const WATCH_EVERY_MS = 30_000;
@@ -80,7 +82,7 @@ function lookOf({ terminal, state, since, said, helperIds }: Session): Look {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Moves every open task on by one step at a time. It keeps nothing itself, so a new server continues from the store. */
-export function createDriver({ store, host, post, limits, letIn, makePlace, check, testTogether, merge, origin, versionOf, commitOf, baseOf, knownFor, model }: Options) {
+export function createDriver({ store, host, post, limits, letIn, makePlace, check, testTogether, merge, origin, versionOf, commitOf, baseOf, knownFor, models }: Options) {
   const busy = new Set<number>();
   const reminded = new Set<string>();
   /** Since when an agent has ended its turn and said nothing. */
@@ -216,7 +218,9 @@ export function createDriver({ store, host, post, limits, letIn, makePlace, chec
     const { folder } = task.place;
     const version = await versionOf(folder);
     const known = knownFor(task);
-    const agent = await host.startAgent({ role: who, folder, title: agentTitle(task.id, name), text: brief(task, store.history(task.id), known), ...(model && { model }) });
+    // A step that began before lgtm knew models has none.
+    const model = givenModel((task.state.kind === 'running' && task.state.model) || (await models.of(task.id)));
+    const agent = await host.startAgent({ role: who, folder, title: agentTitle(task.id, name), text: brief(task, store.history(task.id), known, models.list()), ...(model && { model }) });
     const { state } = store.record(task.id, { kind: 'launched', run, agent, version });
     // The task may have been abandoned while the agent was starting.
     if (state.kind !== 'running' || state.run !== run) return host.stopAgent(agent);
@@ -224,9 +228,15 @@ export function createDriver({ store, host, post, limits, letIn, makePlace, chec
     store.heard(task.id);
   }
 
+  /** The history says it with the result. */
+  async function keepModel(id: number, run: number, agent: Agent): Promise<void> {
+    const ran = await host.readModel(agent).catch(() => null);
+    if (ran) store.record(id, { kind: 'ran', run, model: ran });
+  }
+
   async function finish(task: Task, run: number, agent: Agent, text: string): Promise<void> {
     const until = limitEnds(text, Date.now());
-    const result = readResult(text);
+    const result = readResult(text, models.list());
     const key = `${task.id}/${run}`;
     if (until === null && !result && !reminded.has(key)) {
       reminded.add(key);
@@ -250,11 +260,18 @@ export function createDriver({ store, host, post, limits, letIn, makePlace, chec
       : last.unread ? ['It would fix something first, but lgtm could not read what. Press the row of steps to read its message.'] : [];
     for (const one of [key, showsKey, firstKey]) reminded.delete(one);
 
+    await keepModel(task.id, run, agent);
     if (until !== null) store.record(task.id, { kind: 'limit-hit', run, until });
     else if (!result) store.record(task.id, { kind: 'broke', run, why: `${stepOf(task).who} gave no result`, proof: [text] });
     else {
-      if (result.passed && result.parts.length && !task.parts.length && isBeforeYou(task.loop, task.step)) {
-        store.record(task.id, { kind: 'parts-set', parts: result.parts });
+      const { parts, unread, unclear } = result;
+      const setsParts = result.passed && (parts.length > 0 || unread.length > 0) && !task.parts.length && isBeforeYou(task.loop, task.step);
+      if (setsParts) store.record(task.id, { kind: 'parts-set', parts, leftOut: leftOutOf({ unread, unclear }) });
+      if (result.passed && isPlanner(task.loop, task.step)) {
+        const read = readModels(result.models, task.loop, models.list());
+        // The parts of a later plan count only for the models, and so do its lines that lgtm can't read.
+        const lost = setsParts || !result.models.length ? [] : leftOutOf({ unread, unclear: [] });
+        store.record(task.id, { kind: 'models-planned', models: read.models, leftOut: [...read.leftOut, ...lost], risk: riskOfPlan(result) });
       }
       if (checked) store.record(task.id, { kind: 'shows-set', shows });
       const before = task.state.kind === 'running' ? task.state.version : undefined;
@@ -271,6 +288,7 @@ export function createDriver({ store, host, post, limits, letIn, makePlace, chec
   async function follow(task: Task, run: number, agent: Agent): Promise<void> {
     const state = await host.look(agent);
     if (state === 'gone') {
+      await keepModel(task.id, run, agent);
       store.record(task.id, { kind: 'broke', run, why: `${stepOf(task).who} stopped before it was finished`, proof: [] });
       await host.stopAgent(agent).catch(() => {});
       return;
@@ -308,8 +326,12 @@ export function createDriver({ store, host, post, limits, letIn, makePlace, chec
       if (stepOf(task).who === YOU) return;
       if (waitsFor(task, store.tasksInPlay(), limits, Date.now())) return;
       if (!task.base) store.setBase(task.id, await commitOf(task.place.folder));
-      const isMine = stepOf(task).who === MAIN;
-      return moveOn(isMine ? store.recordAndTell(task.id, { kind: 'started' }, stepWords) : store.record(task.id, { kind: 'started' }));
+      if (stepOf(task).who === MAIN) return moveOn(store.recordAndTell(task.id, { kind: 'started' }, stepWords));
+      const model = await models.of(task.id);
+      // Another task may have taken the room meanwhile, or you ended this one.
+      const now = store.task(task.id);
+      if (now.step !== task.step || !isWaiting(now) || waitsFor(now, store.tasksInPlay(), limits, Date.now())) return;
+      return moveOn(store.record(task.id, { kind: 'started', model }));
     }
 
     if (state.kind !== 'running') return;

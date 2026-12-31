@@ -7,7 +7,7 @@ export type Field = 'name' | 'who' | 'hands_over' | 'if_fails';
 /** `short` stands at the step, `text` under the field. Amber warns, red stops a save. */
 export type StepProblem = { step: number; field: Field | null; short: string; text: string; tone: 'red' | 'amber' };
 
-const parts = ({ adviser, steps }: Loop) => JSON.stringify([adviser, steps.map(({ id, name, who, hands_over, extra, if_fails, tries }) => [id, name, who, hands_over, extra ?? null, if_fails ?? null, tries])]);
+const parts = ({ adviser, steps }: Loop) => JSON.stringify([adviser, steps.map(({ id, name, who, hands_over, extra, model, if_fails, tries }) => [id, name, who, hands_over, extra ?? null, model ?? null, if_fails ?? null, tries])]);
 export const sameLoop = (a: Loop, b: Loop) => parts(a) === parts(b);
 export const sameTeam = (a: Team, b: Team) => a.name === b.name && sameLoop(a, b);
 

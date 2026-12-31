@@ -14,9 +14,10 @@ let app: ReturnType<typeof createApp>;
 const approved: string[][] = [];
 const unlinked: number[][] = [];
 const chosen: unknown[][] = [];
+const modelsChosen: unknown[][] = [];
 let tasks: unknown[] = [];
 const phonesAdded: string[] = [];
-const reviews = { approve: async (_id: number, parts: string[]) => void approved.push(parts), choose: (...choice: unknown[]) => void chosen.push(choice), stopWaiting: (...ids: number[]) => void unlinked.push(ids), list: () => tasks } as unknown as Reviews;
+const reviews = { approve: async (_id: number, parts: string[]) => void approved.push(parts), choose: (...choice: unknown[]) => void chosen.push(choice), chooseModel: (...choice: unknown[]) => void modelsChosen.push(choice), stopWaiting: (...ids: number[]) => void unlinked.push(ids), list: () => tasks } as unknown as Reviews;
 
 const shown: string[] = [];
 const sessions = { list: async () => ({ sessions: [], outsideRead: true, orcaProblem: null }), show: async (id: string) => (shown.push(id), null), showTask: async () => 'claude attach a1', showAgent: async () => null };
@@ -103,6 +104,19 @@ test('only the page can choose about what a review found, and only with all of i
   expect(chosen).toEqual([]);
   expect((await choose(own, { run: 4, fix: false })).status).toBe(204);
   expect(chosen).toEqual([[3, 4, false]]);
+});
+
+test('only the page can choose a model, and null takes the choice back', async () => {
+  const choose = (headers: Record<string, string>, body: unknown) =>
+    app.request(`http://${headers.host}/api/tasks/3/model`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  const own = { host: page, cookie: `lgtm=${token}`, origin: `http://${page}` };
+  expect((await choose({ host: cli, authorization: `Bearer ${token}` }, { step: 'review', model: 'opus' })).status).toBe(403);
+  expect((await choose(own, { step: 'review' })).status).toBe(400);
+  const order = { window: 'a', number: 1 };
+  expect((await choose(own, { step: 'review', model: 'opus', order })).status).toBe(204);
+  // A page from before the update sends no order.
+  expect((await choose(own, { step: 'review', model: null })).status).toBe(204);
+  expect(modelsChosen).toEqual([[3, 'review', 'opus', order], [3, 'review', null, undefined]]);
 });
 
 test('only the page can approve, a command with the right token can not', async () => {

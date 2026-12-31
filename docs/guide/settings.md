@@ -18,7 +18,7 @@ When a project has as many open tasks as you allow, a new one waits in [the queu
 
 | Only in General | Only in a project |
 |---|---|
-| Agents at once, wiki, lessons, Tailscale | Checks, site, scripts, risky changes |
+| Agents at once, models, wiki, lessons, Tailscale | Checks, site, scripts, risky changes |
 
 An older project file may already name its team, `merge`, and `env_files`. It keeps those until you choose **Same as General**.
 
@@ -58,6 +58,27 @@ scripts:
     run: npm run seed
     for: made-up data in a local database
 ```
+
+## Models
+
+`models` lists the Claude models that the planner and you can choose from, from the cheapest to the strongest:
+
+```yaml
+models: [haiku, sonnet, opus]   # the default
+```
+
+A name is one word that Claude Code takes after `--model`, such as `opus` or `claude-opus-5-6`. It can end like `opus[1m]`, and then it needs quotes inside such a list: `[haiku, "opus[1m]"]`. The order matters, because for risky work lgtm takes only the last one from the planner. See [The model of each step](tasks.md#the-model-of-each-step).
+
+A step of a team can have a model of its own. Choose it under **Model** on the **Teams** page, or write it in the file of the team:
+
+```yaml
+  - id: review
+    name: Code review
+    who: code-reviewer
+    model: opus
+```
+
+If the variable `LGTM_MODEL` is set when lgtm starts, every agent gets that model and no choice counts. lgtm does not start when that is no name of a model.
 
 ## Pictures of your site
 

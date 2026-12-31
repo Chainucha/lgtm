@@ -4,6 +4,7 @@ import { LineCounter, parseDocument, stringify } from 'yaml';
 import { z } from 'zod';
 import type { How, Strategy, Then } from '../core/landing.ts';
 import { loopProblems, type Problem, type Team } from '../core/loop.ts';
+import { FIRST_MODELS, isModelName, MODEL_RULE } from '../core/models.ts';
 import { READY_MADE } from '../core/ready-made.ts';
 
 const text = z.string('must be text').trim().min(1, 'must not be empty');
@@ -14,12 +15,14 @@ const WHOLE = 'use a whole number, 1 or more';
 const ABOVE_0 = 'use a number above 0';
 const wholeNumber = z.int(WHOLE).min(1, WHOLE);
 const minutes = z.number(ABOVE_0).positive(ABOVE_0);
+export const modelName = text.refine(isModelName, MODEL_RULE);
 const stepFile = z.strictObject({
   id,
   name: text,
   who: text,
   hands_over: text,
   extra: text.optional(),
+  model: modelName.optional(),
   if_fails: id.optional(),
   tries: z.int(TRIES).min(1, TRIES).max(5, TRIES).default(2),
 });
@@ -75,6 +78,8 @@ export const projectFile = z.strictObject({
 });
 export const settingsFile = z.strictObject({
   agents_at_once: wholeNumber.default(2),
+  /** The models that the planner can choose from for the other steps, from the cheapest to the strongest. You choose from them too, on the page of a task. */
+  models: z.array(modelName).min(1, 'needs at least one model').refine((all) => new Set(all).size === all.length, 'the same model is there twice').default(FIRST_MODELS),
   team: shared.team.default('build'),
   merge: shared.merge.default('lgtm'),
   pull_request: z.strictObject({ then: shared.pull_request.shape.then.unwrap().default('you'), how: shared.pull_request.shape.how.unwrap().default('merge') }).prefault({}),
