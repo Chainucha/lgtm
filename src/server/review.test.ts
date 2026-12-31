@@ -336,6 +336,17 @@ test('a done task asks for you until its branch is merged', async () => {
   expect((await reviews.list()).find(({ id }) => id === three)).toMatchObject({ alert: 'amber', now: `Done, but the branch main is gone, and the work is only on lgtm/task-${three}` });
 });
 
+test('a task that lgtm merged itself does not ask for you when its branch is gone later', async () => {
+  merge = 'no-target';
+  const id = toYourTurn([], true, 'C:/shop', withMerge(READY_MADE.build!));
+  await reviews.approve(id, [], { version: 'v1', commit, goesAlong: [] });
+  for (let run = 4; store.task(id).state.kind !== 'done'; run++) {
+    store.record(id, { kind: 'started' });
+    store.record(id, { kind: 'passed', run, why: 'ok', proof: [] });
+  }
+  expect(await reviews.list()).toMatchObject([{ id, alert: 'grey', now: 'Done and merged into main' }]);
+});
+
 test('the list says what a task waits for, and asks for you when that was abandoned', async () => {
   const input = { project: 'shop', title: 'Filter', decisions: [], parts: [], chat: { id: 'mine', pid: 7 }, loop: READY_MADE.build!, place: { kind: 'normal' as const, folder: 'C:/shop' } };
   store.create(input);

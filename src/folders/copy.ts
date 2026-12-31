@@ -118,18 +118,24 @@ export async function makeCopy(project: string, place: Copy, envFiles: 'leave' |
 export async function mergeStateOf(project: string, branch: string, target: string): Promise<{ state: 'merged' | 'waiting' | 'no-target'; into: string } | { state: 'no-branch' }> {
   const tip = await gitSays(project, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`);
   if (tip === null) return { state: 'no-branch' };
-  let isThere = false;
-  for (const ref of [`refs/heads/${target}`, `refs/remotes/origin/${target}`]) {
-    const files = await gitSays(project, 'rev-parse', '--verify', '--quiet', `${ref}^{tree}`);
-    if (files === null) continue;
-    isThere = true;
-    if ((await gitSays(project, 'merge-tree', '--write-tree', ref, tip)) === files) return { state: 'merged', into: target };
-  }
-  if (isThere) return { state: 'waiting', into: target };
+  const stateIn = async (name: string): Promise<'merged' | 'waiting' | null> => {
+    let isThere = false;
+    for (const ref of [`refs/heads/${name}`, `refs/remotes/origin/${name}`]) {
+      const files = await gitSays(project, 'rev-parse', '--verify', '--quiet', `${ref}^{tree}`);
+      if (files === null) continue;
+      isThere = true;
+      if ((await gitSays(project, 'merge-tree', '--write-tree', ref, tip)) === files) return 'merged';
+    }
+    return isThere ? 'waiting' : null;
+  };
+  const state = await stateIn(target);
+  if (state) return { state, into: target };
   // Often a branch is deleted because it was merged, and the work went along.
   const having = (await git(project, 'for-each-ref', '--format=%(refname)', '--contains', tip, 'refs/heads', 'refs/remotes')).split(/\r?\n/).filter(Boolean);
   const other = having.map((ref) => ref.replace(/^refs\/(heads|remotes)\//, '')).find((name) => !/(^|\/)lgtm\/task-\d+$/i.test(name));
-  return other ? { state: 'merged', into: other } : { state: 'no-target', into: target };
+  if (other) return { state: 'merged', into: other };
+  const main = await sureMain(project);
+  return main && (await stateIn(main)) === 'merged' ? { state: 'merged', into: main } : { state: 'no-target', into: target };
 }
 
 /** What would be lost if the copy were deleted. Commits are safe, because the branch stays. */

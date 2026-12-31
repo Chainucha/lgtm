@@ -204,7 +204,11 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     if (task.state.kind !== 'done' || landing?.kind === 'push' || isAtOrigin(landing)) return Promise.resolve(null);
     const known = merges.get(task.id);
     if (known && Date.now() - known.at < GIT_KEPT_MS) return known.state;
-    const state = (async () => mergeStateOf(projectOf(task.project).folder, branchOf(task.id), task))().catch(() => null);
+    const state = (async (): Promise<MergeState> => {
+      const found = await mergeStateOf(projectOf(task.project).folder, branchOf(task.id), task);
+      // lgtm merged it there itself, so a target that is gone now was yours to delete.
+      return found.state === 'no-target' && landing?.kind === 'here' ? { ...found, state: 'merged' } : found;
+    })().catch(() => null);
     merges.set(task.id, { at: Date.now(), state });
     return state;
   }
