@@ -1,12 +1,14 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { expect, test } from 'vitest';
 import { withLgtm } from './claude-settings.ts';
 
 const after = (settings: object) => JSON.parse(withLgtm(JSON.stringify(settings)).text);
-const commands = (groups: { hooks: { command: string }[] }[]) => groups.flatMap(({ hooks }) => hooks.map(({ command }) => command));
+type Hook = { command: string; args?: string[] };
+const commands = (groups: { hooks: Hook[] }[]) => groups.flatMap(({ hooks }) => hooks.map(({ command, args }) => (args?.includes('lgtm listen') ? 'lgtm' : command)));
 
 test('adds the rule and the hooks, and keeps every other setting and hook in its order', () => {
   const mine = (command: string) => ({ matcher: '', hooks: [{ type: 'command', command, timeout: 5 }] });
@@ -22,8 +24,8 @@ test('adds the rule and the hooks, and keeps every other setting and hook in its
   expect(Object.keys(now.hooks)).toEqual(['PreToolUse', 'Stop', 'SessionStart', 'PostToolUse']);
   expect(now.hooks.PreToolUse).toEqual(before.hooks.PreToolUse);
   expect(now.hooks.Stop.slice(0, 2)).toEqual(before.hooks.Stop);
-  expect([commands(now.hooks.Stop), commands(now.hooks.SessionStart), commands(now.hooks.PostToolUse)]).toEqual([['sound', 'log', 'lgtm listen'], ['memory', 'lgtm listen'], ['lgtm listen', 'lgtm listen']]);
-  expect(now.hooks.Stop[2].hooks[0]).toEqual({ type: 'command', command: 'lgtm listen', asyncRewake: true, timeout: 604_800 });
+  expect([commands(now.hooks.Stop), commands(now.hooks.SessionStart), commands(now.hooks.PostToolUse)]).toEqual([['sound', 'log', 'lgtm'], ['memory', 'lgtm'], ['lgtm', 'lgtm']]);
+  expect(now.hooks.Stop[2].hooks[0]).toEqual({ type: 'command', command: 'node', args: expect.any(Array), asyncRewake: true, timeout: 604_800 });
   // Claude starts these only for a command of lgtm. On Windows it can use either tool, and one filter names one tool.
   expect(now.hooks.PostToolUse).toMatchObject([{ matcher: 'Bash|PowerShell', hooks: [{ if: 'Bash(lgtm *)' }, { if: 'PowerShell(lgtm *)' }] }]);
 });
@@ -43,11 +45,23 @@ test('takes away only the rule for messages of Orca that lgtm added itself', () 
 
 test('a hook of lgtm with other values is put right where it stands', () => {
   const other = { type: 'command', command: 'mine' };
-  const now = after({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'lgtm listen', timeout: 5 }, other] }, { hooks: [other] }] } });
-  expect(now.hooks.Stop).toEqual([{ hooks: [{ type: 'command', command: 'lgtm listen', asyncRewake: true, timeout: 604_800 }, other] }, { hooks: [other] }]);
+  const [right] = after({}).hooks.Stop[0].hooks;
+  // As from a copy of lgtm in another folder.
+  const moved = { ...right, args: [...right.args.slice(0, -1), 'file:///old/lgtm/src/cli/listen.ts'], timeout: 5 };
+  const now = after({ hooks: { Stop: [{ hooks: [moved, other] }, { hooks: [other] }] } });
+  expect(now.hooks.Stop).toEqual([{ hooks: [right, other] }, { hooks: [other] }]);
   // One for Bash alone gets the one for PowerShell too, and stays the only group.
   const wanted = after({}).hooks.PostToolUse;
   expect(after({ hooks: { PostToolUse: [{ matcher: 'Bash', hooks: [wanted[0].hooks[0]] }] } }).hooks.PostToolUse).toEqual(wanted);
+});
+
+test('the hook says nothing and ends well when lgtm is gone, or is from before it could listen', () => {
+  const { command, args }: Required<Hook> = after({}).hooks.Stop[0].hooks[0];
+  const old = join(mkdtempSync(join(tmpdir(), 'lgtm-old-')), 'listen.ts');
+  const run = () => spawnSync(command, [...args.slice(0, -1), pathToFileURL(old).href], { input: '{"session_id":"c1"}', encoding: 'utf8' });
+  expect(run()).toMatchObject({ status: 0, stdout: '', stderr: '' });
+  writeFileSync(old, 'export const other = 1;');
+  expect(run()).toMatchObject({ status: 0, stdout: '', stderr: '' });
 });
 
 test.each(['{ broken', '{"permissions":{"allow":"all"}}', '{"hooks":{"Stop":{}}}', '[]'])('stops at settings it cannot read: %s', (text) => {

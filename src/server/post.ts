@@ -8,7 +8,7 @@ type Options = { store: Store; runs: Runs };
 /** Where a command came from. `claude` is the process of the chat that ran it, and `terminal` is Orca's name of its terminal. */
 export type Caller = { terminal: string | null; claude: number | null };
 
-/** One "lgtm listen", which a hook of Claude started. It keeps its `id` when it asks again. `claude` is the process whose hook it is. */
+/** One hook of Claude that waits for a message. It keeps its `id` when it asks again. `claude` is the process whose hook it is. */
 export type Listener = { id: string; chat: string; claude: number; terminal: string | null };
 type Waiting = Listener & { since: number; wrongSince?: number; end: (text: string | null) => void };
 

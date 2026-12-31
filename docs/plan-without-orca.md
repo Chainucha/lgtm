@@ -107,12 +107,12 @@ Each PR also updates the README lines about what it changes.
 
 **Files:** new `src/cli/listen.ts` with its test, `src/cli/{main,claude-settings}.ts`, `scripts/setup.ts`, `src/server/{post,app,commands,driver}.ts`, `src/core/{task,message}.ts`, `src/store/store.ts`, `src/host/{host,orca,fake,this-terminal}.ts`, `skill/lgtm/SKILL.md`, and their tests.
 
-**How it works:** when a chat opens, after each turn and after each `lgtm` command, Claude runs `lgtm listen` in the background. When the chat has no open task, it ends at once. Otherwise it waits at the server for a message. Then it prints the message and ends with code 2, and Claude wakes the chat with it.
+**How it works:** when a chat opens, after each turn and after each `lgtm` command, Claude runs `src/cli/listen.ts` in the background. When the chat has no open task, it ends at once. Otherwise it waits at the server for a message. Then it prints the message and ends with code 2, and Claude wakes the chat with it.
 
 **Data first:**
 
 - **A chat** is `Task.chat`: `{ id, pid, terminal? }`. `id` is Claude's own and says which chat it is. `pid` is the Claude process that it runs in. `terminal` is Orca's name of its terminal, only for **Show terminal** and the look at the chat. Every new task has a chat, and `Task.terminal` goes away.
-- **A listener** is one `lgtm listen`: `{ id, chat, claude, terminal }`. It makes up `id` when it starts and keeps it when it connects again. `claude` is the process that the hook runs in. The server keeps one listener for each process, and the newest one ends the one before. When a chat is open twice, a task stays with the process in `Task.chat`. Another one gets its messages only when that process no longer runs the chat.
+- **A listener** is one such hook: `{ id, chat, claude, terminal }`. It makes up `id` when it starts and keeps it when it connects again. `claude` is the process that the hook runs in. The server keeps one listener for each process, and the newest one ends the one before. When a chat is open twice, a task stays with the process in `Task.chat`. Another one gets its messages only when that process no longer runs the chat.
 - **The protocol** is one request, `POST /api/listen`, that the server answers late. The answer `{ text }` holds the message, or `null` when there is nothing to wait for. A lost connection means that lgtm restarts, so the listener asks again with the same `id`. When lgtm is off, the listener looks in the database once: without an open task of its chat it ends.
 - **A message** is waiting, taken or read. `taken` is `{ by, pid, at, times }` and is saved before the answer goes out. When the listener `by` asks again, the answer never arrived, so it gets the same message again. `readAt` comes with `lgtm history`.
 - **A message that was taken and not read** goes out again at once when the chat was opened again in another process. In the same process it goes out once more, after five minutes, and then no more.
@@ -122,7 +122,8 @@ Each PR also updates the README lines about what it changes.
 
 - [x] Try it first in a normal interactive chat. It ran in a pseudo terminal on 31 December.
 - [ ] Try it in a window of Windows Terminal, and in VS Code. Not tried.
-- [x] `lgtm listen` reads `session_id` from the hook. It connects again when lgtm restarts. The newest one of a Claude process replaces the one before, also after `/clear`.
+- [x] The listener reads `session_id` from the hook. It connects again when lgtm restarts. The newest one of a Claude process replaces the one before, also after `/clear`.
+- [x] Claude starts the hook with `node` and `args`, without a shell, so it is the same on each system. When lgtm is gone or older, the hook ends with 0 and says nothing. The path of the lgtm folder is in it, so run `npm run setup` again after you move that folder. When Claude finds no `node`, the hook can't start and can't be silent.
 - [x] A third hook, `PostToolUse`, runs only for `lgtm` commands. Claude runs no `Stop` hook after Esc or at the usage limit, so without it a chat that was just woken would hear nothing more.
 - [x] The hooks have a `timeout` of a week. Claude's default is 10 minutes. After a week without a word, the page says that the chat does not hear lgtm.
 - [x] A message counts as taken when a listener took it, and as read when the chat runs `lgtm history`. When it isn't read, it goes out once more after five minutes.

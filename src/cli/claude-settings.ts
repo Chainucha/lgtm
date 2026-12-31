@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { LISTEN_SECONDS } from './listen.ts';
@@ -7,7 +9,19 @@ const RULES = ['Bash(lgtm:*)', 'PowerShell(lgtm:*)'];
 /** From when a message went through Orca. lgtm added this rule itself. */
 const OLD_RULE = 'Bash(orca orchestration check:*)';
 
-const LISTEN = { type: 'command', command: 'lgtm listen', asyncRewake: true, timeout: LISTEN_SECONDS };
+/** Node does nothing with it. It says whose hook this is, to you and to the next setup. */
+const NAME = 'lgtm listen';
+/**
+ * With `args` Claude starts Node itself, so no shell can differ and none waits beside it. A hook that ends with anything but 0 or 2 counts as failed
+ * in every new chat, so an lgtm that is gone, or too old to listen, ends well and says nothing.
+ */
+const LISTEN = {
+  type: 'command',
+  command: 'node',
+  args: ['-e', 'import(process.argv[2]).then((lgtm) => lgtm.listen()).catch(() => {})', NAME, pathToFileURL(join(import.meta.dirname, 'listen.ts')).href],
+  asyncRewake: true,
+  timeout: LISTEN_SECONDS,
+};
 /**
  * When a chat begins to listen: when it opens, and after each turn. Claude runs no hook after a turn that you stop with Esc or that ends at the usage limit,
  * so it also listens from each command of lgtm on. The filter keeps that hook away from every other command, and one filter can name only one tool.
@@ -18,7 +32,7 @@ const HOOKS = {
   PostToolUse: { matcher: 'Bash|PowerShell', hooks: [{ ...LISTEN, if: 'Bash(lgtm *)' }, { ...LISTEN, if: 'PowerShell(lgtm *)' }] },
 };
 
-const handler = z.looseObject({ command: z.string().optional() });
+const handler = z.looseObject({ args: z.array(z.string()).optional() });
 const settingsShape = z.looseObject({
   permissions: z.looseObject({ allow: z.array(z.string()).optional() }).optional(),
   hooks: z.record(z.string(), z.array(z.looseObject({ hooks: z.array(handler).optional() }))).optional(),
@@ -26,7 +40,7 @@ const settingsShape = z.looseObject({
 type Settings = z.infer<typeof settingsShape>;
 type Groups = NonNullable<Settings['hooks']>[string];
 
-const isOurs = ({ command }: z.infer<typeof handler>) => command === LISTEN.command;
+const isOurs = ({ args }: z.infer<typeof handler>) => args?.includes(NAME) ?? false;
 
 function withHook(groups: Groups, wanted: { hooks: object[] }): Groups {
   if (!groups.some(({ hooks }) => hooks?.some(isOurs))) return [...groups, wanted as Groups[number]];

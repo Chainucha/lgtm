@@ -12,8 +12,9 @@ import { fakeHost } from '../host/fake.ts';
 import { createApp, type Service } from '../server/app.ts';
 import { createPost, type Post } from '../server/post.ts';
 import { openStore, type Store } from '../store/store.ts';
+import { withLgtm } from './claude-settings.ts';
 
-/** The real command against the real server part, with made-up chats. This process stands in for Claude, because it is alive. */
+/** The real hook against the real server part, with made-up chats. This process stands in for Claude, because it is alive. */
 const CLAUDE = process.pid;
 let home: string;
 let port: number;
@@ -67,10 +68,11 @@ function asks(): void {
 }
 const answer = () => void store!.recordAndTell(1, { kind: 'decided', text: 'Today' }, answerWords);
 
-/** What Claude does for a hook. */
+/** What Claude does for a hook. It starts this without a shell. */
+const { command, args } = JSON.parse(withLgtm('{}').text).hooks.Stop[0].hooks[0];
 function hook(input: object | string = {}, env: NodeJS.ProcessEnv = {}) {
   const { ORCA_TERMINAL_HANDLE: _, ...own } = process.env;
-  const child = spawn(process.execPath, [join(import.meta.dirname, 'main.ts'), 'listen'], { env: { ...own, LGTM_HOME: home, LGTM_PORT: String(port), CLAUDE_PID: String(CLAUDE), ...env }, stdio: 'pipe' });
+  const child = spawn(command, args, { env: { ...own, LGTM_HOME: home, LGTM_PORT: String(port), CLAUDE_PID: String(CLAUDE), ...env }, stdio: 'pipe' });
   children.push(child);
   let said = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => (said += data));

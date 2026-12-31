@@ -121,7 +121,7 @@ for (const folder of folders) {
   }
 }
 console.log('Open your chats again, so that they get the hooks.');
-console.log('To undo: remove the rules Bash(lgtm:*) and PowerShell(lgtm:*) and each hook "lgtm listen" from those settings, delete skills/lgtm there, and run "npm unlink -g lgtm".');
+console.log('To undo: remove the rules Bash(lgtm:*) and PowerShell(lgtm:*) and each hook with "lgtm listen" in it from those settings, delete skills/lgtm there, and run "npm unlink -g lgtm".');
 if (failed.length) {
   console.error(`lgtm could not set up ${failed.join(' and ')}. The reason stands above. Run this again when it is solved.`);
   process.exitCode = 1;
