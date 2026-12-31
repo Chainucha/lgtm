@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { answerWords, whyUntold } from '../core/message.ts';
 import { READY_MADE } from '../core/ready-made.ts';
 import type { ChatRef } from '../core/task.ts';
+import { claudeRuns } from '../host/claude.ts';
 import { fakeHost } from '../host/fake.ts';
 import { openStore, type Store } from '../store/store.ts';
 import { createPost, type Post } from './post.ts';
@@ -342,6 +343,46 @@ test('a window that begins to listen takes over no task of another window that s
   listens(one);
   await round();
   expect(store.openTasks().map(({ id, chat }) => [id, chat!.pid]).sort()).toEqual([[1, one], [2, two]]);
+});
+
+/** The chat c1 in the processes 10 and 11, with Claude's own files. Task 1 belongs to process 10, and its message waits. */
+function openTwice() {
+  const config = mkdtempSync(join(tmpdir(), 'lgtm-post-claude-'));
+  const file = (pid: number) => join(config, 'sessions', `${pid}.json`);
+  const startedAt = Date.now() - 3_600_000;
+  const running = new Map([10, 11].map((pid) => [pid, { parent: 1, name: 'claude.exe', startedAt }]));
+  const saves = (pid: number) => writeFileSync(file(pid), JSON.stringify({ pid, sessionId: 'c1', cwd: tmpdir(), startedAt, status: 'idle', statusUpdatedAt: startedAt }));
+  mkdirSync(join(config, 'sessions'));
+  for (const pid of [10, 11]) saves(pid);
+  post = createPost({ store, runs: claudeRuns({ folders: () => [config], processes: { isAlive: (pid) => running.has(pid), list: async () => running } }) });
+  asks({ id: 'c1', pid: 10 });
+  answer();
+  return {
+    saves,
+    /** Claude writes the file in place, so for a moment only a part of it is there. */
+    savesHalf: (pid: number) => writeFileSync(file(pid), `{"pid":${pid},"sess`),
+    ends: (pid: number) => (running.delete(pid), rmSync(file(pid))),
+  };
+}
+
+test('a message and its task stay where they are while the file of their window can not be read', async () => {
+  const pc = openTwice();
+  pc.savesHalf(10);
+  const other = listens(11, { chat: 'c1' });
+  await longAfter(100);
+  expect([other.got, store.task(1).chat!.pid]).toEqual([undefined, 10]);
+  pc.ends(10);
+  await expect.poll(async () => (await round(), other.got)).toContain('lgtm task 1');
+});
+
+test('a listener waits on while the file of its own process can not be read', async () => {
+  const pc = openTwice();
+  pc.savesHalf(10);
+  const mine = listens(10, { chat: 'c1' });
+  await longAfter(100);
+  expect(mine.got).toBeUndefined();
+  pc.saves(10);
+  await expect.poll(async () => (await round(), mine.got)).toContain('lgtm task 1');
 });
 
 test('a chat with messages for two tasks gets them one after the other', async () => {

@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
@@ -113,6 +113,16 @@ test('a chat keeps its id in another process, and tells what that runs in and si
   ]);
   expect(await Promise.all([10, 12, 99].map(pc.now.chatOf))).toEqual(['same', 'chat-12', null]);
   pc.running.delete(10);
+  expect(await pc.now.chatOf(10)).toBeNull();
+});
+
+test('the chat of a process is gone without its file, and not known while the file can not be read', async () => {
+  const pc = computer();
+  pc.chat(10);
+  const file = join(pc.config, 'sessions', '10.json');
+  writeFileSync(file, '{"pid": 10, "sess');
+  expect(await pc.now.chatOf(10)).toBeUndefined();
+  rmSync(file);
   expect(await pc.now.chatOf(10)).toBeNull();
 });
 

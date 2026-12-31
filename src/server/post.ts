@@ -34,7 +34,11 @@ export function createPost({ store, runs }: Options) {
   let isBusy = false;
 
   const tasksOf = (chat: string) => store.openTasks().filter((task) => task.chat?.id === chat);
-  const runsIn = async (claude: number, chat: string) => (await runs.chatOf(claude)) === chat;
+  /** Whether a process runs a chat. A message or a task goes to another window only on `gone`. With `unknown` the next round looks again. */
+  async function runsIn(claude: number, chat: string): Promise<'yes' | 'gone' | 'unknown'> {
+    const now = await runs.chatOf(claude);
+    return now === undefined ? 'unknown' : now === chat ? 'yes' : 'gone';
+  }
 
   /**
    * The process that gave the last command. While it runs the chat, no other window gets the message, also when it does not listen now.
@@ -44,7 +48,7 @@ export function createPost({ store, runs }: Options) {
     const known = waiting.get(chat.pid);
     if (known?.chat === chat.id) return known;
     const other = [...waiting.values()].findLast((one) => one.chat === chat.id);
-    return other && !(await runsIn(chat.pid, chat.id)) ? other : undefined;
+    return other && (await runsIn(chat.pid, chat.id)) === 'gone' ? other : undefined;
   }
 
   /** How often this process would have got the message then, or null when it may not have it now. */
@@ -53,7 +57,7 @@ export function createPost({ store, runs }: Options) {
     // The one that took it asks once more, so the answer never got there.
     if (taken.by === listener.id) return taken.times;
     // What a closed chat took is lost.
-    if (taken.pid !== listener.claude && !(await runsIn(taken.pid, listener.chat))) return 1;
+    if (taken.pid !== listener.claude && (await runsIn(taken.pid, listener.chat)) === 'gone') return 1;
     return taken.times < MOST_TIMES && Date.now() - Math.max(taken.at, listener.since) >= AGAIN_MS ? taken.times + 1 : null;
   }
 
@@ -63,7 +67,7 @@ export function createPost({ store, runs }: Options) {
     if (!message || message.readAt !== undefined || !listener) return false;
     const times = await nextTime(message, listener);
     // After "/clear" the process runs another chat, and the message is not for that one.
-    if (times === null || !(await runsIn(listener.claude, listener.chat))) return false;
+    if (times === null || (await runsIn(listener.claude, listener.chat)) !== 'yes') return false;
     // From here on nothing waits, so no other round can hand over the same message.
     const now = store.task(id);
     const isSame = now.message?.at === message.at && now.message.taken?.at === message.taken?.at && now.message.readAt === undefined;
@@ -106,7 +110,9 @@ export function createPost({ store, runs }: Options) {
   async function tidy(): Promise<void> {
     await Promise.all([...waiting.values()].map(async (one) => {
       if (!tasksOf(one.chat).length) return one.end(null);
-      if (await runsIn(one.claude, one.chat)) return void delete one.wrongSince;
+      const now = await runsIn(one.claude, one.chat);
+      if (now === 'yes') delete one.wrongSince;
+      if (now !== 'gone') return;
       one.wrongSince ??= Date.now();
       if (Date.now() - one.wrongSince >= WRONG_MS) one.end(null);
     }));
@@ -137,7 +143,7 @@ export function createPost({ store, runs }: Options) {
       });
       for (const { id } of tasks) {
         const { pid, id: its } = store.task(id).chat!;
-        if (pid === claude || !(await runsIn(pid, its))) store.setChat(id, chatRef(listener));
+        if (pid === claude || (await runsIn(pid, its)) === 'gone') store.setChat(id, chatRef(listener));
         await tell(store.task(id));
       }
       return heard;
@@ -145,8 +151,9 @@ export function createPost({ store, runs }: Options) {
 
     /** The chat that a command came from, or null when there is none. For a chat that another one started inside itself it is the outer one. */
     async callerOf({ terminal, claude }: Caller, known?: ChatRef): Promise<ChatRef | null> {
+      // Also when Claude's file can't be read just now. A command waits for no next round, and without a chat it moves no task.
       const id = claude === null ? null : await runs.chatOf(claude);
-      if (id === null || claude === null) return null;
+      if (!id || claude === null) return null;
       const refer = (chat: string, pid: number): ChatRef => ({ id: chat, pid, ...(terminal && { terminal }) });
       // Nothing to find out, and that saves a second for nearly every command.
       if (id === known?.id) return refer(id, claude);

@@ -212,6 +212,18 @@ type Options = { folders?: () => string[]; processes?: Processes; now?: () => nu
 
 /** Unlike the list of chats it keeps nothing, so it is right at the moment you ask. It throws when it can't tell which chats run. */
 export function claudeRuns({ folders = configFolders, processes = realProcesses }: Omit<Options, 'now'> = {}): Runs {
+  /** The newest file with this number, because an ended chat can have left one in another folder. Claude writes it in place, so `file` is null while only a part of it is there. */
+  async function sessionOf(pid: number): Promise<{ file: SessionFile | null; startedAt: number } | undefined> {
+    const found = await Promise.all(folders().map(async (config) => {
+      const path = join(config, 'sessions', `${pid}.json`);
+      const changedAt = await stat(path).then(({ mtimeMs }) => mtimeMs, (error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? null : Infinity));
+      if (changedAt === null) return [];
+      const file = await readJson(path, sessionFile);
+      return [{ file, startedAt: file?.startedAt ?? changedAt }];
+    }));
+    return found.flat().sort((a, b) => b.startedAt - a.startedAt)[0];
+  }
+
   return {
     async all() {
       const files = await readSessions(folders(), processes);
@@ -226,8 +238,8 @@ export function claudeRuns({ folders = configFolders, processes = realProcesses 
     async chatOf(pid) {
       // The file stays behind when Claude is stopped the hard way.
       if (!processes.isAlive(pid)) return null;
-      const files = await Promise.all(folders().map((config) => readJson(join(config, 'sessions', `${pid}.json`), sessionFile)));
-      return files.find((file) => file?.pid === pid)?.sessionId ?? null;
+      const newest = await sessionOf(pid);
+      return newest ? newest.file?.sessionId : null;
     },
   };
 }

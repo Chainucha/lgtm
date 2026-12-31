@@ -99,8 +99,8 @@ export type Run = {
 /** The chats that run on this computer, by Claude's own ids. A chat keeps its id when you open it again in another terminal. */
 export type Runs = {
   all(): Promise<Run[]>;
-  /** The chat that a Claude process runs, or null when Claude doesn't say. */
-  chatOf(pid: number): Promise<string | null>;
+  /** The chat that a Claude process runs. Null means that it runs none any more, and undefined that lgtm can't tell just now. */
+  chatOf(pid: number): Promise<string | null | undefined>;
 };
 
 /** The agents that lgtm starts. They run in Claude's own background service, so they end with no terminal and not with lgtm. */
