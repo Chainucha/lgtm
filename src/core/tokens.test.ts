@@ -96,7 +96,7 @@ test('another limit in Settings changes what a stopped task says, or lets it go 
     const after = play(failedOnce, lifted);
     expect(after).toMatchObject({ step: 'do', state: { kind: 'ready' }, fails: { check: 1 } });
     expect(after.tokenLimit).toBeUndefined();
-    expect(describe(failedOnce, lifted, after)?.what).toBe(to ? 'The limit in Settings is 30 million weighted tokens now, so the task goes on' : 'The limit in Settings is off now, so the task goes on');
+    expect(describe(failedOnce, lifted, after)?.what).toBe(to ? 'The limit is 30 million weighted tokens now, so the task goes on' : 'The limit is off now, so the task goes on');
   }
   expect(() => apply(play(make(), start), { kind: 'limit-lifted', limit: null }, 0)).toThrow(NotAllowed);
 });

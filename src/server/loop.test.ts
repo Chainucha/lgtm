@@ -2346,7 +2346,7 @@ test('a higher limit in Settings, or none, lets a stopped task go on by itself, 
   expect(await stopped()).toMatchObject({ kind: 'ready' });
   await round();
   expect(store.task(1)).toMatchObject({ step: 'do', state: { kind: 'running' } });
-  expect(await lgtm('history', '1')).toContain('The limit in Settings is 16 million weighted tokens now, so the task goes on');
+  expect(await lgtm('history', '1')).toContain('The limit is 16 million weighted tokens now, so the task goes on');
 });
 
 test('a limit in Settings that is turned off lets a stopped task go on', async () => {

@@ -701,7 +701,7 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'limit-set':
       return line(event.limit === null ? 'You removed the limit of tokens for this task' : `You set the limit of this task to ${amount(event.limit)} weighted tokens`);
     case 'limit-lifted':
-      return line(`The limit in Settings is ${event.limit === null ? 'off' : `${amount(event.limit)} weighted tokens`} now, so the task goes on`);
+      return line(`The limit is ${event.limit === null ? 'off' : `${amount(event.limit)} weighted tokens`} now, so the task goes on`);
     case 'one-more-step':
       return line('You let one more step run, although the task is over its limit of tokens');
     case 'parts-set':

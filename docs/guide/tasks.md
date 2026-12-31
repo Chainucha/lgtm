@@ -115,7 +115,7 @@ It is no amount of money. It also does not know that one model costs more than a
 
 The number counts the agents of the task, with their helpers and the adviser. Your own chat counts only for what it wrote while it did a step of this task. If it did steps of two tasks at the same time, each gets half. lgtm looks for new tokens every 30 seconds.
 
-lgtm counts from the files that Claude writes. They leave out a little, such as what Claude uses to compact a conversation. So the real number is a few percent higher.
+lgtm counts from the files that Claude writes. They leave out a little, such as what Claude uses to compact a conversation. So the real number is usually a little higher.
 
 | The page says | What it means |
 |---|---|

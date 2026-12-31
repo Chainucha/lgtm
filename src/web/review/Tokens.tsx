@@ -51,7 +51,7 @@ export function TokensSheet({ review: { loop, open }, tokens, onClose }: { revie
         {rows.length > 0 && (
           <section className="space-y-2 text-soft">
             <h3 className="text-label font-bold text-text">What the number leaves out</h3>
-            <p>Claude’s files leave out a little, such as what it uses to compact a conversation, so the real number is a few percent higher.</p>
+            <p>Claude’s files leave out a little, such as what it uses to compact a conversation, so the real number is usually a little higher.</p>
           </section>
         )}
         <section className="space-y-2 text-soft">
