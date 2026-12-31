@@ -6,7 +6,21 @@ You can run every command yourself, but Claude runs most of them for you.
 
 ## Where a task works
 
-The first open task of a project uses your normal folder. While it is open, each further task gets its own copy beside the project, with its own address and ports. `lgtm ports` lists them. Your chat may ask once whether you trust a new copy, and the task waits for your answer.
+Every task gets its own copy beside the project, with its own branch, address and ports. `lgtm ports` lists them. Your chat may ask once whether you trust a new copy, and the task waits for your answer. The packages of the project are installed in each copy, so the first step can take a few minutes to begin.
+
+The task starts from the branch of the folder where you type `/lgtm`, and its work goes back into that branch. In the copy of another task, it is the branch that this other task goes to. `lgtm start` says "Merges into ...", and so does the page of the task. A card names the branch when it is not your main branch.
+
+| Option of `lgtm start` | What it does |
+|---|---|
+| `--handover "text"` | Tells Plan and Do what your chat knows and the decisions don't say. It is required. lgtm keeps it in its database, so it is in no file and no commit |
+| `--into name` | Chooses another branch on this computer |
+| `--leave` | Starts although your folder has changes that are in no commit. The task does not have them, and they stay as they are |
+
+Without `--leave`, lgtm does not start when your folder has such changes, and lists the files.
+
+A task for your main branch starts from the newest commit there is, here or at origin. If origin does not answer, it starts from what this computer has. A task for another branch starts from its newest commit on this computer. A folder without a branch counts as the main branch.
+
+If the branch is deleted or renamed before the task is done, the task stops and asks you. lgtm never makes the branch again by itself.
 
 `lgtm remove 3` deletes the copy of an ended task and keeps its branch. If the copy has unsaved work, lgtm keeps it.
 
@@ -72,21 +86,23 @@ The text after `|` is the reason. lgtm refuses a link without one, and shows it 
 
 A step that already runs goes on, and the next one waits.
 
+If task 3 merges into another branch than task 5, task 5 does not get its work. lgtm says so when you link them.
+
 Task 5 starts by itself when task 3 is done. If lgtm merges task 3 on this computer, task 5 starts with its code. If you merge by hand, or if a task is done as soon as its pull request is open, lgtm does not wait for that merge, so task 5 mostly starts without the code.
 
 If task 3 is abandoned, task 5 never starts by itself. It moves to "Needs you" and tells you how to go on. A pull request that somebody closes counts as abandoned.
 
-## From your yes to main
+## From your yes to your branch
 
 Your yes covers the commit that you looked at. What is committed later is not merged. If files are in no commit, `lgtm done` refuses and lists them. Claude then commits them, or leaves them out with `--leave`, and the page names what was left out.
 
 After your yes and the code review, lgtm does two steps itself. A project that you merge by hand does not have them.
 
-**Test together** puts the work on top of your newest main branch, in a folder of its own beside the project, and runs all checks there. Your folder and your main branch stay as they are. Tasks go one after the other, so each is tested with the ones merged before it. If the work clashes or a check fails, it goes back to Do, and you check it again. The second failure stops the task.
+**Test together** puts the work on top of the newest commit of the branch it merges into, in a folder of its own beside the project, and runs all checks there. Your folder and that branch stay as they are. Tasks go one after the other, so each is tested with the ones merged into the same branch before it. If the work clashes or a check fails, it goes back to Do, and you check it again. The second failure stops the task.
 
-**Merge** moves your main branch to exactly what was tested. If main got other commits meanwhile, lgtm tests again first. If the merge would overwrite unsaved work, lgtm changes nothing, stops, and names the files. Commit or undo them and press **Try again**.
+**Merge** moves the branch to exactly what was tested. If it got other commits meanwhile, lgtm tests again first. If the merge would overwrite unsaved work, lgtm changes nothing, stops, and names the files. Commit or undo them and press **Try again**.
 
-By default lgtm merges on this computer only. It does not push or fetch, so get the newest work from your server yourself. To push or open a pull request instead, see [How work reaches main](settings.md#how-work-reaches-main).
+By default lgtm merges on this computer only. It does not push, and it does not get the newest work from your server before the merge, so do that yourself. To push main or open a pull request instead, see [How work reaches main](settings.md#how-work-reaches-main).
 
 ## Lessons and the adviser
 

@@ -136,13 +136,15 @@ Choose the merge strategy under **General** or for one project:
 
 | In Settings | `merge:` | After your yes, when all checks passed |
 |---|---|---|
-| Merge on this computer | `lgtm` | lgtm merges into main here and does not push. This is the default |
+| Merge on this computer | `lgtm` | lgtm merges here, into the branch that the task started from, and does not push. This is the default |
 | Merge here and push to origin | `push` | lgtm merges here and pushes main to origin |
 | Pull request on GitHub | `pull-request` | lgtm pushes the task's branch and opens a pull request |
 | Push the branch only | `branch` | lgtm pushes the task's branch, and you merge it there, on any host |
 | By hand | `hand` | lgtm does nothing more, and does not test together |
 
-With **By hand**, a done task stays under "Needs you" until its work is in your main branch, or until you delete the branch.
+With **By hand**, a done task stays under "Needs you" until its work is in the branch it merges into, or until you delete one of the two branches.
+
+Only work for main is ever pushed. A task that [merges into another branch](tasks.md#where-a-task-works) is always merged on this computer, whatever you choose here. With **By hand** you merge that one yourself too.
 
 These rules are the same for every strategy that pushes:
 

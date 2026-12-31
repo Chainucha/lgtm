@@ -9,7 +9,7 @@ You talk a change through with Claude and type `/lgtm`. From there, lgtm:
 1. **Runs the steps.** A plan, the code, the checks, and a code review each go to the right agent.
 2. **Collects proof.** lgtm runs your tests and opens your pages itself. It keeps what it saw apart from what the worker claims.
 3. **Waits for you.** You look at one decision at a time, then approve it or ask for a change.
-4. **Merges what you approved.** It first tests the work together with your newest main branch.
+4. **Merges what you approved.** It first tests the work together with the newest commit of the branch you started from, and merges it there.
 
 lgtm runs on your computer only.
 
@@ -54,13 +54,13 @@ lgtm starts agents only in a project that Claude trusts. Run `claude` once in th
 
 Start with a quick task. It has no plan and no code review, so it needs no agents of your own.
 
-1. Open a terminal in one of your projects, in Orca or outside it, and start `claude`.
+1. Open a terminal in one of your projects, in Orca or outside it, and start `claude`. The task starts from the branch that is open there, so commit your own changes first.
 2. Agree with Claude on a small change, for example "make the Save button green".
 3. Type `/lgtm quick`. Claude tells you the number of the task.
 4. Wait. lgtm wakes this chat when it is time to code, and then runs the checks of your project.
 5. Open the task on the board when it says **Ready for you**.
 6. Look at the proof for each decision. Press **Ask for a change**, or go on until you can approve.
-7. Press **Approve and merge**. lgtm tests the work together with your newest main branch and merges it on this computer. It does not push.
+7. Press **Approve and merge**. lgtm tests the work together with the newest commit of that branch and merges it there, on this computer. It does not push.
 
 A Claude chat where you never type `/lgtm` works as before. The hook of lgtm starts there too, finds no task, and ends without a word.
 

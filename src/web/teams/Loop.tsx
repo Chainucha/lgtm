@@ -61,7 +61,7 @@ export function PhoneLoop({ team: { name, steps }, problems, onOpen }: { team: T
         })}
       </ol>
       <Down>{steps.at(-1)?.hands_over}</Down>
-      <Cap>Tested with main and merged, or merged by you</Cap>
+      <Cap>Tested together and merged, or merged by you</Cap>
     </div>
   );
 }

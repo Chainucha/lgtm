@@ -57,7 +57,7 @@ export function LoopShape({ steps, label, step, gap = () => null, note, lit, cam
           </li>
         ))}
       </ol>
-      {ends && <><div className={room}><Gap look={look} solid>{gap(steps.length)}</Gap></div><Cap>Tested with main and merged, or merged by you</Cap></>}
+      {ends && <><div className={room}><Gap look={look} solid>{gap(steps.length)}</Gap></div><Cap>Tested together and merged, or merged by you</Cap></>}
       {dragged === undefined && (
         <>
           {ways.map((way) => <WayBack key={way.target} way={way} both={ways.some(({ sources }) => sources.includes(way.target))} lit={way.sources.filter(lit)} look={look} />)}

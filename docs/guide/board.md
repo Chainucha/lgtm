@@ -126,7 +126,7 @@ You can move code review before **You check** on the Teams page. Then a fault go
 
 ### Trouble before the merge
 
-While you check, lgtm already looks if a merge would clash with your main branch, or overwrite unsaved work there. It names the files and changes nothing. The page then offers to ask Claude to solve a clash, or to look again after you saved your work. **Approve anyway** stays possible, because the merge checks it again.
+While you check, lgtm already looks if a merge would clash with the branch it goes to, or overwrite unsaved work there. It names the files and changes nothing. The page then offers to ask Claude to solve a clash, or to look again after you saved your work. **Approve anyway** stays possible, because the merge checks it again.
 
 ## More on a task page
 

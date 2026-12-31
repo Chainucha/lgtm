@@ -112,7 +112,7 @@ function readId(input: string | undefined, example: string): number {
 
 /** What a new project does after the user's yes, by its merge strategy. */
 const MERGES: Record<Project['merge'], string> = {
-  lgtm: "After the user's yes, lgtm tests the work together with the main branch and merges it on this computer. It does not push. The user can choose another merge strategy in Settings.",
+  lgtm: "After the user's yes, lgtm tests the work together with the branch it merges into, and merges it there on this computer. It does not push. The user can choose another merge strategy in Settings.",
   push: "After the user's yes, lgtm tests the work together with the main branch, merges it on this computer and pushes main to origin, because General in Settings says so. The user can choose another merge strategy there.",
   'pull-request': "After the user's yes, lgtm tests the work together with the main branch and opens a pull request on GitHub, because General in Settings says so. The user can choose another merge strategy there.",
   branch: "After the user's yes, lgtm tests the work together with the main branch and pushes its branch, because General in Settings says so. The user can choose another merge strategy there.",
