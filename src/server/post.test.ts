@@ -256,6 +256,25 @@ test('a chat that is idle and does not listen gets a word on the page, and a cha
   expect(message().problem).toBeUndefined();
 });
 
+test('a message that the chat reads while lgtm still looks why it did not hear it takes no problem any more', async () => {
+  const pid = orca.opens('t1', 'c1', Date.now());
+  asks({ id: 'c1', pid });
+  answer();
+  later(100);
+  const { all } = orca.runs;
+  let looks = 0;
+  orca.runs.all = async () => {
+    // The problem counts at the second look, and the chat reads the message during that one.
+    if (++looks === 2) store.told(1, message());
+    return all();
+  };
+  await round();
+  await round();
+  expect(looks).toBe(2);
+  expect(message().readAt).toBeDefined();
+  expect(message().problem).toBeUndefined();
+});
+
 test('a listener whose time ran out leaves its chat deaf only until the page says so', async () => {
   const pid = orca.opens('t1', 'c1', Date.now());
   asks({ id: 'c1', pid });
