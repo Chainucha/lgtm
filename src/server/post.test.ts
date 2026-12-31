@@ -350,8 +350,10 @@ test('a task from before lgtm knew chats loads, and its message says how to give
   openAgain();
   connect();
   expect(whyUntold(store.task(1))).toBeNull();
+  expect(whyUntold({ ...store.task(1), message: { ...message(), problem: 'no orca' as never } })).toBeNull();
   await longAfter(100);
   expect(message().problem).toBe('unsure');
+  expect(whyUntold(store.task(1))).toBe("lgtm can't tell which chat works on this. Tell the right chat to run `lgtm here 1`");
 });
 
 test('callerOf gives the outer chat for one that was started inside it, with the terminal of the command', async () => {

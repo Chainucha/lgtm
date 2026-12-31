@@ -5,7 +5,7 @@ Written on 30 December 2026, for issue #17.
 ## Decided after this plan was written
 
 - lgtm gets PR 1, 2 and 3. PR 4 is not built. Orca stays your main terminal, with its list of chats, **Show terminal** and the plugin. Only the processes become separate, so nothing that lgtm runs ends with Orca.
-- `src/host/orca.ts` stays for the list of chats, opening the page, showing a terminal and, until PR 2, waking your chat.
+- `src/host/orca.ts` stays for the list of chats, opening the page and showing a terminal.
 - **Show terminal** for an agent opens an Orca terminal that runs `claude attach <id>`, in the workspace of the task's chat. When Orca doesn't answer, the page gives you the command to copy.
 - An agent of lgtm belongs to its task by its chat id. It never shows as a chat of its own on the board or on the page Agents.
 - lgtm keeps a list of the agents that it started, in the table `agents` of its database. Only what stands there counts as an agent of lgtm, never what its name looks like. So a chat of yours named "lgtm 17 fix the queue" stays on the board, and a second lgtm with a home of its own keeps its agents.
@@ -26,7 +26,7 @@ There is one way to run an agent and one way to wake a chat, not an Orca way bes
 | Says what an agent does | `claude agents --json --all` | Yes: `busy`, then `idle` with `done` |
 | Reads the answer | The transcript of the chat, never cut | Yes |
 | Gives an agent more text | `claude stop`, then `claude --resume <id> --bg "<text>"` | Yes, in the same chat, 8.7 s. Without the stop, Claude makes a copy of the chat |
-| Wakes your chat | A `Stop` and a `SessionStart` hook with `asyncRewake` | Yes, 3.6 s each time, twice in a row. In background chats only |
+| Wakes your chat | A `Stop`, a `SessionStart` and a `PostToolUse` hook with `asyncRewake` | Yes, in an interactive chat too. See PR 2 |
 | Knows which chat gave a command | `CLAUDE_PID`, which lgtm uses already, and `session_id` in the hook | Yes |
 | Lists your chats | Nothing. Orca keeps this, beside `src/host/claude.ts` for chats outside Orca | It runs today |
 | Brings a terminal to the front | Orca keeps this. For an agent it opens a terminal with `claude attach <id>` | No |
@@ -107,7 +107,7 @@ Each PR also updates the README lines about what it changes.
 
 **Files:** new `src/cli/listen.ts` with its test, `src/cli/{main,claude-settings}.ts`, `scripts/setup.ts`, `src/server/{post,app,commands,driver}.ts`, `src/core/{task,message}.ts`, `src/store/store.ts`, `src/host/{host,orca,fake,this-terminal}.ts`, `skill/lgtm/SKILL.md`, and their tests.
 
-**How it works:** after each turn, Claude runs `lgtm listen` in the background. When the chat has no open task, it ends at once. Otherwise it waits at the server for a message. Then it prints the message and ends with code 2, and Claude wakes the chat with it.
+**How it works:** when a chat opens, after each turn and after each `lgtm` command, Claude runs `lgtm listen` in the background. When the chat has no open task, it ends at once. Otherwise it waits at the server for a message. Then it prints the message and ends with code 2, and Claude wakes the chat with it.
 
 **Data first:**
 
@@ -120,26 +120,32 @@ Each PR also updates the README lines about what it changes.
 
 **Build:**
 
-- [ ] Try it first in a normal chat in Windows Terminal, and in one in VS Code. All tests so far used background chats. When this fails, stop and rethink this PR.
-- [ ] `lgtm listen` reads `session_id` from the hook. It connects again when lgtm restarts. The newest one of a chat replaces the one before.
-- [ ] A message counts as sent when a listener took it, and as read when the chat runs `lgtm history`. When it isn't read, lgtm sends it again to the next listener.
-- [ ] `MessageProblem` becomes `closed`, `not listening` and `held`. `not listening` means that the chat runs but the hook doesn't, and the page says to run `npm run setup`.
-- [ ] `npm run setup` writes the skill, the `Bash(lgtm:*)` rule and both hooks. It writes them into `~/.claude` and into every Orca profile there is, so it doesn't matter where you open a chat. Today `~/.claude/settings.json` has no lgtm rule, because setup only wrote to the profile it ran in.
-- [ ] Setup removes the `orca orchestration check` rule. It stops when Claude is older than 2.1.257, the first version that resumes a background chat under the same id.
-- [ ] Setup keeps your other hooks. There are 2 for `Stop` and 2 for `SessionStart` today.
-- [ ] Delete from `post.ts` the search for a chat by its terminal and processes, and delete `wake`, `isRead` and `terminals` from the host.
+- [x] Try it first in a normal interactive chat. It ran in a pseudo terminal on 31 December.
+- [ ] Try it in a window of Windows Terminal, and in VS Code. Not tried.
+- [x] `lgtm listen` reads `session_id` from the hook. It connects again when lgtm restarts. The newest one of a Claude process replaces the one before, also after `/clear`.
+- [x] A third hook, `PostToolUse`, runs only for `lgtm` commands. Claude runs no `Stop` hook after Esc or at the usage limit, so without it a chat that was just woken would hear nothing more.
+- [x] The hooks have a `timeout` of a week. Claude's default is 10 minutes. After a week without a word, the page says that the chat does not hear lgtm.
+- [x] A message counts as taken when a listener took it, and as read when the chat runs `lgtm history`. When it isn't read, it goes out once more after five minutes.
+- [x] `MessageProblem` becomes `closed`, `unsure`, `not listening` and `held`. `not listening` means that the chat runs but the hook doesn't, and the page says to type in that chat, and to run `npm run setup` when that does not help.
+- [x] `npm run setup` writes the skill, the `Bash(lgtm:*)` rule and the hooks. It writes them into `~/.claude` and into every Orca profile there is, so it doesn't matter where you open a chat. It was tested with made-up folders only, never with your real ones.
+- [x] Setup removes the `orca orchestration check` rule. It stops when Claude is older than 2.1.257, the first version that resumes a background chat under the same id.
+- [x] Setup keeps your other hooks and settings, in their order.
+- [x] Delete from `post.ts` the search for a chat by its terminal and processes, and delete `wake`, `isRead` and `terminals` from the host.
 
 **You see:** a task that you start in any terminal wakes that chat for its next step.
 
 **Verify:**
 
-- [ ] Unit: the box above. New tests cover a restart of the server, two listeners, a message that was taken but not read, and `/clear`.
+- [x] Unit: the box above. New tests cover a restart of the server, two listeners, a message that was taken but not read, and `/clear`.
+- [x] Live, in a pseudo terminal without Orca: a quick task went through Do again and again, and each message woke the idle chat. A chat that was idle for 11 minutes woke too.
 - [ ] Live, in Windows Terminal: start a task with `/lgtm` and leave the chat idle. It goes on by itself within 10 s.
-- [ ] Live: close the chat, answer a question on the page, and open the chat again with `claude --resume`. It gets the answer without a word from you.
-- [ ] Live: leave half a sentence in the prompt when the message comes. The sentence is still there, and it was not sent.
-- [ ] Live: press Esc during a step. The reminder still arrives.
+- [x] Live: close the chat, ask for a change on the page, and open the chat again with `claude --resume`. It got the message by itself, 3.3 s after the start.
+- [x] Live: `/clear`, then ask for a change. The new chat heard nothing, and the page said to run `lgtm here 1`. After that the new chat got its messages.
+- [x] Live: restart lgtm while the chat is idle. The same listener went on and heard the next message.
+- [x] Live: leave half a sentence in the prompt when the message comes. The sentence was still there, and it was not sent.
+- [x] Live: press Esc during a step. The reminder arrived after five minutes. Haiku then asked whether it should go on, because you had stopped it. The page said so, and after a "yes" the step was done.
 - [ ] Live: the same first test in an Orca terminal.
-- [ ] Perf: the time from the message until the chat works, 5 times. Measure main first. It fails above 10 s, or when a chat without a task keeps a `lgtm listen` process.
+- [x] Perf: the time from the message until the chat ran `lgtm history`: 1.7, 1.3, 1.4, 1.3, 1.6 and 2.2 s. A chat without a task keeps no process. A waiting listener has 77 MB of memory and used no CPU time in 11 minutes. Orca was not measured beside it, because the trial did not touch Orca.
 
 ## PR 3. lgtm starts without Orca
 
@@ -170,7 +176,8 @@ It would have taken the list of chats from Claude's files alone, and deleted `sr
 
 ## What is not proven
 
-- The hook in a normal terminal chat and in VS Code. PR 2 begins with that.
+- The hook in a window of Windows Terminal, in VS Code and in an Orca terminal. The live trial of PR 2 used a pseudo terminal.
+- A listener that waits for days. The longest wait was 11 minutes.
 - What an agent in the background says when it reaches the usage limit. lgtm reads that text to know when to go on.
 - A start with Windows that shows no window.
 - Mac and Linux. All tests ran on Windows 11 with Claude Code 2.1.358.

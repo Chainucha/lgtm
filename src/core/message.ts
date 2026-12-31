@@ -46,7 +46,9 @@ function problemOf({ id, chat, message }: Task): string | null {
     case 'not listening':
       return 'your chat is open and does not hear lgtm. Type anything in that chat. If that does not help, run `npm run setup` in the folder of lgtm and open the chat again';
     default:
-      return problem satisfies never;
+      // An ended task can hold a problem that an older lgtm knew.
+      problem satisfies never;
+      return null;
   }
 }
 
@@ -56,7 +58,7 @@ export const isUntold = (task: Task) => task.message?.problem !== undefined && (
 /** The same as a sentence of its own, for the card. */
 export function whyUntold(task: Task): string | null {
   const problem = problemOf(task);
-  return problem && problem[0]!.toUpperCase() + problem.slice(1);
+  return problem && (problem.startsWith('lgtm') ? problem : problem[0]!.toUpperCase() + problem.slice(1));
 }
 
 export type MessageView = { state: 'on its way' | 'read' | 'problem'; text: string };
