@@ -3,8 +3,8 @@ import { landingOf } from '../core/loop.ts';
 import { branchOf } from '../core/place.ts';
 import { judgePullRequest, pullRequestText, type Seen } from '../core/pull-request.ts';
 import type { PullRequest, Task } from '../core/task.ts';
-import { git, targetOf } from '../folders/copy.ts';
-import { backToTarget, bringMain, goesAlong, has, hasWork, type Merged, moveTarget, newestTarget, pushMain } from '../folders/merge.ts';
+import { git, mainBranch, targetOf } from '../folders/copy.ts';
+import { backToTarget, bringMain, goesAlong, has, hasWork, type Merged, moveTarget, newestTarget, pushMain, takenOff } from '../folders/merge.ts';
 import { addressOf, fetchBranch, fetchMain, push, saidBy, stillMain } from '../folders/origin.ts';
 import type { Github } from '../host/github.ts';
 
@@ -53,6 +53,18 @@ export function createLandings({ folderOf, checksOf, github, repositoryIn }: Opt
 
   const targetFor = (task: Task): Promise<string> => targetOf(folderOf(task.project), task);
   const landingFor = (task: Task): Landing => landingOf(task.loop) ?? { kind: 'here' };
+
+  /** You can take commits off your own branch while a task stands on them. */
+  async function refuseTakenOff({ base, approvedCommit }: Task, project: string, { into, commit }: { into: string; commit: string }): Promise<void> {
+    const gone = base === undefined ? null : await takenOff(project, base, approvedCommit!, commit);
+    if (!gone) return;
+    const { from, commits } = gone;
+    const many = commits.length !== 1;
+    const [them, id] = [many ? 'them' : 'it', from.slice(0, 12)];
+    throw new NeedsYou(`${into} does not have ${many ? `${commits.length} commits` : 'a commit'} that this task stands on, and the merge would bring ${them} there: ${commits.slice(0, 5).join('; ')}${commits.length > 5 ? ' and more' : ''}. `
+      + `To leave ${them} out, try again and ask for this change: run "git rebase --onto ${into} ${id}" on the task's branch. You then check the work once more. `
+      + `To have ${them} in ${into}, run "git merge ${id}" on ${into} yourself, and then try again`);
+  }
 
   async function openPullRequest(task: Task, approved: string, landing: Extract<Landing, { kind: 'pull-request' }>, isWanted: () => boolean, tell: Tell): Promise<Landed> {
     const project = folderOf(task.project);
@@ -104,8 +116,12 @@ export function createLandings({ folderOf, checksOf, github, repositoryIn }: Opt
       const landing = landingFor(task);
       const project = folderOf(task.project);
       if (landing.kind === 'pull-request') await github.ready(await addressOf(project), landing.then === 'checks' ? landing.how : null);
-      const newest = await newestTarget(project, await targetFor(task), landing);
-      if (landing.kind === 'here') return newest;
+      const target = await targetFor(task);
+      const newest = await newestTarget(project, target, landing);
+      if (landing.kind === 'here') {
+        if (target !== (await mainBranch(project))) await refuseTakenOff(task, project, newest);
+        return newest;
+      }
       await refuseUnseen(task, landing);
       if (isAtOrigin(landing)) {
         const there = await fetchBranch(project, branchOf(task.id));

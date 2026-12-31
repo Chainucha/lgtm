@@ -264,6 +264,50 @@ test('when the target is gone the task stops and asks you, and it goes on once t
   expect(store.task(1).state.kind).toBe('done');
 });
 
+test('commits that you took off your branch do not come back with a task that began on them, and a rebase of the task goes on', async () => {
+  const kept = at('feature');
+  const wrong = commit(project, 'wrong.txt');
+  await start('Filter');
+  await workAndApprove(1, 'work.txt');
+  git(project, 'reset', '-q', '--hard', kept);
+  const newer = commit(project, 'newer.txt');
+  await round();
+  const { state } = store.task(1);
+  expect(state).toMatchObject({ kind: 'needs-you', why: expect.stringContaining('wrong.txt') });
+  expect(at('feature')).toBe(newer);
+  const rebase = /git (rebase --onto feature \w+)/.exec((state as { why: string }).why)![1]!;
+
+  await lgtmIn(project, 'retry', '1', '--why', `Run git ${rebase}`);
+  await round();
+  expect(store.task(1).step).toBe('do');
+  const { folder } = store.task(1).place;
+  git(folder, ...rebase.split(' '));
+  store.record(1, { kind: 'passed', run: store.task(1).runs, why: '', proof: [], notDone: [] });
+  await round();
+  // The page shows the task's own changes from here, so not the missing commit as a file that the task deleted.
+  expect(store.task(1).base).toBe(newer);
+  store.record(1, { kind: 'approved', parts: [], commit: at('lgtm/task-1') });
+  await round();
+  expect(store.task(1).state.kind).toBe('done');
+  expect(git(project, 'ls-tree', '--name-only', 'feature').split('\n')).toEqual(['feature.txt', 'newer.txt', 'page.txt', 'work.txt']);
+  expect(git(project, 'log', '--format=%H', 'feature')).not.toContain(wrong);
+});
+
+test('commits that you took off your branch come back only when you bring them back yourself', async () => {
+  const kept = at('feature');
+  commit(project, 'wrong.txt');
+  await start('Filter');
+  await workAndApprove(1, 'work.txt');
+  git(project, 'reset', '-q', '--hard', kept);
+  await round();
+  const merge = /git (merge \w+)/.exec((store.task(1).state as { why: string }).why)![1]!;
+  git(project, ...merge.split(' '));
+  await lgtmIn(project, 'retry', '1');
+  await round();
+  expect(store.task(1).state.kind).toBe('done');
+  expect(existsSync(join(project, 'work.txt'))).toBe(true);
+});
+
 test('a task in the queue begins with the commit that its branch has when it is let in', async () => {
   atOnce = 1;
   await start('One');

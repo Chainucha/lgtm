@@ -124,6 +124,13 @@ export async function startOf(project: string, target: string, landing: Landing 
   return isAtOrigin(landing) || (await has(project, there, here)) ? there : here;
 }
 
+/** What a merge would bring back: commits under the task that its target does not have, newest first. `from` is the last of them. Null when there are none. */
+export async function takenOff(project: string, base: string, commit: string, target: string): Promise<{ from: string; commits: string[] } | null> {
+  const from = await gitSays(project, 'merge-base', base, commit);
+  if (!from || (await has(project, target, from)) || (await hasWork(project, target, commit))) return null;
+  return { from, commits: linesOf(await git(project, 'log', '--format=%h %s', from, `^${target}`)) };
+}
+
 /** Whether merging would change no file, for example because you merged or squashed it yourself. */
 export async function hasWork(project: string, main: string, commit: string): Promise<boolean> {
   return (await has(project, main, commit)) || (await gitSays(project, 'merge-tree', '--write-tree', main, commit)) === (await git(project, 'rev-parse', `${main}^{tree}`));
@@ -335,7 +342,8 @@ export const tipOf = (project: string, branch: string): Promise<string | null> =
 /** Where a task's own changes start. Once the newest target is merged into the task, it is that, so its page doesn't show the work of others. */
 export async function baseOf(folder: string, base: string, target: string): Promise<string> {
   const head = await git(folder, 'rev-parse', 'HEAD');
-  let newest = base;
+  // After a rebase the task does not stand on its old base any more.
+  let newest = (await gitSays(folder, 'merge-base', base, head)) ?? base;
   // The one at origin can be newer than yours.
   for (const ref of [`refs/heads/${target}`, `refs/remotes/origin/${target}`]) {
     const shared = await gitSays(folder, 'merge-base', ref, 'HEAD');
