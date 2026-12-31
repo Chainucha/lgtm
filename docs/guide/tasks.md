@@ -92,7 +92,7 @@ By default lgtm merges on this computer only. It does not push or fetch, so get 
 
 The adviser is your `adviser` agent.
 
-**When a task fails twice,** lgtm asks the adviser once what to do differently. The answer appears beside the task. It never starts the task again, because that is your choice. An agent that stopped early or an error of Claude does not count as a failed try. You can also press **Ask the adviser** on any task that waits for you. To switch this off for a team, open its **Team actions** menu. Quick tasks have no adviser.
+**When a task fails twice,** lgtm asks the adviser once what to do differently. It does not ask by itself when the task is [over its limit of tokens](#a-task-is-over-its-limit-of-tokens). The answer appears beside the task. It never starts the task again, because that is your choice. An agent that stopped early or an error of Claude does not count as a failed try. You can also press **Ask the adviser** on any task that waits for you. To switch this off for a team, open its **Team actions** menu. Quick tasks have no adviser.
 
 **After a task had trouble,** the adviser can learn from it. Press **Read them now** on the Lessons page, or run `lgtm learn`. One reading covers up to five tasks. lgtm checks that each lesson points to a real line in the history. If nothing proves the cause, the lesson gives none.
 
@@ -136,9 +136,13 @@ You can [set a limit](settings.md#limit-the-tokens-of-a-task) for the tokens of 
 
 - **Raise it** gives this task a higher limit. The page suggests a number, and you can change it.
 - **Remove the limit** lets this task go on without one.
-- **Let one more step run** keeps the limit. The task does one step that uses tokens and then asks you again. `lgtm retry` does the same.
+- **Let one more step run** keeps the limit. The task does one step that uses tokens and then asks you again. What you said for that step before still counts. `lgtm retry` does the same.
 
-Other tasks keep the limit in Settings. If lgtm can't count all tokens of a task, the task goes on, and the limit works with what lgtm could count.
+You can also change the limit in Settings. When the task is within the new one, it goes on by itself. A limit that you set for the task still counts more than the one in Settings.
+
+A task over its limit can also stop because its work failed. lgtm then does not ask the adviser by itself, but you still can.
+
+If lgtm can't count all tokens of a task, the task goes on, and the limit works with what lgtm could count.
 
 ### Claude does not trust the folder
 

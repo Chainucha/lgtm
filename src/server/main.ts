@@ -80,8 +80,9 @@ function start(): Service {
   const host = { ...orca, ...claudeAgents({ started: store.agents, inUse: () => agentsInUse(store), compactAt: () => settings.now().compact_at }) };
   const wiki = () => settings.now().wiki ?? null;
   const knowledge = createKnowledge({ store, wiki, projects: projects.all, proofFolder });
+  const tokens = createTokens({ store, folders: configFolders, limit: () => settings.now().token_limit });
   const adviser = createAdviser({
-    store, host, limits, knowledge, wiki,
+    store, tokens, host, limits, knowledge, wiki,
     lessonsAfter: () => settings.now().lessons_after ?? null,
     folderOf: (project) => projects.get(project).folder,
     ...(model && { model }),
@@ -122,7 +123,6 @@ function start(): Service {
   };
   const placeFor = (task: { id: number; project: string; projectFolder: string }) => choosePlace(task, store.openTasks());
   const queue = createQueue({ store, limits, folderOf: (project) => projects.get(project).folder, choosePlace: placeFor, oneAtATime });
-  const tokens = createTokens({ store, folders: configFolders, limit: () => settings.now().token_limit });
   const driver = createDriver({
     store,
     tokens,

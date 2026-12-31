@@ -62,7 +62,8 @@ export type Errand = { at: number; given: boolean; agent?: AgentRef; waiting?: b
 
 /** Advice helps you choose. It never moves a task. */
 export type Advice =
-  | ({ kind: 'asked'; ask: number } & Errand)
+  /** `byItself` means that lgtm asked after failed tries, and not you. */
+  | ({ kind: 'asked'; ask: number; byItself?: true } & Errand)
   | { kind: 'given'; text: string; late: boolean }
   | { kind: 'none'; why: string };
 
@@ -309,9 +310,9 @@ function handOver({ notDone: _, ...task }: Task, notDone: NotDone[] | null, at: 
 }
 const withoutAdvice = ({ advice: _, ...task }: Task): Task => task;
 
-function askAdviser(task: Task, at: number): Task {
+function askAdviser(task: Task, at: number, byItself?: true): Task {
   const ask = (task.asks ?? 0) + 1;
-  return { ...task, asks: ask, advice: { kind: 'asked', ask, at, given: false } };
+  return { ...task, asks: ask, advice: { kind: 'asked', ask, at, given: false, ...(byItself && { byItself }) } };
 }
 
 function enter(task: Task, id: string): Task {
@@ -332,7 +333,7 @@ function failStep(task: Task, why: string, at: number, change = false): Task {
   const failed = { ...task, fails: { ...task.fails, [step.id]: count } };
   if (count < step.tries) return enter(failed, (change ? changeStep(task.loop) : undefined) ?? step.if_fails ?? step.id);
   const stopped: Task = { ...failed, state: { kind: 'needs-you', why } };
-  return task.loop.adviser && count >= FAILS_BEFORE_ADVICE ? askAdviser(stopped, at) : stopped;
+  return task.loop.adviser && count >= FAILS_BEFORE_ADVICE ? askAdviser(stopped, at, true) : stopped;
 }
 
 const withoutOneMore = ({ oneMoreStep: _, ...task }: Task): Task => task;
