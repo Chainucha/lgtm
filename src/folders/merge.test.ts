@@ -371,3 +371,11 @@ test.each([
   expect(await moveTarget(project, 'feature', commit)).toEqual({ state: 'merged', into: 'feature' });
   expect([at('feature'), git(folder, 'status', '--porcelain'), read('work.txt', folder)]).toEqual([commit, '', 'work']);
 });
+
+test.runIf(process.platform === 'win32')('a folder that is on "Feature" has the branch "feature" open, so the merge moves its files too', async () => {
+  const { commit } = ready(await together(commitOn('lgtm/task-1', 'work.txt', 'work', commitOn('feature', 'own.txt', 'own')), 'feature'));
+  git(project, 'switch', '-q', 'Feature');
+  expect(await moveTarget(project, 'feature', commit)).toEqual({ state: 'merged', into: 'feature' });
+  expect([read('work.txt'), git(project, 'status', '--porcelain'), at('HEAD')]).toEqual(['work', '', commit]);
+  expect(git(project, 'for-each-ref', '--format=%(refname)', 'refs/heads/feature')).toBe('refs/heads/feature');
+});

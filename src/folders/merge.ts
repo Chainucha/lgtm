@@ -154,10 +154,18 @@ export async function putTogether(project: string, commit: string, message: stri
   return { state: 'ready', into, folder, commit: await git(folder, 'rev-parse', 'HEAD') };
 }
 
+/** Tells whether a ref is this branch. Where Git keeps refs in files without case, a folder can have "feature" open as "Feature". */
+async function isRefOf(project: string, branch: string): Promise<(ref: string) => boolean> {
+  const own = `refs/heads/${branch}`;
+  const anyCase = (await gitSays(project, 'config', '--type=bool', 'core.ignorecase')) === 'true' && (await gitSays(project, 'rev-parse', '--show-ref-format')) !== 'reftable';
+  return (ref) => ref === own || (anyCase && ref.toLowerCase() === own.toLowerCase());
+}
+
 /** The folder that has a branch open, or null. */
 async function folderOn(project: string, branch: string): Promise<string | null> {
   const copies = (await git(project, 'worktree', 'list', '--porcelain')).split(/\r?\n\r?\n/).map(linesOf);
-  const folder = copies.find((lines) => lines.includes(`branch refs/heads/${branch}`))?.[0]?.slice('worktree '.length);
+  const isOurs = await isRefOf(project, branch);
+  const folder = copies.find((lines) => lines.some((line) => line.startsWith('branch ') && isOurs(line.slice('branch '.length))))?.[0]?.slice('worktree '.length);
   return folder && existsSync(folder) ? folder : null;
 }
 
@@ -178,12 +186,13 @@ async function busyWith(project: string, branch: string): Promise<Busy | null> {
     { own: shared, folder: dirname(shared) },
     ...(existsSync(copies) ? readdirSync(copies) : []).map((name) => ({ own: join(copies, name), folder: dirname(resolve(copies, name, read(copies, name, 'gitdir'))) })),
   ];
+  const isOurs = await isRefOf(project, branch);
   for (const { own, folder } of all) {
     if (!existsSync(folder)) continue;
     // A rebase can move other branches along, and it keeps them in lines of their own.
     const rebased = [read(own, 'rebase-merge', 'head-name'), read(own, 'rebase-apply', 'head-name'), ...linesOf(read(own, 'rebase-merge', 'update-refs'))];
-    if (rebased.includes(`refs/heads/${branch}`)) return { folder, doing: 'rebase' };
-    if (read(own, 'BISECT_START') === branch) return { folder, doing: 'bisect' };
+    if (rebased.some(isOurs)) return { folder, doing: 'rebase' };
+    if (isOurs(`refs/heads/${read(own, 'BISECT_START')}`)) return { folder, doing: 'bisect' };
   }
   return null;
 }
@@ -237,6 +246,9 @@ async function forward(project: string, into: string, from: string, to: string):
     await git(project, 'update-ref', `refs/heads/${into}`, to, from);
     return null;
   }
+  const ref = `refs/heads/${into}`;
+  // A merge in a folder that is on "Feature" would give the branch that spelling.
+  if ((await git(folder, 'symbolic-ref', 'HEAD')) !== ref) await git(folder, 'symbolic-ref', 'HEAD', ref);
   try {
     // Without the flag, Git replaces files that it ignores without a word.
     await git(folder, 'merge', '--ff-only', '--no-overwrite-ignore', to);
