@@ -741,6 +741,16 @@ test('an agent without a result is asked once more, and then its step is done ag
   expect(store.task(1)).toMatchObject({ step: 'plan', state: { kind: 'paused' }, fails: {} });
 });
 
+test('an agent whose conversation is full again at once is not asked, and the history names the way out', async () => {
+  await begin();
+  await round();
+  orca.says('Autocompact is thrashing: the context refilled to the limit');
+  await round();
+  expect(orca.newest().told).toHaveLength(1);
+  expect(store.history(1).at(-1)).toMatchObject({ kind: 'broke', why: 'tech-lead: Claude stopped it, because its conversation was full again right after it compacted. A larger size under Settings can help' });
+  expect(store.task(1)).toMatchObject({ state: { kind: 'paused' }, fails: {} });
+});
+
 test('an agent that ends its turn without a word is asked, and does not keep its step for ever', async () => {
   vi.useFakeTimers({ now: new Date(2026, 11, 26, 2, 0), toFake: ['Date'] });
   await begin();

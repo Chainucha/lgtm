@@ -17,7 +17,7 @@ const started = (id = agent.id) => `backgrounded · ${id} · lgtm 5 Review\n  cl
 type Answer = { ok?: boolean; out?: string; err?: string };
 type Answers = Record<string, Answer | string | unknown[] | Promise<Answer>>;
 /** `answers` goes by the first word of the command. lgtm knows the agent from an earlier start, unless `known` says otherwise. */
-function claude(answers: Answers, known: Agent[] = [agent]) {
+function claude(answers: Answers, known: Agent[] = [agent], more: { compactAt?: () => number | undefined } = {}) {
   const db = new DatabaseSync(':memory:');
   db.exec(AGENT_SCHEMA);
   const started = createAgentStore(db);
@@ -28,6 +28,7 @@ function claude(answers: Answers, known: Agent[] = [agent]) {
   const calls: { args: string[]; folder: string | undefined }[] = [];
   let now = 0;
   const agents = claudeAgents({
+    ...more,
     started,
     inUse: () => used,
     projects,
@@ -201,6 +202,18 @@ test('an agent starts in its folder with its whole work, and without a worktree 
   const other = claude({ '--agent': started(), agents: [row()] });
   await other.agents.startAgent(START);
   expect(other.starts()[0]!.args).not.toContain('--model');
+});
+
+test('an agent compacts at the size that counts when it starts, and otherwise Claude decides', async () => {
+  let compactAt: number | undefined;
+  const { agents, starts } = claude({ '--agent': started(), agents: [row()] }, [], { compactAt: () => compactAt });
+  await agents.startAgent(START);
+  expect(starts()[0]!.args).not.toContain('--autocompact');
+  compactAt = 200_000;
+  await agents.startAgent(START);
+  const { args } = starts()[1]!;
+  expect(args[args.indexOf('--autocompact') + 1]).toBe('200000');
+  expect(args.indexOf('--autocompact')).toBeLessThan(args.indexOf('--'));
 });
 
 test.each(['--dangerously-skip-permissions', 'opus --bg', '', 'opus\n'])('a model with the name "%s" never reaches the command', async (model) => {

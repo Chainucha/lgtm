@@ -193,6 +193,16 @@ test('nobody is asked in Quick, after one failed try, or when a program around t
   expect(adviceOf(2)).toMatchObject({ kind: 'asked', ask: 1 });
 });
 
+test('an adviser whose conversation is full again at once gave no advice', async () => {
+  await fail(1);
+  await adviser.round();
+  await adviser.round();
+  orca.says('Autocompact is thrashing: the context refilled to the limit');
+  await adviser.round();
+  expect(adviceOf(1)).toEqual({ kind: 'none', why: expect.stringContaining('full again right after it compacted') });
+  expect(running()).toEqual([]);
+});
+
 test('a late answer says so, and after 15 minutes the adviser is stopped', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   await fail(1);

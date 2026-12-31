@@ -142,6 +142,8 @@ type Options = {
   started: StartedAgents;
   /** The agents that a step or an errand holds now. */
   inUse: () => Agent[];
+  /** The size in tokens at which a new agent sums up its conversation. Without one Claude decides. */
+  compactAt?: () => number | undefined;
   run?: RunClaude;
   projects?: string;
   now?: () => number;
@@ -151,6 +153,7 @@ type Options = {
 export function claudeAgents({
   started,
   inUse,
+  compactAt = () => undefined,
   run = runClaude,
   projects = join(claudeFolder(), 'projects'),
   now = Date.now,
@@ -245,7 +248,8 @@ export function claudeAgents({
       // Before the start, because lgtm can stop at any moment of it.
       started.add({ name, at: now(), id: null, chat: null });
       try {
-        const { id, err } = await inBackground(['--agent', role, ...(model ? ['--model', model] : []), '--name', name, '--settings', SETTINGS], text, folder);
+        const size = compactAt();
+        const { id, err } = await inBackground(['--agent', role, ...(model ? ['--model', model] : []), ...(size ? ['--autocompact', String(size)] : []), '--name', name, '--settings', SETTINGS], text, folder);
         try {
           // Claude only warns, and then does the work without the role.
           if (err.includes('no agent named')) throw new HostError(`Claude knows no agent with the name ${role}`);

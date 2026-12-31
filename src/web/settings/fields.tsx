@@ -93,7 +93,7 @@ export function NumberField({ at, label, info, value, onChange, from = 1, to, pa
       {(row) => (
         <div className="flex items-center gap-4">
           <Input {...row} ref={field} value={value} placeholder={empty && String(empty.value || '')} autoComplete="off" inputMode={part ? 'decimal' : 'numeric'} className="w-20 shrink-0" onChange={(event) => onChange(event.target.value)} />
-          <Slider aria-label={`${label}, slider`} min={from} max={to} value={[Number.isFinite(shown) ? Math.min(Math.max(shown, from), to) : from]} onValueChange={([next]) => onChange(next ? String(next) : '')} className="max-w-md" />
+          <Slider aria-label={`${label}, slider`} aria-valuetext={value.trim() ? undefined : empty?.text} min={from} max={to} value={[Number.isFinite(shown) ? Math.min(Math.max(shown, from), to) : from]} onValueChange={([next]) => onChange(next ? String(next) : '')} className="max-w-md" />
         </div>
       )}
     </FieldRow>

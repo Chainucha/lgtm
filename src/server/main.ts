@@ -75,7 +75,7 @@ function start(): Service {
   };
   const projects = createProjects(HOME, () => store.openTasks(), settings.now);
   const store = openStore(join(HOME, 'lgtm.db'), { limits, secretsOf: projects.secretsOf });
-  const host = { ...orca, ...claudeAgents({ started: store.agents, inUse: () => agentsInUse(store) }) };
+  const host = { ...orca, ...claudeAgents({ started: store.agents, inUse: () => agentsInUse(store), compactAt: () => settings.now().compact_at }) };
   const wiki = () => settings.now().wiki ?? null;
   const knowledge = createKnowledge({ store, wiki, projects: projects.all, proofFolder });
   const adviser = createAdviser({

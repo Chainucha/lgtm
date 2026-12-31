@@ -3,7 +3,7 @@ import type { GeneralLine, GeneralToSave, Settings, SettingsAnswer } from '../..
 import { isHere } from '../api.ts';
 import { NumberField, OneOf, Part, SwitchRow, TextField } from './fields.tsx';
 import { FormFrame } from './FormFrame.tsx';
-import { ENV_FILES, MERGE, readSettingsText, type SettingsText, settingsText } from './forms.ts';
+import { ENV_FILES, MERGE, MOST_THOUSANDS, readSettingsText, type SettingsText, settingsText } from './forms.ts';
 import { COUNTS, MEANS, MOST, PULL_REQUEST, PullRequestFields, TeamField } from './shared.tsx';
 import { useForm } from './useForm.ts';
 
@@ -15,7 +15,7 @@ export function GeneralForm({ line, title, intro, teams, locked, load }: Props) 
   const form = useForm({ place: null, saved: { text: settingsText(line.settings), version: line.version }, read: readSettingsText, path: '/api/settings/general', bodyOf, load });
   const { text } = form;
   const set = <K extends keyof SettingsText>(at: K, value: SettingsText[K]) => form.edit((now) => ({ ...now, [at]: value }), at);
-  const field = (at: 'agents_at_once' | 'open_tasks_per_project' | 'silent_minutes' | 'models' | 'wiki' | 'lessons_after') => ({ at, value: text[at], onChange: (value: string) => set(at, value) });
+  const field = (at: 'agents_at_once' | 'open_tasks_per_project' | 'silent_minutes' | 'models' | 'compact_at' | 'wiki' | 'lessons_after') => ({ at, value: text[at], onChange: (value: string) => set(at, value) });
   return (
     <FormFrame form={form} title={title} intro={<><p>Every project follows these, also a new one, until it has a value of its own.</p>{intro}</>} locked={locked} counts={COUNTS}>
       <Part at="merge" title="Merge strategy" info={MEANS.merge}>
@@ -38,6 +38,10 @@ export function GeneralForm({ line, title, intro, teams, locked, load }: Props) 
       <TextField
         {...field('models')} kind="lines" label="Models, cheapest first"
         info="The planner can choose one of these for a later step of its task, and so can you on the page of the task. Write one on each line, from the cheapest to the strongest, like opus or claude-opus-5-6. For high-risk work lgtm takes only the last one from the planner."
+      />
+      <NumberField
+        {...field('compact_at')} from={100} to={MOST_THOUSANDS} part label="Compact at, in thousand tokens (optional)" empty={{ value: 0, text: "Claude's own size" }} clear="Let Claude decide"
+        info="An agent of lgtm sums up its conversation shortly before it is this long. A token is a piece of a word, and 100 thousand are roughly 75,000 English words. A smaller size costs less, but the agent forgets details, and Claude stops an agent that fills it again at once with big files. It counts for agents that start from now on. Your own chats keep their size."
       />
       <TextField {...field('wiki')} label="Wiki folder (optional)" info="The folder that has the index.md of your wiki. New tasks get the pages that fit, and the adviser adds lessons to it." />
       <NumberField
