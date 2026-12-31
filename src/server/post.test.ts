@@ -203,6 +203,21 @@ test('a message whose sending fails, but that may have gone out, is not sent aga
   expect(sends).toBeLessThan(8);
 });
 
+test('a message that the chat reads while sending it fails is no problem any more', async () => {
+  asks({ id: 'c1', pid: orca.opens('old', 'c1') });
+  answer(1);
+  orca.host.wake = async () => Promise.reject(new HostError('Orca answered in a way lgtm does not know'));
+  await post.round();
+  orca.host.wake = async () => {
+    store.told(1, message());
+    throw new HostError('Orca answered in a way lgtm does not know');
+  };
+  later(30);
+  await post.round();
+  expect(message().readAt).toBeDefined();
+  expect(message().problem).toBeUndefined();
+});
+
 test('after a long time in which sending failed, a chat in a new terminal is told within half a minute', async () => {
   const pid = orca.opens('old', 'c1');
   asks({ id: 'c1', pid });
