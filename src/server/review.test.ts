@@ -33,7 +33,7 @@ let commit: string | null;
 let along: string[];
 let leftOut: string[];
 let trouble: MergeTrouble | null;
-let merge: 'merged' | 'waiting';
+let merge: 'merged' | 'waiting' | 'no-target';
 let files: Record<string, ReturnType<typeof patch>>;
 /** The changes since a commit, where they differ from the ones of the whole task. */
 let sinceCommit: Record<string, ReturnType<typeof patch>>;
@@ -331,6 +331,9 @@ test('a done task asks for you until its branch is merged', async () => {
   merge = 'merged';
   const two = await finish();
   expect((await reviews.list()).find(({ id }) => id === two)).toMatchObject({ alert: 'grey', now: 'Done and merged into main' });
+  merge = 'no-target';
+  const three = await finish();
+  expect((await reviews.list()).find(({ id }) => id === three)).toMatchObject({ alert: 'amber', now: `Done, but the branch main is gone, and the work is only on lgtm/task-${three}` });
 });
 
 test('the list says what a task waits for, and asks for you when that was abandoned', async () => {

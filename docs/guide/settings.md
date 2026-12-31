@@ -142,7 +142,7 @@ Choose the merge strategy under **General** or for one project:
 | Push the branch only | `branch` | lgtm pushes the task's branch, and you merge it there, on any host |
 | By hand | `hand` | lgtm does nothing more, and does not test together |
 
-With **By hand**, a done task stays under "Needs you" until its work is in the branch it merges into, or until you delete one of the two branches.
+With **By hand**, a done task stays under "Needs you" until its work is in the branch it merges into, or until you delete the task's branch. If the branch it merges into is gone, the task says so.
 
 Only work for main is ever pushed. A task that [merges into another branch](tasks.md#where-a-task-works) is always merged on this computer, whatever you choose here. With **By hand** you merge that one yourself too.
 

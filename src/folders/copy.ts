@@ -112,9 +112,10 @@ export async function makeCopy(project: string, place: Copy, envFiles: 'leave' |
 
 /**
  * Whether the work of a branch is in its target, here or on the server. A squashed merge counts too,
- * because merging the branch once more would change nothing. `no-branch` means that one of both is gone, so nothing waits for a merge.
+ * because merging the branch once more would change nothing. `no-branch` means that the task's branch is gone, so nothing waits for a merge.
+ * `no-target` means that the target is gone and no other branch has the work, apart from those of tasks.
  */
-export async function mergeStateOf(project: string, branch: string, target: string): Promise<{ state: 'merged' | 'waiting'; into: string } | { state: 'no-branch' }> {
+export async function mergeStateOf(project: string, branch: string, target: string): Promise<{ state: 'merged' | 'waiting' | 'no-target'; into: string } | { state: 'no-branch' }> {
   const tip = await gitSays(project, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`);
   if (tip === null) return { state: 'no-branch' };
   let isThere = false;
@@ -124,7 +125,11 @@ export async function mergeStateOf(project: string, branch: string, target: stri
     isThere = true;
     if ((await gitSays(project, 'merge-tree', '--write-tree', ref, tip)) === files) return { state: 'merged', into: target };
   }
-  return isThere ? { state: 'waiting', into: target } : { state: 'no-branch' };
+  if (isThere) return { state: 'waiting', into: target };
+  // Often a branch is deleted because it was merged, and the work went along.
+  const having = (await git(project, 'for-each-ref', '--format=%(refname)', '--contains', tip, 'refs/heads', 'refs/remotes')).split(/\r?\n/).filter(Boolean);
+  const other = having.map((ref) => ref.replace(/^refs\/(heads|remotes)\//, '')).find((name) => !/(^|\/)lgtm\/task-\d+$/i.test(name));
+  return other ? { state: 'merged', into: other } : { state: 'no-target', into: target };
 }
 
 /** What would be lost if the copy were deleted. Commits are safe, because the branch stays. */

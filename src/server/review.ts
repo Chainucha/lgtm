@@ -151,7 +151,7 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   couldWaitFor: number | null;
 };
 
-type MergeState = { state: 'merged' | 'waiting'; into: string } | { state: 'no-branch' };
+type MergeState = { state: 'merged' | 'waiting' | 'no-target'; into: string } | { state: 'no-branch' };
 
 type Options = {
   proofFolder: string;
@@ -249,6 +249,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       case 'done':
         if (merge?.state === 'waiting') return `Done. Merge ${branchOf(task.id)} into ${merge.into} when you want it`;
         if (merge?.state === 'merged') return `Done and merged into ${merge.into}`;
+        if (merge?.state === 'no-target') return `Done, but the branch ${merge.into} is gone, and the work is only on ${branchOf(task.id)}`;
         // Without a branch there was nothing to merge.
         return merge || landingOf(task.loop)?.kind === 'here' ? 'Done' : doneWords(task);
       case 'away':
@@ -302,7 +303,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       ...(task.afterWhy && { afterWhy: task.afterWhy }),
       ...picturesOf(task.id, evidence),
       now: task.question ? `Question for you: ${task.question}` : now(task, merge),
-      alert: merge?.state === 'waiting' ? 'amber' : alertOf(task, silentAfterMs(task.project), Date.now(), store.tasksInPlay()),
+      alert: merge?.state === 'waiting' || merge?.state === 'no-target' ? 'amber' : alertOf(task, silentAfterMs(task.project), Date.now(), store.tasksInPlay()),
       open: isOpen(task),
       asks: isOpen(task) && task.question !== undefined,
       untold: isUntold(task),

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, expect, test } from 'vitest';
 import { NeedsYou } from '../core/landing.ts';
+import { mergeStateOf } from './copy.ts';
 import { backToTarget, baseOf, branchHere, mergeTrouble, moveTarget, newestTarget, picturesCopy, picturesFolder, putTogether, startOf, type Together, togetherFolder } from './merge.ts';
 
 const HERE = { kind: 'here' } as const;
@@ -378,4 +379,14 @@ test.runIf(process.platform === 'win32')('a folder that is on "Feature" has the 
   expect(await moveTarget(project, 'feature', commit)).toEqual({ state: 'merged', into: 'feature' });
   expect([read('work.txt'), git(project, 'status', '--porcelain'), at('HEAD')]).toEqual(['work', '', commit]);
   expect(git(project, 'for-each-ref', '--format=%(refname)', 'refs/heads/feature')).toBe('refs/heads/feature');
+});
+
+test('when the target is gone, the work is only on the branch of the task, unless another branch has it', async () => {
+  commitOn('lgtm/task-1', 'work.txt', 'work', commitOn('feature', 'own.txt', 'own'));
+  const state = () => mergeStateOf(project, 'lgtm/task-1', 'feature');
+  expect(await state()).toEqual({ state: 'waiting', into: 'feature' });
+  git(project, 'branch', '-qD', 'feature');
+  expect(await state()).toEqual({ state: 'no-target', into: 'feature' });
+  git(project, 'merge', '-q', 'lgtm/task-1');
+  expect(await state()).toEqual({ state: 'merged', into: 'main' });
 });
