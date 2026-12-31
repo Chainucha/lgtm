@@ -64,7 +64,6 @@ export function createPost({ store, runs }: Options) {
     const isSame = now.message?.at === message.at && now.message.taken?.at === message.taken?.at && now.message.readAt === undefined;
     if (!isSame || isOver(now, message) || now.chat?.id !== listener.chat || waiting.get(listener.claude) !== listener) return false;
     // Saved first. When lgtm stops before the answer goes out, the listener asks again and is known.
-    // The second time in one process the problem stays until the chat reads it, so the card does not flip.
     store.changeMessage(id, message, { taken: { by: listener.id, pid: listener.claude, at: Date.now(), times }, problem: times > 1 ? message.problem : undefined });
     store.setChat(id, chatRef(listener));
     listener.end(wakeText(now, message));
@@ -78,8 +77,9 @@ export function createPost({ store, runs }: Options) {
     const mine = all.filter((run) => run.chat === chat.id);
     if (!mine.length) return all.some(({ pid }) => pid === chat.pid) ? 'unsure' : 'closed';
     const { idleSince, pid } = mine.find((run) => run.pid === chat.pid) ?? mine[0]!;
-    const { at, taken } = message!;
-    if (idleSince === null || Date.now() - Math.max(idleSince, at, taken?.at ?? 0, startedAt) < PATIENCE_MS) return undefined;
+    const { at, taken, problem } = message!;
+    // The second time, the problem stays until the chat reads the message, so the card does not flip.
+    if (idleSince === null || Date.now() - Math.max(idleSince, at, taken?.at ?? 0, startedAt) < PATIENCE_MS) return taken && taken.times > 1 ? problem : undefined;
     return taken?.pid === pid ? 'held' : 'not listening';
   }
 

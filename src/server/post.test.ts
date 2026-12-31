@@ -89,6 +89,23 @@ test('a listener that connects after the message, or just as it is put, gets it 
   expect(message().taken!.times).toBe(1);
 });
 
+test('a message that the chat reads just as it goes out does not wake it any more', async () => {
+  const pid = orca.opens('t1', 'c1');
+  asks({ id: 'c1', pid });
+  const one = listens(pid);
+  await round();
+  answer();
+  const { chatOf } = orca.runs;
+  let asked = 0;
+  orca.runs.chatOf = async (claude) => {
+    // The first look is for the listener, and the second one is just before the message goes out.
+    if (++asked === 2) store.told(1, message());
+    return chatOf(claude);
+  };
+  await round();
+  expect([asked, one.got, message().taken]).toEqual([2, undefined, undefined]);
+});
+
 test('a chat without an open task has nothing to wait for, and one whose task ends is let go', async () => {
   const pid = orca.opens('t1', 'c1');
   const early = listens(pid);
@@ -156,6 +173,10 @@ test('a message that was taken and not read goes out once more in the same chat,
   expect(whyUntold(store.task(1))).toBe('Your chat got the message and did not act on it. Type anything in that chat');
   await longAfter(300);
   expect(second.got).toContain('lgtm task 1');
+  orca.works(pid);
+  await longAfter(100);
+  expect(message().problem).toBe('held');
+  orca.idles(pid);
   const third = listens(pid);
   await longAfter(1200);
   expect(third.got).toBeUndefined();

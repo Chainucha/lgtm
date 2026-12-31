@@ -94,6 +94,7 @@ export function fakeHost() {
     clears: (pid: number, chat: string) => void (chats.get(pid)!.chat = chat),
     /** The chat has nothing to do from now on. */
     idles: (pid: number, said = '') => void Object.assign(chats.get(pid)!, { idleSince: Date.now(), said }),
+    works: (pid: number) => void (chats.get(pid)!.idleSince = null),
     chatIn: (pid: number) => chats.get(pid)?.chat ?? null,
     /**
      * What the hooks of Claude do after a turn: each chat that has none begins to listen. A chat that hears something reads it with `read`,

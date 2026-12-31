@@ -152,7 +152,7 @@ lgtm runs its agents in the background of Claude, and Claude does that only in a
 
 ### An agent waits for you
 
-The card turns amber when an agent asks for a permission. Press **Show terminal** to open a terminal in Orca with that agent, and answer there. When Orca does not answer, the page gives you the command `claude attach` for any other terminal. You can close the terminal at any time, because the agent does not run in it.
+The card turns amber when an agent asks for a permission. Press **Show terminal** to open a terminal in Orca with that agent, and answer there. When Orca does not answer, the page gives you the command `claude attach` for any other terminal. For your own chat outside Orca it gives you `claude --resume`. You can close the terminal at any time, because the agent does not run in it.
 
 When its step is over, lgtm takes the agent off Claude's list and keeps the conversation. You can go on with it yourself with `claude --resume`. From then on it is a chat of yours, and lgtm leaves it alone. Do this only when the agent is off Claude's list, because lgtm tries again to remove one that Claude refused to remove.
 
@@ -170,14 +170,16 @@ The step stays open, so `lgtm done` counts at any time. lgtm leaves a chat alone
 
 ### Your chat can't be told
 
-lgtm knows your chat by the id that Claude gives it. It finds the chat again when you open it in another terminal with `claude --resume`. It keeps each message until the chat has read it, also when lgtm itself starts again. It never guesses which chat is the right one.
+lgtm knows your chat by the id that Claude gives it. A hook of Claude waits in the chat for messages from lgtm, so it doesn't matter in which terminal the chat runs. It works again when you open the chat in another terminal with `claude --resume`. lgtm keeps each message until the chat has read it, also when lgtm itself starts again. It never guesses which chat is the right one.
+
+A message never touches the text that you are typing. Claude Code shows it in the chat as "Stop hook feedback" or a similar line. That is no error.
 
 | The page says | What to do |
 |---|---|
-| Your chat is not open | Open it in Orca with the command that the page shows. lgtm then tells it by itself |
-| lgtm can't tell which terminal has your chat | Let the right chat run `lgtm here 3`. This also happens after `/clear`, because that begins a new chat |
-| Your chat did not take the message | Look in its terminal for typed text that you did not send. Orca never writes into that |
-| Orca did not pass the message on | Check that Orca is open, with a project in it. lgtm keeps trying |
+| Your chat is not open | Open it in any terminal with the command that the page shows. lgtm then tells it by itself |
+| lgtm can't tell which chat works on this | Let the right chat run `lgtm here 3`. This also happens after `/clear`, because that begins a new chat |
+| Your chat got the message and did not act on it | Type anything in that chat. lgtm also tells it once more after five minutes. Claude Code stops waking a chat that was woken many times in a row and used no tool |
+| Your chat is open and does not hear lgtm | Type anything in that chat. If that does not help, run `npm run setup` in the folder of lgtm and open the chat again. A chat that you left alone for a week also stops listening |
 
 ## What a worker hands over
 
