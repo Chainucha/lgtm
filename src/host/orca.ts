@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { z } from 'zod';
 import { doingOf } from './doing.ts';
-import { HostError, type SessionState, TerminalClosed, type Terminals } from './host.ts';
+import { HostError, type SessionState, type Terminals } from './host.ts';
 import { processes as realProcesses, type Processes } from './processes.ts';
 import { ownConfigFolder } from './roles.ts';
 
@@ -27,10 +27,6 @@ const anything = z.unknown();
 const createdTerminal = z.object({ terminal: z.object({ handle: z.string() }) });
 const terminalList = z.object({ terminals: z.array(z.object({ handle: z.string(), tabId: z.string().nullish(), leafId: z.string().nullish(), connected: z.boolean() })) });
 const processList = z.object({ worktrees: z.array(z.object({ sessions: z.array(z.object({ paneKey: z.string().nullish(), pid: z.number().nullish() })) })) });
-const sentMessage = z.object({ messageId: z.string() });
-const inbox = z.object({ messages: z.array(z.object({ id: z.string(), handled: z.boolean() })) });
-// Newest first, over all terminals. lgtm asks about a message soon after it was sent.
-const INBOX_ROWS = 200;
 
 const overview = z.object({
   worktrees: z.array(
@@ -182,33 +178,6 @@ export function orcaHost(run: RunOrca = runOrca, processes: Processes = realProc
       const terminal = await openTerminal(`lgtm agent ${id}`, { beside, command: attachCommand(id) });
       shownAgents.set(id, terminal);
       await show(terminal);
-    },
-
-    terminals,
-
-    async isRead(message) {
-      // Looking here does not take the message away from the chat, and "orchestration check" does.
-      const { messages } = await ask('orchestration inbox', [`--limit=${INBOX_ROWS}`], inbox);
-      return messages.some(({ id, handled }) => id === message && handled);
-    },
-
-    async wake(terminal, subject, body) {
-      // Orca wants every message to come from the sender's own terminal. A message stays when that one closes.
-      const own = await openTerminal('lgtm', { beside: terminal });
-      try {
-        const { messageId } = await ask(
-          'orchestration send',
-          [`--from=${own}`, `--to=${terminal}`, '--type=handoff', `--subject=${subject}`, `--body=${body}`],
-          sentMessage,
-        );
-        return messageId;
-      } catch (error) {
-        if (error instanceof HostError && error.message.includes('no live pane')) throw new TerminalClosed('The terminal is closed');
-        throw error;
-      } finally {
-        // The message has gone out, so a tab that stays open is no reason to send it again.
-        await closeTerminal(own).catch(() => {});
-      }
     },
   };
 }

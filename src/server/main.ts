@@ -107,7 +107,8 @@ function start(): Service {
     const commit = (await newestCommit(task)) ?? task.base;
     return commit ? (await changesSince(task.place.folder, commit)).files.map(({ path }) => path) : [];
   }
-  const post = createPost({ store, host, runs: claudeRuns() });
+  const post = createPost({ store, runs: claudeRuns() });
+  const chats = claudeChats({ agents: store.agents.all });
   const landings = createLandings({
     folderOf: (project) => projects.get(project).folder,
     checksOf: (task) => store.history(task.id).findLast(({ step, went }) => task.loop.steps.find(({ id }) => id === step)?.does === 'test-together' && went === 'well')?.proof ?? [],
@@ -128,6 +129,7 @@ function start(): Service {
     tokens,
     host,
     post,
+    chats,
     limits,
     letIn: queue.letIn,
     makePlace: async (task) => {
@@ -248,8 +250,9 @@ function start(): Service {
       }
       return oneAtATime(() => command(call));
     },
+    listen: post.listen,
     queue,
-    sessions: createSessions({ host, chats: claudeChats({ agents: store.agents.all }), openTasks: store.openTasks, projects: projects.all, secretsIn: projects.secretsIn }),
+    sessions: createSessions({ host, chats, openTasks: store.openTasks, projects: projects.all, secretsIn: projects.secretsIn }),
     task: store.task,
     board: store.board,
     adviser,

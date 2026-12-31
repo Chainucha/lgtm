@@ -20,7 +20,7 @@ const uses = () => store.lessons.uses().get(1);
 
 /** A task with its own clock. Each thing that happens to it takes one tick. */
 function newTask(start = LEARNED) {
-  const { id } = store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], loop, terminal: 't', place: { kind: 'normal', folder: 'f' } }, 0);
+  const { id } = store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], loop, chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: 'f' } }, 0);
   let at = start;
   const record = (event: TaskEvent) => store.record(id, event, ++at);
   const run = () => store.task(id).runs;

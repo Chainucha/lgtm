@@ -9,7 +9,7 @@ import { apply, createTask, describe, NotAllowed, type Part, type Task, type Tas
 const build = READY_MADE.build!;
 const review = build.steps.find(({ id }) => id === 'review')!;
 const part = (more: Partial<Part> = {}): Part => ({ id: 'p1', name: 'Payment', risk: 'low', changesDatabase: false, ...more });
-const make = (loop: Loop = build, parts: Part[] = []) => createTask(1, { project: 'shop', title: 'Filter', decisions: [], parts, loop, terminal: 't', place: { kind: 'normal', folder: 'C:/shop' } }, 0);
+const make = (loop: Loop = build, parts: Part[] = []) => createTask(1, { project: 'shop', title: 'Filter', decisions: [], parts, loop, chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: 'C:/shop' } }, 0);
 const play = (task: Task, ...events: TaskEvent[]) => events.reduce((now, event) => apply(now, event, 0), task);
 const line = (task: Task, event: TaskEvent) => describe(task, event, apply(task, event, 0));
 

@@ -13,6 +13,7 @@ import { isFar, onlyFromPage, requireToken, type Tailscale } from './access.ts';
 import type { Adviser } from './adviser.ts';
 import type { Call } from './commands.ts';
 import type { Messages } from './messages.ts';
+import type { Post } from './post.ts';
 import type { Queue } from './queue.ts';
 import type { Reviews } from './review.ts';
 import type { Sessions, ShowAnswer } from './sessions.ts';
@@ -21,6 +22,7 @@ import type { TeamProblems, Teams } from './teams.ts';
 import { BOARD_VIEWS, type createBoardStore } from '../store/board.ts';
 
 const callBody = z.object({ args: z.array(z.string()), cwd: z.string(), terminal: z.string().nullable(), claude: z.number().int().positive().nullable().default(null) });
+const listenBody = z.object({ id: z.string().min(1), chat: z.string().min(1), claude: z.number().int().positive(), terminal: z.string().nullable() });
 const commentBody = z.object({ decision: z.string().nullable(), text: z.string().trim().min(1).max(10_000) });
 const answerBody = z.object({ question: z.string(), text: z.string().trim().min(1).max(10_000) });
 const lookBody = z.object({ decision: z.string(), look: z.string().regex(/^[0-9a-f]{64}$/) });
@@ -42,7 +44,10 @@ const lessonBody = z.object({ state: z.enum(['in use', 'rejected']) });
 const tokenLimitBody = z.object({ limit: tokenLimit.nullable() });
 const retryBody = z.object({ why: z.string().trim().max(10_000) });
 
-export type Service = { command: (call: Call) => Promise<string>; reviews: Reviews; queue: Pick<Queue, 'sort' | 'remove'>; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore>; teams: Teams; settings: SettingsFiles; adviser: Adviser; messages: Messages };
+/** What a hook gets. Null means that there is nothing to wait for. */
+export type Heard = { text: string | null };
+
+export type Service = { command: (call: Call) => Promise<string>; listen: Post['listen']; reviews: Reviews; queue: Pick<Queue, 'sort' | 'remove'>; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore>; teams: Teams; settings: SettingsFiles; adviser: Adviser; messages: Messages };
 type Options = { token: string; port: number; tailscale: () => Promise<Tailscale | null>; webDir: string; proofDir: string; service: () => Service };
 
 const idOf = (c: Context) => Number(c.req.param('id'));
@@ -78,13 +83,19 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
 
   app.post('/api/command', async (c) => c.text(await service().command(await readBody(c, callBody))));
 
+  /** The answer comes when there is a message, which can take days. */
+  app.post('/api/listen', async (c) => {
+    const listener = await readBody(c, listenBody);
+    return c.json({ text: await service().listen(listener, c.req.raw.signal) } satisfies Heard);
+  });
+
   app.get('/api/tasks', async (c) => c.json(await service().reviews.list()));
   app.get('/api/tasks/:id{[0-9]+}', async (c) => c.json(await service().reviews.read(idOf(c))));
 
   app.use('/api/sessions/*', onlyFromPage());
   app.get('/api/sessions', async (c) => c.json(await service().sessions.list()));
   app.post('/api/sessions/show', async (c) => {
-    return c.json({ command: await service().sessions.show((await readBody(c, showBody)).id) } satisfies ShowAnswer);
+    return c.json((await service().sessions.show((await readBody(c, showBody)).id)) satisfies ShowAnswer);
   });
 
   app.use('/api/board/*', onlyFromPage());
@@ -147,7 +158,7 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
   app.post('/api/lessons/show', async (c) => {
     const agent = service().adviser.reader();
     if (!agent) throw new NotAllowed('The adviser is not reading now');
-    return c.json({ command: await service().sessions.showAgent(agent) } satisfies ShowAnswer);
+    return c.json((await service().sessions.showAgent(agent)) satisfies ShowAnswer);
   });
   app.put('/api/lessons/:id{[0-9]+}', async (c) => {
     service().adviser.choose(idOf(c), (await readBody(c, lessonBody)).state);
@@ -177,7 +188,7 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
     return c.body(null, 204);
   });
   app.post('/api/tasks/:id{[0-9]+}/show', async (c) => {
-    return c.json({ command: await service().sessions.showTask(service().task(idOf(c))) } satisfies ShowAnswer);
+    return c.json((await service().sessions.showTask(service().task(idOf(c)))) satisfies ShowAnswer);
   });
   app.post('/api/tasks/:id{[0-9]+}/answer', async (c) => {
     const { question, text } = await readBody(c, answerBody);

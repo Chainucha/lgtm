@@ -21,30 +21,29 @@ export type Decision = { id: string; text: string; after?: string; at?: number }
 
 /** An agent, in the words of the host. The core only keeps it. An older one ran in a terminal and has neither, and then the host says that it is gone. */
 export type AgentRef = { id: string; chat: string };
-/** Your terminal, in the words of the host. */
-export type TerminalRef = { terminal: string; pane: string };
-
-/** `id` is Claude's own and stays the same when you open the chat again. `pid` is the process that gave the last command or got the last message. */
-export type ChatRef = { id: string; pid: number };
 
 /**
- * Why nobody got it yet. `closed`: the chat runs nowhere. `unsure`: more than one place could be it, and lgtm never guesses.
- * `held`: the chat is idle and still did not take it.
+ * Your chat. `id` is Claude's own and stays the same when you open the chat again. `pid` is the Claude process that it runs in.
+ * `terminal` is Orca's name of its terminal, and is missing for a chat outside Orca.
  */
-export type MessageProblem = 'closed' | 'unsure' | 'held' | 'no orca';
+export type ChatRef = { id: string; pid: number; terminal?: string };
+
+/**
+ * Why nobody read it yet. `closed`: the chat runs nowhere. `unsure`: lgtm can't tell which chat it is for, for example after "/clear".
+ * `not listening`: the chat is idle, and no hook of it waits at lgtm. `held`: the chat took it, is idle, and did not read it.
+ */
+export type MessageProblem = 'closed' | 'unsure' | 'not listening' | 'held';
 
 /**
  * What your chat must hear. `run` is there when it is about a step, which can be over before it is read.
- * `sent` holds Orca's id of it. Sent is not read: Orca also takes messages for a chat that is gone.
+ * `taken` says which listener got it last, in which Claude process, and how often it went to a listener of that process. Taken is not read.
  */
 export type Message = {
   subject: string;
   body: string;
   at: number;
   run?: number;
-  sent?: { id: string; terminal: string; pid: number; at: number };
-  /** Sending it failed, but Orca may have taken it all the same. */
-  maybeSent?: true;
+  taken?: { by: string; pid: number; at: number; times: number };
   readAt?: number;
   problem?: MessageProblem;
 };
@@ -68,11 +67,10 @@ export type Advice =
   | { kind: 'none'; why: string };
 
 /**
- * What lgtm saw of your terminal while a step is its turn. `chat` finds the chat again after its terminal closed.
- * The time counts from `from`, or not at all while your answer is awaited. `remindedAt` is when lgtm noticed that it
+ * What lgtm saw of your chat while a step is its turn, in the Claude process `pid`. The time counts from `from`, or not at all while your answer is awaited. `remindedAt` is when lgtm noticed that it
  * stopped and reminded it, if its terminal was still open. `stopped` says why the step needs you.
  */
-export type Watch = { chat: TerminalRef; from: number | null; remindedAt?: number; stopped?: string };
+export type Watch = { pid?: number; from: number | null; remindedAt?: number; stopped?: string };
 
 export type TaskState =
   /** The project was full, or the task waits for one in the queue. `turn` only says who comes before whom in the queue of the project, so numbers can be missing. `since` is when it came. */
@@ -129,9 +127,7 @@ export type Task = {
   namesAsked?: true;
   /** When this task first said it changes the database. The earliest task goes first. */
   databaseSince?: number;
-  /** The terminal where you decide and the coding happens. */
-  terminal: string;
-  /** The chat in that terminal. Tasks from before 29 December 2026 get it with the first command or message. */
+  /** The chat where you decide and the coding happens. Tasks from before 29 December 2026 get it with the first command. */
   chat?: ChatRef;
   /** The last thing your chat had to hear. */
   message?: Message;
@@ -169,7 +165,7 @@ export type Task = {
   asks?: number;
 };
 
-export type NewTask = Pick<Task, 'project' | 'title' | 'decisions' | 'parts' | 'loop' | 'terminal' | 'chat' | 'place' | 'team'>;
+export type NewTask = Pick<Task, 'project' | 'title' | 'decisions' | 'parts' | 'loop' | 'place' | 'team'> & { chat: ChatRef };
 
 type Outcome = { why: string; proof: string[] };
 

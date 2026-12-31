@@ -40,7 +40,7 @@ test('the scripts of the project come with what they are for', () => {
 
 test('the text for Do lets the rest of a split task start on its own, and links nothing', () => {
   const part = (id: string): Part => ({ id, name: id, risk: 'low', changesDatabase: false });
-  let task = createTask(3, { project: 'shop', title: 'Filter', decisions: [], parts: [], loop: READY_MADE.build!, terminal: 't', place: { kind: 'normal', folder: 'C:/shop' } }, 0);
+  let task = createTask(3, { project: 'shop', title: 'Filter', decisions: [], parts: [], loop: READY_MADE.build!, chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: 'C:/shop' } }, 0);
   const history: HistoryLine[] = [];
   const events: TaskEvent[] = [{ kind: 'started' }, { kind: 'parts-set', parts: [part('p1'), part('p2')] }, { kind: 'passed', run: 1, why: 'covers all', proof: ['Part 2 can be a task of its own.'] }, { kind: 'started' }];
   for (const event of events) {

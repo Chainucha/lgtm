@@ -68,6 +68,8 @@ export type Helper = {
 /** A Claude chat that runs now, read from Claude's own files. */
 export type Chat = {
   id: string;
+  /** The Claude process that it runs in. */
+  pid: number;
   folder: string;
   /** `agent` means that lgtm started it, in the background. `elsewhere` means outside Orca, and Claude doesn't tell for sure where. */
   where: 'orca' | 'agent' | 'terminal' | 'editor' | 'elsewhere';
@@ -118,7 +120,7 @@ export type Agents = {
   removeLeftovers(): Promise<void>;
 };
 
-/** What Orca does: its list of chats, its terminals, and the messages between them. */
+/** What Orca does: its list of chats and its terminals. */
 export type Terminals = {
   openTab(url: string): Promise<void>;
   sessions(): Promise<Session[]>;
@@ -126,14 +128,6 @@ export type Terminals = {
   show(terminal: string): Promise<void>;
   /** Shows an agent in a terminal, in the workspace of the terminal `beside`. */
   showAgent(agent: Agent, beside?: string): Promise<void>;
-  /** The terminals that are open now, each with the process that runs in it. */
-  terminals(): Promise<{ terminal: string; pid: number }[]>;
-  /**
-   * Hands a message to a main terminal once it is idle, so it never lands in text you are typing. Gives the id of the message.
-   * The host also takes a message for a chat that is gone, so only `isRead` says whether it arrived.
-   */
-  wake(terminal: string, subject: string, body: string): Promise<string>;
-  isRead(message: string): Promise<boolean>;
 };
 
 export type Host = Terminals & Agents;
@@ -149,5 +143,3 @@ export class NotTrusted extends HostError {
     super(`Claude doesn't trust the folder ${folder} yet. Run "claude" there once in a terminal outside Orca and accept the question. Then try again`);
   }
 }
-/** The host knows the terminal no more, or nothing runs in it. */
-export class TerminalClosed extends HostError {}

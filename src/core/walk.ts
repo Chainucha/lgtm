@@ -131,7 +131,7 @@ function tryMove(rules: typeof apply, task: Task, event: TaskEvent): Task | null
 
 /** Every move a task can make in a loop, each once. It begins in the queue, and a task that never was there goes the same ways from its first step on. A move with the same task on both sides changed nothing. */
 export function walk(loop: Loop, scene: Scene = PLAIN, rules: typeof apply = apply): Move[] {
-  const start = createTask(1, { project: 'p', title: 't', decisions: [], parts: [], loop, terminal: 't', place: { kind: 'none', folder: 'f' } }, AT, 1);
+  const start = createTask(1, { project: 'p', title: 't', decisions: [], parts: [], loop, chat: { id: 'mine', pid: 7 }, place: { kind: 'none', folder: 'f' } }, AT, 1);
   const seen = new Set([label(start) + JSON.stringify([])]);
   const queue: { from: Task; before: Yes[] }[] = [{ from: start, before: [] }];
   const moves: Move[] = [];

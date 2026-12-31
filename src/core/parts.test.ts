@@ -77,7 +77,7 @@ test('a model does not hide the database or the order either', () => {
 
 test('a number that no decision has is dropped, so a part never points at nothing', () => {
   const task = createTask(1, {
-    project: 'shop', title: 'Filter', decisions: [{ id: 'd1', text: 'in the link' }], parts: [], terminal: 't1',
+    project: 'shop', title: 'Filter', decisions: [{ id: 'd1', text: 'in the link' }], parts: [], chat: { id: 'mine', pid: 7 },
     loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' },
   }, 0);
   const { parts } = apply(task, { kind: 'parts-set', parts: partsIn('PART: high, for 1 7 | Link\nPART: low, for 9 | Button') }, 0);
@@ -86,7 +86,7 @@ test('a number that no decision has is dropped, so a part never points at nothin
 });
 
 const saved = (text: string) => {
-  const task = createTask(1, { project: 'shop', title: 'Filter', decisions: [{ id: 'd1', text: 'in the link' }], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' } }, 0);
+  const task = createTask(1, { project: 'shop', title: 'Filter', decisions: [{ id: 'd1', text: 'in the link' }], parts: [], chat: { id: 'mine', pid: 7 }, loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' } }, 0);
   return apply(task, { kind: 'parts-set', parts: partsIn(text) }, 0).parts;
 };
 

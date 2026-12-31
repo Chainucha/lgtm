@@ -306,6 +306,7 @@ export function claudeChats({ agents = () => [], folders = configFolders, proces
         const helpers = transcript ? await helpersIn(join(transcript.slice(0, -'.jsonl'.length), 'subagents'), now()) : { helpers: [], helpersUnreadable: false };
         return {
           id: file.sessionId,
+          pid: file.pid,
           folder: file.cwd,
           where: isAgent ? 'agent' : inOrca ? 'orca' : (WHERE[file.entrypoint ?? ''] ?? 'elsewhere'),
           // Claude makes up a name such as "shop-3f" until it knows what the chat is about.

@@ -28,8 +28,8 @@ export function requireToken({ token, port, tailscale }: Options) {
       const own = await tailscale();
       if (!own || host !== own.host || c.req.header('tailscale-user-login') !== own.login) return c.text('lgtm opens only for the Tailscale account of its own computer.', 403);
       const origin = c.req.header('origin');
-      // Commands are for the terminals on this computer.
-      if ((origin !== undefined && origin !== `https://${own.host}`) || c.req.path === '/api/command') return denied();
+      // Commands and hooks are for the chats on this computer.
+      if ((origin !== undefined && origin !== `https://${own.host}`) || c.req.path === '/api/command' || c.req.path === '/api/listen') return denied();
       return next();
     }
 

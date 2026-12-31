@@ -18,6 +18,7 @@ import { addReadyMadeTeams, readTeam } from '../../src/store/files.ts';
 import { openStore, type Store } from '../../src/store/store.ts';
 import { readTeamFiles, saveTeam } from '../../src/store/teams.ts';
 import { createTestLists } from '../../src/store/test-lists.ts';
+import { chatOf } from './scene.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -318,7 +319,7 @@ export async function seed(demo: string) {
     git(root, 'worktree', 'add', '-q', '-b', `lgtm/task-${id}`, folder, 'main');
     const { name, adviser, steps } = READY_MADE[team]!;
     store.create({
-      project, title, after, team: name, terminal: `term-${id}`,
+      project, title, after, team: name, chat: chatOf(id),
       decisions: decisions.map((text, i): Decision => (typeof text === 'string' ? { id: `d${i + 1}`, text } : { id: `d${i + 1}`, text: text[1], after: `d${text[0]}` })),
       parts: parts.map(([risk, name, more], i): Part => ({ id: `p${i + 1}`, name, risk, changesDatabase: false, ...more })),
       loop: withMerge(quickly ? quick({ adviser, steps }) : { adviser, steps }),
@@ -651,7 +652,7 @@ export async function seed(demo: string) {
   const queued = (project: string, title: string, ago: number, decisions: string[], after: Link[] = []) => {
     const { name, adviser, steps } = READY_MADE.build!;
     store.create({
-      project, title, after, team: name, terminal: `term-${title}`, parts: [], loop: withMerge({ adviser, steps }),
+      project, title, after, team: name, chat: chatOf(store.nextId()), parts: [], loop: withMerge({ adviser, steps }),
       decisions: decisions.map((text, i) => ({ id: `d${i + 1}`, text })), place: { kind: 'normal', folder: folders[project]! },
     }, now - ago);
   };

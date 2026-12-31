@@ -23,6 +23,7 @@ async function run(args: string[]): Promise<{ ok: boolean; text: string }> {
 }
 
 if (process.argv[2] === 'serve') await (await import('./serve.ts')).serve();
+else if (process.argv[2] === 'listen') await (await import('./listen.ts')).listen();
 else {
   const { ok, text } = process.argv[2] === 'restart' ? await (await import('./restart.ts')).restart(() => run(['stop'])) : await run(process.argv.slice(2));
   if (ok) console.log(text);

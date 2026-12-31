@@ -26,7 +26,7 @@ function inMinutes(times: Times) {
 
 /** Plays a task, each event at its minute, and tells the times in minutes. An `old` history has lines without a kind. */
 function timesAt(events: Events, now: number, { old = false, landing = null as Landing | null } = {}) {
-  let task = createTask(1, { project: 'shop', title: 'Filter', decisions: [], parts: [], loop: withMerge(quick(READY_MADE.build!), landing), terminal: 't', place: { kind: 'normal', folder: 'C:/shop' } }, 0);
+  let task = createTask(1, { project: 'shop', title: 'Filter', decisions: [], parts: [], loop: withMerge(quick(READY_MADE.build!), landing), chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: 'C:/shop' } }, 0);
   const history: HistoryRow[] = [{ at: 0, kind: 'created', step: task.step, what: 'Task created: Filter', went: null, why: '', proof: [] }];
   for (const [minute, one] of events) {
     const event: TaskEvent = typeof one === 'string' ? { kind: one, run: task.runs, why: '', proof: [] } : one;
