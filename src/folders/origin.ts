@@ -46,9 +46,14 @@ export async function lastSeenMain(project: string): Promise<AtOrigin | null> {
   return commit ? { name, ref, commit } : null;
 }
 
-/** Asks origin for the newest commit of a branch, or null when origin does not have it. Your own branches stay as they are. */
+/** Asks origin for the newest commit of a branch that lgtm may push to, or null when origin does not have it. */
 export async function fetchBranch(project: string, name: string): Promise<AtOrigin | null> {
   await addressOf(project);
+  return readBranch(project, name);
+}
+
+/** The same for work that only begins there. Your own branches stay as they are. */
+export async function readBranch(project: string, name: string): Promise<AtOrigin | null> {
   const ref = `refs/remotes/origin/${name}`;
   try {
     await call(project, LIMIT_MS, 'fetch', '--no-tags', 'origin', `+refs/heads/${name}:${ref}`);

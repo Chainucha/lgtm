@@ -103,6 +103,13 @@ export type Task = {
   /** The name of the team it started with. Older tasks don't have one. */
   team?: string;
   title: string;
+  /**
+   * The branch it starts from and merges into, only when that is not the main branch. Ask `targetOf` for the name, because a task without one means
+   * the main branch of its project.
+   */
+  target?: string;
+  /** What your chat knew and the decisions don't say. It stays in the database, so it is in no file and no commit. */
+  handover?: string;
   decisions: Decision[];
   parts: Part[];
   /** What the last worker says will show each decision. */
@@ -138,7 +145,7 @@ export type Task = {
   base?: string;
   /** The newest commit on the task's branch when you approved. Only this is merged, never what came later. */
   approvedCommit?: string;
-  /** The main branch with the approved work in it, as lgtm tested it. The main branch moves to exactly this commit. */
+  /** The target with the approved work in it, as lgtm tested it. That branch moves to exactly this commit. */
   testedCommit?: string;
   /** The last pull request of the task. It stays after the end, so you can still open it. */
   pullRequest?: PullRequest;
@@ -165,7 +172,7 @@ export type Task = {
   asks?: number;
 };
 
-export type NewTask = Pick<Task, 'project' | 'title' | 'decisions' | 'parts' | 'loop' | 'place' | 'team'> & { chat: ChatRef };
+export type NewTask = Pick<Task, 'project' | 'title' | 'decisions' | 'parts' | 'loop' | 'place' | 'team' | 'target' | 'handover'> & { chat: ChatRef };
 
 type Outcome = { why: string; proof: string[] };
 
@@ -199,7 +206,7 @@ export type TaskEvent =
   | { kind: 'sent-away'; run: number; did: string; says: string; asks: boolean; pullRequest?: PullRequest }
   /** What lgtm saw at origin. */
   | { kind: 'looked'; run: number; says: string; asks: boolean }
-  /** The main branch got other commits, so the work is tested once more. Nobody failed, so it is no failed try. */
+  /** The target got other commits, so the work is tested once more. Nobody failed, so it is no failed try. */
   | { kind: 'overtaken'; run: number; why: string }
   /** Somebody closed the pull request without merging it. */
   | { kind: 'closed'; run: number; why: string }

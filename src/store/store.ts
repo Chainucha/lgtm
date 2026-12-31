@@ -86,6 +86,7 @@ function cleanTask(input: NewTask, clean: (text: string) => string): NewTask {
   return {
     ...input,
     title: clean(input.title),
+    ...(input.handover !== undefined && { handover: clean(input.handover) }),
     decisions: input.decisions.map((decision) => ({ ...decision, text: clean(decision.text) })),
     parts: input.parts.map((part) => ({ ...part, name: clean(part.name) })),
   };

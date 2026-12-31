@@ -159,7 +159,7 @@ type Options = {
   teamOf: (project: string) => string;
   versionOf: (folder: string) => Promise<string>;
   /** Asked only for a task that is done. */
-  mergeStateOf: (project: string, branch: string) => Promise<MergeState>;
+  mergeStateOf: (project: string, branch: string, task: Task) => Promise<MergeState>;
   /** The newest commit on the task's branch, or null without a branch. */
   newestCommit: (task: Task) => Promise<string | null>;
   leftOut: (task: Task) => Promise<string[]>;
@@ -196,7 +196,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     if (task.state.kind !== 'done' || landing?.kind === 'push' || isAtOrigin(landing)) return Promise.resolve(null);
     const known = merges.get(task.id);
     if (known && Date.now() - known.at < MERGE_KEPT_MS) return known.state;
-    const state = (async () => mergeStateOf(projectOf(task.project).folder, branchOf(task.id)))().catch(() => null);
+    const state = (async () => mergeStateOf(projectOf(task.project).folder, branchOf(task.id), task))().catch(() => null);
     merges.set(task.id, { at: Date.now(), state });
     return state;
   }

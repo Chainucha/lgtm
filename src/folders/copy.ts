@@ -22,18 +22,32 @@ export const git = async (folder: string, ...args: string[]) =>
   (await runFile('git', ['-C', folder, ...args], { maxBuffer: LOTS, windowsHide: true })).stdout.trim();
 export const gitSays = (folder: string, ...args: string[]) => git(folder, ...args).catch(() => null);
 
-/** The branch that finished work lands on, not the branch the first task happens to be on. */
-async function baseBranch(project: string): Promise<string> {
+/** The main branch by its name on this computer, or null when nothing in the project says which one it is. */
+export async function sureMain(project: string): Promise<string | null> {
   const remote = await gitSays(project, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD');
-  if (remote) return remote;
+  if (remote) return remote.replace(/^origin\//, '');
   for (const name of ['main', 'master']) {
     if ((await gitSays(project, 'rev-parse', '--verify', `refs/heads/${name}`)) !== null) return name;
   }
-  return git(project, 'rev-parse', '--abbrev-ref', 'HEAD');
+  return null;
 }
 
-/** The same branch on this computer. */
-export const mainBranch = async (project: string): Promise<string> => (await baseBranch(project)).replace(/^origin\//, '');
+/** When nothing says which one it is, the branch that is open in the project folder counts. */
+export const mainBranch = async (project: string): Promise<string> => (await sureMain(project)) ?? git(project, 'rev-parse', '--abbrev-ref', 'HEAD');
+
+/** The branch that a task starts from and merges into. Only this knows what it means when a task names none. */
+export const targetOf = async (project: string, { target }: { target?: string }): Promise<string> => target ?? mainBranch(project);
+
+/** Every branch on this computer that has a commit, spelled as Git keeps it. On Windows Git also answers to another spelling, and then moves the wrong one. */
+export const branchesOf = async (project: string): Promise<string[]> =>
+  (await git(project, 'for-each-ref', '--format=%(refname)', 'refs/heads')).split(/\r?\n/).filter(Boolean).map((ref) => ref.slice('refs/heads/'.length));
+
+/** The files of a folder that are in no commit: changed, staged, or new and not ignored. */
+export async function uncommittedIn(folder: string): Promise<string[]> {
+  // The first line names the branch. Without it the spaces before the first file would be lost.
+  const [, ...files] = (await git(folder, '--no-optional-locks', 'status', '--porcelain', '-z', '--branch', '--no-renames', '--untracked-files=all')).split('\0').filter(Boolean);
+  return files.map((line) => line.slice(3));
+}
 
 export const samePath = (a: string, b: string) => {
   const [x, y] = [resolve(a), resolve(b)];
@@ -84,11 +98,11 @@ export async function installPackages(copy: string): Promise<void> {
   writeFileSync(ready, locks);
 }
 
-/** Can be run again after a crash. It continues with whatever is missing. */
-export async function makeCopy(project: string, place: Copy, envFiles: 'leave' | 'copy'): Promise<void> {
+/** Can be run again after a crash. It continues with whatever is missing, and asks for the commit to start from only when there is no branch yet. */
+export async function makeCopy(project: string, place: Copy, envFiles: 'leave' | 'copy', startOf: () => Promise<string>): Promise<void> {
   if (!(await isCopy(project, place.folder))) {
     const hasBranch = (await gitSays(project, 'rev-parse', '--verify', `refs/heads/${place.branch}`)) !== null;
-    const from = hasBranch ? [place.folder, place.branch] : ['--no-track', '-b', place.branch, place.folder, await baseBranch(project)];
+    const from = hasBranch ? [place.folder, place.branch] : ['--no-track', '-b', place.branch, place.folder, await startOf()];
     await git(project, 'worktree', 'add', ...from);
   }
 
@@ -97,19 +111,20 @@ export async function makeCopy(project: string, place: Copy, envFiles: 'leave' |
 }
 
 /**
- * Whether the work of a branch is in the main branch, here or on the server. A squashed merge counts too,
- * because merging the branch once more would change nothing.
+ * Whether the work of a branch is in its target, here or on the server. A squashed merge counts too,
+ * because merging the branch once more would change nothing. `no-branch` means that one of both is gone, so nothing waits for a merge.
  */
-export async function mergeStateOf(project: string, branch: string): Promise<{ state: 'merged' | 'waiting'; into: string } | { state: 'no-branch' }> {
+export async function mergeStateOf(project: string, branch: string, target: string): Promise<{ state: 'merged' | 'waiting'; into: string } | { state: 'no-branch' }> {
   const tip = await gitSays(project, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`);
   if (tip === null) return { state: 'no-branch' };
-  const base = await baseBranch(project);
-  const here = await mainBranch(project);
-  for (const into of new Set([here, base])) {
-    const files = await gitSays(project, 'rev-parse', '--verify', '--quiet', `${into}^{tree}`);
-    if (files !== null && (await gitSays(project, 'merge-tree', '--write-tree', into, tip)) === files) return { state: 'merged', into: here };
+  let isThere = false;
+  for (const ref of [`refs/heads/${target}`, `refs/remotes/origin/${target}`]) {
+    const files = await gitSays(project, 'rev-parse', '--verify', '--quiet', `${ref}^{tree}`);
+    if (files === null) continue;
+    isThere = true;
+    if ((await gitSays(project, 'merge-tree', '--write-tree', ref, tip)) === files) return { state: 'merged', into: target };
   }
-  return { state: 'waiting', into: here };
+  return isThere ? { state: 'waiting', into: target } : { state: 'no-branch' };
 }
 
 /** What would be lost if the copy were deleted. Commits are safe, because the branch stays. */

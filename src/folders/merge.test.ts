@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, expect, test } from 'vitest';
-import { backToMain, baseOf, mergeTrouble, moveMain, picturesCopy, picturesFolder, putTogether, type Together, togetherFolder } from './merge.ts';
+import { NeedsYou } from '../core/landing.ts';
+import { backToTarget, baseOf, branchHere, mergeTrouble, moveTarget, picturesCopy, picturesFolder, putTogether, startOf, type Together, togetherFolder } from './merge.ts';
 
+const HERE = { kind: 'here' } as const;
 let project: string;
 const git = (folder: string, ...args: string[]) => execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 const read = (file: string, folder = project) => readFileSync(join(folder, file), 'utf8');
@@ -22,7 +24,7 @@ function commitOn(branch: string, file: string, text: string, from = 'main'): st
   git(project, 'worktree', 'remove', '--force', folder);
   return commit;
 }
-const together = (commit: string) => putTogether(project, commit, 'Merge lgtm task 1: Filter', 'leave');
+const together = async (commit: string, target = 'main') => putTogether(project, commit, 'Merge lgtm task 1: Filter', 'leave', await branchHere(project, target));
 function ready(result: Together) {
   if (result.state !== 'ready') throw new Error(result.state);
   return result;
@@ -48,16 +50,16 @@ test('the work is put on the newest main in a separate folder, and main moves on
   expect(at('main')).toBe(main);
   expect(existsSync(join(project, 'work.txt'))).toBe(false);
 
-  expect(await moveMain(project, commit)).toEqual({ state: 'merged', into: 'main' });
+  expect(await moveTarget(project, 'main', commit)).toEqual({ state: 'merged', into: 'main' });
   expect(at('main')).toBe(commit);
   expect(read('work.txt')).toBe('work');
   expect(git(project, 'status', '--porcelain')).toBe('');
   expect(git(project, 'log', '-1', '--format=%s')).toBe('Merge lgtm task 1: Filter');
   // Once more after a crash, also when main went on meanwhile.
-  await moveMain(project, commit);
+  await moveTarget(project, 'main', commit);
   commitOn('main', 'later.txt', 'later');
   const later = at('main');
-  await moveMain(project, commit);
+  await moveTarget(project, 'main', commit);
   expect(at('main')).toBe(later);
 });
 
@@ -70,7 +72,7 @@ test('lgtm never pushes: the branches on the server stay as they were', async ()
   git(project, 'branch', '-q', '--set-upstream-to=origin/main');
   const before = git(server, 'for-each-ref');
   const { commit } = ready(await together(commitOn('lgtm/task-1', 'work.txt', 'work')));
-  await moveMain(project, commit);
+  await moveTarget(project, 'main', commit);
   expect(at('main')).toBe(commit);
   expect(git(server, 'for-each-ref')).toBe(before);
 });
@@ -90,7 +92,7 @@ test('a clash names the files, and the folder is clean for the next task', async
 test('main is not moved when it got other commits after the test', async () => {
   const { commit } = ready(await together(commitOn('lgtm/task-1', 'work.txt', 'work')));
   const main = commitOn('main', 'other.txt', 'other');
-  expect(await moveMain(project, commit)).toEqual({ state: 'moved', into: 'main' });
+  expect(await moveTarget(project, 'main', commit)).toEqual({ state: 'moved', into: 'main' });
   expect(at('main')).toBe(main);
 });
 
@@ -99,10 +101,10 @@ test('unsaved work that the merge would overwrite stays, and is named. Other uns
   const main = at('main');
   writeFileSync(join(project, 'page.txt'), 'unsaved\n');
   writeFileSync(join(project, 'notes.txt'), 'my notes');
-  expect(await moveMain(project, commit)).toEqual({ state: 'in the way', into: 'main', folder: project.replaceAll('\\', '/'), files: ['page.txt'] });
+  expect(await moveTarget(project, 'main', commit)).toEqual({ state: 'in the way', into: 'main', folder: project.replaceAll('\\', '/'), files: ['page.txt'] });
   expect([at('main'), read('page.txt')]).toEqual([main, 'unsaved\n']);
   git(project, 'checkout', '-q', 'page.txt');
-  expect((await moveMain(project, commit)).state).toBe('merged');
+  expect((await moveTarget(project, 'main', commit)).state).toBe('merged');
   expect([read('page.txt'), read('notes.txt')]).toEqual(['work\n', 'my notes']);
 });
 
@@ -113,8 +115,8 @@ test('a file that Git ignores in your folder is never replaced by one with the s
   writeFileSync(join(project, 'own.json'), 'my own values');
   const work = commitOn('lgtm/task-1', '.gitignore', '');
   commitOn('lgtm/task-1', 'own.json', 'values of the task');
-  expect((await mergeTrouble(project, at('lgtm/task-1')))?.unsaved).toEqual(['own.json']);
-  expect(await moveMain(project, ready(await together(at('lgtm/task-1'))).commit)).toMatchObject({ state: 'in the way', files: ['own.json'] });
+  expect((await mergeTrouble(project, at('lgtm/task-1'), 'main', HERE))?.unsaved).toEqual(['own.json']);
+  expect(await moveTarget(project, 'main', ready(await together(at('lgtm/task-1'))).commit)).toMatchObject({ state: 'in the way', files: ['own.json'] });
   expect(read('own.json')).toBe('my own values');
   expect(work).not.toBe(at('main'));
 });
@@ -122,14 +124,14 @@ test('a file that Git ignores in your folder is never replaced by one with the s
 test('before the yes you can see which unsaved files a merge would overwrite', async () => {
   const work = commitOn('lgtm/task-1', 'page.txt', 'mine\n');
   const folder = project.replaceAll('\\', '/');
-  expect(await mergeTrouble(project, work)).toBeNull();
+  expect(await mergeTrouble(project, work, 'main', HERE)).toBeNull();
 
   writeFileSync(join(project, 'page.txt'), 'unsaved\n');
   writeFileSync(join(project, 'notes.txt'), 'my notes');
-  expect(await mergeTrouble(project, work)).toEqual({ into: 'main', clash: [], unsaved: ['page.txt'], folder });
+  expect(await mergeTrouble(project, work, 'main', HERE)).toEqual({ into: 'main', clash: [], unsaved: ['page.txt'], folder });
   // Nobody has the main branch open, so there is no folder with unsaved work.
   git(project, 'switch', '-q', '-c', 'elsewhere');
-  expect(await mergeTrouble(project, work)).toBeNull();
+  expect(await mergeTrouble(project, work, 'main', HERE)).toBeNull();
 });
 
 test('before the yes you can see whether a merge would clash, and nothing is changed for that', async () => {
@@ -138,7 +140,7 @@ test('before the yes you can see whether a merge would clash, and nothing is cha
   const main = commitOn('main', 'page.txt', 'theirs\n');
   git(project, 'reset', '-q', '--hard');
   const before = git(project, 'status', '--porcelain');
-  expect(await mergeTrouble(project, work)).toEqual({ into: 'main', clash: ['page.txt'], unsaved: [], folder });
+  expect(await mergeTrouble(project, work, 'main', HERE)).toEqual({ into: 'main', clash: ['page.txt'], unsaved: [], folder });
   expect([at('main'), read('page.txt'), git(project, 'status', '--porcelain')]).toEqual([main, 'theirs\n', before]);
   expect(existsSync(togetherFolder(project))).toBe(false);
 });
@@ -151,7 +153,7 @@ test('a new file in the place where the merge needs a folder is in the way too',
   git(folder, 'add', '.');
   git(folder, 'commit', '-qm', 'docs');
   writeFileSync(join(project, 'docs'), 'mine');
-  expect(await mergeTrouble(project, git(folder, 'rev-parse', 'HEAD'))).toMatchObject({ unsaved: ['docs'] });
+  expect(await mergeTrouble(project, git(folder, 'rev-parse', 'HEAD'), 'main', HERE)).toMatchObject({ unsaved: ['docs'] });
 });
 
 test('work that is in main already is not merged again, also when it was squashed', async () => {
@@ -165,16 +167,16 @@ test('the normal folder goes back to main after the merge, but not with unsaved 
   const work = commitOn('lgtm/task-1', 'work.txt', 'work');
   git(project, 'switch', '-q', 'lgtm/task-1');
   const { commit } = ready(await together(work));
-  await moveMain(project, commit);
+  await moveTarget(project, 'main', commit);
   expect(at('main')).toBe(commit);
 
   writeFileSync(join(project, 'page.txt'), 'unsaved\n');
-  await backToMain(project, 'lgtm/task-1');
+  await backToTarget(project, 'lgtm/task-1', 'main');
   expect(git(project, 'branch', '--show-current')).toBe('lgtm/task-1');
   git(project, 'checkout', '-q', 'page.txt');
-  await backToMain(project, 'lgtm/task-9');
+  await backToTarget(project, 'lgtm/task-9', 'main');
   expect(git(project, 'branch', '--show-current')).toBe('lgtm/task-1');
-  await backToMain(project, 'lgtm/task-1');
+  await backToTarget(project, 'lgtm/task-1', 'main');
   expect(git(project, 'branch', '--show-current')).toBe('main');
   expect(git(project, 'rev-parse', 'HEAD')).toBe(commit);
 });
@@ -233,12 +235,112 @@ test('after main is merged into a task, its page shows only its own changes', as
   const start = at('main');
   commitOn('lgtm/task-1', 'work.txt', 'work');
   git(project, 'switch', '-q', 'lgtm/task-1');
-  expect(await baseOf(project, start)).toBe(start);
+  expect(await baseOf(project, start, 'main')).toBe(start);
   const main = commitOn('main', 'other.txt', 'other');
-  expect(await baseOf(project, start)).toBe(start);
+  expect(await baseOf(project, start, 'main')).toBe(start);
   git(project, 'merge', '-q', '--no-edit', 'main');
-  expect(await baseOf(project, start)).toBe(main);
+  expect(await baseOf(project, start, 'main')).toBe(main);
   // Work that went straight onto main must not vanish from the page.
   git(project, 'switch', '-q', 'main');
-  expect(await baseOf(project, start)).toBe(start);
+  expect(await baseOf(project, start, 'main')).toBe(start);
+});
+
+/** You work on a feature branch in your own folder, and main went on without it. */
+function onFeature(): { feature: string; main: string } {
+  git(project, 'switch', '-qc', 'feature');
+  const feature = commitOn('feature', 'feature.txt', 'feature');
+  git(project, 'reset', '-q', '--hard');
+  return { feature, main: commitOn('main', 'main.txt', 'main') };
+}
+
+test('work for a feature branch is tested with that branch and ends in it, and main stays where it is', async () => {
+  const { feature, main } = onFeature();
+  writeFileSync(join(project, 'notes.txt'), 'my notes');
+  const work = commitOn('lgtm/task-1', 'work.txt', 'work', 'feature');
+  const { folder, commit, into } = ready(await together(work, 'feature'));
+  expect([into, git(folder, 'rev-parse', 'HEAD^1'), existsSync(join(folder, 'main.txt'))]).toEqual(['feature', feature, false]);
+  expect(await moveTarget(project, 'feature', commit)).toEqual({ state: 'merged', into: 'feature' });
+  expect([at('feature'), at('main'), read('work.txt'), read('notes.txt')]).toEqual([commit, main, 'work', 'my notes']);
+  expect(git(project, 'status', '--porcelain')).toBe('?? notes.txt');
+});
+
+test('two tasks with different targets use the same test folder one after the other, and neither gets the code of the other', async () => {
+  onFeature();
+  const one = ready(await together(commitOn('lgtm/task-1', 'one.txt', '1', 'feature'), 'feature'));
+  expect(existsSync(join(one.folder, 'feature.txt'))).toBe(true);
+  const two = ready(await together(commitOn('lgtm/task-2', 'two.txt', '2')));
+  expect([two.into, existsSync(join(two.folder, 'feature.txt')), existsSync(join(two.folder, 'one.txt')), existsSync(join(two.folder, 'main.txt'))]).toEqual(['main', false, false, true]);
+});
+
+test('a target that got other commits after the test is not moved, and one that is gone is never made again', async () => {
+  onFeature();
+  git(project, 'switch', '-q', 'main');
+  const work = commitOn('lgtm/task-1', 'work.txt', 'work', 'feature');
+  const { commit } = ready(await together(work, 'feature'));
+  const theirs = commitOn('feature', 'theirs.txt', 'theirs');
+  expect(await moveTarget(project, 'feature', commit)).toEqual({ state: 'moved', into: 'feature' });
+  expect(at('feature')).toBe(theirs);
+
+  git(project, 'branch', '-qm', 'feature', 'renamed');
+  for (const step of [() => together(work, 'feature'), () => moveTarget(project, 'feature', commit), () => startOf(project, 'feature', HERE)]) {
+    const error = await step().catch((one: unknown) => one);
+    expect(error).toBeInstanceOf(NeedsYou);
+    expect((error as Error).message).toContain('There is no branch feature on this computer any more');
+  }
+  expect([git(project, 'branch', '--list', 'feature'), at('renamed')]).toEqual(['', theirs]);
+});
+
+test('before the yes a clash is looked for with the target, and not with main', async () => {
+  onFeature();
+  commitOn('main', 'page.txt', 'changed on main\n');
+  const work = commitOn('lgtm/task-1', 'page.txt', 'mine\n', 'feature');
+  expect(await mergeTrouble(project, work, 'feature', HERE)).toBeNull();
+  commitOn('feature', 'page.txt', 'changed on feature\n');
+  git(project, 'reset', '-q', '--hard');
+  expect(await mergeTrouble(project, work, 'feature', HERE)).toMatchObject({ into: 'feature', clash: ['page.txt'] });
+});
+
+test('the page of a task on a feature branch does not show what that branch got from others', async () => {
+  const { feature } = onFeature();
+  commitOn('lgtm/task-1', 'work.txt', 'work', 'feature');
+  git(project, 'switch', '-q', 'lgtm/task-1');
+  const theirs = commitOn('feature', 'theirs.txt', 'theirs');
+  git(project, 'merge', '-q', '--no-edit', 'feature');
+  expect(await baseOf(project, feature, 'feature')).toBe(theirs);
+});
+
+/** The project gets an origin whose main branch has one more commit. Nobody here fetched it yet. */
+function originAhead(): { server: string; theirs: string } {
+  const server = join(mkdtempSync(join(tmpdir(), 'lgtm-server-')), 'shop.git');
+  git(project, 'clone', '-q', '--bare', project, server);
+  git(project, 'remote', 'add', 'origin', server);
+  const theirs = git(server, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit-tree', '-p', 'main', '-m', 'theirs', 'main^{tree}');
+  git(server, 'update-ref', 'refs/heads/main', theirs);
+  return { server, theirs };
+}
+
+test('a task for main begins with the newer one of main here and main at origin, and nothing here moves for that', async () => {
+  const first = at('main');
+  const { theirs } = originAhead();
+  expect(await startOf(project, 'main', HERE)).toBe(theirs);
+  expect(at('main')).toBe(first);
+  // Both have own commits now, so it is the one that the landing merges into.
+  const mine = commitOn('main', 'mine.txt', 'mine');
+  expect(await startOf(project, 'main', HERE)).toBe(mine);
+  expect(await startOf(project, 'main', null)).toBe(mine);
+  expect(await startOf(project, 'main', { kind: 'branch' })).toBe(theirs);
+});
+
+test('an origin that does not answer stops no start, and neither does a project without one', async () => {
+  expect(await startOf(project, 'main', HERE)).toBe(at('main'));
+  git(project, 'remote', 'add', 'origin', join(project, 'nowhere'));
+  expect(await startOf(project, 'main', { kind: 'branch' })).toBe(at('main'));
+});
+
+test('a task for a feature branch begins with what this computer has, also when origin has more', async () => {
+  const { feature } = onFeature();
+  const { server, theirs } = originAhead();
+  git(server, 'update-ref', 'refs/heads/feature', theirs);
+  git(project, 'fetch', '-q');
+  expect(await startOf(project, 'feature', HERE)).toBe(feature);
 });

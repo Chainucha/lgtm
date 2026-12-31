@@ -5,16 +5,12 @@ export const FIRST_PORT = 4600;
 export const PORTS_EACH = 10;
 const LAST_START = 5990;
 
-type Taken = { project: string; place: Place };
-
+/** Every task gets a copy of its own, so nothing touches the branch and the unsaved work in your folder. */
 export async function choosePlace(
-  task: { id: number; project: string; projectFolder: string },
-  taken: Taken[],
+  task: { id: number; projectFolder: string },
+  taken: { place: Place }[],
   isFree: (port: number) => Promise<boolean> = portIsFree,
 ): Promise<Place> {
-  if (!taken.some(({ project, place }) => project === task.project && place.kind === 'normal')) {
-    return { kind: 'normal', folder: task.projectFolder };
-  }
   const used = new Set(taken.map(({ place }) => (place.kind === 'copy' ? place.firstPort : 0)));
   for (let firstPort = FIRST_PORT; firstPort <= LAST_START; firstPort += PORTS_EACH) {
     if (used.has(firstPort)) continue;

@@ -3,10 +3,11 @@ import { serve } from '@hono/node-server';
 import { lgtmIsRunning, pageHost, pageUrl } from '../address.ts';
 import { runChecks } from '../checks/checks.ts';
 import { HOME, PORT } from '../config.ts';
-import { makeCopy, mergeStateOf, removeCopy } from '../folders/copy.ts';
+import { makeCopy, mergeStateOf, removeCopy, targetOf } from '../folders/copy.ts';
+import { landingOf } from '../core/loop.ts';
 import { branchOf } from '../core/place.ts';
 import { choosePlace } from '../folders/place.ts';
-import { baseOf, goesAlong, mergeTrouble, putTogether, tipOf } from '../folders/merge.ts';
+import { baseOf, goesAlong, mergeTrouble, putTogether, startOf, tipOf } from '../folders/merge.ts';
 import { changesBetween, changesSince, commitOf, versionOf, versionsUpTo } from '../folders/snapshot.ts';
 import { claudeAgents } from '../host/agents.ts';
 import { claudeChats, claudeRuns, configFolders } from '../host/claude.ts';
@@ -122,7 +123,7 @@ function start(): Service {
     last = answer.catch(() => {});
     return answer;
   };
-  const placeFor = (task: { id: number; project: string; projectFolder: string }) => choosePlace(task, store.openTasks());
+  const placeFor = (task: { id: number; projectFolder: string }) => choosePlace(task, store.openTasks());
   const queue = createQueue({ store, limits, folderOf: (project) => projects.get(project).folder, choosePlace: placeFor, oneAtATime });
   const driver = createDriver({
     store,
@@ -134,7 +135,7 @@ function start(): Service {
     letIn: queue.letIn,
     makePlace: async (task) => {
       const { folder, env_files } = projects.get(task.project);
-      if (task.place.kind === 'copy') await makeCopy(folder, task.place, env_files);
+      if (task.place.kind === 'copy') await makeCopy(folder, task.place, env_files, async () => startOf(folder, await targetOf(folder, task), landingOf(task.loop)));
     },
     versionOf,
     commitOf,
@@ -158,7 +159,7 @@ function start(): Service {
     },
     async testTogether(task, approved, run, signal) {
       const { folder, checks, env_files } = projects.get(task.project);
-      const together = await putTogether(folder, approved, `Merge lgtm task ${task.id}: ${task.title}`, env_files, await landings.mainFor(task));
+      const together = await putTogether(folder, approved, `Merge lgtm task ${task.id}: ${task.title}`, env_files, await landings.targetFor(task));
       if (together.state !== 'ready') return together;
       // The run of the Check step that you saw when you said yes. A `once` check keeps that result when nothing differs.
       const seen = lastSeen(store.allEvidence(task.id), store.history(task.id));
@@ -177,7 +178,7 @@ function start(): Service {
     },
     merge: landings.land,
     origin: landings,
-    baseOf,
+    baseOf: async (folder, base, task) => baseOf(folder, base, await targetOf(folder, task)),
     knownFor: knowledge.for,
     models,
   });
@@ -218,13 +219,14 @@ function start(): Service {
     versionsUpTo,
     testsIn: lists.read,
     models,
-    mergeStateOf,
+    mergeStateOf: async (project, branch, task) => mergeStateOf(project, branch, await targetOf(project, task)),
     newestCommit,
     leftOut,
     tokens,
     async mergeTrouble(task, landing) {
+      const { folder } = projects.get(task.project);
       const commit = await newestCommit(task);
-      return commit ? mergeTrouble(projects.get(task.project).folder, commit, landing) : null;
+      return commit ? mergeTrouble(folder, commit, await targetOf(folder, task), landing) : null;
     },
     async goesAlong(task, landing) {
       const commit = await newestCommit(task);

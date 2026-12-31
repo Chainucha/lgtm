@@ -61,7 +61,7 @@ const taskWith = (landing: Landing, more: Partial<Task> = {}): Task => ({
 const tested = (landing: Landing) => testedWith(landing);
 async function testedWith(landing: Landing, more: Partial<Task> = {}): Promise<Task & { testedCommit: string }> {
   const task = taskWith(landing, more);
-  const together = await putTogether(project, approved, 'Merge lgtm task 1', 'leave', await landings.mainFor(task));
+  const together = await putTogether(project, approved, 'Merge lgtm task 1', 'leave', await landings.targetFor(task));
   if (together.state !== 'ready') throw new Error(together.state);
   return { ...task, testedCommit: together.commit };
 }
@@ -92,7 +92,7 @@ function drive(landing: Landing) {
     store: saved, host: orca.host, chats: orca.chats, post: createPost({ store: saved, runs: orca.runs }), limits, letIn: async () => {}, makePlace: async () => {}, knownFor: () => NOTHING_KNOWN,
     versionOf: async () => 'v1', commitOf: async () => at(project, 'main'), baseOf: async (_, base) => base, check: async (_, run) => passes(run),
     async testTogether(task, commit, run) {
-      const together = await putTogether(project, commit, 'Merge lgtm task 1', 'leave', await landings.mainFor(task));
+      const together = await putTogether(project, commit, 'Merge lgtm task 1', 'leave', await landings.targetFor(task));
       return together.state === 'ready' ? { state: 'tested', into: together.into, commit: together.commit, evidence: passes(run) } : together;
     },
     merge: landings.land, origin: landings, tokens: { over: async () => null, limitOf: () => null },
@@ -315,9 +315,9 @@ test('checks: gh can fail after GitHub merged it, and a refusal is told in the w
 
 test('before the long checks lgtm looks whether GitHub takes a pull request at all', async () => {
   github.access.squashMergeAllowed = false;
-  await expect(landings.mainFor(taskWith(pullRequest('checks', 'squash')))).rejects.toThrow('does not allow "squash"');
+  await expect(landings.targetFor(taskWith(pullRequest('checks', 'squash')))).rejects.toThrow('does not allow "squash"');
   // You choose that on GitHub yourself, so it does not matter then.
-  await landings.mainFor(taskWith(pullRequest('you', 'squash')));
+  await landings.targetFor(taskWith(pullRequest('you', 'squash')));
 });
 
 test('before your yes you see which commits of your main branch go to origin too', async () => {
@@ -337,9 +337,9 @@ test('before your yes the clash is looked for with the main branch that counts, 
   theyPush('work.txt', 'theirs');
   git(project, 'fetch', '-q', 'origin', '+main:refs/remotes/origin/main');
   writeFileSync(join(project, 'work.txt'), 'mine');
-  expect(await mergeTrouble(project, approved)).toMatchObject({ into: 'main', clash: [], unsaved: ['work.txt'] });
-  expect(await mergeTrouble(project, approved, PUSH)).toMatchObject({ into: 'origin/main', clash: ['work.txt'], unsaved: ['work.txt'] });
-  expect(await mergeTrouble(project, approved, pullRequest('you'))).toMatchObject({ into: 'origin/main', clash: ['work.txt'], unsaved: [] });
+  expect(await mergeTrouble(project, approved, 'main', { kind: 'here' })).toMatchObject({ into: 'main', clash: [], unsaved: ['work.txt'] });
+  expect(await mergeTrouble(project, approved, 'main', PUSH)).toMatchObject({ into: 'origin/main', clash: ['work.txt'], unsaved: ['work.txt'] });
+  expect(await mergeTrouble(project, approved, 'main', pullRequest('you'))).toMatchObject({ into: 'origin/main', clash: ['work.txt'], unsaved: [] });
 });
 
 test('after the main branch of origin is merged into a task, its page shows only its own changes', async () => {
@@ -348,12 +348,12 @@ test('after the main branch of origin is merged into a task, its page shows only
   git(project, 'fetch', '-q', 'origin', '+main:refs/remotes/origin/main');
   git(project, 'switch', '-q', 'lgtm/task-1');
   git(project, 'merge', '-q', '--no-edit', 'refs/remotes/origin/main');
-  expect(await baseOf(project, base)).toBe(theirs);
+  expect(await baseOf(project, base, 'main')).toBe(theirs);
 });
 
 test('a password in the address of origin never gets into the words', async () => {
   git(project, 'remote', 'set-url', 'origin', 'https://me:s3cret@localhost:1/shop.git');
-  const error = (await landings.mainFor(taskWith(PUSH)).catch((one: unknown) => one)) as Error;
+  const error = (await landings.targetFor(taskWith(PUSH)).catch((one: unknown) => one)) as Error;
   expect(error.message).toContain('origin did not answer');
   expect(error.message).not.toContain('s3cret');
 });

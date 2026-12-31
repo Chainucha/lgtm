@@ -3,8 +3,8 @@ import { landingOf } from '../core/loop.ts';
 import { branchOf } from '../core/place.ts';
 import { judgePullRequest, pullRequestText, type Seen } from '../core/pull-request.ts';
 import type { PullRequest, Task } from '../core/task.ts';
-import { git, mainBranch } from '../folders/copy.ts';
-import { backToMain, bringMain, goesAlong, has, hasWork, type Merged, moveMain, newestMain, pushMain } from '../folders/merge.ts';
+import { git, mainBranch, targetOf } from '../folders/copy.ts';
+import { backToTarget, bringMain, goesAlong, has, hasWork, type Merged, moveTarget, newestTarget, pushMain } from '../folders/merge.ts';
 import { addressOf, fetchBranch, fetchMain, push, saidBy } from '../folders/origin.ts';
 import type { Github } from '../host/github.ts';
 
@@ -21,14 +21,14 @@ export type Tell = (what: 'pushing' | 'pushed') => void;
 
 type Options = {
   folderOf: (project: string) => string;
-  /** What the checks said when lgtm tested the work together with the main branch. */
+  /** What the checks said when lgtm tested the work together with its target. */
   checksOf: (task: Task) => string[];
   github: Github;
   /** Gives "owner/name", or null when the address is not one of GitHub. */
   repositoryIn: (address: string) => string | null;
 };
 
-/** Brings approved work to the main branch, in the way that the task started with. */
+/** Brings approved work to its target, in the way that the task started with. */
 export function createLandings({ folderOf, checksOf, github, repositoryIn }: Options) {
   /** Another computer with lgtm can use the same number, so a branch that this task never pushed belongs to somebody else. */
   async function theirCommits({ id, project: name, wasAtOrigin, pushing = [] }: Task): Promise<Error> {
@@ -92,20 +92,24 @@ export function createLandings({ folderOf, checksOf, github, repositoryIn }: Opt
     return judgePullRequest(now, { number: pullRequest.number, then: landing.then, approvedCommit, branch: branchOf(task.id), into: `origin/${await mainBranch(project)}`, since: state.since }, Date.now());
   }
 
+  async function leaveFolder(task: Task): Promise<void> {
+    if (task.place.kind === 'normal') await backToTarget(task.place.folder, branchOf(task.id), await targetOf(folderOf(task.project), task));
+  }
+
   return {
-    /** The main branch to test with. What would stop the landing later stops it here, before the long checks. */
-    async mainFor(task: Task) {
+    /** The target to test with. What would stop the landing later stops it here, before the long checks. */
+    async targetFor(task: Task) {
       const landing = landingFor(task);
       const project = folderOf(task.project);
       if (landing.kind === 'pull-request') await github.ready(await addressOf(project), landing.then === 'checks' ? landing.how : null);
-      const main = await newestMain(project, landing);
-      if (landing.kind === 'here') return main;
+      const newest = await newestTarget(project, await targetOf(project, task), landing);
+      if (landing.kind === 'here') return newest;
       await refuseUnseen(task, landing);
       if (isAtOrigin(landing)) {
         const there = await fetchBranch(project, branchOf(task.id));
         if (there && !(await has(project, task.approvedCommit!, there.commit))) throw await theirCommits(task);
       }
-      return main;
+      return newest;
     },
 
     /** Can run again after a crash at any point. The network can be slow, and you can abandon the task meanwhile, so it asks `isWanted` before each step that nobody can undo. It tells when it pushes the task's branch, before and after. */
@@ -113,12 +117,12 @@ export function createLandings({ folderOf, checksOf, github, repositoryIn }: Opt
       const landing = landingFor(task);
       const project = folderOf(task.project);
       const leave = async (landed: Landed) => {
-        if ((landed.state === 'merged' || landed.state === 'opened') && task.place.kind === 'normal') await backToMain(task.place.folder, branchOf(task.id));
+        if (landed.state === 'merged' || landed.state === 'opened') await leaveFolder(task);
         return landed;
       };
       switch (landing.kind) {
         case 'here':
-          return leave(await moveMain(project, tested));
+          return leave(await moveTarget(project, await targetOf(project, task), tested));
         case 'push':
           return leave(await pushMain(project, tested, isWanted));
         case 'branch': {
@@ -135,9 +139,7 @@ export function createLandings({ folderOf, checksOf, github, repositoryIn }: Opt
     },
 
     /** Your normal folder must not stay on the branch of a task that ended, because the next one would begin there. Only for an ended task, because somebody works in it otherwise. */
-    async leave(task: Task): Promise<void> {
-      if (task.place.kind === 'normal') await backToMain(task.place.folder, branchOf(task.id));
-    },
+    leave: leaveFolder,
 
     /** Looks at the work at origin and changes nothing there. */
     async look(task: Task): Promise<Seen> {
