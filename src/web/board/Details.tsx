@@ -11,7 +11,7 @@ import { agentsOfCard } from '../agents/agents.ts';
 import { CardHelpers } from '../agents/ChatDrawing.tsx';
 import { useSteady } from '../agents/useSteady.ts';
 import { Actions } from './Actions.tsx';
-import { besideStatus, type Card, isPrivate } from './cards.ts';
+import { besideStatus, type Card, isPrivate, whereOf } from './cards.ts';
 
 type Props = { card: Card; now: number; anchor: RefObject<{ getBoundingClientRect: () => DOMRect }>; height: number; onClose: () => void; onClosed: () => void; onMove: () => void };
 
@@ -57,7 +57,7 @@ export function Details({ card, now, anchor, height, onClose, onClosed, onMove }
             <p className="break-words text-soft">{besideStatus(card)}</p>
             <Steps task={steppedOf(card)!} room={ROOM} />
             <p className="text-small text-soft">
-              {[`${item.project}, task ${task.id}, ${task.team}`, task.open && task.heardAt ? heardFrom(task.heardAt, now) : ''].filter(Boolean).join(', ')}
+              {[`${whereOf(item)}, task ${task.id}, ${task.team}`, task.open && task.heardAt ? heardFrom(task.heardAt, now) : ''].filter(Boolean).join(', ')}
             </p>
           </>
         )}

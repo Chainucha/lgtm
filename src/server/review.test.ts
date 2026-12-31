@@ -393,6 +393,16 @@ test('warns when two tasks change the same lines of a file', async () => {
   expect((await reviews.read(one)).overlaps).toEqual([{ task: two, title: 'Filter', files: ['list.ts'] }]);
 });
 
+test('a task says where its work goes, and is not compared with tasks that go to another branch', async () => {
+  const one = toYourTurn([], true, 'C:/a');
+  const { id: two } = store.create({ project: 'shop', title: 'Filter', target: 'feature', decisions: [], parts: [], chat: { id: 'mine', pid: 7 }, loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/b' } });
+  store.setBase(two, 'c0');
+  files = { 'C:/a': patch('list.ts', 10), 'C:/b': patch('list.ts', 10) };
+  expect(await reviews.read(one)).toMatchObject({ mergesInto: 'main', overlaps: [] });
+  expect(await reviews.read(two)).toMatchObject({ mergesInto: 'feature', target: 'feature', overlaps: [] });
+  expect(await reviews.read(one)).not.toHaveProperty('target');
+});
+
 test('reads new, changed and binary files from a patch', () => {
   const all = readPatch(
     'diff --git a/new.ts b/new.ts\nnew file mode 100644\n--- /dev/null\n+++ b/new.ts\n@@ -0,0 +1,2 @@\n+a\n+--b\ndiff --git a/x.png b/x.png\nBinary files differ',

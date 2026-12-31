@@ -1,7 +1,7 @@
 import { LocateFixed, Lock } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { isHere, type SessionLine } from './api.ts';
-import type { Card } from './board/cards.ts';
+import { type Card, whereOf } from './board/cards.ts';
 import { FindChat } from './FindChat.tsx';
 import { IconButton } from './shell/IconButton.tsx';
 import { Sheet } from './shell/Sheet.tsx';
@@ -61,13 +61,13 @@ export function WorkRow({ card, now, rest = '', onFind }: RowProps) {
       <WorkPicture card={card} size="small" />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-3">
-          <p className="min-w-0 flex-1 font-medium"><Opens card={card} label={[title, item.project, loud ? status : '', rest, `${ago(item.at, now)} ago`].filter(Boolean).join(', ')} className={`block max-w-full ${WHOLE}`}>
+          <p className="min-w-0 flex-1 font-medium"><Opens card={card} label={[title, whereOf(item), loud ? status : '', rest, `${ago(item.at, now)} ago`].filter(Boolean).join(', ')} className={`block max-w-full ${WHOLE}`}>
             <span className={onFind ? 'line-clamp-2 break-words' : 'block truncate'}>{item.kind === 'session' && item.session.private && <Lock aria-hidden className="mr-1.5 inline size-3.5 align-[-2px]" />}{title}</span>
           </Opens></p>
           <Time at={item.at} now={now} className="text-dim" />
         </div>
         <p className={`text-label text-soft ${onFind ? '' : 'truncate'}`}>
-          {item.project}{loud && <span className={`ml-2 ${ALERT_TEXT[alert]}`}>{status}</span>}{rest && <span className={onFind ? 'block text-small' : 'ml-2 text-dim'}>{rest}</span>}
+          {whereOf(item)}{loud && <span className={`ml-2 ${ALERT_TEXT[alert]}`}>{status}</span>}{rest && <span className={onFind ? 'block text-small' : 'ml-2 text-dim'}>{rest}</span>}
         </p>
       </div>
       {onFind && <FindIt card={card} onFind={onFind} className={`absolute right-0 bottom-1 bg-raised ${WAITS}`} />}

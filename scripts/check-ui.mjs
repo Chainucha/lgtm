@@ -773,6 +773,9 @@ async function reviewDesk(demo) {
   check(!(await busy.getByText('Nothing handed over yet').count()) && (await busy.locator('[data-step-block]').count()) === 7, 'A task at work says that nothing is handed over, or draws its steps twice');
   await busy.go('#/task/9');
   check((await busy.getByRole('region', { name: 'At work' }).getByText('tech-lead, searches the code').isVisible()), 'An agent that lgtm started is not named');
+  check(await busy.getByText('Merges into newsletter', { exact: true }).isVisible(), 'The page of a task does not say into which branch it merges');
+  await busy.go('#/');
+  check(await busy.getByText('gamerank, into newsletter').first().isVisible(), 'The card of a task for another branch than main does not name that branch');
   // The agent asks, and your terminal started it. The question stands there once.
   await busy.go('#/task/10');
   const asking = busy.getByRole('region', { name: 'At work' });

@@ -166,6 +166,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
       : review.yourTurn && stop ? <WalkBar {...props} stop={stop} reload={reload} onSaid={setSaid} tell={setTold} />
         : showsSaid && said ? <SaidBar review={review} said={said} next={next} />
           : review.isAway && <AwayBar onBack={() => setOpen('back')} />;
+  const goesTo = review.open && review.mergesInto && <p className="text-small break-words text-soft">Merges into {review.mergesInto}</p>;
   const tokens = review.tokens && <TokensRow tokens={review.tokens} onOpen={() => setOpen('tokens')} />;
   const sheets = (
     <>
@@ -198,6 +199,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
               <div className="space-y-1">
                 <h1 className="line-clamp-3 text-title break-words" title={review.title}>{review.title}</h1>
                 <p className="flex justify-between gap-3 text-small text-soft"><span className="truncate">{review.project}, task {review.id}</span>{at && <span className="shrink-0 tabular-nums"><span className="sr-only">Stop </span>{at}</span>}</p>
+                {goesTo}
                 {steps}
                 {again}
                 {known.length > 0 && stop?.shows !== 'all' && <HeadsUpRow known={known} onOpen={() => setOpen('known')} />}
@@ -232,6 +234,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
           {!isUnderWay && inBrief}
           <More {...more} />
           <div className="space-y-2 empty:hidden">
+            {goesTo}
             {!review.open && <TimesLine times={review.times} open={false} />}
             {tokens}
           </div>
