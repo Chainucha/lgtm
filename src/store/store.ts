@@ -138,6 +138,8 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
     case 'limit-hit':
     case 'over-limit':
     case 'limit-set':
+    case 'limit-lifted':
+    case 'one-more-step':
     case 'approved':
     case 'went-on':
     case 'unlinked':

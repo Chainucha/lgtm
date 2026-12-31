@@ -47,7 +47,7 @@ type Options = {
   knownFor: (task: Task) => Known;
   models: Pick<StepModels, 'of' | 'list'>;
   /** Says when a task used more tokens than it may. */
-  tokens: Pick<TokenCounter, 'over'>;
+  tokens: Pick<TokenCounter, 'over' | 'limitOf'>;
 };
 
 const WATCH_EVERY_MS = 30_000;
@@ -309,8 +309,18 @@ export function createDriver({ store, host, post, limits, letIn, makePlace, chec
     await finish(task, run, agent, answer ?? '');
   }
 
+  /** A task that stopped only for its limit goes on when you change that in Settings, or says the new one. */
+  async function lookAtLimit({ id }: Task): Promise<void> {
+    const over = await tokens.over(id);
+    const now = store.task(id);
+    // You may have answered meanwhile.
+    if (now.state.kind !== 'needs-you' || !now.state.over) return;
+    store.record(id, over ? { kind: 'over-limit', ...over } : { kind: 'limit-lifted', limit: tokens.limitOf(now) });
+  }
+
   async function moveOn(task: Task): Promise<void> {
     const { state } = task;
+    if (state.kind === 'needs-you' && state.over && tokens.limitOf(task) !== state.over.limit) return lookAtLimit(task);
     if (stepOf(task).who === LGTM && task.placeReady && (isWaiting(task) || state.kind === 'running')) {
       return takeTurn(() => doOwnStep(task.id));
     }

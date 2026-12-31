@@ -11,7 +11,7 @@ import { judge } from '../core/proof.ts';
 import { readShows, SHOWS_FORMS } from '../core/shows.ts';
 import { branchOf, type Place } from '../core/place.ts';
 import { isWaiting, type Limits, projectIsFull, queueWords, waitsFor, waitsForTasks } from '../core/schedule.ts';
-import { apply, type Decision, doneWords, isOpen, NotAllowed, parentProblem, type Part, stepOf, stoppedTerminal, type Task, type TaskEvent } from '../core/task.ts';
+import { apply, type Decision, doneWords, isOpen, NotAllowed, parentProblem, type Part, stepOf, stoppedTerminal, type Task, type TaskEvent, tryAgain } from '../core/task.ts';
 import { findEnvFiles } from '../folders/env-files.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type Project, readTeam } from '../store/files.ts';
@@ -360,7 +360,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       if (found.state.kind === 'away' && !values.why) throw new NotAllowed(`Nothing changed. The work of task ${found.id} is at origin, and lgtm looks there by itself. To send it back, say what should be different: --why "text"`);
       if (found.state.kind !== 'needs-you' && found.state.kind !== 'away') return `Nothing changed. Task ${found.id}: ${where(found)}.`;
       const task = await movesTo(found, call);
-      return change(task, { kind: 'retried', why: values.why ?? '', ...(values.why && { change: true }) }, found.state.kind === 'away' ? 'Sent back.' : found.state.over ? 'One more step may start, although the task is over its limit of tokens.' : 'Trying again.');
+      return change(task, tryAgain(task, values.why ?? ''), found.state.kind === 'away' ? 'Sent back.' : found.state.over ? 'One more step may start, although the task is over its limit of tokens.' : 'Trying again.');
     },
 
     abandon(args) {

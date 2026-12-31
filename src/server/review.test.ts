@@ -795,4 +795,8 @@ test('a task over its limit says so, and goes on after you raise it', async () =
   expect(() => reviews.setTokenLimit(id, 16_000_000)).toThrow('choose a higher limit');
   reviews.setTokenLimit(id, 30_000_000);
   expect(await reviews.read(id)).toMatchObject({ canRetry: false, overLimit: null, now: 'Plan starts next' });
+  store.record(id, { kind: 'over-limit', used: 31_000_000, limit: 30_000_000 });
+  reviews.retry(id, '');
+  expect(store.history(id).at(-1)!.kind).toBe('one-more-step');
+  expect(await reviews.read(id)).toMatchObject({ overLimit: null, now: 'Plan starts next' });
 });

@@ -60,7 +60,7 @@ export function timesOf(loop: Loop, history: HistoryRow[], path: PathLine[], { o
   };
   const choices = between(lines, end, ({ kind }) => kind === 'remarked', 'changes-requested', 'went-on');
   const stops = between(lines, end, isStop, 'retried', 'abandoned');
-  const overLimit = between(lines, end, ({ kind }) => kind === 'over-limit', 'limit-set', 'retried', 'abandoned');
+  const overLimit = between(lines, end, ({ kind }) => kind === 'over-limit', 'limit-set', 'limit-lifted', 'one-more-step', 'retried', 'abandoned');
   // Your turn at origin: you merge it there, or lgtm said that it needs you.
   const landing = landingOf(loop);
   const youMerge = landing?.kind === 'branch' || (landing?.kind === 'pull-request' && landing.then === 'you');

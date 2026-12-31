@@ -2309,6 +2309,69 @@ test('another try lets one step run, and the limit asks again before the one aft
   expect(store.task(1)).toMatchObject({ step: 'do', state: { kind: 'needs-you', over: { limit: 15 * MILLION } } });
 });
 
+test('one more step still has the whole hint that you gave before the limit stopped the task', async () => {
+  tokenLimit = 15 * MILLION;
+  await planned(MILLION);
+  await round();
+  for (const run of ['2', '3']) {
+    await lgtm('done', '1', '--run', run, '--why', 'it can not work', '--failed');
+    await round();
+  }
+  expect(store.task(1).state).toMatchObject({ kind: 'needs-you' });
+  await lgtm('retry', '1', '--why', 'Follow the adviser. Use one index.\nKeep the old link too.');
+  writes('chat of main-1', 'm2', 4 * MILLION);
+  store.record(1, { kind: 'limit-set', limit: MILLION / 2 });
+  await round();
+  expect(store.task(1).state).toMatchObject({ kind: 'needs-you', over: {} });
+  await lgtm('retry', '1');
+  await round();
+  expect(store.task(1).state.kind).toBe('running');
+  expect(await lgtm('here', '1')).toContain('The user said about this new try:\nFollow the adviser. Use one index.\nKeep the old link too.');
+});
+
+test('a higher limit in Settings, or none, lets a stopped task go on by itself, and a lower one is what it says', async () => {
+  const stopped = async () => {
+    await round();
+    return store.task(1).state;
+  };
+  tokenLimit = 15 * MILLION;
+  await planned(16 * MILLION);
+  expect(await stopped()).toMatchObject({ kind: 'needs-you', over: { limit: 15 * MILLION } });
+  const lines = store.history(1).length;
+  tokenLimit = 15.5 * MILLION;
+  expect(await stopped()).toMatchObject({ kind: 'needs-you', why: 'The task used 16 million weighted tokens, and its limit is 15.5 million', over: { limit: 15.5 * MILLION } });
+  await round();
+  expect(store.history(1)).toHaveLength(lines);
+  tokenLimit = 16 * MILLION;
+  expect(await stopped()).toMatchObject({ kind: 'ready' });
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'do', state: { kind: 'running' } });
+  expect(await lgtm('history', '1')).toContain('The limit in Settings is 16 million weighted tokens now, so the task goes on');
+});
+
+test('a limit in Settings that is turned off lets a stopped task go on', async () => {
+  tokenLimit = 15 * MILLION;
+  await planned(16 * MILLION);
+  await round();
+  expect(store.task(1).state.kind).toBe('needs-you');
+  tokenLimit = undefined;
+  await round();
+  await round();
+  expect(store.task(1)).toMatchObject({ step: 'do', state: { kind: 'running' } });
+});
+
+test('a limit that you set for the task still counts when the one in Settings changes', async () => {
+  tokenLimit = 15 * MILLION;
+  await planned(16 * MILLION);
+  store.record(1, { kind: 'limit-set', limit: 10 * MILLION });
+  await round();
+  expect(store.task(1).state).toMatchObject({ kind: 'needs-you', over: { limit: 10 * MILLION } });
+  tokenLimit = undefined;
+  await round();
+  await round();
+  expect(store.task(1).state).toMatchObject({ kind: 'needs-you', over: { limit: 10 * MILLION } });
+});
+
 test('a transcript that is gone or that lgtm can not read never stops the task, and the count says that something is missing', async () => {
   tokenLimit = 1;
   await begin();

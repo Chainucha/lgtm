@@ -49,7 +49,7 @@ function broken({ steps }: Loop, { commits }: Scene, moves: Move[]): string[] {
     'only what was tested from your yes is merged': ({ to }) =>
       stepOf(to).does !== 'merge' || !to.testedCommit || to.testedCommit === `tested ${to.approvedCommit}`,
     'only tested work goes to origin': ({ to }) => to.state.kind !== 'away' || (to.approvedCommit !== undefined && to.testedCommit === `tested ${to.approvedCommit}`),
-    'the limit of tokens stops only a step that uses some': ({ from, event, to }) => event.kind !== 'over-limit' || (isWaiting(from) && usesTokens(stepOf(from)) && to.step === from.step),
+    'the limit of tokens stops only a step that uses some': ({ from, event, to }) => event.kind !== 'over-limit' || to === from || (isWaiting(from) && usesTokens(stepOf(from)) && to.step === from.step),
     'no step starts in the queue': ({ from, to }) =>
       (to.state.kind !== 'queued' || (from.state.kind === 'queued' && to.runs === 0 && to.place.kind === 'none')) &&
       (from.state.kind !== 'queued' || ['queued', 'ready', 'abandoned'].includes(to.state.kind)) &&
@@ -71,14 +71,14 @@ const EXPECTED: Record<Task['state']['kind'], TaskEvent['kind'][]> = {
   running: ['passed', 'failed', 'broke', 'limit-hit'],
   'your-turn': ['approved', 'changes-requested'],
   remarks: ['changes-requested', 'went-on', 'abandoned'],
-  'needs-you': ['retried', 'abandoned'],
+  'needs-you': ['abandoned'],
   away: ['looked', 'passed', 'failed', 'overtaken', 'closed', 'retried', 'abandoned'],
   done: [], abandoned: [],
 };
 const expectedIn = (task: Task): TaskEvent['kind'][] => [
   ...EXPECTED[task.state.kind],
   ...(task.state.kind !== 'queued' && isWaiting(task) && usesTokens(stepOf(task)) && !task.oneMoreStep ? ['over-limit' as const] : []),
-  ...(task.state.kind === 'needs-you' && task.state.over ? ['limit-set' as const] : []),
+  ...(task.state.kind !== 'needs-you' ? [] : task.state.over ? ['limit-set' as const, 'limit-lifted' as const, 'one-more-step' as const] : ['retried' as const]),
 ];
 
 test('work that is merged on this computer never waits at origin', () => {

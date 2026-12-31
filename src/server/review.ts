@@ -13,7 +13,7 @@ import type { Found } from '../core/risky.ts';
 import { type Against, type CheckResult, type Difference, type Evidence, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { isWaiting, type Limits, neverReady, placeInQueue, queueWords, takingRoom, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { type Summary, summaryOf } from '../core/summary.ts';
-import { doneWords, fixStep, isOpen, NotAllowed, type Part, type PartWork, type PullRequest, retryStep, stepOf, stoppedTerminal, type Task } from '../core/task.ts';
+import { doneWords, fixStep, isOpen, NotAllowed, type Part, type PartWork, type PullRequest, retryStep, stepOf, stoppedTerminal, type Task, tryAgain } from '../core/task.ts';
 import { compareTests, type TestChange, type TestList } from '../core/test-list.ts';
 import { type Times, timesOf } from '../core/times.ts';
 import type { MergeTrouble } from '../folders/merge.ts';
@@ -561,7 +561,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     },
 
     retry(id: number, why: string): void {
-      store.record(id, { kind: 'retried', why, ...(why && { change: true }) });
+      store.record(id, tryAgain(store.task(id), why));
     },
   };
 }

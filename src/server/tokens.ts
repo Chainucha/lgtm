@@ -49,6 +49,7 @@ export function createTokens({ store, folders, limit }: Options) {
     store.tokens.looked(chat, { unread, isCut, settled: ({ to, missing }) => to !== null && began - to >= (missing ? GIVE_UP_MS : SETTLED_MS) });
   }
 
+  /** The limit that counts for a task, in weighted tokens. Your own one for the task wins over the one in Settings. */
   const limitOf = ({ tokenLimit }: Task): number | null => (tokenLimit === undefined ? (limit() ?? null) : tokenLimit);
 
   function of(id: number): TokensView | null {
@@ -63,6 +64,7 @@ export function createTokens({ store, folders, limit }: Options) {
 
   return {
     of,
+    limitOf,
 
     /** Reads what is new in the chats that work for a task, or did until a moment ago. */
     async round(): Promise<void> {

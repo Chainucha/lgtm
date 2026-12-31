@@ -72,7 +72,7 @@ function events(task: Task, scene: Scene): TaskEvent[] {
     { kind: 'sorted', turn: 2 },
     { kind: 'started' },
     { kind: 'over-limit', used: 2, limit: 1 },
-    ...(task.state.kind === 'needs-you' && task.state.over ? [{ kind: 'limit-set' as const, limit: null }] : []),
+    ...(task.state.kind === 'needs-you' && task.state.over ? [{ kind: 'limit-set' as const, limit: null }, { kind: 'limit-lifted' as const, limit: null }, { kind: 'one-more-step' as const }] : []),
     { kind: 'changes-requested', why: '' },
     { kind: 'went-on' },
     { kind: 'retried', why: '' },

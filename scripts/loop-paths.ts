@@ -24,6 +24,8 @@ const words: Partial<Record<TaskEvent['kind'], string>> = {
   'limit-hit': 'hits the usage limit',
   'over-limit': 'is over its limit of tokens',
   'limit-set': 'you raise or remove the limit',
+  'limit-lifted': 'the limit in Settings changes',
+  'one-more-step': 'you let one more step run',
   approved: 'you approve',
   'changes-requested': 'you ask for changes',
   'sent-away': 'goes to origin',
