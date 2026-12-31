@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
@@ -57,25 +57,26 @@ test.each(['{ broken', '{"permissions":{"allow":"all"}}', '{"hooks":{"Stop":{}}}
 /** Runs the real setup for a made-up computer. */
 function setup(files: Record<string, string>, version = '2.1.358', own?: string) {
   const root = mkdtempSync(join(tmpdir(), 'lgtm-setup-'));
-  const write = (more: Record<string, string>) => {
-    for (const [name, text] of Object.entries(more)) {
-      mkdirSync(join(root, name, '..'), { recursive: true });
-      writeFileSync(join(root, name), text);
-    }
-  };
-  write(files);
-  const run = () =>
-    execFileSync(process.execPath, [join(import.meta.dirname, '../../scripts/setup.ts'), '--no-link'], {
-      encoding: 'utf8', stdio: 'pipe',
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(join(root, name, '..'), { recursive: true });
+    writeFileSync(join(root, name), text);
+  }
+  const run = () => {
+    const child = spawn(process.execPath, [join(import.meta.dirname, '../../scripts/setup.ts'), '--no-link'], {
       env: { ...process.env, USERPROFILE: join(root, 'me'), HOME: join(root, 'me'), APPDATA: join(root, 'apps'), XDG_CONFIG_HOME: join(root, 'apps'), CLAUDE_CONFIG_DIR: own ? join(root, own) : '', LGTM_CLAUDE_VERSION: version },
     });
-  return { run, write, read: (name: string) => readFileSync(join(root, name), 'utf8'), has: (name: string) => existsSync(join(root, name)) };
+    let said = '';
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => (said += data));
+    return new Promise<{ code: number | null; said: string }>((resolve) => child.on('close', (code) => resolve({ code, said })));
+  };
+  return { run, at: (name: string) => join(root, name), read: (name: string) => readFileSync(join(root, name), 'utf8'), has: (name: string) => existsSync(join(root, name)) };
 }
 const PROFILE = (name: string) => `apps/orca/claude-profiles/${name}/home/settings.json`;
 
-test.skipIf(process.platform === 'darwin')('setup writes to ~/.claude, to each profile of Orca and to your own folder, says what it did, and does nothing twice', () => {
+test.skipIf(process.platform === 'darwin')('setup writes to ~/.claude, to each profile of Orca and to your own folder, says what it did, and does nothing twice', async () => {
   const { run, read, has } = setup({ 'me/.claude/settings.json': '{"model":"opus"}', [PROFILE('one')]: '{"permissions":{"allow":["Bash(orca orchestration check:*)"]}}', [PROFILE('two')]: '\uFEFF{}', 'other/x': '' }, undefined, 'other');
-  const said = run();
+  const { code, said } = await run();
+  expect(code).toBe(0);
   for (const file of ['me/.claude/settings.json', PROFILE('one'), PROFILE('two'), 'other/settings.json']) {
     expect(read(file)).toContain('lgtm listen');
     expect(has(join(file, '../skills/lgtm/SKILL.md'))).toBe(true);
@@ -84,15 +85,53 @@ test.skipIf(process.platform === 'darwin')('setup writes to ~/.claude, to each p
   expect(said.match(/added the hooks SessionStart, Stop, PostToolUse/g)).toHaveLength(4);
   expect(said.match(/removed the rule Bash\(orca orchestration check:\*\)/g)).toHaveLength(1);
   const before = read(PROFILE('one'));
-  expect(run().match(/nothing to change/g)).toHaveLength(4);
+  expect((await run()).said.match(/nothing to change/g)).toHaveLength(4);
   expect(read(PROFILE('one'))).toBe(before);
 });
 
-test.skipIf(process.platform === 'darwin')('setup changes nothing at all when one of the files is broken, or when Claude is too old', () => {
+test.skipIf(process.platform === 'darwin')('setup changes nothing at all when one of the files is broken, or when Claude is too old', async () => {
   const broken = setup({ 'me/.claude/settings.json': '{}', [PROFILE('one')]: '{ broken' });
-  expect(broken.run).toThrow(/claude-profiles.*settings\.json/);
+  expect(await broken.run()).toEqual({ code: 1, said: expect.stringMatching(/claude-profiles.*settings\.json/) });
   expect([broken.read('me/.claude/settings.json'), broken.has('me/.claude/skills')]).toEqual(['{}', false]);
   const old = setup({ 'me/.claude/settings.json': '{}' }, '2.1.256');
-  expect(old.run).toThrow(/2\.1\.257/);
+  expect(await old.run()).toEqual({ code: 1, said: expect.stringContaining('2.1.257') });
   expect(old.read('me/.claude/settings.json')).toBe('{}');
+});
+
+const MINE = 'me/.claude/settings.json';
+test('setup stops at an empty file before it changes anything, because its settings may be lost', async () => {
+  const { run, read, has } = setup({ [MINE]: '\uFEFF \n' });
+  expect(await run()).toEqual({ code: 1, said: expect.stringMatching(/settings\.json: it is empty[\s\S]*Nothing was changed/) });
+  expect([read(MINE), has('me/.claude/skills')]).toEqual(['\uFEFF \n', false]);
+});
+
+test('setup puts the new settings in the place of the old ones in one move, waits for a program that reads them, and keeps a backup', async () => {
+  const { run, at, read } = setup({ [MINE]: '{"model":"opus"}' });
+  // Windows refuses the move as long as this is open.
+  const reader = openSync(at(MINE), 'r');
+  const running = run();
+  await expect.poll(() => existsSync(at('me/.claude/skills')), { timeout: 15_000 }).toBe(true);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  // A half of the new text would show here.
+  expect(readFileSync(reader, 'utf8')).toBe('{"model":"opus"}');
+  closeSync(reader);
+  const { code, said } = await running;
+  expect(code).toBe(0);
+  expect(JSON.parse(read(MINE)).hooks.Stop).toHaveLength(1);
+  expect(read(`${MINE}.before-lgtm`)).toBe('{"model":"opus"}');
+  expect(said).toContain(`${at(MINE)}.before-lgtm`);
+  expect(readdirSync(at('me/.claude')).sort()).toEqual(['settings.json', 'settings.json.before-lgtm', 'skills']);
+});
+
+test('a settings file that is a link stays one, and the file behind it changes', async ({ skip }) => {
+  const { run, at, read } = setup({ 'me/dotfiles/claude.json': '{}', 'me/.claude/x': '' });
+  try {
+    symlinkSync(at('me/dotfiles/claude.json'), at(MINE));
+  } catch {
+    // Windows allows it only for an administrator or in its developer mode.
+    skip();
+  }
+  expect((await run()).code).toBe(0);
+  expect(lstatSync(at(MINE)).isSymbolicLink()).toBe(true);
+  expect(JSON.parse(read('me/dotfiles/claude.json')).hooks.Stop).toHaveLength(1);
 });

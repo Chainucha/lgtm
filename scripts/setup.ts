@@ -1,7 +1,8 @@
 import { execFileSync, execSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { withLgtm } from '../src/cli/claude-settings.ts';
 import { claudeProgram } from '../src/host/agents.ts';
 import { configFolders } from '../src/host/claude.ts';
@@ -31,12 +32,54 @@ const version = claudeVersion();
 if (version && version.localeCompare(OLDEST, 'en', { numeric: true }) < 0) stop(`Claude Code is ${version}, and lgtm needs ${OLDEST} or newer. Run "claude update" and then this again.`);
 
 mkdirSync(join(homedir(), '.claude'), { recursive: true });
-const read = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8').replace(/^\uFEFF/, '') : '');
+const read = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8') : '');
+
+function settingsIn(file: string): string {
+  // A link to a file that is gone is an error, and not a computer without settings.
+  if (!lstatSync(file, { throwIfNoEntry: false })) return '{}';
+  const text = readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+  if (!text.trim()) throw new Error('it is empty, so your settings may be lost. Put them back from a copy, or delete the file if you had none. Then run this again');
+  return text;
+}
+
+/** Puts the new text in the place of the old one in one move, because an open Claude can read the file at any moment. Gives what you should know about it. */
+async function replaceSettings(file: string, text: string): Promise<string[]> {
+  const isThere = existsSync(file);
+  // The file that a link stands for, so the link stays.
+  const target = isThere ? realpathSync(file) : file;
+  const { mode, nlink } = isThere ? statSync(target) : { mode: 0o666, nlink: 1 };
+  const backup = `${target}.before-lgtm`;
+  const next = `${target}.lgtm-new`;
+  if (isThere) {
+    accessSync(target, constants.W_OK);
+    copyFileSync(target, backup);
+  }
+  try {
+    writeFileSync(next, text, { mode, flush: true });
+    for (let tries = 1; ; tries++) {
+      try {
+        renameSync(next, target);
+        break;
+      } catch (error) {
+        // Windows refuses this while another program reads the file.
+        if (tries === 20) throw error;
+        await sleep(100);
+      }
+    }
+  } finally {
+    rmSync(next, { force: true });
+  }
+  return [
+    ...(isThere ? [`The settings from before are in ${backup}`] : []),
+    ...(nlink > 1 ? ['The file had another name too (a hard link). That one still has the settings from before.'] : []),
+  ];
+}
+
 // All of them are read first, so a broken file stops the setup before it changes anything.
 const folders = configFolders().map((folder) => {
   const settings = join(folder, 'settings.json');
   try {
-    return { folder, settings, ...withLgtm(read(settings).trim() || '{}') };
+    return { folder, settings, ...withLgtm(settingsIn(settings)) };
   } catch (error) {
     return stop(`lgtm can't read ${settings}: ${(error as Error).message}.`);
   }
@@ -51,9 +94,10 @@ for (const { folder, settings, text, changes } of folders) {
     mkdirSync(join(folder, 'skills/lgtm'), { recursive: true });
     copyFileSync(skill, own);
   }
-  if (changes.length) writeFileSync(settings, text);
+  const notes = changes.length ? await replaceSettings(settings, text) : [];
   const all = [...(isNew ? ['added the newest /lgtm'] : []), ...changes];
   console.log(`  ${folder}: ${all.join(', ') || 'nothing to change'}`);
+  for (const note of notes) console.log(`    ${note}`);
   if (JSON.parse(text).disableAllHooks === true) console.log('    Its setting disableAllHooks is on, so lgtm can\'t wake a chat there.');
 }
 

@@ -36,7 +36,7 @@ lgtm is developed on Windows. The Orca plugin has been tried on Windows only.
 	npm run setup
 	```
 
-	`npm run setup` adds the `/lgtm` command to Claude and the `lgtm` command to new terminals. It also lets Claude run `lgtm` commands without asking, and adds the hooks that wake a chat for its next step. It does this in `~/.claude` and in each Claude profile of Orca, and keeps your own hooks and settings. It prints what it changed and how to undo all of this. Chats that are open already may need to be opened again to get the hooks.
+	`npm run setup` adds the `/lgtm` command to Claude and the `lgtm` command to new terminals. It also lets Claude run `lgtm` commands without asking, and adds the hooks that wake a chat for its next step. It does this in `~/.claude` and in each Claude profile of Orca, and keeps your own hooks and settings. The settings from before its last change stay beside each file, as `settings.json.before-lgtm`. It prints what it changed and how to undo all of this. Chats that are open already may need to be opened again to get the hooks.
 
 2. Start lgtm in an Orca terminal:
 
