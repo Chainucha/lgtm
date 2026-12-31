@@ -666,7 +666,7 @@ export async function seed(demo: string) {
       message: `m${id}-${i}`, at: from, model: who === 'agent' && i > 8 ? RAN.haiku! : RAN.opus!,
       input: 40 + i, write5m: 2_100 * (1 + (task % 4)), write1h: who === 'you' ? 1_700 : 0, read: 61_000 * (i + 1), output: 900 + 310 * i,
     }));
-    store.tokens.add(chat, `${chat}.jsonl`, { readTo: 1, said, oddAt: null });
+    store.tokens.add(chat, `${chat}.jsonl`, { readTo: 1, said, odd: [], isCut: false });
     store.tokens.looked(chat, { unread: false, settled: ({ to }) => to !== null });
   }
 

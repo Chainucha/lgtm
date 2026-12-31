@@ -22,7 +22,7 @@ afterEach(() => store.close());
 const create = (chat = 'mine', loop: Loop = READY_MADE.build!) =>
   store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], loop, terminal: 't', chat: { id: chat, pid: 1 }, place: { kind: 'normal', folder: 'C:/shop' } }, 0).id;
 const said = (message: string, at: number, more: Partial<Said> = {}): Said => ({ ...NO_TOKENS, message, at, model: 'claude-opus-5-6', output: 10, ...more });
-const read = (chat: string, ...all: Said[]) => store.tokens.add(chat, `${chat}.jsonl`, { readTo: 1, said: all, oddAt: null });
+const read = (chat: string, ...all: Said[]) => store.tokens.add(chat, `${chat}.jsonl`, { readTo: 1, said: all, odd: [], isCut: false });
 /** The output of each step, which is enough to see what counted. */
 const outputs = (id: number) => store.tokens.of(id)?.rows.map(({ step, who, output }) => [step, who, output]);
 const agent = { id: 'a1', chat: 'agent' };
@@ -48,7 +48,7 @@ test('a message counts once, with the largest number of each kind, also when sev
   store.record(id, { kind: 'started' }, 10);
   store.record(id, { kind: 'launched', run: 1, agent }, 10);
   read('agent', said('m1', 15, { input: 4, output: 1 }), said('m1', 16, { input: 4, output: 9 }), said('m1', 17, { input: 3, output: 7 }));
-  store.tokens.add('agent', 'agent/subagents/agent-x.jsonl', { readTo: 1, said: [said('m1', 15, { output: 9 }), said('m2', 18, { output: 1 })], oddAt: null });
+  store.tokens.add('agent', 'agent/subagents/agent-x.jsonl', { readTo: 1, said: [said('m1', 15, { output: 9 }), said('m2', 18, { output: 1 })], odd: [], isCut: false });
   expect(store.tokens.of(id)?.rows).toEqual([{ ...NO_TOKENS, step: 'plan', who: 'agent', model: 'claude-opus-5-6', input: 4, output: 10 }]);
 });
 
@@ -90,18 +90,46 @@ test('your chat counts from when it has the step, and another chat that takes th
   expect(outputs(id)).toEqual([['do', 'you', 13]]);
 });
 
+test('a step that moves to another chat is never complete, and a move between two steps loses nothing', () => {
+  const [moved, between] = [create('mine', quick(READY_MADE.build!)), create('mine 2', quick(READY_MADE.build!))];
+  const isMissing = (id: number, ...chats: string[]) => {
+    for (const chat of chats) store.tokens.looked(chat, { unread: false, settled: ({ to }) => to !== null });
+    return store.tokens.of(id)?.missing;
+  };
+  store.record(moved, { kind: 'started' }, 100);
+  store.record(moved, { kind: 'given', run: 1 }, 100);
+  read('mine', said('a', 150));
+  // The same chat in another process is no other chat.
+  store.setChat(moved, 't2', { id: 'mine', pid: 9 }, 160);
+  expect(isMissing(moved, 'mine')).toBe(false);
+  // After /clear the new chat gives its first command only later.
+  store.setChat(moved, 't2', { id: 'cleared', pid: 9 }, 200);
+  read('cleared', said('b', 250));
+  expect(isMissing(moved, 'mine', 'cleared')).toBe(true);
+  store.record(moved, { kind: 'passed', run: 1, why: '', proof: [] }, 300);
+  expect(isMissing(moved, 'mine', 'cleared')).toBe(true);
+  expect(store.tokens.open()).toEqual([]);
+
+  works(between, 100, 200);
+  store.setChat(between, 't', { id: 'other 2', pid: 2 }, 210);
+  works(between, 300, 400);
+  read('mine 2', said('c', 150));
+  read('other 2', said('d', 350));
+  expect(isMissing(between, 'mine 2', 'other 2')).toBe(false);
+});
+
 test('a restart loses nothing: neither what was counted, nor where to read on, nor which chats are at work', () => {
   const id = create();
   store.record(id, { kind: 'started' }, 10);
   store.record(id, { kind: 'launched', run: 1, agent }, 10);
-  store.tokens.add('agent', 'agent.jsonl', { readTo: 77, said: [said('m1', 15)], oddAt: null });
+  store.tokens.add('agent', 'agent.jsonl', { readTo: 77, said: [said('m1', 15)], odd: [], isCut: false });
   store.close();
   open();
   expect(store.tokens.readTo('agent.jsonl')).toBe(77);
   expect(store.tokens.open()).toEqual([{ id: 1, task: id, chat: 'agent', who: 'agent', from: 10, to: null }]);
   store.heard(id, false, 20);
   expect(store.tokens.open()).toHaveLength(1);
-  store.tokens.add('agent', 'agent.jsonl', { readTo: 99, said: [said('m1', 15), said('m2', 16)], oddAt: null });
+  store.tokens.add('agent', 'agent.jsonl', { readTo: 99, said: [said('m1', 15), said('m2', 16)], odd: [], isCut: false });
   expect(outputs(id)).toEqual([['plan', 'agent', 20]]);
 });
 
@@ -134,9 +162,12 @@ test('a file that could not be read, or a line that lgtm does not know, makes th
   };
   expect([isMissing(true), isMissing(false)]).toEqual([true, false]);
   // An odd line outside its steps is about something else.
-  store.tokens.add('mine', 'mine.jsonl', { readTo: 2, said: [], oddAt: 90 });
+  store.tokens.add('mine', 'mine.jsonl', { readTo: 2, said: [], odd: [90], isCut: false });
   expect(isMissing(false)).toBe(false);
-  store.tokens.add('mine', 'mine.jsonl', { readTo: 3, said: [], oddAt: 180 });
+  store.tokens.add('mine', 'mine.jsonl', { readTo: 3, said: [], odd: [180], isCut: false });
+  expect(isMissing(false)).toBe(true);
+  // A later one that is about something else does not make that line whole.
+  store.tokens.add('mine', 'mine.jsonl', { readTo: 4, said: [], odd: [250], isCut: false });
   expect(isMissing(false)).toBe(true);
 });
 

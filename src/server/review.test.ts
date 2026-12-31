@@ -776,7 +776,7 @@ test('the page shows what a task used by step and model, and a limit of its own 
   store.record(id, { kind: 'started' });
   store.record(id, { kind: 'launched', run: 1, agent: { id: 'a1', chat: 'a1' } });
   const none = { input: 0, write5m: 0, write1h: 0, read: 0, output: 0 };
-  store.tokens.add('a1', 'a1.jsonl', { readTo: 1, oddAt: null, said: [{ ...none, message: 'm1', at: 1, model: 'claude-opus-5-6', read: 1_000_000, output: 10 }, { ...none, message: 'm2', at: 1, model: 'claude-haiku-5-5', input: 100 }] });
+  store.tokens.add('a1', 'a1.jsonl', { readTo: 1, odd: [], isCut: false, said: [{ ...none, message: 'm1', at: 1, model: 'claude-opus-5-6', read: 1_000_000, output: 10 }, { ...none, message: 'm2', at: 1, model: 'claude-haiku-5-5', input: 100 }] });
   const { tokens, overLimit } = await reviews.read(id);
   expect(overLimit).toBeNull();
   expect(tokens).toMatchObject({ used: 50_150, limit: 15_000_000, missing: false, rows: [{ step: 'plan', model: 'claude-haiku-5-5', used: 100 }, { step: 'plan', model: 'claude-opus-5-6', used: 50_050 }] });

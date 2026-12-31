@@ -2320,6 +2320,21 @@ test('a transcript that is gone or that lgtm can not read never stops the task, 
   expect(tokens.of(1)).toMatchObject({ used: 0, missing: true, rows: [] });
 });
 
+test('a last line that never gets its end makes the count incomplete, and one that gets it later counts', async () => {
+  const cut = () => tokens.of(1)!.missing;
+  await planned(MILLION);
+  const file = join(home, 'projects', 'shop', 'chat of agent-1.jsonl');
+  const line = JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { id: 'last', model: 'claude-opus-5-6', usage: { input_tokens: MILLION, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } });
+  appendFileSync(file, line.slice(0, 50));
+  later(SETTLED_MS + 1);
+  await tokens.round();
+  expect(cut()).toBe(true);
+  appendFileSync(file, `${line.slice(50)}\n`);
+  await tokens.round();
+  expect(tokens.of(1)).toMatchObject({ used: 2 * MILLION, missing: false });
+  expect(store.tokens.open()).toEqual([]);
+});
+
 test('lgtm reads the end of a chat a little after the step, and then leaves it alone', async () => {
   await planned(MILLION);
   await tokens.round();

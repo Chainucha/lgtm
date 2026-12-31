@@ -31,18 +31,22 @@ export function createTokens({ store, folders, limit }: Options) {
     const spans = store.tokens.open().filter((span) => span.chat === chat);
     const since = Math.min(...spans.map(({ who, from }) => (who === 'you' ? from : 0)));
     let unread = false;
+    let isCut = false;
     const cannot = (error: Error) => {
       unread = true;
       console.error(`Tokens: ${error.message}`);
     };
     for (const file of await filesOfChat(chat, folders()).catch((error: Error) => (cannot(error), []))) {
       try {
-        for await (const piece of readSaid(file, store.tokens.readTo(file), since)) store.tokens.add(chat, file, piece);
+        for await (const piece of readSaid(file, store.tokens.readTo(file), since)) {
+          store.tokens.add(chat, file, piece);
+          isCut ||= piece.isCut;
+        }
       } catch (error) {
         cannot(error as Error);
       }
     }
-    store.tokens.looked(chat, { unread, settled: ({ to, missing }) => to !== null && began - to >= (missing ? GIVE_UP_MS : SETTLED_MS) });
+    store.tokens.looked(chat, { unread, isCut, settled: ({ to, missing }) => to !== null && began - to >= (missing ? GIVE_UP_MS : SETTLED_MS) });
   }
 
   const limitOf = ({ tokenLimit }: Task): number | null => (tokenLimit === undefined ? (limit() ?? null) : tokenLimit);
