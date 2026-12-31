@@ -17,7 +17,7 @@ const CHECKS = ['checks:', '  - name: Tests', '    run: npm test', '  - name: Br
 const proofFolder = (task: number, run: number) => join(home, 'proof', String(task), String(run));
 
 function newTask(title: string) {
-  return store.create({ project: 'shop', title, decisions: [], parts: [], loop: READY_MADE.build!, terminal: 'term', place: { kind: 'normal', folder: 'C:/shop' } });
+  return store.create({ project: 'shop', title, decisions: [], parts: [], loop: READY_MADE.build!, chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: 'C:/shop' } });
 }
 function seen(task: number, run: number, ok: boolean, command = 'npm run e2e') {
   const evidence: Evidence = { run, at: 5, version: 'v1', steady: true, commit: 'c1', shows: [], checks: [{ name: 'Browser', command, ok, seconds: 1, log: '2-browser.log', end: '' }] };

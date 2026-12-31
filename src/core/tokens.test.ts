@@ -6,7 +6,7 @@ import { apply, createTask, describe, NotAllowed, type Task, type TaskEvent } fr
 import { chatsAtWork } from './tokens.ts';
 
 const loop = withMerge(READY_MADE.build!);
-const make = () => createTask(1, { project: 'shop', title: 'Filter', decisions: [], parts: [], loop, terminal: 't', chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: 'C:/shop' } }, 0);
+const make = () => createTask(1, { project: 'shop', title: 'Filter', decisions: [], parts: [], loop, chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: 'C:/shop' } }, 0);
 const play = (task: Task, ...events: TaskEvent[]) => events.reduce((now, event) => apply(now, event, 60_000), task);
 const start: TaskEvent = { kind: 'started' };
 const pass = (run: number): TaskEvent => ({ kind: 'passed', run, why: '', proof: [] });

@@ -32,7 +32,7 @@ Nothing on the board moves while your mouse is on it. Press N to go to the next 
 
 **Order** shows which task waits for which. You see it only while a task waits for another. **Show as text** under **View** shows the same without a drawing. **Show its parts** opens the parts of the task you chose.
 
-lgtm never shows the words of a chat that may be private. See [What lgtm reads](access-and-privacy.md#what-lgtm-reads). lgtm can't bring a chat outside Orca to the front, so it tells you in which folder to look.
+lgtm never shows the words of a chat that may be private. See [What lgtm reads](access-and-privacy.md#what-lgtm-reads). lgtm can't bring a chat outside Orca to the front, so it tells you in which folder to look. When such a chat has a task, **Show terminal** on the task page gives you the command that opens it.
 
 ### Queue
 

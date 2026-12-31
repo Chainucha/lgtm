@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeAll, expect, test } from 'vitest';
+import { beforeAll, expect, test, vi } from 'vitest';
 import { createApp } from './app.ts';
 import type { Reviews } from './review.ts';
 
@@ -21,10 +21,13 @@ const phonesAdded: string[] = [];
 const reviews = { approve: async (_id: number, parts: string[]) => void approved.push(parts), choose: (...choice: unknown[]) => void chosen.push(choice), chooseModel: (...choice: unknown[]) => void modelsChosen.push(choice), setTokenLimit: (...limit: unknown[]) => void limitsSet.push(limit), stopWaiting: (...ids: number[]) => void unlinked.push(ids), list: () => tasks } as unknown as Reviews;
 
 const shown: string[] = [];
-const sessions = { list: async () => ({ sessions: [], outsideRead: true, orcaProblem: null }), show: async (id: string) => (shown.push(id), null), showTask: async () => 'claude attach a1', showAgent: async () => null };
+const sessions = { list: async () => ({ sessions: [], outsideRead: true, orcaProblem: null }), show: async (id: string) => (shown.push(id), { command: null as null }), showTask: async () => ({ command: 'claude attach a1', says: 'Run this:' }), showAgent: async () => ({ command: null as null }) };
 
 const places: unknown[] = [];
 const queued: unknown[] = [];
+/** What asks for a message, and how the last one ends. */
+const heard: { id: string; signal: AbortSignal; answers: (text: string | null) => void }[] = [];
+const hear = ({ id }: { id: string }, signal: AbortSignal) => new Promise<string | null>((answers) => void heard.push({ id, signal, answers }));
 const queue = { sort: (...order: unknown[]) => void queued.push(order), remove: (id: number) => void queued.push(id) };
 const board = { read: () => ({ places: [], notes: [] }), move: (place: unknown) => void places.push(place), tidy: () => undefined, saveNote: () => undefined, dropNote: () => undefined };
 
@@ -37,7 +40,7 @@ beforeAll(() => {
   mkdirSync(join(proofDir, '3', '2'), { recursive: true });
   writeFileSync(join(proofDir, '3', '2', '1-tests.log'), '<b>log</b>');
   writeFileSync(join(proofDir, 'secret.log'), 'no');
-  app = createApp({ token, port: 4517, tailscale: async () => (tailscaleOn ? { host: far, login: 'me@example.com' } : null), webDir, proofDir, service: () => ({ command: async () => 'ran', reviews, queue, sessions, task: () => null as never, board, teams: null as never, settings: null as never, adviser: null as never, messages: { add: (phone: { endpoint: string }, page: string) => void phonesAdded.push(`${phone.endpoint} ${page}`) } as never }) });
+  app = createApp({ token, port: 4517, tailscale: async () => (tailscaleOn ? { host: far, login: 'me@example.com' } : null), webDir, proofDir, service: () => ({ command: async () => 'ran', listen: hear, reviews, queue, sessions, task: () => null as never, board, teams: null as never, settings: null as never, adviser: null as never, messages: { add: (phone: { endpoint: string }, page: string) => void phonesAdded.push(`${phone.endpoint} ${page}`) } as never }) });
 });
 
 const get = (path: string, headers: Record<string, string>) =>
@@ -78,6 +81,19 @@ test('a command needs the token too', async () => {
     app.request(`http://${cli}/api/command`, { method: 'POST', body, headers: { host: cli, ...headers } });
   expect((await send({})).status).toBe(403);
   expect(await (await send({ authorization: `Bearer ${token}` })).text()).toBe('ran');
+});
+
+test('a hook gets its message when there is one, and only with the token', async () => {
+  const body = { id: 'l1', chat: 'c1', claude: 7, terminal: null };
+  const ask = (host: string, more: object, headers: Record<string, string> = {}) =>
+    app.request(`http://${host}/api/listen`, { method: 'POST', body: JSON.stringify({ ...body, ...more }), headers: { host, 'content-type': 'application/json', authorization: `Bearer ${token}`, ...headers } });
+  expect((await ask(cli, {}, { authorization: '' })).status).toBe(403);
+  expect((await ask(cli, { claude: 'no' })).status).toBe(400);
+  expect(heard).toEqual([]);
+  const answer = ask(cli, {});
+  await vi.waitFor(() => expect(heard).toMatchObject([{ id: 'l1' }]));
+  heard[0]!.answers('Run: lgtm history 1');
+  expect(await (await answer).json()).toEqual({ text: 'Run: lgtm history 1' });
 });
 
 test('the command line gets in with a bearer token', async () => {
@@ -283,4 +299,5 @@ test('over Tailscale you can decide on the page, but not send commands', async (
   expect((await approve({ origin: `https://${far}` })).status).toBe(204);
   expect(approved).toContainEqual(['far']);
   expect((await send('/api/command', { origin: `https://${far}`, authorization: `Bearer ${token}` }, { args: ['ports'], cwd: 'C:/', terminal: null })).status).toBe(403);
+  expect((await send('/api/listen', { origin: `https://${far}`, authorization: `Bearer ${token}` }, { id: 'l1', chat: 'c1', claude: 7, terminal: null })).status).toBe(403);
 });

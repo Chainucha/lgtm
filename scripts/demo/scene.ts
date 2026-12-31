@@ -1,3 +1,4 @@
+import type { ChatRef } from '../../src/core/task.ts';
 import { type Agents, agentTitle, type Chat, type Helper, type Runs, type Session, type Terminals } from '../../src/host/host.ts';
 
 /** Made-up chats, and a made-up Orca and Claude. Nothing here talks to a real program. */
@@ -46,7 +47,7 @@ const inOrca: Line[] = [
 const folderOf = (project: string) => `${process.env.DEMO_CODE}/${project}`;
 
 const agent = (task: number, project: string, step: string, more: Pick<Chat, 'said' | 'doing' | 'state' | 'since'>): Chat => ({
-  id: `s-task-${task}`, folder: folderOf(project), where: 'agent', title: agentTitle(task, step), asked: '', helpers: [], helpersUnreadable: false, ...more,
+  id: `s-task-${task}`, pid: 3000 + task, folder: folderOf(project), where: 'agent', title: agentTitle(task, step), asked: '', helpers: [], helpersUnreadable: false, ...more,
 });
 const agents: Chat[] = [
   agent(9, 'gamerank', 'Plan', { said: '', doing: 'Searches the code', state: 'working', since: start - 12 * MINUTE }),
@@ -55,14 +56,21 @@ const agents: Chat[] = [
 
 const outside: Chat[] = [
   {
-    id: 'o-edit', folder: folderOf('shop'), where: 'editor', title: 'Sort the price list', asked: 'sort it by price', said: '', doing: '', state: 'working', since: start - 31 * MINUTE, helpersUnreadable: false,
+    id: 'o-edit', pid: 3001, folder: folderOf('shop'), where: 'editor', title: 'Sort the price list', asked: 'sort it by price', said: '', doing: '', state: 'working', since: start - 31 * MINUTE, helpersUnreadable: false,
     helpers: [helper('s1', { type: 'code-reviewer', about: 'Read the change to the price list', state: 'silent', startedAt: start - 30 * MINUTE, heardAt: start - 22 * MINUTE })],
   },
-  { id: 'o-none', folder: 'D:/elsewhere', where: 'elsewhere', title: 'private', asked: 'private', said: 'private', doing: '', state: 'idle', since: start - 5 * MINUTE, helpers: [], helpersUnreadable: false },
+  { id: 'o-none', pid: 3002, folder: 'D:/elsewhere', where: 'elsewhere', title: 'private', asked: 'private', said: 'private', doing: '', state: 'idle', since: start - 5 * MINUTE, helpers: [], helpersUnreadable: false },
 ];
 
 const nothing = async () => {};
-const open = inOrca.flatMap(({ id, terminal }) => (terminal ? [{ id, terminal }] : []));
+const open = inOrca.filter(({ terminal }) => terminal);
+const pidOf = (id: string) => 2000 + inOrca.findIndex((line) => line.id === id);
+/** The chat of a task. Its terminal in Orca has the number of the task, or is not there. */
+export function chatOf(task: number): ChatRef {
+  const terminal = `term-${task}`;
+  const id = open.find((line) => line.terminal === terminal)?.id ?? `s-${task}`;
+  return { id: `c-${id}`, pid: pidOf(id), terminal };
+}
 
 export const orcaHost = (): Terminals => ({
   openTab: nothing,
@@ -70,9 +78,6 @@ export const orcaHost = (): Terminals => ({
     inOrca.map(({ ago, helpers = [], project, doing = '', ...line }) => ({ ...line, doing, project, folder: folderOf(project), workspace: project, branch: 'main', since: start - ago, helperIds: helpers.map(({ id }) => id) })),
   show: nothing,
   showAgent: nothing,
-  terminals: async () => open.map(({ terminal }, i) => ({ terminal, pid: 1000 + i })),
-  wake: async () => 'demo',
-  isRead: async () => true,
 });
 
 export const claudeAgents = (): Agents => ({
@@ -86,15 +91,17 @@ export const claudeAgents = (): Agents => ({
 });
 
 export const claudeChats = () => async (): Promise<Chat[]> => [
-  ...inOrca.flatMap(({ id, project, title, asked, said, state, ago, helpers }): Chat[] =>
-    helpers ? [{ id: `c-${id}`, folder: folderOf(project), where: 'orca', title, asked, said, doing: '', state: state === 'working' || state === 'waiting' ? state : 'idle', since: start - ago, helpers, helpersUnreadable: false }] : []),
+  // Claude lists every open chat. A task whose chat is missing here would need you after five minutes.
+  ...inOrca.flatMap(({ id, project, title, asked, said, state, ago, terminal, helpers = [] }): Chat[] =>
+    terminal || helpers.length ? [{ id: `c-${id}`, pid: pidOf(id), folder: folderOf(project), where: 'orca', title, asked, said, doing: '', state: state === 'working' || state === 'waiting' ? state : 'idle', since: start - ago, helpers, helpersUnreadable: false }] : []),
   ...agents,
   ...outside,
 ];
 
 export const claudeRuns = (): Runs => ({
-  all: async () => open.map(({ id }, i) => ({ chat: `c-${id}`, pid: 2000 + i, parents: [1000 + i], idleSince: null })),
+  all: async () => open.map(({ id }) => ({ chat: `c-${id}`, pid: pidOf(id), parents: [1], idleSince: null })),
   chatOf: async () => null,
+  isClaude: async () => false,
 });
 
 export const configFolders = (): string[] => [];

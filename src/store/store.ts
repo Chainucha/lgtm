@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { isDeepStrictEqual } from 'node:util';
 import { circleProblem, type Link } from '../core/links.ts';
 import { heldByQueue, type Limits, nextInQueue, projectIsFull, queueOf, waitsFor } from '../core/schedule.ts';
 import {
@@ -70,6 +71,11 @@ const SCHEMA = [
   // The model of a try, on its start and its result. A line without a try has none, and neither has an older one.
   'ALTER TABLE history ADD COLUMN model TEXT;',
   TOKEN_SCHEMA,
+  // A message goes to a listener of the chat now. An older lgtm would look for its terminal, so it must not open this.
+  // What was under way to a terminal goes out again, and the chat knows its terminal itself.
+  `UPDATE tasks SET body = json_remove(body, '$.message.sent', '$.message.maybeSent', '$.message.problem') WHERE open = 1 AND json_extract(body, '$.message.readAt') IS NULL;
+   UPDATE tasks SET body = json_set(body, '$.chat.terminal', json_extract(body, '$.terminal'))
+     WHERE open = 1 AND json_extract(body, '$.chat.id') IS NOT NULL AND json_extract(body, '$.terminal') IS NOT NULL;`,
 ];
 
 // An open task, or one that an open task comes after.
@@ -252,7 +258,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
 
   const withMessage = (task: Task, words: Words, at: number): Task => ({ ...task, message: { ...words, at } });
 
-  /** Changes a message only while it is still the one you saw. A newer one may have come while Orca answered. */
+  /** Changes a message only while it is still the one you saw. A newer one may have come meanwhile. */
   function withSame(id: number, seen: Message, next: (task: Task) => Task): void {
     inOneGo(() => {
       const now = task(id);
@@ -334,13 +340,13 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
       inOneGo(() => save(withMessage(task(id), words, at), at));
     },
 
-    /** The chat can read a message while sending it still fails. A message that was read takes no problem any more. */
-    changeMessage(id: number, seen: Message, change: { sent?: Message['sent']; maybeSent?: true; problem: Message['problem'] | undefined }): void {
-      const { problem, sent, maybeSent } = change;
-      if (!sent && (!maybeSent || seen.maybeSent) && problem === seen.problem) return;
+    /** The chat can read a message while lgtm still looks why it did not. A message that was read takes no problem any more. */
+    changeMessage(id: number, seen: Message, change: { taken?: Message['taken']; problem: Message['problem'] | undefined }): void {
+      const { problem, taken } = change;
+      if (!taken && problem === seen.problem) return;
       withSame(id, seen, ({ message, ...rest }) => {
         const { problem: _, ...old } = message!;
-        return { ...rest, message: { ...old, ...(sent && { sent }), ...(maybeSent && { maybeSent }), ...(problem && old.readAt === undefined && { problem }) } };
+        return { ...rest, message: { ...old, ...(taken && { taken }), ...(problem && old.readAt === undefined && { problem }) } };
       });
     },
 
@@ -398,10 +404,10 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     },
 
     /** The last chat that gave a command counts, wherever it is open now. */
-    setChat(id: number, terminal: string, chat: ChatRef, at = Date.now()): void {
+    setChat(id: number, chat: ChatRef, at = Date.now()): void {
       inOneGo(() => {
         const current = task(id);
-        if (current.terminal !== terminal || current.chat?.id !== chat.id || current.chat.pid !== chat.pid) save({ ...current, terminal, chat }, at);
+        if (!isDeepStrictEqual(current.chat, chat)) save({ ...current, chat }, at);
       });
     },
 

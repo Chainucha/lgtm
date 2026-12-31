@@ -7,7 +7,7 @@ import { apply, createTask, NotAllowed, RETRY_AFTER_MS, type NewTask, type Part,
 import { label, walk } from './walk.ts';
 
 const build = READY_MADE.build!;
-const input: NewTask = { project: 'shop', title: 'Filter the list', decisions: [], parts: [], loop: build, terminal: 'term', place: { kind: 'normal', folder: 'C:/shop' } };
+const input: NewTask = { project: 'shop', title: 'Filter the list', decisions: [], parts: [], loop: build, chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: 'C:/shop' } };
 const limits = { agentsAtOnce: 2, openTasksPerProject: () => 3 };
 const MINUTE = 60_000;
 

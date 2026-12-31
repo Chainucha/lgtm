@@ -20,7 +20,7 @@ beforeEach(() => {
 afterEach(() => store.close());
 
 const create = (chat = 'mine', loop: Loop = READY_MADE.build!) =>
-  store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], loop, terminal: 't', chat: { id: chat, pid: 1 }, place: { kind: 'normal', folder: 'C:/shop' } }, 0).id;
+  store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], loop, chat: { id: chat, pid: 1 }, place: { kind: 'normal', folder: 'C:/shop' } }, 0).id;
 const said = (message: string, at: number, more: Partial<Said> = {}): Said => ({ ...NO_TOKENS, message, at, model: 'claude-opus-5-6', output: 10, ...more });
 const read = (chat: string, ...all: Said[]) => store.tokens.add(chat, `${chat}.jsonl`, { readTo: 1, said: all, odd: [], isCut: false });
 /** The output of each step, which is enough to see what counted. */
@@ -71,7 +71,7 @@ test('what one chat wrote while it did steps of two tasks at once counts half fo
 test('a chat that began as a copy of another one shares its first messages, and they count once', () => {
   const id = create('mine', quick(READY_MADE.build!));
   works(id, 100, 200);
-  store.setChat(id, 't', { id: 'copy', pid: 2 }, 210);
+  store.setChat(id, { id: 'copy', pid: 2 }, 210);
   works(id, 300, 400);
   read('mine', said('a', 150));
   read('copy', said('a', 150), said('b', 350));
@@ -84,7 +84,7 @@ test('your chat counts from when it has the step, and another chat that takes th
   read('mine', said('something else', 110));
   expect(store.tokens.of(id)).toBeNull();
   store.record(id, { kind: 'given', run: 1 }, 120);
-  store.setChat(id, 't2', { id: 'other', pid: 2 }, 200);
+  store.setChat(id, { id: 'other', pid: 2 }, 200);
   read('mine', said('a', 150), said('b', 201));
   read('other', said('c', 199), said('d', 250, { output: 3 }));
   expect(outputs(id)).toEqual([['do', 'you', 13]]);
@@ -100,10 +100,10 @@ test('a step that moves to another chat is never complete, and a move between tw
   store.record(moved, { kind: 'given', run: 1 }, 100);
   read('mine', said('a', 150));
   // The same chat in another process is no other chat.
-  store.setChat(moved, 't2', { id: 'mine', pid: 9 }, 160);
+  store.setChat(moved, { id: 'mine', pid: 9 }, 160);
   expect(isMissing(moved, 'mine')).toBe(false);
   // After /clear the new chat gives its first command only later.
-  store.setChat(moved, 't2', { id: 'cleared', pid: 9 }, 200);
+  store.setChat(moved, { id: 'cleared', pid: 9 }, 200);
   read('cleared', said('b', 250));
   expect(isMissing(moved, 'mine', 'cleared')).toBe(true);
   store.record(moved, { kind: 'passed', run: 1, why: '', proof: [] }, 300);
@@ -111,7 +111,7 @@ test('a step that moves to another chat is never complete, and a move between tw
   expect(store.tokens.open()).toEqual([]);
 
   works(between, 100, 200);
-  store.setChat(between, 't', { id: 'other 2', pid: 2 }, 210);
+  store.setChat(between, { id: 'other 2', pid: 2 }, 210);
   works(between, 300, 400);
   read('mine 2', said('c', 150));
   read('other 2', said('d', 350));

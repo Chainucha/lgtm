@@ -11,7 +11,7 @@ const DATABASE: Part = { id: 'p1', name: 'prices', risk: 'high', changesDatabase
 const play = (task: Task, ...events: TaskEvent[]) => events.reduce((t, event) => apply(t, event, 0), task);
 const linkTo = (...after: number[]): TaskEvent => ({ kind: 'linked', after: after.map((task) => ({ task, why: `uses t${task}` })) });
 const make = (id: number, after: number[] = [], parts: Part[] = [], at = 0) => {
-  const task = createTask(id, { project: 'shop', title: `t${id}`, decisions: [], parts, loop: READY_MADE.build!, terminal: 't', place: { kind: 'normal', folder: 'C:/shop' } }, at);
+  const task = createTask(id, { project: 'shop', title: `t${id}`, decisions: [], parts, loop: READY_MADE.build!, chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: 'C:/shop' } }, at);
   return after.length ? play(task, linkTo(...after)) : task;
 };
 const start: TaskEvent = { kind: 'started' };

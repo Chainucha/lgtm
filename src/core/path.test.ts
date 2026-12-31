@@ -16,7 +16,7 @@ type Result = 'passed' | 'failed';
 
 /** Plays a task one minute per event and keeps its history as the store does. A result belongs to the last start. */
 function play(events: (TaskEvent | Result)[], { parts = [] as Part[], loop = quick(READY_MADE.build!) } = {}) {
-  let task = createTask(1, { project: 'shop', title: 'Filter', decisions: [], parts, loop, terminal: 't', place: { kind: 'normal', folder: 'C:/shop' } }, 0);
+  let task = createTask(1, { project: 'shop', title: 'Filter', decisions: [], parts, loop, chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: 'C:/shop' } }, 0);
   const history: HistoryRow[] = [{ at: 0, kind: 'created', step: task.step, what: 'Task created: Filter', went: null, why: '', proof: [] }];
   events.forEach((one, i) => {
     const at = (i + 1) * MINUTE;

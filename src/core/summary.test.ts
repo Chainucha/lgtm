@@ -8,7 +8,7 @@ const start: TaskEvent = { kind: 'started' };
 const pass = (run: number, notDone?: NotDone[]): TaskEvent => ({ kind: 'passed', run, why: 'ok', proof: [], ...(notDone && { notDone }) });
 const play = (...events: TaskEvent[]) =>
   events.reduce((task, event) => apply(task, event, 0), createTask(1, {
-    project: 'shop', title: 'Filter', terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' },
+    project: 'shop', title: 'Filter', chat: { id: 'mine', pid: 7 }, loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' },
     decisions: [{ id: 'd1', text: 'in the link' }, { id: 'd2', text: 'blue' }, { id: 'd3', text: 'fast' }],
     parts: [{ id: 'p1', name: 'Button', risk: 'low', changesDatabase: false }, { id: 'p2', name: 'Saved filters', risk: 'low', changesDatabase: false }],
   }, 0));

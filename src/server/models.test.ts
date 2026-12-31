@@ -34,7 +34,7 @@ beforeEach(async () => {
   folder = mkdtempSync(join(tmpdir(), 'lgtm-models-'));
   git('init', '-q', '-b', 'main');
   commit('a.ts');
-  const made = createTask(1, { project: 'shop', title: 'Filter', decisions: [], parts: [], loop: READY_MADE.build!, terminal: 't', place: { kind: 'normal', folder } }, 0);
+  const made = createTask(1, { project: 'shop', title: 'Filter', decisions: [], parts: [], loop: READY_MADE.build!, chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder } }, 0);
   task = { ...apply(made, { kind: 'models-planned', models: { review: 'haiku' }, leftOut: [] }, 0), placeReady: true, base: await commitOf(folder) };
   git('switch', '-qc', 'task');
   commit('b.ts');

@@ -122,21 +122,24 @@ const ENV_FILES: Record<Project['env_files'], string> = {
 export function createCommands({ home, store, post, limits, stopWork, versionOf, leftOut, removeCopy, findProject, choosePlace, knownFor, askAdviser, readTasks, models }: Options) {
   const taskFrom = (input: string | undefined) => store.task(readId(input, 'lgtm history 3'));
 
-  /** For a command that does the task's work: lgtm tells this chat from then on. A plain terminal can't hear anything, so it changes nothing. */
+  /** For a command that does the task's work: lgtm tells this chat from then on. Outside a chat nobody can hear anything, so it changes nothing. */
   async function movesTo(task: Task, call: Call): Promise<Task> {
-    const chat = call.terminal && (await post.callerOf(call, task.chat));
-    if (chat && !isOurs(chat.id)) store.setChat(task.id, call.terminal!, chat);
+    const chat = await post.callerOf(call, task.chat);
+    if (chat && !isOurs(chat.id)) store.setChat(task.id, chat);
     return store.task(task.id);
   }
 
   /** An agent that lgtm started for one step can use these commands too, but it ends after that step. */
-  const isOurs = (chat: string) => store.openTasks().some(({ state, advice }) =>
+  const isOurs = (chat: string) => store.agents.all().some((agent) => agent.chat === chat) || store.openTasks().some(({ state, advice }) =>
     (state.kind === 'running' && state.agent?.chat === chat) || (advice?.kind === 'asked' && advice.agent?.chat === chat));
 
-  /** What it prints holds everything a message is about. Only after the message went out, because a helper of the chat can also run this. */
+  /**
+   * What it prints holds everything a message is about. It counts once the chat took the message, or once the page asked you to do something about it.
+   * Before that only a helper of the chat may have run this.
+   */
   async function hasRead(task: Task, call: Call): Promise<void> {
     const { message, chat } = task;
-    if (!(message?.sent || message?.maybeSent) || message.readAt !== undefined || !chat) return;
+    if (!(message?.taken || message?.problem) || message.readAt !== undefined || !chat) return;
     if ((await post.callerOf(call, chat))?.id === chat.id) store.told(task.id, message);
   }
 
@@ -201,23 +204,22 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
 
   const commands: Record<string, (args: string[], call: Call) => Promise<string> | string> = {
     async start(args, call) {
-      const { cwd, terminal } = call;
       const { values, positionals } = parseArgs({
         args, allowPositionals: true, options: { decision: texts, part: texts, after: texts, quick: flag, team: text, project: text },
       });
       const title = positionals.join(' ').trim();
       if (!title) throw new NotAllowed('Give the task a title: lgtm start "title"');
-      if (!terminal) throw new NotAllowed('Start a task from a terminal inside Orca, so lgtm can wake it');
+      const chat = await post.callerOf(call);
+      if (!chat || isOurs(chat.id)) throw new NotAllowed('Start a task from a Claude chat of yours, so lgtm can wake it');
       // Before findProject, which can save a new project.
       const after = (values.after ?? []).map(readLink);
 
-      const { id: projectId, project, isNew } = await findProject(values.project ?? cwd);
+      const { id: projectId, project, isNew } = await findProject(values.project ?? call.cwd);
       const known = store.openTasks().find((task) => task.project === projectId && task.title === title);
       if (known) return `Nothing changed. Task ${known.id} has this title already: ${where(known)}.`;
 
       const decisions = (values.decision ?? []).map(readDecision);
       const team = readTeam(home, values.team ? teamId(values.team) : project.team);
-      const chat = await post.callerOf(call);
       const id = store.nextId();
       const loop = values.quick ? quick(team) : { adviser: team.adviser, steps: team.steps };
       const task = store.create({
@@ -228,8 +230,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
         parts: (values.part ?? []).map((part, i) => readPart(part, i, decisions.length)),
         after,
         loop: withMerge(loop, landingFor(project)),
-        terminal,
-        ...(chat && { chat }),
+        chat,
         place: await choosePlace({ id, project: projectId, projectFolder: project.folder }),
         projectFolder: project.folder,
       });
@@ -250,7 +251,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
         isNew ? MERGES[project.merge] : '',
         isNew && findEnvFiles(project.folder).length ? ENV_FILES[project.env_files] : '',
         task.place.kind === 'copy' ? `Another task uses the normal folder, so this one gets its own copy: ${task.place.folder}` : '',
-        'lgtm wakes this terminal when there is something to do here.',
+        'lgtm wakes this chat when there is something to do here.',
         knownText(knownFor(task)),
       ].filter(Boolean).join('\n');
     },
@@ -270,7 +271,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       const question = words.join(' ').trim();
       if (!question) throw new NotAllowed('Write the question: lgtm ask 3 "question"');
       const options = [...new Set(values.option?.map((one) => one.trim()).filter(Boolean))];
-      return change(await movesTo(taskFrom(id), call), { kind: 'asked', question, ...(options.length && { options }) }, 'Saved. Ask the user here too. They can also answer on the page, and lgtm then wakes this terminal.');
+      return change(await movesTo(taskFrom(id), call), { kind: 'asked', question, ...(options.length && { options }) }, 'Saved. Ask the user here too. They can also answer on the page, and lgtm then wakes this chat.');
     },
 
     part(args) {
@@ -320,9 +321,9 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
     async here(args, call) {
       const task = taskFrom(args[0]);
       if (!isOpen(task)) throw new NotAllowed(`Nothing changed. Task ${task.id} has ended: ${where(task)}`);
-      const chat = call.terminal && (await post.callerOf(call));
-      if (!chat || isOurs(chat.id)) throw new NotAllowed('Nothing changed. lgtm sees no Claude chat here. Let the chat that works on the task run this, in a terminal inside Orca');
-      store.setChat(task.id, call.terminal!, chat);
+      const chat = await post.callerOf(call);
+      if (!chat || isOurs(chat.id)) throw new NotAllowed('Nothing changed. lgtm sees no Claude chat here. Let the chat that works on the task run this');
+      store.setChat(task.id, chat);
       if (task.message && task.message.readAt === undefined) store.told(task.id, task.message);
       return `lgtm tells this chat from now on.\n\n${await commands.history!([String(task.id)], call)}`;
     },

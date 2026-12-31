@@ -462,11 +462,11 @@ async function states(demo) {
   check(await bar(page).getByRole('link', { name: /^Next: / }).isVisible(), 'After an answer there is no way on');
 
   const again = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  const wentOut = { sent: { id: 'm1', pid: 1, at: 1 } };
-  const rows = [[wentOut, 'Saved. Your chat gets it when it is free.'], [{ problem: 'closed' }, 'Saved, but your chat is not open. Open it in Orca with claude --resume abc-123, and lgtm tells it by itself.'],
-    [{ problem: 'unsure' }, "Saved, but lgtm can't tell which terminal has your chat. Tell the right chat to run lgtm here 7."],
-    [{ ...wentOut, problem: 'held' }, 'Saved, but your chat did not take the message. Look in its terminal for typed text that you did not send.'],
-    [{ problem: 'no orca' }, 'Saved, but Orca did not pass the message on. See if Orca is open, with a project in it. lgtm keeps trying.'], [{ ...wentOut, readAt: 1 }, 'Your chat got your answer.']];
+  const wentOut = { taken: { by: 'l1', pid: 1, at: 1, times: 1 } };
+  const rows = [[wentOut, 'Saved. Your chat gets it when it is free.'], [{ problem: 'closed' }, 'Saved, but your chat is not open. Open it with claude --resume abc-123, and lgtm tells it by itself.'],
+    [{ problem: 'unsure' }, "Saved, but lgtm can't tell which chat works on this. Tell the right chat to run lgtm here 7."],
+    [{ ...wentOut, problem: 'held' }, 'Saved, but your chat got the message and did not act on it. Type anything in that chat.'],
+    [{ problem: 'not listening' }, 'Saved, but your chat is open and does not hear lgtm. Type anything in that chat. If that does not help, run npm run setup in the folder of lgtm, close the window of that chat, and then open the chat again.'], [{ ...wentOut, readAt: 1 }, 'Your chat got your answer.']];
   const line = page.locator('main p[role=status]', { hasText: /Saved|Your chat got/ });
   for (const [now, words] of rows) {
     message = now;
@@ -484,7 +484,8 @@ async function states(demo) {
       const there = back.locator('main p[role=status]', { hasText: /Saved|Your chat got/ });
       if (now.readAt) check(!(await there.count()), 'A message that arrived still has a line');
       else check((await there.textContent({ timeout: 5_000 }).catch(() => '')) === words, `${sizeName(size)} the page does not say: ${words}`);
-      if (now.problem) check(await back.getByText('Your chat was not told yet').first().isVisible(), `${sizeName(size)} "${now.problem}" does not stand out`);
+      if (now.problem) check(await back.getByText('Your chat did not read the message yet').first().isVisible(), `${sizeName(size)} "${now.problem}" does not stand out`);
+      if (process.env.PICTURES && now.problem) await back.screenshot({ path: join(process.env.PICTURES, `${now.problem.replace(' ', '-')}-${sizeName(size)}.png`) });
       check(await back.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${sizeName(size)} "${words}" is wider than the page`);
     }
     check(!back.errors.length, `Message errors: ${back.errors.join(' | ')}`);
@@ -540,6 +541,24 @@ async function states(demo) {
     await bar(asked).getByText('Your chat is not open.').waitFor({ timeout: 5_000 }).catch(() => check(false, `${sizeName(size)} the bar hides that your changes did not arrive`));
     check((await asked.getByText('Your chat is not open.').count()) === 1, `${sizeName(size)} that your changes did not arrive stands there twice`);
     await asked.context().close();
+  }
+
+  // lgtm can't bring a chat outside Orca to the front, so the button gives the command that opens it.
+  for (const size of [PHONE, DESK]) {
+    const outside = await openPage(demo, size);
+    await outside.answer('/api/sessions', (all) => ({ ...all, sessions: all.sessions.map((one) => (one.task === 7 ? { ...one, where: 'terminal', open: false } : one)) }));
+    const command = 'claude --resume 1b9e4f0c-7a52-4c1e-9d0b-3f6a2c8e5d71';
+    await outside.route('**/api/tasks/7/show', (route) =>
+      route.fulfill({ contentType: 'application/json', body: JSON.stringify({ command, says: "lgtm can't show this chat. Look for its window. If it is closed, run this in the folder of the project:" }) }));
+    await outside.go('#/task/7');
+    await outside.getByRole('button', { name: 'Show terminal' }).first().click({ timeout: 5_000 }).catch(() => check(false, `${sizeName(size)} a chat outside Orca has no Show terminal`));
+    const note = outside.getByRole('alert').filter({ hasText: "lgtm can't show this chat." });
+    await note.getByText(command).waitFor({ timeout: 5_000 }).catch(() => check(false, `${sizeName(size)} Show terminal does not give the command for a chat outside Orca`));
+    check(await note.getByRole('button', { name: 'Copy command' }).isVisible(), `${sizeName(size)} the command for a chat outside Orca can not be copied`);
+    check(await outside.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${sizeName(size)} the command for a chat outside Orca is wider than the page`);
+    check(!outside.errors.length, `Show terminal errors: ${outside.errors.join(' | ')}`);
+    if (process.env.PICTURES) await outside.screenshot({ path: join(process.env.PICTURES, `outside-${sizeName(size)}.png`) });
+    await outside.context().close();
   }
 
   sent.length = 0;

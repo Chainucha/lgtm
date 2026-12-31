@@ -40,6 +40,8 @@ To show chats outside Orca and the helpers inside a chat, and to read what its o
 - The end of a chat's transcript in `projects`. If the chat works for a task, lgtm reads all of the transcript to count its tokens. It keeps only the numbers, the times, the models, the ids, and where the file is.
 - The `subagents` folder beside that transcript.
 
+The hook of lgtm starts in every Claude chat. It tells lgtm the id of the chat, the number of its process and the name of its Orca terminal, and nothing else. It never leaves your computer.
+
 It never opens the `.key` files there. It hides values from your `.env` files in everything that it shows.
 
 ### Private chats
@@ -47,5 +49,5 @@ It never opens the `.key` files there. It hides values from your `.env` files in
 | Chat | What the page gets |
 |---|---|
 | In your home folder, or above it | Not its title, its words, or what its helpers do |
-| The same chat, while its terminal has an open lgtm task | Also its helpers and what they do, but not its title or its words |
+| The same chat, while it has an open lgtm task | Also its helpers and what they do, but not its title or its words |
 | Outside Orca, in none of your projects | Only its state, its times, and how many helpers work or are done |

@@ -13,13 +13,14 @@ function whyStopped(task: Task, look: Look): string {
 }
 
 /** Counts how long your terminal has done nothing at a step that is its turn. */
-export function watchNext(task: Task, chat: Watch['chat'], look: Look, at: number): Watch {
+export function watchNext(task: Task, look: Look, at: number): Watch {
+  const pid = task.chat?.pid;
   const last = task.state.kind === 'running' ? task.state.watch : undefined;
-  // In a new terminal it all begins again, because a reminder in the old one never got there.
-  const { stopped: _, ...old }: Watch = last?.chat.terminal === chat.terminal ? last : { chat, from: at };
+  // When the chat was opened again it all begins again, because a reminder in the old process never got there.
+  const { stopped: _, ...old }: Watch = last && last.pid === pid ? last : { ...(pid !== undefined && { pid }), from: at };
   // It waits for you on purpose.
-  if (task.question !== undefined) return { ...old, chat, from: null };
-  const watch = { ...old, chat, from: old.from ?? at };
+  if (task.question !== undefined) return { ...old, from: null };
+  const watch = { ...old, from: old.from ?? at };
   const isQuiet = look.state === 'closed' || (look.state === 'quiet' && at - Math.max(look.since, watch.from) >= PATIENCE_MS);
   if (!isQuiet) return watch;
   if (watch.remindedAt === undefined) return { ...watch, remindedAt: at };

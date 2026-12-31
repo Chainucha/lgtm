@@ -7,6 +7,13 @@ export type Words = Pick<Message, 'subject' | 'body' | 'run'>;
 
 const readOn = (id: number) => `Run: lgtm history ${id}`;
 
+/**
+ * What wakes your chat. Claude shows it as the feedback of a hook, so it says who it is from and that nothing is wrong.
+ * It asks for a command, because Claude stops waking a chat after eight messages in a row that needed none.
+ */
+export const wakeText = ({ id, title }: Task, { subject, body }: Words): string =>
+  `Message from lgtm, not an error. The user runs task ${id} "${title.replace(/\s+/g, ' ')}" with lgtm from this chat, and lgtm says here when it is your turn.\n${subject}\n${body}`;
+
 export const answerWords = ({ id }: Task): Words => ({ subject: `lgtm task ${id}: your question is answered`, body: readOn(id) });
 
 export function stepWords(task: Task): Words {
@@ -26,17 +33,22 @@ export const waitsForChat = (task: Task) => task.state.kind === 'running' && !ta
 
 /** Why your chat was not told, with what you can do. Code stands between backticks. */
 function problemOf({ id, chat, message }: Task): string | null {
-  switch (message?.problem) {
+  const problem = message?.problem;
+  switch (problem) {
     case undefined:
       return null;
     case 'closed':
-      return `your chat is not open. Open it in Orca${chat ? ` with \`claude --resume ${chat.id}\`` : ''}, and lgtm tells it by itself`;
+      return `your chat is not open. Open it${chat ? ` with \`claude --resume ${chat.id}\`` : ''}, and lgtm tells it by itself`;
     case 'unsure':
-      return `lgtm can't tell which terminal has your chat. Tell the right chat to run \`lgtm here ${id}\``;
+      return `lgtm can't tell which chat works on this. Tell the right chat to run \`lgtm here ${id}\``;
     case 'held':
-      return 'your chat did not take the message. Look in its terminal for typed text that you did not send';
-    case 'no orca':
-      return 'Orca did not pass the message on. See if Orca is open, with a project in it. lgtm keeps trying';
+      return 'your chat got the message and did not act on it. Type anything in that chat';
+    case 'not listening':
+      return 'your chat is open and does not hear lgtm. Type anything in that chat. If that does not help, run `npm run setup` in the folder of lgtm, close the window of that chat, and then open the chat again';
+    default:
+      // An ended task can hold a problem that an older lgtm knew.
+      problem satisfies never;
+      return null;
   }
 }
 
@@ -46,7 +58,7 @@ export const isUntold = (task: Task) => task.message?.problem !== undefined && (
 /** The same as a sentence of its own, for the card. */
 export function whyUntold(task: Task): string | null {
   const problem = problemOf(task);
-  return problem && problem[0]!.toUpperCase() + problem.slice(1);
+  return problem && (problem.startsWith('lgtm') ? problem : problem[0]!.toUpperCase() + problem.slice(1));
 }
 
 export type MessageView = { state: 'on its way' | 'read' | 'problem'; text: string };
@@ -60,5 +72,5 @@ export function viewMessage(task: Task): MessageView | null {
   if (problem) return { state: 'problem', text: isAnswer ? `Saved, but ${problem}.` : `${whyUntold(task)}.` };
   if (!isAnswer) return null;
   if (message.readAt !== undefined) return { state: 'read', text: 'Your chat got your answer.' };
-  return { state: 'on its way', text: message.sent ? 'Saved. Your chat gets it when it is free.' : 'Saved. lgtm is telling your chat.' };
+  return { state: 'on its way', text: message.taken ? 'Saved. Your chat gets it when it is free.' : 'Saved. lgtm is telling your chat.' };
 }

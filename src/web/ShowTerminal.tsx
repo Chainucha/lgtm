@@ -7,12 +7,12 @@ import { CopyButton } from './components/CopyButton.tsx';
 
 const SAID_FOR_MS = 3_000;
 
-/** Asks Orca to bring a terminal to the front, and says how that went. Without Orca you get the command that shows an agent. */
+/** Asks Orca to bring a terminal to the front, and says how that went. When it can't, you get the command that shows it. */
 export function useShow(path: string, body?: unknown) {
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState('');
   const [problem, setProblem] = useState('');
-  const [command, setCommand] = useState<string | null>(null);
+  const [answer, setAnswer] = useState<ShowAnswer | null>(null);
   useEffect(() => {
     if (!said) return;
     const timer = setTimeout(() => setSaid(''), SAID_FOR_MS);
@@ -24,25 +24,25 @@ export function useShow(path: string, body?: unknown) {
     setProblem('');
     try {
       const answer: ShowAnswer = await (await ask(path, post(body))).json();
-      setCommand(answer.command);
+      setAnswer(answer);
       if (!answer.command) setSaid('Orca shows it now.');
     } catch (error) {
       setProblem(messageOf(error));
     }
     setBusy(false);
   };
-  return { busy, show, note: <ShowNote said={said} problem={problem} command={command} /> };
+  return { busy, show, note: <ShowNote said={said} problem={problem} answer={answer} /> };
 }
 
-function ShowNote({ said, problem, command }: { said: string; problem: string; command: string | null }) {
+function ShowNote({ said, problem, answer }: { said: string; problem: string; answer: ShowAnswer | null }) {
   return (
     <>
       <span role="status" className="text-small text-soft">{said}</span>
       {problem && <span role="alert" className="text-small text-red">{problem}</span>}
-      {command && (
+      {answer?.command && (
         <span role="alert" className="inline-flex flex-wrap items-center gap-2 text-small">
-          <span className="break-words">Orca doesn't answer. Run <code>{command}</code> in a terminal outside Orca.</span>
-          <CopyButton text={command}><Copy aria-hidden />Copy command</CopyButton>
+          <span className="min-w-0 break-words">{answer.says} <code className="wrap-anywhere">{answer.command}</code></span>
+          <CopyButton text={answer.command}><Copy aria-hidden />Copy command</CopyButton>
         </span>
       )}
     </>

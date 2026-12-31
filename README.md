@@ -20,7 +20,7 @@ You need:
 - [Node](https://nodejs.org) 26 or later. Check with `node --version`.
 - [Git](https://git-scm.com).
 - [Claude Code](https://claude.com/claude-code), signed in. Install it with its own installer. On Windows lgtm also finds the one of `npm install -g`.
-- [Orca](https://github.com/stablyai/orca), open. lgtm finds your chats there, wakes them, and shows you its agents. The agents themselves run in the background of Claude, so they go on when Orca closes.
+- [Orca](https://github.com/stablyai/orca), open. lgtm finds your chats there, brings them to the front, and shows you its agents. The agents themselves run in the background of Claude, so they go on when Orca closes. A task can also belong to a chat in any other terminal.
 - Chrome or Edge, for pictures of your pages.
 
 lgtm is developed on Windows. The Orca plugin has been tried on Windows only.
@@ -36,7 +36,7 @@ lgtm is developed on Windows. The Orca plugin has been tried on Windows only.
 	npm run setup
 	```
 
-	`npm run setup` adds the `/lgtm` command to Claude and the `lgtm` command to new terminals. It also lets Claude run `lgtm` commands and `orca orchestration check` without asking. It prints how to undo all of this.
+	`npm run setup` adds the `/lgtm` command to Claude and the `lgtm` command to new terminals. It also lets Claude run `lgtm` commands without asking, and adds the hooks that wake a chat for its next step. It does this in `~/.claude` and in each Claude profile of Orca, and keeps your own hooks and settings. The settings from before its last change stay beside each file, as `settings.json.before-lgtm`. It prints what it changed and how to undo all of this. Chats that are open already may need to be opened again to get the hooks. Run it again when you move the `lgtm` folder.
 
 2. Start lgtm in an Orca terminal:
 
@@ -54,7 +54,7 @@ lgtm starts agents only in a project that Claude trusts. Run `claude` once in th
 
 Start with a quick task. It has no plan and no code review, so it needs no agents of your own.
 
-1. Open an Orca terminal in one of your projects and start `claude`.
+1. Open a terminal in one of your projects, in Orca or outside it, and start `claude`.
 2. Agree with Claude on a small change, for example "make the Save button green".
 3. Type `/lgtm quick`. Claude tells you the number of the task.
 4. Wait. lgtm wakes this chat when it is time to code, and then runs the checks of your project.
@@ -62,7 +62,7 @@ Start with a quick task. It has no plan and no code review, so it needs no agent
 6. Look at the proof for each decision. Press **Ask for a change**, or go on until you can approve.
 7. Press **Approve and merge**. lgtm tests the work together with your newest main branch and merges it on this computer. It does not push.
 
-A Claude chat where you never type `/lgtm` works as before.
+A Claude chat where you never type `/lgtm` works as before. The hook of lgtm starts there too, finds no task, and ends without a word.
 
 **If the page has no proof,** lgtm may not know how to test your project. The first task writes a project file with the checks that it finds in `package.json`. Add what is missing under **Settings**. See [Checks](docs/guide/settings.md#checks).
 
@@ -118,7 +118,7 @@ Orca shows what the plugin may do and asks for your approval. While lgtm runs, *
 
 ## Update
 
-Run these in the `lgtm` folder when no task is open:
+Run these in the `lgtm` folder when no task is open. Then open your Claude chats again:
 
 ```
 lgtm stop

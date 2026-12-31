@@ -14,13 +14,14 @@ import { branchOf } from '../core/place.ts';
 import { isOpen, mayAskForNames, type PullRequest, stepOf, type Task, type TaskEvent } from '../core/task.ts';
 import { type Look, watchNext } from '../core/watch.ts';
 import type { Together } from '../folders/merge.ts';
-import { type Agent, agentTitle, type Host, NotTrusted, type Session } from '../host/host.ts';
+import { type Agent, agentTitle, type Chat, type Host, NotTrusted, type Session } from '../host/host.ts';
 import { isTooFull, limitEnds, TOO_FULL } from '../host/usage-limit.ts';
 import type { Store } from '../store/store.ts';
 import { answerOf } from './errand.ts';
 import type { Landed, Landings, Tell } from './landings.ts';
 import type { StepModels } from './models.ts';
 import type { Post } from './post.ts';
+import { onceEach } from './same-chat.ts';
 import type { TokenCounter } from './tokens.ts';
 
 /** The approved work on top of the newest main branch, with what the checks said about both together. */
@@ -29,7 +30,9 @@ export type TestedTogether = Exclude<Together, { state: 'ready' }> | { state: 't
 type Options = {
   store: Store;
   host: Host;
-  post: Pick<Post, 'find' | 'put'>;
+  post: Pick<Post, 'put'>;
+  /** The Claude chats that run on this computer, also those in Orca. */
+  chats: () => Promise<Chat[]>;
   limits: Limits;
   /** Lets tasks out of the queue where there is room. */
   letIn: () => Promise<void>;
@@ -75,17 +78,33 @@ function resultOf(evidence: Evidence): { kind: 'passed' | 'failed'; why: string 
   return { kind: failed ? 'failed' : 'passed', why: failed ?? (evidence.checks.length ? 'All checks passed' : 'The project file lists no checks') };
 }
 
-function lookOf({ terminal, state, since, said, helperIds }: Session): Look {
-  if (!terminal) return { state: 'closed' };
-  // Orca lists a helper only while it works.
-  if (state === 'working' || state === 'waiting' || helperIds.length) return { state: 'busy' };
+function lookOf({ state, since, said }: Pick<Session, 'state' | 'since' | 'said'>, helpersWork: boolean): Look {
+  if (state === 'working' || state === 'waiting' || helpersWork) return { state: 'busy' };
   return { state: 'quiet', since, limit: limitEnds(said, Date.now()) !== null };
+}
+
+/** What can be seen of the chat of a task, or null when nobody can say. Orca tells more about the chats in its own terminals, so its word counts first. */
+function lookAt({ chat }: Task, inOrca: Session[] | null, running: Chat[] | null): Look | null {
+  if (!chat) return null;
+  const here = running?.find(({ pid }) => pid === chat.pid);
+  const mine = here?.id === chat.id ? here : running && onceEach(running).find(({ id }) => id === chat.id);
+  const isCleared = here && !mine;
+  if (running && !mine && !isCleared) return { state: 'closed' };
+  // Opened again somewhere else, so its old terminal says nothing about it.
+  const isMoved = mine && mine !== here;
+  if (chat.terminal && !inOrca && !isMoved) return null;
+  const session = !isMoved && chat.terminal && inOrca?.find(({ terminal }) => terminal === chat.terminal);
+  // Orca lists a helper only while it works.
+  if (session) return lookOf(session, session.helperIds.length > 0);
+  // The process runs another chat, so this one does nothing any more.
+  if (isCleared) return { state: 'quiet', since: 0, limit: false };
+  return mine ? lookOf(mine, mine.helpers.some(({ state }) => state === 'working')) : null;
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Moves every open task on by one step at a time. It keeps nothing itself, so a new server continues from the store. */
-export function createDriver({ store, host, post, limits, letIn, makePlace, check, testTogether, merge, origin, versionOf, commitOf, baseOf, knownFor, models, tokens }: Options) {
+export function createDriver({ store, host, post, chats, limits, letIn, makePlace, check, testTogether, merge, origin, versionOf, commitOf, baseOf, knownFor, models, tokens }: Options) {
   const busy = new Set<number>();
   const reminded = new Set<string>();
   /** Since when an agent has ended its turn and said nothing. */
@@ -369,37 +388,26 @@ export function createDriver({ store, host, post, limits, letIn, makePlace, chec
     }
   }
 
-  /** Notices when your terminal stopped before its step was done. Orca answers once for all tasks. */
-  async function watchTerminals(): Promise<void> {
+  /** Notices when your chat stopped before its step was done. Orca and Claude answer once for all tasks. */
+  async function watchChats(): Promise<void> {
     const isTheirTurn = (task: Task) => task.state.kind === 'running' && task.state.given && stepOf(task).who === MAIN;
-    if (Date.now() - watchedAt < WATCH_EVERY_MS || !store.openTasks().some(isTheirTurn)) return;
+    const watched = store.openTasks().filter(isTheirTurn);
+    if (Date.now() - watchedAt < WATCH_EVERY_MS || !watched.length) return;
     watchedAt = Date.now();
-    const sessions = await host.sessions().catch(() => null);
-    if (!sessions) return;
-    for (const { id } of store.openTasks()) {
-      // The step may have ended while Orca answered.
+    const [inOrca, running] = await Promise.all([watched.some(({ chat }) => chat?.terminal) ? host.sessions().catch(() => null) : null, chats().catch(() => null)]);
+    for (const { id } of watched) {
+      // The step may have ended while they answered.
       const task = store.task(id);
-      const { state, terminal } = task;
+      const { state } = task;
       if (state.kind !== 'running' || !isTheirTurn(task)) continue;
-      const known = state.watch?.chat.terminal === terminal ? state.watch.chat : null;
-      // Orca doesn't name the terminal of a chat any more once it is closed.
-      const session = sessions.find((one) => one.terminal === terminal) ?? sessions.find((one) => one.id === known?.pane);
-      // Orca can also drop the row of a closed chat. Then Claude knows whether it still runs.
-      const isGone = async () => {
-        const found = await post.find(task);
-        return !!found && 'problem' in found && !!found.isGone;
-      };
-      const look: Look | null = session ? lookOf(session) : (await isGone()) ? { state: 'closed' } : null;
+      const look = lookAt(task, inOrca, running);
       if (!look) continue;
-      const watch = watchNext(task, { terminal, pane: session?.id ?? known?.pane ?? '' }, look, Date.now());
+      const watch = watchNext(task, look, Date.now());
       const reminds = watch.remindedAt !== undefined && state.watch?.remindedAt === undefined;
       const stops = watch.stopped !== undefined && state.watch?.stopped === undefined;
       // A message that nobody read yet says enough, and an answer from you must not make room for a reminder. That one can still follow.
       const isTold = !task.message || task.message.readAt !== undefined;
       if (reminds && look.state !== 'closed' && !isTold) continue;
-      // You may have opened the chat again in another terminal. Then the next look is at that one.
-      if (session && (reminds || stops)) await post.find(task);
-      if (store.task(id).terminal !== terminal) continue;
       if (isDeepStrictEqual(watch, state.watch)) continue;
       const after = store.record(id, { kind: 'watched', run: state.run, watch });
       // A closed chat hears of it when you open it again. Until then the card is amber, so that waits as long as the reminder does.
@@ -492,7 +500,7 @@ export function createDriver({ store, host, post, limits, letIn, makePlace, chec
 
     /** One round over all open tasks. A task that is still busy from an earlier round is left alone. */
     async round(): Promise<void> {
-      const watched = watchTerminals().catch((error) => console.error(`Your terminals: ${message(error)}`));
+      const watched = watchChats().catch((error) => console.error(`Your chats: ${message(error)}`));
       const entered = letIn();
       const free = store.openTasks().filter((task) => !busy.has(task.id));
       await Promise.all(

@@ -116,7 +116,7 @@ function parentsOf(process: Process, all: Map<number, Process>): (Process & { pi
 const runsInOrca = (process: Process, all: Map<number, Process>) => parentsOf(process, all).some(({ name }) => /^orca/i.test(name));
 
 /** A process that only got the number of an ended chat started later than that chat wrote its file. */
-const isChat = (process: Pick<Process, 'startedAt'>, file: SessionFile) => process.startedAt <= file.startedAt + START_MS;
+const isChat = (process: Pick<Process, 'startedAt'>, file: Pick<SessionFile, 'startedAt'>) => process.startedAt <= file.startedAt + START_MS;
 
 type Words = { title?: string; asked?: string; said?: string; tool?: { name: string; input: string } };
 
@@ -210,8 +210,22 @@ async function readSessions(configs: string[], { isAlive }: Processes): Promise<
 
 type Options = { folders?: () => string[]; processes?: Processes; now?: () => number };
 
-/** Unlike the list of chats it keeps nothing, so it is right at the moment you ask. It throws when it can't tell which chats run. */
-export function claudeRuns({ folders = configFolders, processes = realProcesses }: Omit<Options, 'now'> = {}): Runs {
+/** Unlike the list of chats it is right at the moment you ask. Only `isClaude` remembers its answers, for a minute. It throws when it can't tell which chats run. */
+export function claudeRuns({ folders = configFolders, processes = realProcesses, now = Date.now }: Options = {}): Runs {
+  const known = new Map<number, { startedAt: number; at: number; isClaude: Promise<boolean> }>();
+
+  /** The newest file with this number, because an ended chat can have left one in another folder. Claude writes it in place, so `file` is null while only a part of it is there. Then `startedAt` is its last change. */
+  async function sessionOf(pid: number): Promise<{ file: SessionFile | null; startedAt: number } | undefined> {
+    const found = await Promise.all(folders().map(async (config) => {
+      const path = join(config, 'sessions', `${pid}.json`);
+      const changedAt = await stat(path).then(({ mtimeMs }) => mtimeMs, (error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? null : Infinity));
+      if (changedAt === null) return [];
+      const file = await readJson(path, sessionFile);
+      return [{ file, startedAt: file?.startedAt ?? changedAt }];
+    }));
+    return found.flat().sort((a, b) => b.startedAt - a.startedAt)[0];
+  }
+
   return {
     async all() {
       const files = await readSessions(folders(), processes);
@@ -226,8 +240,22 @@ export function claudeRuns({ folders = configFolders, processes = realProcesses 
     async chatOf(pid) {
       // The file stays behind when Claude is stopped the hard way.
       if (!processes.isAlive(pid)) return null;
-      const files = await Promise.all(folders().map((config) => readJson(join(config, 'sessions', `${pid}.json`), sessionFile)));
-      return files.find((file) => file?.pid === pid)?.sessionId ?? null;
+      const newest = await sessionOf(pid);
+      return newest ? newest.file?.sessionId : null;
+    },
+    async isClaude(pid) {
+      const file = processes.isAlive(pid) && (await sessionOf(pid));
+      if (!file) return false;
+      const { startedAt } = file;
+      const last = known.get(pid);
+      if (last?.startedAt === startedAt && now() - last.at < TRUSTED_MS) return last.isClaude;
+      const isClaude = processes.list().then((all) => {
+        const process = all.get(pid);
+        return process !== undefined && isChat(process, file);
+      });
+      known.set(pid, { startedAt, at: now(), isClaude });
+      isClaude.catch(() => known.delete(pid));
+      return isClaude;
     },
   };
 }
@@ -246,8 +274,8 @@ export function transcripts() {
   };
 }
 
-/** Gives every Claude chat that runs on this computer. It only reads. It throws when it can't tell which chats run. */
-export function claudeChats({ agents = () => [], folders = configFolders, processes = realProcesses, now = Date.now }: Options & { agents?: () => StartedAgent[] } = {}): () => Promise<Chat[]> {
+/** Gives every Claude chat that runs on this computer. One that is open in two windows is there twice. `ofTasks` are the chats of open tasks. It only reads. It throws when it can't tell which chats run. */
+export function claudeChats({ agents = () => [], ofTasks = () => [], folders = configFolders, processes = realProcesses, now = Date.now }: Options & { agents?: () => StartedAgent[]; ofTasks?: () => string[] } = {}): () => Promise<Chat[]> {
   const running = new Map<number, { startedAt: number; inOrca: boolean; at: number }>();
   const transcriptOf = transcripts();
   const read = new Map<string, { end: number; words: Words }>();
@@ -295,17 +323,20 @@ export function claudeChats({ agents = () => [], folders = configFolders, proces
     const started = agents();
     // Claude lists an agent a moment before lgtm knows its chat.
     const isStarted = ({ kind, name, sessionId }: SessionFile) => kind === 'bg' && started.some((one) => (one.id === null ? one.name === name : one.chat === sessionId));
+    // Orca tells the words of its chats. When it no longer lists the chat of a task, the end of the transcript still says why that one stopped.
+    const withWords = new Set(ofTasks());
     const configs = folders();
     const projects = realFolders(configs.map((config) => join(config, 'projects')));
     const files = await onlyClaude(await readSessions(configs, processes));
-    const chats = await Promise.all(
+    return Promise.all(
       files.map(async ({ file, inOrca }): Promise<Chat> => {
         const isAgent = isStarted(file);
         const transcript = await transcriptOf(file.sessionId, projects);
-        const words: Words = transcript && (isAgent || !inOrca) ? await lastWords(transcript) : {};
+        const words: Words = transcript && (isAgent || !inOrca || withWords.has(file.sessionId)) ? await lastWords(transcript) : {};
         const helpers = transcript ? await helpersIn(join(transcript.slice(0, -'.jsonl'.length), 'subagents'), now()) : { helpers: [], helpersUnreadable: false };
         return {
           id: file.sessionId,
+          pid: file.pid,
           folder: file.cwd,
           where: isAgent ? 'agent' : inOrca ? 'orca' : (WHERE[file.entrypoint ?? ''] ?? 'elsewhere'),
           // Claude makes up a name such as "shop-3f" until it knows what the chat is about.
@@ -320,7 +351,5 @@ export function claudeChats({ agents = () => [], folders = configFolders, proces
         };
       }),
     );
-    // One chat can be open in two windows. It is still one chat, so the window with the latest change stands for it.
-    return [...new Map(chats.sort((a, b) => a.since - b.since).map((chat) => [chat.id, chat])).values()];
   };
 }

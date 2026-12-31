@@ -54,7 +54,7 @@ function theyPush(file: string, text = file, branch = 'main'): string {
 
 let approved: string;
 const taskWith = (landing: Landing, more: Partial<Task> = {}): Task => ({
-  ...createTask(1, { project: 'shop', title: 'Filter the list', decisions: [], parts: [], loop: withMerge(quick(READY_MADE.build!), landing), terminal: 't', place: { kind: 'copy', folder: '', branch: 'lgtm/task-1', address: '', firstPort: 1 } }, 0),
+  ...createTask(1, { project: 'shop', title: 'Filter the list', decisions: [], parts: [], loop: withMerge(quick(READY_MADE.build!), landing), chat: { id: 'mine', pid: 7 }, place: { kind: 'copy', folder: '', branch: 'lgtm/task-1', address: '', firstPort: 1 } }, 0),
   approvedCommit: approved, ...more,
 });
 /** Tests together with main, as lgtm does, and gives the task with the tested commit. */
@@ -89,7 +89,7 @@ function drive(landing: Landing) {
   orca.opens('t');
   const passes = (run: number): Evidence => ({ run, at: 0, version: 'v1', steady: true, checks: [], shows: [] });
   const { round } = createDriver({
-    store: saved, host: orca.host, post: createPost({ store: saved, host: orca.host, runs: orca.runs }), limits, letIn: async () => {}, makePlace: async () => {}, knownFor: () => NOTHING_KNOWN,
+    store: saved, host: orca.host, chats: orca.chats, post: createPost({ store: saved, runs: orca.runs }), limits, letIn: async () => {}, makePlace: async () => {}, knownFor: () => NOTHING_KNOWN,
     versionOf: async () => 'v1', commitOf: async () => at(project, 'main'), baseOf: async (_, base) => base, check: async (_, run) => passes(run),
     async testTogether(task, commit, run) {
       const together = await putTogether(project, commit, 'Merge lgtm task 1', 'leave', await landings.mainFor(task));
@@ -98,7 +98,7 @@ function drive(landing: Landing) {
     merge: landings.land, origin: landings, tokens: { over: async () => null, limitOf: () => null },
     models: createModels({ task: saved.task, list: () => FIRST_MODELS, inFile: () => null, newestCommit: async () => null, foundIn: async () => [] }),
   });
-  const { id } = saved.create({ project: 'shop', title: 'Filter the list', decisions: [], parts: [], loop: withMerge(quick(READY_MADE.build!), landing), terminal: 't', place: { kind: 'normal', folder: project } });
+  const { id } = saved.create({ project: 'shop', title: 'Filter the list', decisions: [], parts: [], loop: withMerge(quick(READY_MADE.build!), landing), chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: project } });
   const task = () => saved.task(id);
   return {
     round, task, record: (event: Parameters<Store['record']>[1]) => saved.record(id, event), brief: () => brief(task(), saved.history(id)), last: () => saved.history(id).at(-1)!,

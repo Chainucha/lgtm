@@ -78,7 +78,7 @@ afterEach(() => store.close());
 
 function toYourTurn(parts: Part[] = [], proven = true, folder = 'C:/shop', loop: Loop = READY_MADE.build!) {
   const task = store.create({
-    project: 'shop', title: 'Filter', decisions: [{ id: 'd1', text: 'in the link' }], parts, terminal: 't1',
+    project: 'shop', title: 'Filter', decisions: [{ id: 'd1', text: 'in the link' }], parts, chat: { id: 'mine', pid: 7 },
     loop, place: { kind: 'normal', folder },
   });
   const { id } = task;
@@ -96,7 +96,7 @@ function toYourTurn(parts: Part[] = [], proven = true, folder = 'C:/shop', loop:
 
 test('the page gets the four lines, and when your terminal worked on each part', async () => {
   const { id } = store.create({
-    project: 'shop', title: 'Filter', decisions: [{ id: 'd1', text: 'in the link' }], parts: [LOW, { ...HIGH, after: ['p1'] }], terminal: 't1',
+    project: 'shop', title: 'Filter', decisions: [{ id: 'd1', text: 'in the link' }], parts: [LOW, { ...HIGH, after: ['p1'] }], chat: { id: 'mine', pid: 7 },
     loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' },
   });
   store.setBase(id, 'c1');
@@ -332,7 +332,7 @@ test('a done task asks for you until its branch is merged', async () => {
 });
 
 test('the list says what a task waits for, and asks for you when that was abandoned', async () => {
-  const input = { project: 'shop', title: 'Filter', decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal' as const, folder: 'C:/shop' } };
+  const input = { project: 'shop', title: 'Filter', decisions: [], parts: [], chat: { id: 'mine', pid: 7 }, loop: READY_MADE.build!, place: { kind: 'normal' as const, folder: 'C:/shop' } };
   store.create(input);
   const { id } = store.create({ ...input, after: [{ task: 1, why: 'uses it' }] });
   const line = async () => (await reviews.list()).find((task) => task.id === id);
@@ -344,7 +344,7 @@ test('the list says what a task waits for, and asks for you when that was abando
 });
 
 test('a task in the queue says its place there, how full the project is, and that it needs you when it can never start', async () => {
-  const input = { project: 'shop', title: 'Filter', decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal' as const, folder: 'C:/shop' } };
+  const input = { project: 'shop', title: 'Filter', decisions: [], parts: [], chat: { id: 'mine', pid: 7 }, loop: READY_MADE.build!, place: { kind: 'normal' as const, folder: 'C:/shop' } };
   for (let i = 0; i < 3; i++) store.create(input);
   const first = store.create(input, 5);
   store.create({ ...input, after: [{ task: 1, why: 'uses it' }] }, 7);
@@ -361,7 +361,7 @@ test('a task in the queue says its place there, how full the project is, and tha
 });
 
 test('the page removes a link only when the task before it was abandoned', () => {
-  const input = { project: 'shop', title: 'Filter', decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal' as const, folder: 'C:/shop' } };
+  const input = { project: 'shop', title: 'Filter', decisions: [], parts: [], chat: { id: 'mine', pid: 7 }, loop: READY_MADE.build!, place: { kind: 'normal' as const, folder: 'C:/shop' } };
   store.create(input);
   store.create(input);
   const { id } = store.create({ ...input, after: [{ task: 1, why: 'uses it' }] });
@@ -376,7 +376,7 @@ test('the page removes a link only when the task before it was abandoned', () =>
 });
 
 test('a paused task names the task it waits for as soon as the limit is over', async () => {
-  const input = { project: 'shop', title: 'Filter', decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal' as const, folder: 'C:/shop' } };
+  const input = { project: 'shop', title: 'Filter', decisions: [], parts: [], chat: { id: 'mine', pid: 7 }, loop: READY_MADE.build!, place: { kind: 'normal' as const, folder: 'C:/shop' } };
   store.create(input);
   const { id } = store.create(input);
   store.record(id, { kind: 'started' });
@@ -474,7 +474,7 @@ test('the page gets the loop, the path with its failed tries, and where the task
 });
 
 test('the page says when a task is held, and names one it could wait for only when that makes no circle', async () => {
-  const input = { project: 'shop', title: 'Filter', decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal' as const, folder: 'C:/shop' } };
+  const input = { project: 'shop', title: 'Filter', decisions: [], parts: [], chat: { id: 'mine', pid: 7 }, loop: READY_MADE.build!, place: { kind: 'normal' as const, folder: 'C:/shop' } };
   store.create(input);
   store.create({ ...input, after: [{ task: 1, why: 'uses it' }] });
   expect(await reviews.read(1)).toMatchObject({ couldWaitFor: null, waits: false, pausedUntil: null });
@@ -620,7 +620,7 @@ test('your answer is saved as a decision with a message for your chat, and the p
   expect(store.task(id).message).toMatchObject({ subject: `lgtm task ${id}: your question is answered`, body: `Run: lgtm history ${id}` });
   const says = async () => (await reviews.read(id)).message;
   expect(await says()).toEqual({ state: 'on its way', text: 'Saved. lgtm is telling your chat.' });
-  store.changeMessage(id, store.task(id).message!, { sent: { id: 'm1', terminal: 't1', pid: 1, at: 1 }, problem: undefined });
+  store.changeMessage(id, store.task(id).message!, { taken: { by: 'l1', pid: 7, at: 1, times: 1 }, problem: undefined });
   expect(await says()).toEqual({ state: 'on its way', text: 'Saved. Your chat gets it when it is free.' });
   store.told(id, store.task(id).message!);
   expect(await says()).toEqual({ state: 'read', text: 'Your chat got your answer.' });
@@ -636,13 +636,13 @@ test('an answer to an older question is refused', async () => {
 });
 
 test.each([
-  ['closed', 'Saved, but your chat is not open. Open it in Orca with `claude --resume abc`, and lgtm tells it by itself.'],
-  ['unsure', "Saved, but lgtm can't tell which terminal has your chat. Tell the right chat to run `lgtm here 1`."],
-  ['held', 'Saved, but your chat did not take the message. Look in its terminal for typed text that you did not send.'],
-  ['no orca', 'Saved, but Orca did not pass the message on. See if Orca is open, with a project in it. lgtm keeps trying.'],
+  ['closed', 'Saved, but your chat is not open. Open it with `claude --resume abc`, and lgtm tells it by itself.'],
+  ['unsure', "Saved, but lgtm can't tell which chat works on this. Tell the right chat to run `lgtm here 1`."],
+  ['held', 'Saved, but your chat got the message and did not act on it. Type anything in that chat.'],
+  ['not listening', 'Saved, but your chat is open and does not hear lgtm. Type anything in that chat. If that does not help, run `npm run setup` in the folder of lgtm, close the window of that chat, and then open the chat again.'],
 ] as const)('an answer that nobody got says so, with what you can do: %s', async (problem, text) => {
   const id = toYourTurn();
-  store.setChat(id, 't1', { id: 'abc', pid: 1 });
+  store.setChat(id, { id: 'abc', pid: 1 });
   store.record(id, { kind: 'asked', question: 'Which place?' });
   reviews.answer(id, 'Which place?', 'Bangkok');
   store.changeMessage(id, store.task(id).message!, { problem });
@@ -667,12 +667,12 @@ test('a step that your chat was not told of turns the card amber and says why', 
   reviews.askForChanges(id);
   store.recordAndTell(id, { kind: 'started' }, stepWords);
   store.changeMessage(id, store.task(id).message!, { problem: 'closed' });
-  expect(await reviews.read(id)).toMatchObject({ alert: 'amber', now: 'Your chat is not open. Open it in Orca, and lgtm tells it by itself', message: { state: 'problem' } });
+  expect(await reviews.read(id)).toMatchObject({ alert: 'amber', now: 'Your chat is not open. Open it with claude --resume mine, and lgtm tells it by itself', message: { state: 'problem' } });
 });
 
 test('a task turns red after the silent minutes of its own project', async () => {
   const quietFor = async (project: string) => {
-    const { id } = store.create({ project, title: project, decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal', folder: `C:/${project}` } });
+    const { id } = store.create({ project, title: project, decisions: [], parts: [], chat: { id: 'mine', pid: 7 }, loop: READY_MADE.build!, place: { kind: 'normal', folder: `C:/${project}` } });
     store.record(id, { kind: 'started' }, Date.now() - 600_000);
     store.heard(id, false, Date.now() - 600_000);
     return (await reviews.list()).find((task) => task.id === id)!.alert;
@@ -731,7 +731,7 @@ test('your yes counts only for the other commits that the page named, and the ta
 });
 
 test('the page gets the model of each step of an agent, who chose it, and the names to choose from', async () => {
-  const { id } = store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' } });
+  const { id } = store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], chat: { id: 'mine', pid: 7 }, loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' } });
   store.record(id, { kind: 'started', model: { by: 'file', name: 'opus' } });
   reviews.chooseModel(id, 'review', 'haiku');
   const { models, modelNames } = await reviews.read(id);
@@ -745,7 +745,7 @@ test('the page gets the model of each step of an agent, who chose it, and the na
 });
 
 test('a choice that arrives after a newer one of the same window does not count', () => {
-  const { id } = store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' } });
+  const { id } = store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], chat: { id: 'mine', pid: 7 }, loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' } });
   const yours = () => store.task(id).yourModels;
   reviews.chooseModel(id, 'review', 'opus', { window: 'a', number: 2 });
   reviews.chooseModel(id, 'review', 'haiku', { window: 'a', number: 1 });
@@ -759,7 +759,7 @@ test('a choice that arrives after a newer one of the same window does not count'
 });
 
 test.each([['review', 'gpt-6'], ['review', '--bg'], ['do', 'opus'], ['nope', 'opus']])('step "%s" can not get "%s"', (step, model) => {
-  const { id } = store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' } });
+  const { id } = store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], chat: { id: 'mine', pid: 7 }, loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' } });
   expect(() => reviews.chooseModel(id, step, model)).toThrow(/not on the list|No agent does|no step/);
   expect(store.task(id)).not.toHaveProperty('yourModels');
 });
@@ -771,7 +771,7 @@ test('a task that ended shows no models to choose', async () => {
 });
 
 test('the page shows what a task used by step and model, and a limit of its own counts instead of the one in Settings', async () => {
-  const { id } = store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' } });
+  const { id } = store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], chat: { id: 'mine', pid: 7 }, loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' } });
   expect((await reviews.read(id)).tokens).toBeNull();
   store.record(id, { kind: 'started' });
   store.record(id, { kind: 'launched', run: 1, agent: { id: 'a1', chat: 'a1' } });
@@ -789,7 +789,7 @@ test('the page shows what a task used by step and model, and a limit of its own 
 });
 
 test('a task over its limit says so, and goes on after you raise it', async () => {
-  const { id } = store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' } });
+  const { id } = store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], chat: { id: 'mine', pid: 7 }, loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' } });
   store.record(id, { kind: 'over-limit', used: 16_200_000, limit: 15_000_000 });
   expect(await reviews.read(id)).toMatchObject({ canRetry: true, overLimit: { used: 16_200_000, limit: 15_000_000 }, now: 'Stopped at Plan. The task used 16.2 million weighted tokens, and its limit is 15 million' });
   expect(() => reviews.setTokenLimit(id, 16_000_000)).toThrow('choose a higher limit');
