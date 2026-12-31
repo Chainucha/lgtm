@@ -118,7 +118,7 @@ Orca shows what the plugin may do and asks for your approval. While lgtm runs, *
 
 ## Update
 
-Run these in the `lgtm` folder when no task is open. Then open your Claude chats again:
+Run these in the `lgtm` folder when no task is open. Then close your Claude chats and open them again:
 
 ```
 lgtm stop
