@@ -65,7 +65,7 @@ export type Helper = {
   state: 'working' | 'finished' | 'silent';
 };
 
-/** A Claude chat that runs now, read from Claude's own files. */
+/** A Claude chat that runs now, read from Claude's own files. One that is open twice has one of these for each process. */
 export type Chat = {
   id: string;
   /** The Claude process that it runs in. */

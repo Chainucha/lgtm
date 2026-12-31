@@ -246,7 +246,7 @@ export function transcripts() {
   };
 }
 
-/** Gives every Claude chat that runs on this computer. It only reads. It throws when it can't tell which chats run. */
+/** Gives every Claude chat that runs on this computer. One that is open in two windows is there twice. It only reads. It throws when it can't tell which chats run. */
 export function claudeChats({ agents = () => [], folders = configFolders, processes = realProcesses, now = Date.now }: Options & { agents?: () => StartedAgent[] } = {}): () => Promise<Chat[]> {
   const running = new Map<number, { startedAt: number; inOrca: boolean; at: number }>();
   const transcriptOf = transcripts();
@@ -298,7 +298,7 @@ export function claudeChats({ agents = () => [], folders = configFolders, proces
     const configs = folders();
     const projects = realFolders(configs.map((config) => join(config, 'projects')));
     const files = await onlyClaude(await readSessions(configs, processes));
-    const chats = await Promise.all(
+    return Promise.all(
       files.map(async ({ file, inOrca }): Promise<Chat> => {
         const isAgent = isStarted(file);
         const transcript = await transcriptOf(file.sessionId, projects);
@@ -321,7 +321,5 @@ export function claudeChats({ agents = () => [], folders = configFolders, proces
         };
       }),
     );
-    // One chat can be open in two windows. It is still one chat, so the window with the latest change stands for it.
-    return [...new Map(chats.sort((a, b) => a.since - b.since).map((chat) => [chat.id, chat])).values()];
   };
 }

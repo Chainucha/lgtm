@@ -170,7 +170,7 @@ The step stays open, so `lgtm done` counts at any time. lgtm leaves a chat alone
 
 ### Your chat can't be told
 
-lgtm knows your chat by the id that Claude gives it. A hook of Claude waits in the chat for messages from lgtm, so it doesn't matter in which terminal the chat runs. It works again when you open the chat in another terminal with `claude --resume`. lgtm keeps each message until the chat has read it, also when lgtm itself starts again. It never guesses which chat is the right one.
+lgtm knows your chat by the id that Claude gives it. A hook of Claude waits in the chat for messages from lgtm, so it doesn't matter in which terminal the chat runs. It works again when you open the chat in another terminal with `claude --resume`. When the chat is open in two windows, the messages go to the one that ran the last `lgtm` command, until you close that one. lgtm keeps each message until the chat has read it, also when lgtm itself starts again. It never guesses which chat is the right one.
 
 A message never touches the text that you are typing. Claude Code shows it in the chat as "Stop hook feedback" or a similar line. That is no error.
 

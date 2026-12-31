@@ -6,7 +6,7 @@ import { gitPlaceOf, isInside, samePath } from '../folders/copy.ts';
 import { blankOut } from '../store/secrets.ts';
 import type { Store } from '../store/store.ts';
 import { type Agent, type Chat, type Helper, type Host, HostError, type Session, type SessionState } from '../host/host.ts';
-import { sameChats } from './same-chat.ts';
+import { onceEach, sameChats } from './same-chat.ts';
 
 export type SessionLine = {
   id: string;
@@ -105,7 +105,7 @@ export function createSessions({ host, chats, openTasks, projects, secretsIn, pl
   // Asking Orca takes a second or more, so pages that ask at the same time share one answer.
   const read = () => {
     if (!kept || now() - kept.at > KEPT_MS) {
-      kept = { at: now(), found: Promise.all([readOrca(), chats().catch(() => null)]).then(([orca, chats]) => ({ ...orca, chats })) };
+      kept = { at: now(), found: Promise.all([readOrca(), chats().then(onceEach, () => null)]).then(([orca, chats]) => ({ ...orca, chats })) };
     }
     return kept.found;
   };

@@ -2,6 +2,9 @@ import { resolve } from 'node:path';
 import { isInside } from '../folders/copy.ts';
 import type { Chat, Session } from '../host/host.ts';
 
+/** One of each chat. The window with the latest change stands for a chat that is open twice. */
+export const onceEach = (chats: Chat[]): Chat[] => [...new Map(chats.toSorted((a, b) => a.since - b.since).map((chat) => [chat.id, chat])).values()];
+
 /**
  * Finds the Claude chat behind each Orca row, by row id. Orca doesn't give Claude's id of a chat, so this goes by, in this order:
  * a helper that both know, a name that only one row and one chat in a folder have, and the only row and chat left over in a folder.

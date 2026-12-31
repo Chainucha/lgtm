@@ -1188,6 +1188,19 @@ test('a chat that goes on in a new terminal is watched there, and gets no remind
   expect([reminders(), alert(), store.task(1).chat!.terminal]).toEqual([0, 'grey', 'later']);
 });
 
+test('a chat that is open twice is judged by the window of its task, and by the other one when that closed', async () => {
+  await atDo();
+  orca.lists();
+  const other = orca.opens(null, 'chat of main-1');
+  orca.idles(other);
+  for (let i = 0; i < 4; i++) await after(5);
+  expect([reminders(), alert()]).toEqual([0, 'grey']);
+  orca.closes(orca.pidIn('main-1')!);
+  await after(1);
+  await after(5);
+  expect(reminders()).toBe(1);
+});
+
 test('a chat that closed turns the card amber, also when Orca lists it nowhere any more', async () => {
   await atDo();
   orca.lists();

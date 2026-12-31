@@ -21,6 +21,7 @@ import { answerOf } from './errand.ts';
 import type { Landed, Landings, Tell } from './landings.ts';
 import type { StepModels } from './models.ts';
 import type { Post } from './post.ts';
+import { onceEach } from './same-chat.ts';
 import type { TokenCounter } from './tokens.ts';
 
 /** The approved work on top of the newest main branch, with what the checks said about both together. */
@@ -86,7 +87,7 @@ function lookOf({ state, since, said }: Pick<Session, 'state' | 'since' | 'said'
 function lookAt({ chat }: Task, inOrca: Session[] | null, running: Chat[] | null): Look | null {
   if (!chat) return null;
   const here = running?.find(({ pid }) => pid === chat.pid);
-  const mine = here?.id === chat.id ? here : running?.find(({ id }) => id === chat.id);
+  const mine = here?.id === chat.id ? here : running && onceEach(running).find(({ id }) => id === chat.id);
   const isCleared = here && !mine;
   if (running && !mine && !isCleared) return { state: 'closed' };
   // Opened again somewhere else, so its old terminal says nothing about it.

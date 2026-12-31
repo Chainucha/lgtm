@@ -295,6 +295,36 @@ test('a chat that is open twice is told once, in the window that gave the last c
   expect(second.got).toBeUndefined();
 });
 
+test('a message waits for the window of its task while that one still runs the chat, also the second time', async () => {
+  const known = orca.opens('t1', 'c1');
+  asks({ id: 'c1', pid: known });
+  const other = listens(orca.opens('t2', 'c1'));
+  answer();
+  await round();
+  expect(other.got).toBeUndefined();
+  const mine = listens(known);
+  await settle();
+  expect(mine.got).toContain('lgtm task 1');
+  // It took the message, did not read it, and does not listen any more.
+  await longAfter(600);
+  expect([other.got, store.task(1).chat!.pid, message().taken!.times]).toEqual([undefined, known, 1]);
+  const again = listens(known);
+  await round();
+  await longAfter(300);
+  expect(again.got).toContain('lgtm task 1');
+  orca.closes(known);
+  await round();
+  expect(other.got).toContain('lgtm task 1');
+});
+
+test('a window that begins to listen takes over no task of another window that still runs the chat', async () => {
+  const [one, two] = [orca.opens('t1', 'c1'), orca.opens('t2', 'c1')];
+  for (const pid of [one, two]) asks({ id: 'c1', pid });
+  listens(one);
+  await round();
+  expect(store.openTasks().map(({ id, chat }) => [id, chat!.pid]).sort()).toEqual([[1, one], [2, two]]);
+});
+
 test('a chat with messages for two tasks gets them one after the other', async () => {
   const pid = orca.opens('t1', 'c1');
   for (const id of [asks({ id: 'c1', pid }), asks({ id: 'c1', pid })]) answer(id);

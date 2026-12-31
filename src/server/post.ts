@@ -36,10 +36,15 @@ export function createPost({ store, runs }: Options) {
   const tasksOf = (chat: string) => store.openTasks().filter((task) => task.chat?.id === chat);
   const runsIn = async (claude: number, chat: string) => (await runs.chatOf(claude)) === chat;
 
-  /** The process that gave the last command, when the chat is open twice. Otherwise the newest one. */
-  function listenerOf({ id, pid }: ChatRef): Waiting | undefined {
-    const known = waiting.get(pid);
-    return known?.chat === id ? known : [...waiting.values()].findLast(({ chat }) => chat === id);
+  /**
+   * The process that gave the last command. While it runs the chat, no other window gets the message, also when it does not listen now.
+   * Or two windows would do the same work in one folder.
+   */
+  async function listenerOf(chat: ChatRef): Promise<Waiting | undefined> {
+    const known = waiting.get(chat.pid);
+    if (known?.chat === chat.id) return known;
+    const other = [...waiting.values()].findLast((one) => one.chat === chat.id);
+    return other && !(await runsIn(chat.pid, chat.id)) ? other : undefined;
   }
 
   /** How often this process would have got the message then, or null when it may not have it now. */
@@ -54,7 +59,7 @@ export function createPost({ store, runs }: Options) {
 
   /** Hands the message of a task to the listener of its chat. False when nobody can have it now. */
   async function tell({ id, chat, message }: Task): Promise<boolean> {
-    const listener = chat && listenerOf(chat);
+    const listener = chat && (await listenerOf(chat));
     if (!message || message.readAt !== undefined || !listener) return false;
     const times = await nextTime(message, listener);
     // After "/clear" the process runs another chat, and the message is not for that one.
@@ -130,9 +135,9 @@ export function createPost({ store, runs }: Options) {
         waiting.set(claude, one);
         signal.addEventListener('abort', () => one.end(null), { once: true });
       });
-      const isElsewhere = tasks[0]!.chat!.pid !== claude && (await runsIn(tasks[0]!.chat!.pid, chat));
       for (const { id } of tasks) {
-        if (!isElsewhere) store.setChat(id, chatRef(listener));
+        const { pid, id: its } = store.task(id).chat!;
+        if (pid === claude || !(await runsIn(pid, its))) store.setChat(id, chatRef(listener));
         await tell(store.task(id));
       }
       return heard;

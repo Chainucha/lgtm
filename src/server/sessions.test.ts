@@ -51,6 +51,11 @@ const reviewed = (more: Partial<Task> = {}): Partial<Task> => ({
 });
 const asksAdvice = (waiting: boolean): Partial<Task> => reviewed({ id: 6, state: { kind: 'needs-you', why: 'x' }, advice: { kind: 'asked', ask: 1, at: 0, given: true, waiting, agent: { id: 'a2', chat: 'adviser' } } });
 
+test('a chat that is open twice is on the page once, as its window with the latest change', async () => {
+  const twice = [chat({ where: 'terminal', pid: 1, state: 'working', since: 9 }), chat({ where: 'terminal', pid: 2, since: 5 })];
+  expect((await sessions([], [], twice).list.list()).sessions).toMatchObject([{ id: 'c1', state: 'working' }]);
+});
+
 test('a chat names the task it works on, as its terminal or as its agent', async () => {
   const { list } = sessions(
     [session({ id: 'main' }), session({ id: 'other', terminal: null })],

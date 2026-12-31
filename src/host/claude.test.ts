@@ -115,6 +115,13 @@ test('a chat keeps its id in another process, and tells what that runs in and si
   expect(await pc.now.chatOf(10)).toBeNull();
 });
 
+test('a chat that is open twice is there once for each process', async () => {
+  const pc = computer();
+  pc.chat(10, { sessionId: 'same' });
+  pc.chat(11, { sessionId: 'same', status: 'idle' });
+  expect((await pc.read()).map(({ id, pid, state }) => [id, pid, state])).toEqual([['same', 10, 'working'], ['same', 11, 'idle']]);
+});
+
 test('a chat outside Orca tells what you asked last and what it said last', async () => {
   const pc = computer();
   pc.chat(10, { name: 'shop-3f', nameSource: 'derived', status: 'waiting' });
