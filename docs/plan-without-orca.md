@@ -109,7 +109,14 @@ Each PR also updates the README lines about what it changes.
 
 **How it works:** after each turn, Claude runs `lgtm listen` in the background. When the chat has no open task, it ends at once. Otherwise it waits at the server for a message. Then it prints the message and ends with code 2, and Claude wakes the chat with it.
 
-**Data first:** a task belongs to a chat, not to a terminal. `Task.chat` is always there on a new task, and `Task.terminal` goes away. The old tasks keep the field in their JSON, and nobody reads it.
+**Data first:**
+
+- **A chat** is `Task.chat`: `{ id, pid, terminal? }`. `id` is Claude's own and says which chat it is. `pid` is the Claude process that it runs in. `terminal` is Orca's name of its terminal, only for **Show terminal** and the look at the chat. Every new task has a chat, and `Task.terminal` goes away.
+- **A listener** is one `lgtm listen`: `{ id, chat, claude, terminal }`. It makes up `id` when it starts and keeps it when it connects again. `claude` is the process that the hook runs in. The server keeps one listener for each process, and the newest one ends the one before.
+- **The protocol** is one request, `POST /api/listen`, that the server answers late. The answer `{ text }` holds the message, or `null` when there is nothing to wait for. A lost connection means that lgtm restarts, so the listener asks again with the same `id`. When lgtm is off, the listener looks in the database once: without an open task of its chat it ends.
+- **A message** is waiting, taken or read. `taken` is `{ by, pid, at, times }` and is saved before the answer goes out. When the listener `by` asks again, the answer never arrived, so it gets the same message again. `readAt` comes with `lgtm history`.
+- **A message that was taken and not read** goes out again at once when the chat was opened again in another process. In the same process it goes out once more, after five minutes, and then no more.
+- **The problem** of a message is `closed`, `unsure` (after `/clear`, or an old task without a chat), `not listening` (the chat is idle and has no listener) or `held` (the chat took it, is idle and did not read it).
 
 **Build:**
 
