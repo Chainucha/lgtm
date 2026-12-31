@@ -41,7 +41,7 @@ function ShowNote({ said, problem, answer }: { said: string; problem: string; an
       {problem && <span role="alert" className="text-small text-red">{problem}</span>}
       {answer?.command && (
         <span role="alert" className="inline-flex flex-wrap items-center gap-2 text-small">
-          <span className="min-w-0 break-words">{answer.says} <code className="break-all">{answer.command}</code></span>
+          <span className="min-w-0 break-words">{answer.says} <code className="wrap-anywhere">{answer.command}</code></span>
           <CopyButton text={answer.command}><Copy aria-hidden />Copy command</CopyButton>
         </span>
       )}

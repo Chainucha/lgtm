@@ -15,7 +15,7 @@ export function standingOf({ untold, waitsForChat, now, alert, state, steps, hea
   const step = steps.find((one) => one.state === 'now');
   if (asks) return { lead: 'Waits in the terminal', text: '', tone: 'amber' };
   // The line about the message stands right below, with what you can do.
-  if (untold) return { lead: 'Your chat was not told yet', text: '', tone: 'amber' };
+  if (untold) return { lead: 'Your chat did not read the message yet', text: '', tone: 'amber' };
   if (state !== 'running' || !step) {
     // lgtm says the most important thing in its first sentence.
     const [lead = '', ...rest] = now.replace(ADVISED, '').split('. ');
