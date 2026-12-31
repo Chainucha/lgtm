@@ -65,8 +65,12 @@ const outside: Chat[] = [
 const nothing = async () => {};
 const open = inOrca.filter(({ terminal }) => terminal);
 const pidOf = (id: string) => 2000 + inOrca.findIndex((line) => line.id === id);
-/** The chat of a task. Its line in Orca has the number of the task, or is not there. */
-export const chatOf = (task: number): ChatRef => ({ id: `c-s-${task}`, pid: pidOf(`s-${task}`), terminal: `term-${task}` });
+/** The chat of a task. Its terminal in Orca has the number of the task, or is not there. */
+export function chatOf(task: number): ChatRef {
+  const terminal = `term-${task}`;
+  const id = open.find((line) => line.terminal === terminal)?.id ?? `s-${task}`;
+  return { id: `c-${id}`, pid: pidOf(id), terminal };
+}
 
 export const orcaHost = (): Terminals => ({
   openTab: nothing,
@@ -87,8 +91,9 @@ export const claudeAgents = (): Agents => ({
 });
 
 export const claudeChats = () => async (): Promise<Chat[]> => [
-  ...inOrca.flatMap(({ id, project, title, asked, said, state, ago, helpers }): Chat[] =>
-    helpers ? [{ id: `c-${id}`, pid: pidOf(id), folder: folderOf(project), where: 'orca', title, asked, said, doing: '', state: state === 'working' || state === 'waiting' ? state : 'idle', since: start - ago, helpers, helpersUnreadable: false }] : []),
+  // Claude lists every open chat. A task whose chat is missing here would need you after five minutes.
+  ...inOrca.flatMap(({ id, project, title, asked, said, state, ago, terminal, helpers = [] }): Chat[] =>
+    terminal || helpers.length ? [{ id: `c-${id}`, pid: pidOf(id), folder: folderOf(project), where: 'orca', title, asked, said, doing: '', state: state === 'working' || state === 'waiting' ? state : 'idle', since: start - ago, helpers, helpersUnreadable: false }] : []),
   ...agents,
   ...outside,
 ];
