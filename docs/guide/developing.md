@@ -14,6 +14,8 @@ npm run check-orca   # tries each Orca feature that lgtm needs, with one short c
 
 Run the last two also after an update of Claude, and `npm run check-orca` after an update of Orca. `check-claude` needs a folder that Claude trusts. Name one with `node scripts/check-claude.ts <folder>`, or run `claude` once in the `lgtm` folder.
 
+A test run puts its temporary files in one folder, and removes that folder when it ends. When you stop a run halfway, a run on a later day removes what it left.
+
 Two commands are for the rules that a task follows:
 
 ```
