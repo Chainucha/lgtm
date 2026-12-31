@@ -22,6 +22,8 @@ const shown: string[] = [];
 const sessions = { list: async () => ({ sessions: [], outsideRead: true, orcaProblem: null }), show: async (id: string) => void shown.push(id), showTask: async () => {} };
 
 const places: unknown[] = [];
+const queued: unknown[] = [];
+const queue = { sort: (...order: unknown[]) => void queued.push(order), remove: (id: number) => void queued.push(id) };
 const board = { read: () => ({ places: [], notes: [] }), move: (place: unknown) => void places.push(place), tidy: () => undefined, saveNote: () => undefined, dropNote: () => undefined };
 
 beforeAll(() => {
@@ -33,7 +35,7 @@ beforeAll(() => {
   mkdirSync(join(proofDir, '3', '2'), { recursive: true });
   writeFileSync(join(proofDir, '3', '2', '1-tests.log'), '<b>log</b>');
   writeFileSync(join(proofDir, 'secret.log'), 'no');
-  app = createApp({ token, port: 4517, tailscale: async () => (tailscaleOn ? { host: far, login: 'me@example.com' } : null), webDir, proofDir, service: () => ({ command: async () => 'ran', reviews, sessions, task: () => null as never, board, teams: null as never, settings: null as never, adviser: null as never, messages: { add: (phone: { endpoint: string }, page: string) => void phonesAdded.push(`${phone.endpoint} ${page}`) } as never }) });
+  app = createApp({ token, port: 4517, tailscale: async () => (tailscaleOn ? { host: far, login: 'me@example.com' } : null), webDir, proofDir, service: () => ({ command: async () => 'ran', reviews, queue, sessions, task: () => null as never, board, teams: null as never, settings: null as never, adviser: null as never, messages: { add: (phone: { endpoint: string }, page: string) => void phonesAdded.push(`${phone.endpoint} ${page}`) } as never }) });
 });
 
 const get = (path: string, headers: Record<string, string>) =>
@@ -163,6 +165,23 @@ test('only the page moves cards, and only to a real place', async () => {
   expect(places).toEqual([]);
   expect((await put({ view: 'project', moved }, mine)).status).toBe(204);
   expect(places).toEqual([{ view: 'project', card: 'task 1', x: 10, y: 20 }]);
+});
+
+test('only the page changes the queue, and only with numbers of tasks', async () => {
+  const send = (method: string, path: string, headers: Record<string, string>, body?: unknown) =>
+    app.request(`http://${headers.host}/api/queue/${path}`, { method, headers: { 'content-type': 'application/json', ...headers }, ...(body !== undefined && { body: JSON.stringify(body) }) });
+  const own = { host: page, cookie: `lgtm=${token}`, origin: `http://${page}` };
+  const others: Record<string, string>[] = [{ host: cli, authorization: `Bearer ${token}` }, { host: page, cookie: `lgtm=${token}` }, { ...own, origin: 'https://evil.example' }];
+  for (const headers of others) {
+    expect((await send('PUT', 'shop', headers, { tasks: [5, 4] })).status).toBe(403);
+    expect((await send('DELETE', 'tasks/4', headers)).status).toBe(403);
+  }
+  for (const body of [null, {}, { tasks: ['4'] }, { tasks: [1.5] }]) expect((await send('PUT', 'shop', own, body)).status).toBe(400);
+  expect((await send('DELETE', 'tasks/x', own)).status).toBe(404);
+  expect(queued).toEqual([]);
+  expect((await send('PUT', 'my%20shop', own, { tasks: [5, 4] })).status).toBe(204);
+  expect((await send('DELETE', 'tasks/4', own)).status).toBe(204);
+  expect(queued).toEqual([['my shop', [5, 4]], 4]);
 });
 
 test('the browser asks for a new page after an update', async () => {

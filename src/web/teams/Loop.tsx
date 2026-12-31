@@ -1,8 +1,9 @@
 import { GripVertical, Plus, Undo2 } from 'lucide-react';
-import { type KeyboardEvent, type PointerEvent, useLayoutEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type PointerEvent, useRef, useState } from 'react';
 import { type Step, type Team, YOU } from '../../core/loop.ts';
 import { Head } from '../shell/Blocks.tsx';
 import { Cap, iconOf, LoopShape, PITCH } from '../shell/LoopShape.tsx';
+import { useRowMotion } from '../shell/useRowMotion.ts';
 import { whoIs } from '../words.ts';
 import { type StepProblem, waysBack } from './edit.ts';
 
@@ -175,19 +176,3 @@ const Add = ({ text, label, onAdd, hidden }: { text: string; label: string; onAd
     <span className="ml-14 truncate text-small text-dim">{text}</span>
   </>
 );
-
-/** Rows slide from where they were to where they are now, so you see what moved. */
-function useRowMotion(list: React.RefObject<HTMLOListElement | null>, ids: string[]) {
-  const before = useRef(new Map<string, number>());
-  useLayoutEffect(() => {
-    const rows = [...(list.current?.children ?? [])] as HTMLElement[];
-    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    for (const row of rows) {
-      const was = before.current.get(row.dataset.row!);
-      if (calm || !before.current.size) continue;
-      if (was === undefined) row.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: 'ease-out' });
-      else if (was !== row.offsetTop) row.animate([{ transform: `translateY(${was - row.offsetTop}px)` }, { transform: 'none' }], { duration: 200, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
-    }
-    before.current = new Map(rows.map((row) => [row.dataset.row!, row.offsetTop]));
-  }, [ids.join()]);
-}

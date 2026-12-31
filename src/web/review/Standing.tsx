@@ -15,7 +15,7 @@ type Props = { review: Review; standing: Standing; tasks: TaskLine[]; asker: Ses
 /** How a task stands that you can't say yes to now, in one sentence, with what you can do about it. */
 export function Stands({ review, standing: { lead, text, tone }, tasks, asker, hasTerminal }: Props) {
   const named = tasksIn(review.now);
-  const others = review.state === 'ready' || review.state === 'paused' ? tasks.filter(({ id }) => named.includes(id)) : [];
+  const others = review.state === 'queued' || review.state === 'ready' || review.state === 'paused' ? tasks.filter(({ id }) => named.includes(id)) : [];
   const inTerminal = review.state === 'running' && tone === 'amber';
   // Below it stands what failed, and that says more.
   const shown = review.canRetry && review.checks.some(({ ok }) => !ok) ? '' : text;
@@ -25,6 +25,7 @@ export function Stands({ review, standing: { lead, text, tone }, tasks, asker, h
       <div role="status">
         <h2 className={`break-words ${ended ? 'text-label text-soft' : 'text-lead'} ${tone === 'grey' ? '' : ALERT_TEXT[tone]}`}>{lead}</h2>
         {shown && <p className="break-words text-soft">{shown}</p>}
+        {review.state === 'queued' && <a href="#/queue" className="rounded-sm text-soft underline underline-offset-4 hover:text-text focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">See the queue</a>}
       </div>
       {asker?.said && <p className="max-h-60 overflow-y-auto rounded-lg bg-raised px-4 py-3 break-words whitespace-pre-wrap">{readable(asker.said)}</p>}
       {others.map(({ id, title, now, state }) => (

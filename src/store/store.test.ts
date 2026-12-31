@@ -56,7 +56,7 @@ test('a refused step leaves no trace', () => {
 
 test('the limits hold when steps start and tasks are created', () => {
   const ids = [1, 2, 3].map(() => store.create(input).id);
-  expect(() => store.create(input)).toThrow('3 open tasks');
+  expect(store.create(input).state.kind).toBe('queued');
   store.record(ids[0]!, { kind: 'started' });
   store.record(ids[1]!, { kind: 'started' });
   expect(() => store.record(ids[2]!, { kind: 'started' })).toThrow('2 agents');
@@ -282,12 +282,91 @@ test('what you looked at before lgtm kept two times counts as looked at then', (
 test('each project takes as many open tasks as its own limit says', () => {
   const own = openStore(join(home, 'limits.db'), { limits: { agentsAtOnce: 2, openTasksPerProject: (project) => (project === 'shop' ? 1 : 2) }, secretsOf: () => [] });
   const start = (project: string, title: string) => own.create({ ...input, project, title });
-  start('shop', 'one');
-  expect(() => start('shop', 'two')).toThrow('shop already has 1 open tasks');
-  start('games', 'one');
-  start('games', 'two');
-  expect(() => start('games', 'three')).toThrow('games already has 2 open tasks');
+  const kinds = [start('shop', 'one'), start('shop', 'two'), start('games', 'one'), start('games', 'two'), start('games', 'three')].map(({ state }) => state.kind);
+  expect(kinds).toEqual(['ready', 'queued', 'ready', 'ready', 'queued']);
   own.close();
+});
+
+/** Three open tasks, and behind them as many in the queue as there are lists of links. */
+const fill = (...after: number[][]) => {
+  for (let i = 0; i < 3; i++) store.create(input);
+  return after.map((ids) => store.create({ ...input, after: links(...ids), place: COPY, projectFolder: 'C:/shop' }).id);
+};
+const COPY = { kind: 'copy', folder: 'C:/shop.worktrees/task-4', branch: 'lgtm/task-4', address: 'task-4.localhost', firstPort: 4600 } as const;
+const end = (id: number) => store.record(id, { kind: 'abandoned', why: 'not needed' });
+const queueNow = () => store.openTasks().flatMap(({ id, state }) => (state.kind === 'queued' ? [[state.turn, id]] : [])).sort(([a], [b]) => a! - b!).map(([, id]) => id);
+
+test('a full project puts a new task in the queue, with all it was given and no folder yet', () => {
+  const [id] = fill([1]);
+  expect(store.task(id!)).toMatchObject({ title: 'Filter', after: [1], state: { kind: 'queued', turn: 1 }, place: { kind: 'none', folder: 'C:/shop' }, placeReady: false });
+  expect(store.history(id!).map(({ what, why }) => [what, why])).toEqual([
+    ['Task created in the queue: Filter', 'shop already has 3 open tasks: 1, 2, 3'],
+    ['Waits for task 1 from now on', 'uses 1'],
+  ]);
+});
+
+test('a new task never overtakes one that could leave the queue right now', () => {
+  const [first] = fill([]);
+  end(1);
+  const late = store.create(input);
+  expect(late.state).toMatchObject({ kind: 'queued', turn: 2 });
+  expect(store.history(late.id)[0]!.why).toBe(`Task ${first} came before it and goes first`);
+  // One that waits for another task leaves the room to the new one.
+  store.record(first!, { kind: 'linked', after: links(2) });
+  store.record(late.id, { kind: 'linked', after: links(2) });
+  expect(store.create(input).state.kind).toBe('ready');
+});
+
+test('a new task that waits for the queue goes behind it, so a project with room does not fill up unseen', () => {
+  const [head] = fill([2]);
+  end(1);
+  const direct = store.create({ ...input, after: links(head!) });
+  const behindIt = store.create({ ...input, after: links(direct.id) });
+  expect([direct, behindIt].map(({ state }) => state.kind)).toEqual(['queued', 'queued']);
+  expect(store.history(direct.id)[0]!.why).toBe(`It waits for task ${head}, which can not go on before the queue does`);
+  expect(queueNow()).toEqual([head, direct.id, behindIt.id]);
+  // It leaves the room to a task that can start right away.
+  expect(store.create(input).state.kind).toBe('ready');
+});
+
+test('one free place lets in one task, also when two rounds chose their folders at the same time', () => {
+  const [first, second] = fill([], []);
+  expect(store.letIn(first!, COPY)).toBeNull();
+  end(1);
+  expect(store.letIn(second!, COPY)).toBeNull();
+  expect(store.letIn(first!, COPY)).toMatchObject({ state: { kind: 'ready' }, place: COPY, placeReady: false });
+  expect(store.letIn(first!, COPY)).toBeNull();
+  expect(store.letIn(second!, COPY)).toBeNull();
+  expect(store.history(first!).at(-1)).toMatchObject({ kind: 'let-in', what: 'The task left the queue, because there was room' });
+  // Another start of lgtm sees the same.
+  store.close();
+  store = open();
+  expect(queueNow()).toEqual([second]);
+  expect(store.task(first!).place).toEqual(COPY);
+});
+
+test('a long queue does not push ended work out of the list', () => {
+  const [first] = fill([], [], []);
+  end(1);
+  expect(store.recentTasks(3).map(({ task }) => task.id)).toEqual([6, 5, first, 3, 2, 1]);
+});
+
+test('you put the queue in another order, and what changed meanwhile keeps its sense', () => {
+  const [a, b, c, d] = fill([], [], [], []);
+  const changed = () => store.recentTasks().map(({ task, changedAt }) => [task.id, changedAt]);
+  const before = changed();
+  store.sortQueue('shop', [d!, a!], Date.now() + 1000);
+  expect(queueNow()).toEqual([d, a, b, c]);
+  expect(changed()).toEqual(before);
+  end(a!);
+  end(1);
+  store.letIn(d!, COPY);
+  store.sortQueue('shop', [c!, a!, d!, 1, 99, c!]);
+  expect(queueNow()).toEqual([c, b]);
+  expect(store.task(d!).state.kind).toBe('ready');
+  expect(store.history(c!)).toHaveLength(1);
+  store.sortQueue('blog', [b!, c!]);
+  expect(queueNow()).toEqual([c, b]);
 });
 
 test('a project follows General for each choice about a pull request that it does not make itself', () => {
@@ -302,17 +381,17 @@ test('a project follows General for each choice about a pull request that it doe
   expect(() => readProjects(home)).toThrow(/shop\.yaml, line 5/);
 });
 
-test('an older lgtm does not open the tasks any more, because it would merge the work of a pull request here', () => {
+test('an older lgtm does not open the tasks any more, because it would not know a task in the queue', () => {
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
   const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
-  expect(user_version).toBe(10);
+  expect(user_version).toBe(11);
   db.exec('DROP TABLE lessons_given; PRAGMA user_version = 8');
   db.close();
   store = open();
   store.close();
   const after = new DatabaseSync(join(home, 'lgtm.db'));
-  expect(after.prepare('PRAGMA user_version').get()).toEqual({ user_version: 10 });
+  expect(after.prepare('PRAGMA user_version').get()).toEqual({ user_version: 11 });
   after.close();
   store = open();
 });

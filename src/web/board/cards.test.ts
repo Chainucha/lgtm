@@ -33,6 +33,17 @@ test('every card says its status in words, and only what needs you has colour', 
   expect(cards.find(({ key }) => key === 'task 2')!.about).toBe('1 of 2 decisions needs your eyes');
 });
 
+test('a task in the queue counts as waiting, and says so also where a list shows only one line', () => {
+  const queued = (id: number, place: number, more: Partial<TaskLine> = {}) => task(id, { state: 'queued', queue: { place, since: 0, open: 3, limit: 3 }, now: `In the queue, place ${place}. It starts by itself when there is room`, ...more });
+  const gone = task(3, { open: false, state: 'abandoned' });
+  const cards = cardsOf(groupWork([task(1), gone, queued(4, 1), queued(5, 2, { after: [1], afterWhy: { 1: 'uses it' } }), queued(6, 3, { after: [3], alert: 'amber' })], [], NOW));
+  expect(cards.filter(({ item }) => item.kind === 'task' && item.task.queue).map(({ group, mark, alert, status, about }) => [group, mark, alert, status, about])).toEqual([
+    ['needsYou', 'waiting', 'amber', 'Task 3 was abandoned', 'In the queue, place 3. It starts by itself when there is room'],
+    ['working', 'waiting', 'grey', 'In the queue', 'Place 1 in the queue. It starts by itself when there is room'],
+    ['working', 'waiting', 'grey', 'In the queue', 'Place 2 in the queue. Waiting for task 1: uses it'],
+  ]);
+});
+
 const cardOf = (more: Partial<SessionLine>) => cardsOf(groupWork([], [chat('a', more)], NOW))[0]!;
 
 test('only a private chat hides its words, and one without a title is not private', () => {

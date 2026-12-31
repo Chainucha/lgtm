@@ -125,7 +125,7 @@ function Happened({ review }: { review: Review }) {
   const { path } = review;
   const earlier = path.length - SHOWN;
   const shown = all ? path : path.slice(-SHOWN);
-  const ran = review.state !== 'ready' || path.some(({ go }) => go && go.went !== 'now');
+  const ran = (review.state !== 'queued' && review.state !== 'ready') || path.some(({ go }) => go && go.went !== 'now');
   return (
     <div className="min-w-0 space-y-2">
       {!ran && <p className="text-soft">No step has run yet.</p>}

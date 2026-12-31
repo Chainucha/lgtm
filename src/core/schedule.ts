@@ -14,7 +14,7 @@ const adviserAtWork = ({ advice }: Task) => advice?.kind === 'asked' && !!advice
 export const agentsAtWork = (all: Task[], { otherAgents }: Limits) =>
   all.filter(agentAtWork).length + all.filter(adviserAtWork).length + (otherAgents?.() ?? 0);
 
-export const isWaiting = ({ state }: Task) => state.kind === 'ready' || state.kind === 'paused';
+export const isWaiting = ({ state }: Task) => state.kind === 'queued' || state.kind === 'ready' || state.kind === 'paused';
 
 /** The tasks this one comes after that were abandoned, while they keep it from starting. */
 export const neverReady = (task: Task, all: Task[]) =>
@@ -39,6 +39,7 @@ export function waitsForTasks(task: Task, all: Task[]): string | null {
 export function waitsFor(task: Task, all: Task[], limits: Limits, at: number): string | null {
   const tasks = waitsForTasks(task, all);
   if (tasks) return tasks;
+  if (task.state.kind === 'queued') return `room in ${task.project}`;
   if (!task.placeReady) return 'its copy of the folder';
   if (task.state.kind === 'paused' && task.state.until > at) {
     if (task.state.why !== undefined) return `a second try in half a minute. ${task.state.why}`;
@@ -52,6 +53,7 @@ export function waitsFor(task: Task, all: Task[], limits: Limits, at: number): s
         other.id !== task.id &&
         other.project === task.project &&
         isOpen(other) &&
+        other.state.kind !== 'queued' &&
         other.databaseSince !== undefined &&
         // A task that waits for others lets the next one go first. Otherwise the two could wait for each other.
         !(isWaiting(other) && waitsForTasks(other, all)) &&
@@ -71,10 +73,46 @@ export function waitsFor(task: Task, all: Task[], limits: Limits, at: number): s
   return null;
 }
 
-/** Why a new task can't be opened in the project, or null when it can. */
+/** The first of these tasks that can't go on before the queue does. It is in the queue, or it waits for one that is. */
+export const heldByQueue = (ids: number[], all: Task[]): number | undefined =>
+  ids.find((id) => {
+    const task = all.find((one) => one.id === id);
+    return !!task && (task.state.kind === 'queued' || waitsForQueue(task, all));
+  });
+
+const waitsForQueue = (task: Task, all: Task[]): boolean => isWaiting(task) && heldByQueue(task.after, all) !== undefined;
+
+/** The tasks that take up room in the project. */
+export const takingRoom = (project: string, all: Task[]): Task[] =>
+  all.filter((task) =>
+    task.project === project && isOpen(task) && task.state.kind !== 'queued' &&
+    // Work at origin can wait there for days, and nobody works on it here.
+    task.state.kind !== 'away' &&
+    // Otherwise a full project could wait for its own queue for ever.
+    !waitsForQueue(task, all));
+
+type Queued = Task & { state: Extract<Task['state'], { kind: 'queued' }> };
+const isQueued = (task: Task): task is Queued => task.state.kind === 'queued';
+
+/** The queue of the project, the first one first. */
+export const queueOf = (project: string, all: Task[]): Queued[] =>
+  all.filter(isQueued).filter((task) => task.project === project).sort((a, b) => a.state.turn - b.state.turn || a.id - b.id);
+
+/** Where a queued task stands, counted from 1. */
+export const placeInQueue = ({ id, project }: Task, all: Task[]): number => queueOf(project, all).findIndex((task) => task.id === id) + 1;
+
+export function queueWords(task: Task, all: Task[]): string {
+  const tasks = waitsForTasks(task, all);
+  return `In the queue, place ${placeInQueue(task, all)}. It ${tasks ? `waits for ${tasks}` : 'starts by itself when there is room'}`;
+}
+
+/** The task that may leave the queue now. One that waits for other tasks does not block those behind it. */
+export const nextInQueue = (project: string, all: Task[], limits: Limits): Task | undefined =>
+  projectIsFull(project, all, limits) ? undefined : queueOf(project, all).find((task) => waitsForTasks(task, all) === null);
+
+/** Why the project has no room for one more task, or null when it has. `all` holds the open tasks and the ones they come after. */
 export function projectIsFull(project: string, all: Task[], limits: Limits): string | null {
-  // Work at origin can wait there for days, and nobody works on it here.
-  const open = all.filter((task) => task.project === project && isOpen(task) && task.state.kind !== 'away');
+  const open = takingRoom(project, all);
   return open.length >= limits.openTasksPerProject(project)
     ? `${project} already has ${open.length} open tasks: ${open.map((task) => task.id).join(', ')}`
     : null;

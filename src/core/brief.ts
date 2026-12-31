@@ -99,7 +99,7 @@ function handedOver(task: Task, history: HistoryLine[]): string {
 }
 
 function place({ place: where }: Task): string {
-  if (where.kind === 'normal') return `Folder: ${where.folder}`;
+  if (where.kind !== 'copy') return `Folder: ${where.folder}`;
   return `Folder: ${where.folder}
 This task has its own copy of the project on branch ${where.branch}, so another task's work stays untouched.
 Its site runs on http://${where.address}:${where.firstPort}. Start it with PORT=${where.firstPort} (Vite needs --port ${where.firstPort} --strictPort). Ports ${where.firstPort} to ${where.firstPort + 9} belong to this task. The .env files may be missing on purpose. Follow the project's own rules for servers and databases.`;

@@ -8,6 +8,7 @@ import { READY_MADE } from '../../core/ready-made.ts';
 import type { TeamLine } from '../../server/teams.ts';
 import { useOffline } from '../api.ts';
 import { ActButton } from '../components/ActButton.tsx';
+import { Ask } from '../components/Ask.tsx';
 import { Choice } from '../components/Choice.tsx';
 import { EmptyState, GhostCards } from '../shell/EmptyState.tsx';
 import { nameInAddress } from '../shell/pages.ts';
@@ -333,26 +334,6 @@ function NameField({ name, onDone }: { name: string; onDone: (name: string | nul
       onBlur={(event) => end(event.target.value)}
       onKeyDown={(event) => (event.key === 'Enter' ? end(event.currentTarget.value) : event.key === 'Escape' && end(null))}
     />
-  );
-}
-
-/** Only for what can't be undone. Everything else on this page has Undo. */
-function Ask({ title, text, yes, onYes, onNo }: { title: string; text: string; yes: string; onYes: () => Promise<string | null>; onNo: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState('');
-  return (
-    <Sheet title={title} onClose={onNo}>
-      <p className="text-soft">{text}</p>
-      {problem && <p role="alert" className="mt-2 text-red">{problem}</p>}
-      <div className="mt-6 flex justify-end gap-2">
-        <Button data-first variant="outline" onClick={onNo}>Cancel</Button>
-        <ActButton busy={busy} onClick={async () => {
-          setBusy(true);
-          setProblem((await onYes()) ?? '');
-          setBusy(false);
-        }}>{yes}</ActButton>
-      </div>
-    </Sheet>
   );
 }
 

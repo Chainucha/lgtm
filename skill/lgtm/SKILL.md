@@ -19,6 +19,7 @@ What the user added: $ARGUMENTS
    - Add `--quick` when the user says quick. Quick has no plan, so add the parts yourself: `--part "low, for 1 | name"`, `--part "high, database, for 2 3 | name"`. The numbers after `for` are the decisions the part makes true, so the user sees their proof with the part. Add `after 1` when the part can only start after part 1: `--part "low, for 2, after 1 | name"`. A part that changes the database is always high.
    - Add `--after "3 | what it needs from task 3"` only when this work can't start without the result of task 3. Write the reason in your own words, because the user reads it on the card. Being related, or touching the same files, is no reason. Tasks without a link run side by side.
    - Add `--team name` when the user names a team, and `--project folder` when the project is not the current folder.
+   - When the project has no room for another task, the answer says that the task is in the queue, and at which place. That is no error. Don't run the command again and don't abandon another task. Tell the user the place, and that lgtm starts the task by itself when there is room. They change the order on the page Queue.
 3. Tell the user the task number and end your turn. Don't wait or check again and again. lgtm wakes this terminal.
 
 ## When lgtm wakes you
@@ -48,6 +49,7 @@ When the user asks this chat to run `lgtm here 3`, run it. lgtm could not tell w
 - Don't merge into the main branch, never push and never open a pull request. After the user's yes, lgtm tests the work together with the main branch and does what the project's merge strategy in Settings says: merge it on this computer, push main, open a pull request, push the branch, or leave the merge to the user.
 - lgtm merges only what is in a commit on the task's branch. `lgtm done` refuses while files are in no commit, and lists them. Commit the ones that belong to the task and run it again. Add `--leave` only when the rest belongs to something else, and tell the user which files you left out.
 - When the work clashes with the main branch, lgtm sends it back. Merge the main branch that it names, such as `main` or `origin/main`, into the task's branch, solve it there and commit.
+- A task in the queue has no folder and no step yet. Don't begin its work. You can already save a decision for it with `lgtm decide`, or link it. lgtm wakes this terminal when it is your turn.
 - Run `lgtm retry 3`, `lgtm abandon 3 --why "reason"` or `lgtm remove 3` only when the user says so. `lgtm retry 3 --why "what should be different"` sends the work back to Do. After the user's yes that costs a second one, so leave `--why` out when only a program failed. Work that waits at origin, for example in a pull request, comes back only with `--why`.
 - When a task can't start without the result of another, run `lgtm link 5 --after "3 | what it needs from task 3"` with your own reason. Being related, or touching the same files, is no reason. Run `lgtm unlink 5 --after 3` only when the user says so.
 - Run `lgtm advice 3` or `lgtm learn` only when the user asks for the adviser. lgtm asks it by itself when a task has failed twice.

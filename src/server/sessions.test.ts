@@ -195,3 +195,9 @@ test('a terminal with several tasks works on the one that has a step for it now,
   expect(await worksOn([task(1, 'running'), task(2, 'running', 'check')])).toBe(1);
   expect(await worksOn([task(1, 'your-turn'), task(2, 'your-turn')])).toBe(2);
 });
+
+test('a chat has nothing to do with its task in the queue yet', async () => {
+  const task = (id: number, kind: 'queued' | 'ready') => ({ id, terminal: 't1', state: { kind } as Task['state'] });
+  expect((await sessions([session({})], [task(4, 'queued')]).list.list()).sessions[0]!.task).toBeNull();
+  expect((await sessions([session({})], [task(3, 'ready'), task(4, 'queued')]).list.list()).sessions[0]!.task).toBe(3);
+});

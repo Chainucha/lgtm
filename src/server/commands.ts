@@ -9,7 +9,7 @@ import { isClear, PART, partFrom } from '../core/parts.ts';
 import { judge } from '../core/proof.ts';
 import { readShows, SHOWS_FORMS } from '../core/shows.ts';
 import { branchOf, type Place } from '../core/place.ts';
-import { isWaiting, type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
+import { isWaiting, type Limits, projectIsFull, queueWords, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { apply, type Decision, doneWords, isOpen, NotAllowed, parentProblem, type Part, stepOf, stoppedTerminal, type Task, type TaskEvent } from '../core/task.ts';
 import { findEnvFiles } from '../folders/env-files.ts';
 import { portIsFree } from '../folders/place.ts';
@@ -53,6 +53,8 @@ lgtm remove <task>
 lgtm advice <task>
 lgtm learn
 lgtm ports`;
+
+const lower = (words: string) => `${words.charAt(0).toLowerCase()}${words.slice(1)}`;
 
 const FILES_NAMED = 8;
 const text = { type: 'string' } as const;
@@ -144,6 +146,8 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
     const { state } = task;
     const step = stepOf(task);
     switch (state.kind) {
+      case 'queued':
+        return lower(queueWords(task, store.tasksInPlay()));
       case 'running':
         return stoppedTerminal(task) ?? `${step.name} is being done by ${step.who === MAIN ? 'the main terminal' : step.who}${state.waiting ? ', which waits for you in its terminal' : ''}`;
       case 'ready':
@@ -162,8 +166,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       case 'done': {
         const landing = landingOf(task.loop);
         if (!landing) return `done. Merge ${branchOf(task.id)} yourself if you did not yet`;
-        const done = doneWords(task);
-        return `${done.charAt(0).toLowerCase()}${done.slice(1)}${task.pullRequest ? `: ${task.pullRequest.url}` : ''}`;
+        return `${lower(doneWords(task))}${task.pullRequest ? `: ${task.pullRequest.url}` : ''}`;
       }
       case 'abandoned':
         return `abandoned: ${state.why}`;
@@ -225,9 +228,15 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
         terminal,
         ...(chat && { chat }),
         place: await choosePlace({ id, project: projectId, projectFolder: project.folder }),
+        projectFolder: project.folder,
       });
+      const isQueued = task.state.kind === 'queued';
+      const full = isQueued && projectIsFull(projectId, store.tasksInPlay(), limits);
       return [
-        `Task ${task.id} started in ${project.name}${isNew ? ', a new project for lgtm' : ''}: ${where(task)}.`,
+        isQueued
+          ? `Task ${task.id} did not start yet. It is ${where(task)}.`
+          : `Task ${task.id} started in ${project.name}${isNew ? ', a new project for lgtm' : ''}: ${where(task)}.`,
+        full ? `${full}. You can put the queue in another order on the page Queue.` : '',
         `Steps: ${task.loop.steps.map((step) => step.name).join(', ')}.`,
         isNew ? `Checks: ${project.checks.map((check) => check.name).join(', ') || 'none found'}. They are in ${join(home, 'projects', `${projectId}.yaml`)}.` : '',
         isNew ? MERGES[project.merge] : '',
@@ -351,12 +360,13 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       const task = taskFrom(positionals[0]);
       if (task.state.kind === 'abandoned') return `Nothing changed. Task ${task.id} is already abandoned.`;
       if (!values.why?.trim()) throw new NotAllowed('Say why, so the history keeps the reason: --why "text"');
-      return change(task, { kind: 'abandoned', why: values.why }, 'Abandoned. Its branch and folder are kept.');
+      return change(task, { kind: 'abandoned', why: values.why }, task.state.kind === 'queued' ? 'Removed from the queue.' : 'Abandoned. Its branch and folder are kept.');
     },
 
     async remove(args) {
       const task = taskFrom(args[0]);
       if (isOpen(task)) throw new NotAllowed(`Task ${task.id} is still open: ${where(task)}`);
+      if (task.place.kind === 'none') return `Task ${task.id} never left the queue, so it has no folder to remove.`;
       if (task.place.kind === 'normal') return `Task ${task.id} used your normal folder, so there is nothing to remove.`;
       try {
         await removeCopy(task);
@@ -376,9 +386,9 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
 
     async ports() {
       const rows = await Promise.all(
-        store.openTasks().map(async (task) => {
-          const head = `${task.id}  ${task.title}`;
-          const { place } = task;
+        store.openTasks().map(async ({ id, title, place }) => {
+          const head = `${id}  ${title}`;
+          if (place.kind === 'none') return `${head}\n   in the queue, so it has no address or folder yet`;
           if (place.kind === 'normal') return `${head}\n   your normal address and ports\n   ${place.folder}`;
           const free = await Promise.all(Array.from({ length: 10 }, (_, i) => portIsFree(place.firstPort + i)));
           const running = free.flatMap((isFree, i) => (isFree ? [] : [place.firstPort + i]));

@@ -29,8 +29,9 @@ import { createKnowledge } from './knowledge.ts';
 import { createLandings } from './landings.ts';
 import { createMessages, loadSenderKeys } from './messages.ts';
 import { createPost } from './post.ts';
-import { createReviews } from './review.ts';
 import { createProjects } from './projects.ts';
+import { createQueue } from './queue.ts';
+import { createReviews } from './review.ts';
 import { createSessions } from './sessions.ts';
 import { createSettings } from './settings.ts';
 import { createTailscale } from './tailscale.ts';
@@ -87,11 +88,21 @@ function start(): Service {
     github: createGithub(),
     repositoryIn,
   });
+  // One at a time, so two tasks started together can't choose the same folder or ports.
+  let last: Promise<unknown> = Promise.resolve();
+  const oneAtATime = <T>(work: () => Promise<T>): Promise<T> => {
+    const answer = last.then(work);
+    last = answer.catch(() => {});
+    return answer;
+  };
+  const placeFor = (task: { id: number; project: string; projectFolder: string }) => choosePlace(task, store.openTasks());
+  const queue = createQueue({ store, limits, folderOf: (project) => projects.get(project).folder, choosePlace: placeFor, oneAtATime });
   const driver = createDriver({
     store,
     host,
     post,
     limits,
+    letIn: queue.letIn,
     makePlace: async (task) => {
       const { folder, env_files } = projects.get(task.project);
       if (task.place.kind === 'copy') await makeCopy(folder, task.place, env_files);
@@ -156,7 +167,7 @@ function start(): Service {
     versionOf,
     leftOut,
     findProject: projects.find,
-    choosePlace: (task) => choosePlace(task, store.openTasks()),
+    choosePlace: placeFor,
   });
   const reviews = createReviews({
     proofFolder: PROOF,
@@ -196,8 +207,6 @@ function start(): Service {
   setInterval(adviser.round, ROUND_MS);
   setInterval(() => void messages.round().catch((error: Error) => console.error(`Messages: ${error.message}`)), ROUND_MS);
 
-  // One at a time, so two tasks started together can't choose the same folder or ports.
-  let last: Promise<unknown> = Promise.resolve();
   return {
     command(call) {
       // Without a terminal there is no Ctrl+C. It must not wait for the commands before it.
@@ -205,10 +214,9 @@ function start(): Service {
         setTimeout(() => process.exit(), 200);
         return Promise.resolve('lgtm stops now.');
       }
-      const answer = last.then(() => command(call));
-      last = answer.catch(() => {});
-      return answer;
+      return oneAtATime(() => command(call));
     },
+    queue,
     sessions: createSessions({ host, chats: claudeChats(), openTasks: store.openTasks, projects: projects.all, secretsIn: projects.secretsIn }),
     task: store.task,
     board: store.board,

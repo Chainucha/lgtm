@@ -1,12 +1,13 @@
 import { DatabaseSync } from 'node:sqlite';
 import { circleProblem, type Link } from '../core/links.ts';
-import { type Limits, projectIsFull, waitsFor } from '../core/schedule.ts';
+import { heldByQueue, type Limits, nextInQueue, projectIsFull, queueOf, waitsFor } from '../core/schedule.ts';
 import {
   apply, type ChatRef, createTask, describe, type HistoryLine, isOpen, type Message, type NewTask, NotAllowed, stepOf, type Task, type TaskEvent,
 } from '../core/task.ts';
 import { MAIN } from '../core/loop.ts';
 import type { Words } from '../core/message.ts';
 import type { HistoryRow, LineKind } from '../core/path.ts';
+import type { Place } from '../core/place.ts';
 import type { Evidence } from '../core/proof.ts';
 import { BOARD_SCHEMA, createBoardStore } from './board.ts';
 import { createLessonStore, GIVEN_SCHEMA, LESSON_SCHEMA } from './lessons.ts';
@@ -61,6 +62,8 @@ const SCHEMA = [
   // Nothing changes in the tables. An older lgtm would merge the work of a pull request here, so it must not open this.
   'SELECT 1;',
   GIVEN_SCHEMA,
+  // Nothing changes in the tables. An older lgtm does not know a task in the queue and could not even show it, so it must not open this.
+  'SELECT 1;',
 ];
 
 // An open task, or one that an open task comes after.
@@ -112,6 +115,8 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
       return { ...event, why: clean(event.why) };
     case 'advised':
       return { ...event, text: clean(event.text) };
+    case 'let-in':
+    case 'sorted':
     case 'place-ready':
     case 'started':
     case 'launched':
@@ -167,6 +172,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     `INSERT INTO tasks (id, project, open, body, changed_at) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT (id) DO UPDATE SET open = excluded.open, body = excluded.body, changed_at = excluded.changed_at`,
   );
+  const saveBody = db.prepare('UPDATE tasks SET body = ? WHERE id = ?');
   const addHistory = db.prepare(
     'INSERT INTO history (task_id, at, step, kind, what, went, why, proof) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
   );
@@ -181,7 +187,11 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
   const projectEvidence = db.prepare(
     'SELECT e.task_id, e.body FROM evidence e JOIN tasks t ON t.id = e.task_id WHERE t.project = ? ORDER BY e.rowid DESC LIMIT 1',
   );
-  const allTasks = db.prepare(`SELECT body, changed_at FROM tasks WHERE ${IN_PLAY} OR id IN (SELECT id FROM tasks ORDER BY changed_at DESC LIMIT ?) ORDER BY id DESC`);
+  // The queue is there anyway. If it counted, a long one would push out work that ended just now and may still wait for you to merge it.
+  const allTasks = db.prepare(
+    `SELECT body, changed_at FROM tasks WHERE ${IN_PLAY} OR id IN
+     (SELECT id FROM tasks WHERE NOT (open = 1 AND json_extract(body, '$.state.kind') = 'queued') ORDER BY changed_at DESC LIMIT ?) ORDER BY id DESC`,
+  );
   const addComment = db.prepare('INSERT INTO comments (task_id, at, decision, text) VALUES (?, ?, ?, ?)');
   const readComments = db.prepare('SELECT id, at, decision, text, sent FROM comments WHERE task_id = ? ORDER BY id');
   const dropComment = db.prepare('DELETE FROM comments WHERE id = ? AND task_id = ? AND sent = 0');
@@ -245,17 +255,45 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     tasksInPlay,
     nextId: () => nextId.get()!.id as number,
 
-    create({ after = [], ...input }: NewTask & { after?: Link[] }, at = Date.now()): Task {
+    /** In a full project the task goes into the queue, and so does one that waits for the queue, because it would take up no room. Then its place is not used, because another one can be free when its turn comes. */
+    create({ after = [], projectFolder, ...input }: NewTask & { after?: Link[]; projectFolder?: string }, at = Date.now()): Task {
       const secrets = secretsOf(input.project);
       const clean = cleanTask(input, (text) => blankOut(text, secrets));
       return inOneGo(() => {
-        const full = projectIsFull(clean.project, openTasks(), limits);
-        if (full) throw new NotAllowed(full);
+        const { project, place } = clean;
+        const all = tasksInPlay();
+        const first = nextInQueue(project, all, limits);
+        const held = heldByQueue(after.map((link) => link.task), all);
+        const waits = projectIsFull(project, all, limits)
+          ?? (held !== undefined ? `It waits for task ${held}, which can not go on before the queue does` : first && `Task ${first.id} came before it and goes first`);
         for (const link of after) task(link.task);
-        const created = createTask(nextId.get()!.id as number, clean, at);
+        const id = nextId.get()!.id as number;
+        const created = waits
+          ? createTask(id, { ...clean, place: { kind: 'none', folder: projectFolder ?? place.folder } }, at, (queueOf(project, all).at(-1)?.state.turn ?? 0) + 1)
+          : createTask(id, clean, at);
         save(created, at);
-        log(created.id, at, 'created', { step: created.step, what: `Task created: ${created.title}`, went: null, why: '', proof: [] });
+        log(created.id, at, 'created', { step: created.step, what: `Task created${waits ? ' in the queue' : ''}: ${created.title}`, went: null, why: waits ?? '', proof: [] });
         return change(created, { kind: 'linked', after }, at);
+      });
+    },
+
+    /** Null when it is no longer its turn, for example because the room went to another task while its place was chosen. */
+    letIn(id: number, place: Place, at = Date.now()): Task | null {
+      return inOneGo(() => {
+        const queued = task(id);
+        return nextInQueue(queued.project, tasksInPlay(), limits)?.id === id ? change(queued, { kind: 'let-in', place }, at) : null;
+      });
+    },
+
+    /**
+     * `ids` is the whole queue as you put it. A task that left it meanwhile is not sorted, and one that came meanwhile stays behind the others.
+     * Nothing happened to the tasks themselves, so it changes neither their history nor when they changed last.
+     */
+    sortQueue(project: string, ids: number[], at = Date.now()): void {
+      inOneGo(() => {
+        const queue = queueOf(project, openTasks());
+        const sorted = [...new Set(ids)].flatMap((id) => queue.find((task) => task.id === id) ?? []);
+        [...sorted, ...queue.filter((task) => !sorted.includes(task))].forEach((task, i) => saveBody.run(JSON.stringify(apply(task, { kind: 'sorted', turn: i + 1 }, at)), task.id));
       });
     },
 

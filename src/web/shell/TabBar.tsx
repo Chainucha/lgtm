@@ -11,7 +11,8 @@ export const TabBar = ({ page, needs, alert }: { page: Page; needs: number; aler
       <a key={tab.name} href={tab.to} aria-current={currentOf(tab, page)} className={TAB}>
         <span className="relative">
           <tab.Icon aria-hidden className="size-6" />
-          {tab.name === 'Work' && <span className="absolute -top-1 left-4"><Count n={needs} alert={alert} /></span>}
+          {/* A narrow phone has less room for each tab than the number needs at its usual place. */}
+          {tab.name === 'Work' && <span className="absolute -top-1 left-4 max-[24rem]:left-2.5"><Count n={needs} alert={alert} /></span>}
         </span>
         {tab.name}
       </a>

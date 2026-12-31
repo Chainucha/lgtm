@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { alertOf, mayOfferToStopAsking } from './alert.ts';
 import { loopProblems, quick, withMerge } from './loop.ts';
 import { READY_MADE } from './ready-made.ts';
-import { projectIsFull, waitsFor } from './schedule.ts';
+import { nextInQueue, projectIsFull, queueOf, queueWords, waitsFor } from './schedule.ts';
 import { apply, createTask, NotAllowed, RETRY_AFTER_MS, type NewTask, type Part, type Task, type TaskEvent } from './task.ts';
 import { label, walk } from './walk.ts';
 
@@ -132,6 +132,62 @@ test('a project takes three open tasks', () => {
   expect(projectIsFull('shop', three, limits)).toContain('1, 2, 3');
   expect(projectIsFull('blog', three, limits)).toBeNull();
   expect(projectIsFull('shop', [make(1), make(2), play(make(3), { kind: 'abandoned', why: '' })], limits)).toBeNull();
+});
+
+const queued = (id: number, turn: number, more: Partial<NewTask> = {}, at = 0) => createTask(id, { ...input, place: { kind: 'none', folder: 'C:/shop' }, ...more }, at, turn);
+const behind = (task: Task, ...after: number[]) => play(task, { kind: 'linked', after: after.map((id) => ({ task: id, why: 'uses it' })) });
+const letIn: TaskEvent = { kind: 'let-in', place: { kind: 'normal', folder: 'C:/shop' } };
+
+test('the first task of the queue that waits for no other goes in as soon as there is room', () => {
+  const open = [make(1), make(2), make(3)];
+  const queue = [behind(queued(4, 1), 1), queued(5, 3), queued(6, 2), queued(7, 1, { project: 'blog' })];
+  const all = [...open, ...queue];
+  expect(projectIsFull('shop', all, limits)).toContain('3 open tasks: 1, 2, 3');
+  expect(queueOf('shop', all).map(({ id }) => id)).toEqual([4, 6, 5]);
+  expect(nextInQueue('shop', all, limits)).toBeUndefined();
+  expect(nextInQueue('shop', all.slice(1), limits)?.id).toBe(6);
+  expect(nextInQueue('shop', [play(make(1), start, pass(1), start, pass(2), start, pass(3), { kind: 'approved', parts: [] }, start, pass(4)), ...all.slice(1)], limits)?.id).toBe(4);
+});
+
+test('an open task that waits for the queue takes up no room, also behind other waiting tasks', () => {
+  const all = [behind(make(1), 5), behind(make(2), 1), make(3), make(4, { project: 'blog' }), queued(5, 1)];
+  expect(projectIsFull('shop', all, { ...limits, openTasksPerProject: () => 1 })).toContain('1 open tasks: 3');
+  expect(nextInQueue('shop', all, { ...limits, openTasksPerProject: () => 2 })?.id).toBe(5);
+  const atWork = play(make(1), start);
+  expect(projectIsFull('shop', [behind(atWork, 5), queued(5, 1)], { ...limits, openTasksPerProject: () => 1 })).toContain('tasks: 1');
+});
+
+test('a task in the queue says where it stands and what it waits for', () => {
+  const gone = play(make(1), { kind: 'abandoned', why: '' });
+  const all = [gone, make(2), queued(3, 1), behind(queued(4, 2), 2), behind(queued(5, 3), 1)];
+  expect(all.slice(2).map((task) => queueWords(task, all))).toEqual([
+    'In the queue, place 1. It starts by itself when there is room',
+    'In the queue, place 2. It waits for task 2',
+    expect.stringContaining('In the queue, place 3. It waits for task 1, which was abandoned. Run lgtm unlink 5 --after 1'),
+  ]);
+  expect(all.slice(2).map((task) => alertOf(task, MINUTE, 0, all))).toEqual(['grey', 'grey', 'amber']);
+  expect(waitsFor(all[2]!, all, limits, 0)).toBe('room in shop');
+});
+
+test('a task in the queue takes decisions, questions and links, and refuses everything about a step', () => {
+  const task = queued(4, 1);
+  const parts = [part('text')];
+  const refused: TaskEvent[] = [start, pass(0), { kind: 'approved', parts: [] }, { kind: 'retried', why: '' }, { kind: 'parts-set', parts }, { kind: 'part-worked', part: 1, done: false }, { kind: 'place-ready' }, { kind: 'advice-asked' }];
+  for (const event of refused) expect(() => apply(task, event, 0), event.kind).toThrow('Task 4 is in the queue, so none of its steps has started');
+  const next = behind(play(task, { kind: 'asked', question: 'Which one?' }, { kind: 'decided', text: 'the first' }), 1);
+  expect(next).toMatchObject({ state: { kind: 'queued' }, decisions: [{ text: 'the first' }], after: [1] });
+  expect(play(next, letIn, start)).toMatchObject({ decisions: [{ text: 'the first' }], after: [1], place: { kind: 'normal' }, placeReady: true, state: { kind: 'running', run: 1 } });
+  expect(() => apply(make(1), letIn, 0)).toThrow('"ready"');
+});
+
+test('a task from the queue changes the database after those that were open already', () => {
+  const parts = [part('prices', { changesDatabase: true })];
+  const early = queued(4, 1, { parts }, 1);
+  const open = make(5, { parts }, 2);
+  expect(waitsFor(open, [early, open], limits, 3)).toBeNull();
+  const entered = apply(early, letIn, 3);
+  expect(waitsFor(open, [entered, open], limits, 3)).toBeNull();
+  expect(waitsFor(entered, [entered, open], limits, 3)).toContain('task 5');
 });
 
 test('an agent that is silent for too long turns the task red', () => {

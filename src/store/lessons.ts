@@ -53,6 +53,7 @@ export function createLessonStore(db: DatabaseSync, { inOneGo, parse, clean }: O
   // A task that passed the first time, with no change asked for, has nothing to teach.
   const waiting = db.prepare(
     `SELECT body FROM tasks t WHERE open = 0 AND NOT EXISTS (SELECT 1 FROM tasks_read r WHERE r.task_id = t.id)
+     AND json_extract(body, '$.place.kind') <> 'none'
      AND (json_extract(body, '$.state.kind') = 'abandoned' OR EXISTS (SELECT 1 FROM history h WHERE h.task_id = t.id AND h.went = 'badly')) ORDER BY id`,
   );
   const lines = db.prepare('SELECT id, step, what, went, why, proof FROM history WHERE task_id = ? ORDER BY id');

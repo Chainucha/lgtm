@@ -19,6 +19,7 @@ export function standingOf({ untold, waitsForChat, now, alert, state, steps, hea
   if (state !== 'running' || !step) {
     // lgtm says the most important thing in its first sentence.
     const [lead = '', ...rest] = now.replace(ADVISED, '').split('. ');
+    if (state === 'queued' && rest.length) return { lead, text: `${rest.join('. ')}.`, tone: alert };
     return { lead, text: rest.join('. ') || (alert === 'grey' && (state === 'ready' || state === 'paused') ? NOTHING_TO_DO : ''), tone: alert };
   }
   if (alert === 'red') return { lead: 'Gone silent', text: `${step.name}, done by ${whoIs(step.who)}${heardAt ? `, no sign of life for ${ago(heardAt, at)}` : ''}.`, tone: 'red' };

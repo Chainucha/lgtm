@@ -70,6 +70,7 @@ function withHelpers(item: Item, status: Status): Status {
 /** What a task does while it needs nothing from you. */
 const STATE = {
   running: ['working', 'Working'],
+  queued: ['waiting', 'In the queue'],
   ready: ['waiting', 'Waiting'],
   paused: ['waiting', 'Waiting'],
   away: ['waiting', 'Waits for GitHub'],
@@ -104,6 +105,12 @@ function read(item: Item, group: Group, tasks: ReadonlyMap<number, TaskLine>): C
   if (alert === 'grey' && task.open && session?.state === 'waiting') return { ...base, alert: 'amber', mark: 'asks', status: 'Waits in the terminal', title, about: lineOf(session).text || about };
   if (task.asks) return { ...base, alert, mark: 'asks', status: 'Question', title, about: after('Question for you: ') };
   const waiting = waitingOf(task, tasks);
+  if (task.queue && !waiting?.never && !task.untold) {
+    const { place } = task.queue;
+    // A list shows only this line, so it has to name the queue too.
+    const why = waiting ? (waiting.about ?? waiting.text) : after(`In the queue, place ${place}. `);
+    return { ...base, alert, mark: 'waiting', status: 'In the queue', title, about: `Place ${place} in the queue. ${why}`, ...(waiting?.why && { why: waiting.why }) };
+  }
   if (waiting) return { ...base, alert, mark: 'waiting', status: waiting.text, short: waiting.short, title, about: waiting.about ?? about, ...(waiting.why && { why: waiting.why }) };
   if (task.state === 'needs-you') return { ...base, alert, mark: 'stopped', status: step ? `Stopped at ${step.name}` : 'Stopped', short: 'Stopped', title, about: after(`Stopped at ${step?.name}. `) };
   if (alert === 'red') return { ...base, alert, mark: 'silent', status: 'Gone silent', title, about: task.heardAt && step ? `${step.name}, no sign of life since ${timeOf(task.heardAt)}` : about };

@@ -79,6 +79,7 @@ export function pathOf(task: Task, history: HistoryRow[], now: string): PathLine
         fails = {};
         arrived = at;
         break;
+      case 'let-in':
       case 'went-on':
       case 'limit-hit':
       case 'broke':

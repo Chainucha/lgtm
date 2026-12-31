@@ -8,13 +8,14 @@ import { Loading } from './components/Loading.tsx';
 import { AppHeader } from './shell/AppHeader.tsx';
 import { later } from './shell/later.tsx';
 import { Notice } from './shell/Notice.tsx';
-import { type Form, FORMS, type Page } from './shell/pages.ts';
+import { type Form, FORMS, type Page, type Quiet } from './shell/pages.ts';
 import { Sidebar } from './shell/Sidebar.tsx';
 import { TabBar } from './shell/TabBar.tsx';
 import { Toasts } from './shell/Toasts.tsx';
 import { useMedia } from './shell/useMedia.ts';
 import { TooltipProvider } from '@/components/ui/tooltip.tsx';
 import { LessonsPage } from './LessonsPage.tsx';
+import { QueuePage } from './queue/QueuePage.tsx';
 import { ReviewPage } from './review/ReviewPage.tsx';
 import { tabTitle, WorkList } from './WorkList.tsx';
 import { useLook } from './board/view.ts';
@@ -29,7 +30,7 @@ const TeamsPage = later(() => import('./teams/TeamsPage.tsx').then((file) => fil
 type Open = Exclude<Page, 'task'> | number;
 const CANVAS: Open[] = ['board', 'graph', 'teams', 'settings'];
 /** Null when the address names no page, as when lgtm has just opened. */
-const pageInAddress = (): Open | null => Number(/^#\/task\/(\d+)(\/parts)?$/.exec(location.hash)?.[1] ?? 0) || (location.hash === '#/list' ? 'list' : location.hash === '#/agents' ? 'agents' : location.hash === '#/lessons' ? 'lessons' : /^#\/graph(\/|$)/.test(location.hash) ? 'graph' : /^#\/teams(\/|$)/.test(location.hash) ? 'teams' : /^#\/settings(\/|$)/.test(location.hash) ? 'settings' : location.hash ? 'board' : null);
+const pageInAddress = (): Open | null => Number(/^#\/task\/(\d+)(\/parts)?$/.exec(location.hash)?.[1] ?? 0) || (location.hash === '#/list' ? 'list' : location.hash === '#/queue' ? 'queue' : location.hash === '#/agents' ? 'agents' : location.hash === '#/lessons' ? 'lessons' : /^#\/graph(\/|$)/.test(location.hash) ? 'graph' : /^#\/teams(\/|$)/.test(location.hash) ? 'teams' : /^#\/settings(\/|$)/.test(location.hash) ? 'settings' : location.hash ? 'board' : null);
 const partsInAddress = () => /^#\/task\/\d+\/parts$/.test(location.hash);
 const isForm = (open: Open | Page): open is Form => open in FORMS;
 
@@ -90,7 +91,10 @@ export function App() {
   const needsYou = groupWork(tasks.value ?? [], sessions.value ?? [], Date.now()).needsYou;
   const needs = needsYou.length;
   const news = useNews(needsYou, !!tasks.value && (!!sessions.value || !!sessions.problem));
-  const atWork = atWorkIn(groupWork(tasks.value ?? [], freshChats(sessions, Date.now()), Date.now()));
+  const quiet: Quiet = {
+    Queue: { n: tasks.value?.filter(({ queue }) => queue).length ?? 0, hidden: 'in the queue' },
+    Agents: { n: atWorkIn(groupWork(tasks.value ?? [], freshChats(sessions, Date.now()), Date.now())), hidden: 'at work' },
+  };
   const alert = needsYou.some((item) => item.kind === 'task' && item.task.alert === 'red') ? 'red' : 'amber';
   useEffect(() => {
     document.title = tabTitle(needs);
@@ -113,6 +117,7 @@ export function App() {
         {open === 'settings' && <SettingsPage />}
         {open === 'graph' && <GraphPage tasks={tasks} sessions={sessions} listed={showsList} />}
       </Suspense>
+      {open === 'queue' && <QueuePage tasks={tasks} />}
       {open === 'agents' && <AgentsPage tasks={tasks} sessions={sessions} />}
       {open === 'lessons' && <LessonsPage />}
       {open === 'list' && <WorkList tasks={tasks} sessions={sessions} desk={desk} />}
@@ -131,8 +136,8 @@ export function App() {
       {/* One tree for every width, so a page keeps its state when the window gets wider or a tablet turns. */}
       <div className={desk ? 'flex h-dvh overflow-hidden bg-frame' : `flex flex-col pt-[env(safe-area-inset-top)] ${CANVAS.includes(open) ? 'h-dvh overflow-hidden' : 'min-h-dvh'}`}>
         {desk
-          ? <Sidebar page={page} pageHasAll={page === 'list' || (page === 'board' && look === 'importance')} work={FORMS[form].to} needs={needs} alert={alert} atWork={atWork} tasks={tasks.value ?? []} sessions={sessions.value ?? []} task={typeof open === 'number' ? open : null} open={showsList} onOpen={roomy ? setListed : null} />
-          : <AppHeader page={page} needs={needs} alert={alert} atWork={atWork} />}
+          ? <Sidebar page={page} pageHasAll={page === 'list' || (page === 'board' && look === 'importance')} work={FORMS[form].to} needs={needs} alert={alert} quiet={quiet} tasks={tasks.value ?? []} sessions={sessions.value ?? []} task={typeof open === 'number' ? open : null} open={showsList} onOpen={roomy ? setListed : null} />
+          : <AppHeader page={page} needs={needs} alert={alert} quiet={quiet} />}
         <div className={desk ? 'my-1.5 mr-1.5 flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-page' : 'contents'}>
           {/* The tools of a page. A task has them beside its tabs, and a page without any has no row. */}
           {desk && page !== 'task' && (

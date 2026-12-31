@@ -48,6 +48,10 @@ function broken({ steps }: Loop, { commits }: Scene, moves: Move[]): string[] {
     'only what was tested from your yes is merged': ({ to }) =>
       stepOf(to).does !== 'merge' || !to.testedCommit || to.testedCommit === `tested ${to.approvedCommit}`,
     'only tested work goes to origin': ({ to }) => to.state.kind !== 'away' || (to.approvedCommit !== undefined && to.testedCommit === `tested ${to.approvedCommit}`),
+    'no step starts in the queue': ({ from, to }) =>
+      (to.state.kind !== 'queued' || (from.state.kind === 'queued' && to.runs === 0 && to.place.kind === 'none')) &&
+      (from.state.kind !== 'queued' || ['queued', 'ready', 'abandoned'].includes(to.state.kind)) &&
+      (to.state.kind === 'queued' || to.state.kind === 'abandoned' || to.place.kind !== 'none'),
   };
   const isPast = ({ step, state }: Move['to']) => state.kind === 'done' || order.indexOf(step) > yourStep;
   return Object.keys(rules).filter((name) => !moves.every(rules[name]!));
@@ -60,6 +64,7 @@ test('only what you approved is merged, on every path', () => {
 });
 
 const EXPECTED: Record<Task['state']['kind'], TaskEvent['kind'][]> = {
+  queued: ['let-in', 'sorted', 'abandoned'],
   ready: ['started'], paused: ['started'],
   running: ['passed', 'failed', 'broke', 'limit-hit'],
   'your-turn': ['approved', 'changes-requested'],
@@ -106,6 +111,10 @@ const guards: [string, typeof apply, string][] = [
   }, 'only the commit of your last yes is approved'],
   ['work that nobody tested goes to origin', (task, event, at) =>
     event.kind === 'sent-away' && !task.testedCommit ? { ...apply({ ...task, testedCommit: 'none' }, event, at), testedCommit: 'none' } : apply(task, event, at), 'only tested work goes to origin'],
+  ['a task in the queue starts', (task, event, at) =>
+    apply(event.kind === 'started' && task.state.kind === 'queued' ? { ...task, state: { kind: 'ready' } } : task, event, at), 'no step starts in the queue'],
+  ['a task leaves the queue without a folder', (task, event, at) =>
+    event.kind === 'let-in' ? { ...apply(task, event, at), place: task.place } : apply(task, event, at), 'no step starts in the queue'],
 ];
 
 // A later change could make the walk blind, and then the test above would pass whatever the rules do.

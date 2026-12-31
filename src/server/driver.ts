@@ -26,6 +26,8 @@ type Options = {
   host: Host;
   post: Pick<Post, 'find' | 'put'>;
   limits: Limits;
+  /** Lets tasks out of the queue where there is room. */
+  letIn: () => Promise<void>;
   makePlace: (task: Task) => Promise<void>;
   check: (task: Task, run: number, signal: AbortSignal) => Promise<Evidence>;
   testTogether: (task: Task, commit: string, run: number, signal: AbortSignal) => Promise<TestedTogether>;
@@ -76,7 +78,7 @@ function lookOf({ terminal, state, since, said, helperIds }: Session): Look {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Moves every open task on by one step at a time. It keeps nothing itself, so a new server continues from the store. */
-export function createDriver({ store, host, post, limits, makePlace, check, testTogether, merge, origin, versionOf, commitOf, baseOf, knownFor, model }: Options) {
+export function createDriver({ store, host, post, limits, letIn, makePlace, check, testTogether, merge, origin, versionOf, commitOf, baseOf, knownFor, model }: Options) {
   const busy = new Set<number>();
   const reminded = new Set<string>();
   const checking = new Map<number, AbortController>();
@@ -451,6 +453,7 @@ export function createDriver({ store, host, post, limits, makePlace, check, test
     /** One round over all open tasks. A task that is still busy from an earlier round is left alone. */
     async round(): Promise<void> {
       const watched = watchTerminals().catch((error) => console.error(`Your terminals: ${message(error)}`));
+      const entered = letIn();
       const free = store.openTasks().filter((task) => !busy.has(task.id));
       await Promise.all(
         free.map(async (task) => {
@@ -464,7 +467,7 @@ export function createDriver({ store, host, post, limits, makePlace, check, test
           }
         }),
       );
-      await watched;
+      await Promise.all([watched, entered]);
     },
   };
 }

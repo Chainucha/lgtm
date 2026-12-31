@@ -20,6 +20,7 @@ import { createCommands } from './commands.ts';
 import { createDriver, type TestedTogether } from './driver.ts';
 import type { Landed, Landings, Tell } from './landings.ts';
 import { createPost } from './post.ts';
+import { createQueue, type Queue } from './queue.ts';
 
 const limits = { agentsAtOnce: 2, openTasksPerProject: () => 3 };
 const PLAN = 'Use a query parameter.\n\nPART: low | Filter button\nPART: medium, database | Saved filters\n\n**LGTM: passed - covers both decisions**';
@@ -42,6 +43,7 @@ let look: Landings['look'];
 let mergeThere: Landings['mergeThere'];
 /** The tasks whose normal folder went back to main. */
 let left: number[];
+let queue: Queue;
 let watchOrigin: () => Promise<void>;
 let removeCopy: () => void;
 /** Asking for a project that lgtm doesn't know saves it. */
@@ -56,7 +58,8 @@ function connect() {
   store = openStore(join(home, 'lgtm.db'), { limits, secretsOf: () => [] });
   const post = createPost({ store, host: orca.host, runs: orca.runs });
   deliver = post.round;
-  const driver = createDriver({ store, host: orca.host, post, limits, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), origin: { look: (task) => look(task), mergeThere: (task, isWanted) => mergeThere(task, isWanted), follow: async () => 'The work is in main at origin', leave: async ({ id }) => void left.push(id) }, knownFor: () => NOTHING_KNOWN });
+  queue = createQueue({ store, limits, folderOf: () => 'C:/shop', choosePlace: async () => place, oneAtATime: (work) => work() });
+  const driver = createDriver({ store, host: orca.host, post, limits, letIn: queue.letIn, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), origin: { look: (task) => look(task), mergeThere: (task, isWanted) => mergeThere(task, isWanted), follow: async () => 'The work is in main at origin', leave: async ({ id }) => void left.push(id) }, knownFor: () => NOTHING_KNOWN });
   watchOrigin = driver.watchOrigin;
   // One round launches an agent and the next one gives it the work. A message goes out in one round, and the next one sees that it was read.
   round = async () => {
@@ -1786,7 +1789,88 @@ test('something that only you can solve stops the task at once, before and after
 test('work that waits at origin leaves its place to other tasks', async () => {
   await atOrigin('you');
   for (const title of ['Two', 'Three', 'Four']) await lgtm('start', title, '--quick');
-  await expect(lgtm('start', 'Five', '--quick')).rejects.toThrow('already has 3 open tasks');
+  expect(await lgtm('start', 'Five', '--quick')).toContain('already has 3 open tasks: 2, 3, 4');
+});
+
+const COPY: Place = { kind: 'copy', folder: 'C:/shop.worktrees/task-5', branch: 'lgtm/task-5', address: 'task-5.localhost', firstPort: 4600 };
+const fillShop = async () => {
+  for (const title of ['One', 'Two', 'Three']) await lgtm('start', title, '--quick');
+};
+
+test('a full project queues a task and says so, and lgtm starts it by itself when a task ends', async () => {
+  await fillShop();
+  const said = await lgtm('start', 'Four', '--quick', '--decision', 'Keep it small');
+  expect(said).toContain('Task 4 did not start yet. It is in the queue, place 1. It starts by itself when there is room.');
+  expect(said).toContain('shop already has 3 open tasks: 1, 2, 3.');
+  expect(await lgtm('start', 'Five', '--quick', '--after', '1 | uses it')).toContain('Task 5 did not start yet. It is in the queue, place 2. It waits for task 1.');
+  expect(await lgtm('start', 'Four')).toContain('Nothing changed. Task 4 has this title already: in the queue, place 1');
+  await round();
+  expect(store.task(4).state.kind).toBe('queued');
+
+  place = COPY;
+  makePlace = async () => {
+    throw new Error('the disk is full');
+  };
+  await lgtm('abandon', '2', '--why', 'not needed');
+  await round();
+  expect(store.task(4)).toMatchObject({ state: { kind: 'ready' }, place: COPY, placeReady: false });
+  // As if lgtm had stopped right after it let the task in.
+  store.close();
+  makePlace = async () => {};
+  connect();
+  await round();
+  await round();
+  expect(store.task(4)).toMatchObject({ step: 'do', placeReady: true, state: { kind: 'running' }, decisions: [{ text: 'Keep it small' }] });
+  expect(store.task(5).state.kind).toBe('queued');
+});
+
+test('the commands of a task in the queue make sense, and those of a step say why not', async () => {
+  await fillShop();
+  await lgtm('start', 'Four', '--part', 'low | text');
+  expect(await lgtm('decide', '4', 'Keep it small')).toBe('Saved. Task 4: in the queue, place 1. It starts by itself when there is room.');
+  expect(await lgtm('link', '4', '--after', '2 | uses it')).toContain('in the queue, place 1. It waits for task 2.');
+  expect(await lgtm('history', '4')).toContain('Now: in the queue, place 1. It waits for task 2');
+  expect(await lgtm('retry', '4')).toContain('Nothing changed. Task 4: in the queue');
+  expect(await lgtm('ports')).toContain('4  Four\n   in the queue, so it has no address or folder yet');
+  const why = 'Task 4 is in the queue, so none of its steps has started. lgtm starts it by itself when there is room';
+  await expect(lgtm('part', '4', '1')).rejects.toThrow(why);
+  await expect(lgtm('done', '4', '--run', '1', '--why', 'x', '--not-done', 'nothing')).rejects.toThrow(why);
+  await expect(lgtm('advice', '4')).rejects.toThrow(why);
+  expect(await lgtm('abandon', '2', '--why', 'not needed')).toContain('Abandoned. Its branch and folder are kept.');
+  expect(await lgtm('history', '4')).toContain('It waits for task 2, which was abandoned. Run lgtm unlink 4 --after 2');
+  expect(await lgtm('abandon', '4', '--why', 'too late')).toBe('Removed from the queue. Task 4: abandoned: too late.');
+  expect(await lgtm('remove', '4')).toBe('Task 4 never left the queue, so it has no folder to remove.');
+  // It taught nothing, because nobody worked on it.
+  expect(store.lessons.waiting().map(({ id }) => id)).toEqual([2]);
+});
+
+test('a project that gets room for two lets two in, and a task that started is not removed from the queue', async () => {
+  await fillShop();
+  for (const title of ['Four', 'Five', 'Six']) await lgtm('start', title, '--quick');
+  queue.sort('shop', [6, 4]);
+  await lgtm('abandon', '1', '--why', 'not needed');
+  await lgtm('abandon', '2', '--why', 'not needed');
+  await Promise.all([queue.letIn(), queue.letIn()]);
+  expect(store.openTasks().map(({ id, state }) => [id, state.kind])).toEqual([[3, 'ready'], [4, 'ready'], [5, 'queued'], [6, 'ready']]);
+  expect(() => queue.remove(6)).toThrow('Task 6 left the queue already, so nothing changed');
+  queue.remove(5);
+  expect(store.task(5).state).toEqual({ kind: 'abandoned', why: 'Removed from the queue' });
+});
+
+test('one project that lgtm can not read does not stop the queues of the others', async () => {
+  const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+  await lgtm('start', 'One', '--quick');
+  const { id: _, after: __, ...one } = store.task(1);
+  for (const project of ['gone', 'shop']) for (let i = 0; i < 4; i++) store.create({ ...one, project });
+  const openTasksPerProject = (project: string) => {
+    if (project === 'gone') throw new Error('There is no project "gone" any more');
+    return 3;
+  };
+  store.record(1, { kind: 'abandoned', why: '' });
+  await createQueue({ store, limits: { ...limits, openTasksPerProject }, folderOf: () => 'C:/shop', choosePlace: async () => place, oneAtATime: (work) => work() }).letIn();
+  expect(said).toHaveBeenCalledExactlyOnceWith('The queue of gone: There is no project "gone" any more');
+  expect(store.openTasks().filter(({ state }) => state.kind === 'queued').map(({ id }) => id)).toEqual([5, 9]);
+  said.mockRestore();
 });
 
 test('a new server goes on looking at work that waits at origin', async () => {
