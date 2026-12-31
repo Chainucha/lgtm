@@ -2190,7 +2190,7 @@ async function otherAnswers(demo) {
   await far.go('#/settings');
   const warning = far.getByText("This device then can't open lgtm any more");
   check(!(await warning.count()), 'Settings warns before you turn Tailscale off');
-  await far.getByRole('switch').tap();
+  await far.getByRole('switch', { name: 'Open lgtm from your other devices with Tailscale' }).tap();
   check((await warning.isVisible()) && (await canSave(far)), 'On another device nothing says that turning Tailscale off closes lgtm there, or you can not do it');
   await far.context().close();
 }
@@ -2718,7 +2718,143 @@ async function models(demo) {
   }
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, 15: importance, 16: settings, 17: landings, 18: queue, 19: models, pages: everyPage };
+// Slice 20: what a task used, and its limit.
+async function tokens(demo) {
+  await Promise.all([PHONE, THIN, DESK].flatMap((size) => [usedTokens(demo, size), overLimit(demo, size)]));
+  // It saves General, so one after the other.
+  for (const size of [WIDE, PHONE]) await limitInSettings(demo, size);
+}
+const proof = async (page, name) => {
+  // A sheet comes in over a moment.
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(WEB, `../../dist/proof/${name}.png`) });
+};
+/** What is wrong with the size of something on this page, whatever it shows. */
+async function tooWideOrSmall(page, size, where) {
+  check((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, `${where} scrolls sideways`);
+  const small = size.width < 640 ? await smallTargets(page) : [];
+  check(!small.length, `${where} has small targets: ${small.join(' | ')}`);
+}
+
+async function usedTokens(demo, size) {
+  const page = await openPage(demo, size);
+  const where = `${sizeName(size)} tokens`;
+  const row = page.getByRole('button', { name: /^Weighted tokens/ });
+  const sheet = page.getByRole('dialog', { name: 'Tokens' });
+  await page.go('#/task/1');
+  const says = (await row.textContent()).replace('Weighted tokens', '');
+  check(/^[\d.,]+( million)?$/.test(says), `${where}: task 1 says "${says}"`);
+  await row.scrollIntoViewIfNeeded();
+  await proof(page, `tokens-row-${size.width}`);
+  await row.click();
+  check(await sheet.getByText(`${says} weighted tokens`).isVisible(), `${where}: the sheet has another number than the page`);
+  for (const words of ['Input', 'Written to the cache', 'Read from the cache', 'Output', 'Plan', 'What weighted means']) check((await sheet.getByText(words, { exact: true }).count()) === 1, `${where}: the sheet has no "${words}"`);
+  check((await sheet.getByText('It is no amount of money.').count()) === 1 && !/\$|dollar|baht/.test(await sheet.textContent()), `${where}: the sheet speaks as if this was money`);
+  check((await sheet.getByText('so the real number is usually a little higher').count()) === 1, `${where}: the sheet does not say what the number leaves out`);
+  await tooWideOrSmall(page, size, where);
+  await proof(page, `tokens-sheet-${size.width}`);
+
+  // Task 3 ran before lgtm counted, and 19 waits in the queue.
+  await page.go('#/task/3');
+  check((await row.textContent()) === 'Weighted tokensNot known', `${where}: an old task says "${await row.textContent()}"`);
+  await row.click();
+  check((await sheet.getByText('the task began before lgtm counted tokens').count()) === 1 && !/\b0\b/.test((await sheet.textContent()).replace(/What weighted means.*/s, '')), `${where}: an old task does not say why, or has a 0`);
+  await proof(page, `tokens-unknown-${size.width}`);
+  await page.go('#/task/19');
+  check(!(await row.count()), `${where}: a task that used nothing has a count`);
+
+  await page.answer('/api/tasks/1', (review) => ({ ...review, tokens: { ...review.tokens, missing: true, limit: 15_000_000 } }));
+  await page.go('#/task/1');
+  check((await row.textContent()).startsWith('Weighted tokensAt least ') && (await row.textContent()).endsWith('of 15 million'), `${where}: a count that misses something says "${await row.textContent()}"`);
+  await tooWideOrSmall(page, size, `${where}, not complete,`);
+  await row.click();
+  check(await sheet.getByText('This count is not complete').isVisible(), `${where}: the sheet does not say that something is missing`);
+  await proof(page, `tokens-missing-${size.width}`);
+  await sheet.getByText('so the real number is usually a little higher').scrollIntoViewIfNeeded();
+  await proof(page, `tokens-left-out-${size.width}`);
+  check(!page.errors.length, `${where} errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+async function overLimit(demo, size) {
+  const page = await openPage(demo, size);
+  const where = `${sizeName(size)} over the limit`;
+  const sent = await sentBy(page);
+  const why = 'The task used 16.2 million weighted tokens, and its limit is 15 million';
+  const stopped = (review) => ({
+    ...review, now: `Stopped at Do. ${why}`, steps: review.steps.map((step, i) => ({ ...step, state: ['past', 'now'][i] ?? 'next' })), advice: null, overLimit: { used: 16_200_000, limit: 15_000_000 }, tokens: { ...review.tokens, used: 16_200_000, limit: 15_000_000 },
+    inShort: { ...review.inShort, needed: { text: `Raise or remove its limit. ${why}`, kind: 'raise' } },
+  });
+  const change = await page.answer('/api/tasks/6', stopped);
+  const open = () => (change(stopped), page.go('#/task/6'));
+  await open();
+  check(await page.getByText(why).first().isVisible(), `${where}: the page does not say how much was used and what the limit is`);
+  check(!(await page.getByRole('button', { name: /^(Try again|Add a hint|Ask the adviser)/ }).count()), `${where}: the page offers what does not help here`);
+  const field = page.getByRole('textbox', { name: 'New limit for this task, in million weighted tokens' });
+  check((await field.inputValue()) === '32', `${where}: the page suggests ${await field.inputValue()}`);
+  await tooWideOrSmall(page, size, where);
+  const cut = await bar(page).getByRole('button').evaluateAll((all) => all.filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.textContent));
+  check(!cut.length, `${where}: the words of a button are cut off: ${cut.join(' | ')}`);
+  await proof(page, `over-limit-${size.width}`);
+
+  await field.fill('much');
+  check(await page.getByText('Use a number from 0.1 to 1000. It counts in million tokens.').isVisible(), `${where}: a word as the limit is not refused`);
+  await bar(page).getByRole('button', { name: 'Raise it' }).click({ force: true });
+  check(!sent.length, `${where}: a word as the limit was sent`);
+  await field.fill('20.5');
+  // The answer of lgtm: it goes on.
+  const goesOn = (review) => ({ ...review, state: 'ready', alert: 'grey', canRetry: false, now: 'Do starts next', tokens: { ...review.tokens, limit: 20_500_000 } });
+  const press = async (button, words) => {
+    sent.length = 0;
+    change(goesOn);
+    await button.click();
+    check(await page.getByText(words).first().waitFor({ timeout: 10_000 }).then(() => true, () => false), `${where}: after "${words}" nothing says what is next`);
+    return sent.join();
+  };
+  const raised = await press(bar(page).getByRole('button', { name: 'Raise it to 20.5 million' }), 'Saved. Do is next.');
+  check(raised === '/api/tasks/6/token-limit {"limit":20500000}', `${where}: raising sent ${raised}`);
+  await open();
+  const removed = await press(bar(page).getByRole('button', { name: 'Remove the limit' }), 'Saved. Do is next.');
+  check(removed === '/api/tasks/6/token-limit {"limit":null}', `${where}: removing sent ${removed}`);
+  await open();
+  const once = await press(page.getByRole('button', { name: 'Let one more step run' }), 'Do is next, and then the limit counts again.');
+  check(once === '/api/tasks/6/retry {"why":""}', `${where}: one more step sent ${once}`);
+  check(!page.errors.length, `${where} errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+async function limitInSettings(demo, size) {
+  const page = await openPage(demo, size);
+  const where = `${sizeName(size)} limit in Settings`;
+  const inGeneral = () => page.evaluate(async () => (await (await fetch('/api/settings')).json()).general.settings.token_limit ?? null);
+  await page.go('#/settings');
+  const limit = page.getByRole('switch', { name: 'Limit the tokens of each task' });
+  const field = page.getByRole('textbox', { name: 'Limit for each task, in million weighted tokens' });
+  check(!(await limit.isChecked()) && !(await field.count()) && (await inGeneral()) === null, `${where}: the limit is not off at first`);
+  await limit.click();
+  check((await field.inputValue()) === '15', `${where}: the page suggests ${await field.inputValue()}`);
+  await tooWideOrSmall(page, size, where);
+  await field.scrollIntoViewIfNeeded();
+  await proof(page, `limit-setting-${size.width}`);
+  await field.fill('');
+  await saveButton(page).click();
+  await page.getByText('Use a number from 0.1 to 1000. It counts in million tokens.').waitFor({ timeout: 5_000 });
+  check((await page.getByText('Use a number from 0.1 to 1000.').count()) === 1 && (await limit.isChecked()), `${where}: an empty limit turns it off, or is told twice`);
+  await field.fill('12.5');
+  await saveButton(page).click();
+  await saved(page);
+  check((await inGeneral()) === 12_500_000, `${where}: 12.5 million are saved as ${await inGeneral()}`);
+  const ofTask = async (id) => (await page.evaluate(async (path) => (await (await fetch(path)).json()).tokens?.limit, `/api/tasks/${id}`));
+  check((await ofTask(5)) === 12_500_000, `${where}: a task has the limit ${await ofTask(5)}`);
+  await limit.click();
+  await saveButton(page).click();
+  await saved(page);
+  check((await inGeneral()) === null, `${where}: the limit stays after you turned it off: ${await inGeneral()}`);
+  check(!page.errors.filter((one) => !one.includes('400')).length, `${where} errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, 15: importance, 16: settings, 17: landings, 18: queue, 19: models, 20: tokens, pages: everyPage };
 
 const [slice, given] = process.argv.slice(2);
 const wanted = slice ? slice.split(',') : Object.keys(SLICES);

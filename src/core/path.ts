@@ -83,6 +83,9 @@ export function pathOf(task: Task, history: HistoryRow[], now: string): PathLine
       case 'let-in':
       case 'went-on':
       case 'limit-hit':
+      case 'over-limit':
+      case 'limit-lifted':
+      case 'one-more-step':
       case 'broke':
       case 'overtaken':
       case 'went-out':

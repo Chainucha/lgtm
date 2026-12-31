@@ -17,6 +17,7 @@ import { openStore, type Store } from '../store/store.ts';
 import { createModels } from './models.ts';
 import { readPictures } from './pictures.ts';
 import { createReviews, type Reviews } from './review.ts';
+import { createTokens } from './tokens.ts';
 
 const limits = { agentsAtOnce: 2, openTasksPerProject: () => 3 };
 const patch = (path: string, line: number) =>
@@ -68,6 +69,7 @@ beforeEach(() => {
     changesBetween: async (_folder, _from, to) => committed[to] ?? [],
     changesSince: async (folder, from) => ({ version, files: sinceCommit[from] ?? files[folder] ?? [] }),
     versionsUpTo: async () => ['newest', 'older', 'oldest'],
+    tokens: createTokens({ store, folders: () => [], limit: () => 15_000_000 }),
     testsIn: (_project, name) => lists[name] ?? null,
     models: createModels({ task: store.task, list: () => FIRST_MODELS, inFile: (_, agent) => (agent === 'tech-lead' ? 'opus' : null), newestCommit: async () => commit, foundIn: async () => [] }),
   });
@@ -766,4 +768,35 @@ test('a task that ended shows no models to choose', async () => {
   const id = toYourTurn();
   store.record(id, { kind: 'abandoned', why: 'no' });
   expect((await reviews.read(id)).models).toEqual([]);
+});
+
+test('the page shows what a task used by step and model, and a limit of its own counts instead of the one in Settings', async () => {
+  const { id } = store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' } });
+  expect((await reviews.read(id)).tokens).toBeNull();
+  store.record(id, { kind: 'started' });
+  store.record(id, { kind: 'launched', run: 1, agent: { id: 'a1', chat: 'a1' } });
+  const none = { input: 0, write5m: 0, write1h: 0, read: 0, output: 0 };
+  store.tokens.add('a1', 'a1.jsonl', { readTo: 1, odd: [], isCut: false, said: [{ ...none, message: 'm1', at: 1, model: 'claude-opus-5-6', read: 1_000_000, output: 10 }, { ...none, message: 'm2', at: 1, model: 'claude-haiku-5-5', input: 100 }] });
+  const { tokens, overLimit } = await reviews.read(id);
+  expect(overLimit).toBeNull();
+  expect(tokens).toMatchObject({ used: 50_150, limit: 15_000_000, missing: false, rows: [{ step: 'plan', model: 'claude-haiku-5-5', used: 100 }, { step: 'plan', model: 'claude-opus-5-6', used: 50_050 }] });
+  reviews.setTokenLimit(id, null);
+  expect((await reviews.read(id)).tokens!.limit).toBeNull();
+  reviews.setTokenLimit(id, 20_000_000);
+  expect((await reviews.read(id)).tokens!.limit).toBe(20_000_000);
+  store.record(id, { kind: 'abandoned', why: 'no' });
+  expect((await reviews.read(id)).tokens).toMatchObject({ used: 50_150, limit: null });
+});
+
+test('a task over its limit says so, and goes on after you raise it', async () => {
+  const { id } = store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], terminal: 't1', loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' } });
+  store.record(id, { kind: 'over-limit', used: 16_200_000, limit: 15_000_000 });
+  expect(await reviews.read(id)).toMatchObject({ canRetry: true, overLimit: { used: 16_200_000, limit: 15_000_000 }, now: 'Stopped at Plan. The task used 16.2 million weighted tokens, and its limit is 15 million' });
+  expect(() => reviews.setTokenLimit(id, 16_000_000)).toThrow('choose a higher limit');
+  reviews.setTokenLimit(id, 30_000_000);
+  expect(await reviews.read(id)).toMatchObject({ canRetry: false, overLimit: null, now: 'Plan starts next' });
+  store.record(id, { kind: 'over-limit', used: 31_000_000, limit: 30_000_000 });
+  reviews.retry(id, '');
+  expect(store.history(id).at(-1)!.kind).toBe('one-more-step');
+  expect(await reviews.read(id)).toMatchObject({ overLimit: null, now: 'Plan starts next' });
 });

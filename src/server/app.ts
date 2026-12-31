@@ -7,7 +7,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { z } from 'zod';
 import { NotAllowed, type Task } from '../core/task.ts';
 import { HostError } from '../host/host.ts';
-import { FileMistake } from '../store/files.ts';
+import { FileMistake, tokenLimit } from '../store/files.ts';
 import { FileChanged, WrongValues } from '../store/whole-file.ts';
 import { isFar, onlyFromPage, requireToken, type Tailscale } from './access.ts';
 import type { Adviser } from './adviser.ts';
@@ -39,6 +39,7 @@ const teamBody = versionBody.extend({ team: z.unknown() });
 const generalBody = versionBody.extend({ settings: z.unknown() });
 const projectBody = z.object({ version: z.string(), project: z.unknown() });
 const lessonBody = z.object({ state: z.enum(['in use', 'rejected']) });
+const tokenLimitBody = z.object({ limit: tokenLimit.nullable() });
 const retryBody = z.object({ why: z.string().trim().max(10_000) });
 
 export type Service = { command: (call: Call) => Promise<string>; reviews: Reviews; queue: Pick<Queue, 'sort' | 'remove'>; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore>; teams: Teams; settings: SettingsFiles; adviser: Adviser; messages: Messages };
@@ -214,6 +215,10 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
   app.post('/api/tasks/:id{[0-9]+}/model', async (c) => {
     const { step, model, order } = await readBody(c, modelBody);
     service().reviews.chooseModel(idOf(c), step, model, order);
+    return c.body(null, 204);
+  });
+  app.post('/api/tasks/:id{[0-9]+}/token-limit', async (c) => {
+    service().reviews.setTokenLimit(idOf(c), (await readBody(c, tokenLimitBody)).limit);
     return c.body(null, 204);
   });
   app.delete('/api/tasks/:id{[0-9]+}/after/:other{[0-9]+}', (c) => {

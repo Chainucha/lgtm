@@ -92,11 +92,36 @@ By default lgtm merges on this computer only. It does not push or fetch, so get 
 
 The adviser is your `adviser` agent.
 
-**When a task fails twice,** lgtm asks the adviser once what to do differently. The answer appears beside the task. It never starts the task again, because that is your choice. An agent that stopped early or an error of Claude does not count as a failed try. You can also press **Ask the adviser** on any task that waits for you. To switch this off for a team, open its **Team actions** menu. Quick tasks have no adviser.
+**When a task fails twice,** lgtm asks the adviser once what to do differently. It does not ask by itself when the task is [over its limit of tokens](#a-task-is-over-its-limit-of-tokens). The answer appears beside the task. It never starts the task again, because that is your choice. An agent that stopped early or an error of Claude does not count as a failed try. You can also press **Ask the adviser** on any task that waits for you. To switch this off for a team, open its **Team actions** menu. Quick tasks have no adviser.
 
 **After a task had trouble,** the adviser can learn from it. Press **Read them now** on the Lessons page, or run `lgtm learn`. One reading covers up to five tasks. lgtm checks that each lesson points to a real line in the history. If nothing proves the cause, the lesson gives none.
 
 A new task gets up to five lessons that fit it, and up to three pages of [your wiki](settings.md#wiki-and-lessons). If none fits, it gets none. lgtm finds them without an agent. It also counts how often a lesson was followed by rework. Those counts change nothing about which lessons a task gets, and they start again when a lesson is corrected.
+
+## What a task used
+
+The page of a task shows its **Weighted tokens**. Press the number to see it for each step and each model, and the numbers as Claude counts them.
+
+Some tokens cost more than others, so lgtm weighs them by price. It counts each token as the number of input tokens that cost the same on the same model:
+
+| Tokens | Count as |
+|---|---|
+| Input | 1 |
+| Written to the cache | 1.25, or 2 when Claude keeps them for an hour |
+| Read from the cache | 0.1, or less for some newer models |
+| Output | 5 |
+
+It is no amount of money. It also does not know that one model costs more than another. A million on Opus costs more than a million on Haiku.
+
+The number counts the agents of the task, with their helpers and the adviser. Your own chat counts only for what it wrote while it did a step of this task. If it did steps of two tasks at the same time, each gets half. lgtm looks for new tokens every 30 seconds.
+
+lgtm counts from the files that Claude writes. They leave out a little, such as what Claude uses to compact a conversation. So the real number is usually a little higher.
+
+| The page says | What it means |
+|---|---|
+| At least 3.2 million | The task used more. lgtm could not read everything, or your chat changed during a step, such as after `/clear` |
+| Not known | lgtm could read nothing, or the task ran before lgtm counted tokens |
+| Nothing | The task has used no tokens yet |
 
 ## When something stops
 
@@ -106,6 +131,20 @@ When an agent stops before it is finished, or Claude or Git fails, nobody has ju
 
 - **Try again** repeats only that step. It does not need a second yes from you.
 - If you write what should be different, the work goes back to Do, and you check it again.
+
+### A task is over its limit of tokens
+
+You can [set a limit](settings.md#limit-the-tokens-of-a-task) for the tokens of each task. It is off at first. Over the limit, a task stops before its next step that uses tokens. A step that runs still ends, and lgtm still does its own steps, such as the checks and the merge. The page says how much the task used and what its limit is.
+
+- **Raise it** gives this task a higher limit. The page suggests a number, and you can change it.
+- **Remove the limit** lets this task go on without one.
+- **Let one more step run** keeps the limit. The task does one step that uses tokens and then asks you again. What you said for that step before still counts. `lgtm retry` does the same.
+
+You can also change the limit in Settings. When the task is within the new one, it goes on by itself. A limit that you set for the task still counts more than the one in Settings.
+
+A task over its limit can also stop because its work failed. lgtm then does not ask the adviser by itself, but you still can.
+
+If lgtm can't count all tokens of a task, the task goes on, and the limit works with what lgtm could count.
 
 ### Claude does not trust the folder
 

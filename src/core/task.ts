@@ -1,9 +1,10 @@
 import { isAtOrigin, wordsFor } from './landing.ts';
 import type { Link } from './links.ts';
-import { changeStep, isAgent, isBeforeYou, landingOf, type Loop, MAIN, ofStep, planned, type Step, workStep, YOU } from './loop.ts';
+import { changeStep, isAgent, isBeforeYou, landingOf, type Loop, MAIN, ofStep, planned, type Step, usesTokens, workStep, YOU } from './loop.ts';
 import { type Models, modelWords, type StepModel } from './models.ts';
 import type { Place } from './place.ts';
 import type { Shows } from './proof.ts';
+import { amount, overWords } from './weigh.ts';
 
 export type Risk = 'low' | 'medium' | 'high';
 /** `decisions` are the ids of the ones it makes true, and `after` those of the earlier parts it waits for. An older part has neither. */
@@ -61,7 +62,8 @@ export type Errand = { at: number; given: boolean; agent?: AgentRef; waiting?: b
 
 /** Advice helps you choose. It never moves a task. */
 export type Advice =
-  | ({ kind: 'asked'; ask: number } & Errand)
+  /** `byItself` means that lgtm asked after failed tries, and not you. */
+  | ({ kind: 'asked'; ask: number; byItself?: true } & Errand)
   | { kind: 'given'; text: string; late: boolean }
   | { kind: 'none'; why: string };
 
@@ -88,8 +90,8 @@ export type TaskState =
   | { kind: 'your-turn'; approved: string[]; commit?: string }
   /** The step passed, but its agent would fix the things in `list` before the task goes on. You choose. `run` names the look that found them. */
   | { kind: 'remarks'; run: number; list: string[] }
-  /** `unjudged` means nobody found a mistake in the work, so another try repeats only this step. */
-  | { kind: 'needs-you'; why: string; unjudged?: true }
+  /** `unjudged` means nobody found a mistake in the work, so another try repeats only this step. `over` is there when the limit of tokens stopped the task before this step. */
+  | { kind: 'needs-you'; why: string; unjudged?: true; over?: { used: number; limit: number } }
   /** The work is at origin and not in the main branch there yet. `says` is what lgtm saw last, and `asks` means that it needs you. */
   | { kind: 'away'; run: number; since: number; says: string; asks: boolean }
   | { kind: 'done' }
@@ -119,6 +121,10 @@ export type Task = {
   state: TaskState;
   runs: number;
   fails: Record<string, number>;
+  /** Your own limit for this task in weighted tokens, or null for none. Without one the limit in Settings counts. */
+  tokenLimit?: number | null;
+  /** You let one more step run over the limit. It stays until that step has a result of its own, so the usage limit or a crash does not use it up. */
+  oneMoreStep?: true;
   /** The worker named a test that doesn't exist, and was asked for the right name. That happens once, until you ask for changes or another try. */
   namesAsked?: true;
   /** When this task first said it changes the database. The earliest task goes first. */
@@ -208,6 +214,14 @@ export type TaskEvent =
   /** The checks passed, but the worker named a test that doesn't exist. */
   | ({ kind: 'misnamed'; run: number } & Outcome)
   | { kind: 'limit-hit'; run: number; until: number }
+  /** The task used more weighted tokens than its limit, so its next step does not start. For a task that stopped already, the limit in Settings is another one now. */
+  | { kind: 'over-limit'; used: number; limit: number }
+  /** You chose how many weighted tokens this task may use. Null means no limit. */
+  | { kind: 'limit-set'; limit: number | null }
+  /** The limit in Settings changed, and the task that stopped for it is within the new one. */
+  | { kind: 'limit-lifted'; limit: number | null }
+  /** The next step may start over the limit. What you said for the try before the stop still counts. */
+  | { kind: 'one-more-step' }
   /** `leftOut` says what lgtm could not use in the PART lines of the plan. */
   | { kind: 'parts-set'; parts: Part[]; leftOut?: string[] }
   /** Your terminal began a part, or finished it. `part` is its number. */
@@ -296,9 +310,9 @@ function handOver({ notDone: _, ...task }: Task, notDone: NotDone[] | null, at: 
 }
 const withoutAdvice = ({ advice: _, ...task }: Task): Task => task;
 
-function askAdviser(task: Task, at: number): Task {
+function askAdviser(task: Task, at: number, byItself?: true): Task {
   const ask = (task.asks ?? 0) + 1;
-  return { ...task, asks: ask, advice: { kind: 'asked', ask, at, given: false } };
+  return { ...task, asks: ask, advice: { kind: 'asked', ask, at, given: false, ...(byItself && { byItself }) } };
 }
 
 function enter(task: Task, id: string): Task {
@@ -319,8 +333,10 @@ function failStep(task: Task, why: string, at: number, change = false): Task {
   const failed = { ...task, fails: { ...task.fails, [step.id]: count } };
   if (count < step.tries) return enter(failed, (change ? changeStep(task.loop) : undefined) ?? step.if_fails ?? step.id);
   const stopped: Task = { ...failed, state: { kind: 'needs-you', why } };
-  return task.loop.adviser && count >= FAILS_BEFORE_ADVICE ? askAdviser(stopped, at) : stopped;
+  return task.loop.adviser && count >= FAILS_BEFORE_ADVICE ? askAdviser(stopped, at, true) : stopped;
 }
+
+const withoutOneMore = ({ oneMoreStep: _, ...task }: Task): Task => task;
 
 const triesFromZero = ({ namesAsked: _, ...task }: Task): Task => ({ ...task, fails: {} });
 
@@ -333,6 +349,10 @@ export function mayAskForNames(task: Task): boolean {
 export const retryStep = (task: Task, change = false): Step =>
   stepOf(task, (change && stepOf(task).does === 'merge' && isAtOrigin(landingOf(task.loop)) ? changeStep(task.loop) : undefined)
     ?? (task.state.kind === 'needs-you' && task.state.unjudged && !change ? undefined : stepOf(task).if_fails) ?? task.step);
+
+/** What you ask for with "Try again". Without a word, a task over its limit does only one more step. */
+export const tryAgain = ({ state }: Task, why: string): TaskEvent =>
+  !why && state.kind === 'needs-you' && state.over ? { kind: 'one-more-step' } : { kind: 'retried', why, ...(why && { change: true as const }) };
 
 /** Who fixes what an agent found after your yes. It is always a step before your check, because only what you saw is merged. */
 export function fixStep(task: Task): Step {
@@ -475,6 +495,7 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       if ((state.kind !== 'running' && state.kind !== 'away') || state.run !== event.run) return task;
       // Work at origin only arrives or comes back. Nothing else runs there.
       if (state.kind === 'away' && event.kind !== 'passed' && event.kind !== 'failed') return task;
+      if (task.oneMoreStep && event.kind !== 'broke' && event.kind !== 'limit-hit') return apply(withoutOneMore(task), event, at);
       if (event.kind === 'passed') {
         if (event.notDone !== undefined) return finishStep(handOver(task, event.notDone, at));
         if (stepOf(task).does !== 'test-together') return finishStep({ ...task, ...(event.pullRequest && { pullRequest: event.pullRequest }) });
@@ -489,6 +510,25 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
         return { ...task, state: stop || (state.kind === 'running' && state.again) ? { kind: 'needs-you', why, unjudged: true } : { kind: 'paused', until: at + RETRY_AFTER_MS, why } };
       }
       return { ...task, state: { kind: 'paused', until: event.until } };
+    case 'over-limit': {
+      const { used, limit } = event;
+      const stopped = state.kind === 'needs-you' ? state.over : undefined;
+      if (stopped?.used === used && stopped.limit === limit) return task;
+      if ((!stopped && state.kind !== 'ready' && state.kind !== 'paused') || !usesTokens(stepOf(task)) || task.oneMoreStep) return refuse();
+      return { ...task, state: { kind: 'needs-you', why: overWords(used, limit), unjudged: true, over: { used, limit } } };
+    }
+    case 'limit-set': {
+      if (!isOpen(task)) return refuse();
+      const { limit } = event;
+      const used = state.kind === 'needs-you' ? state.over?.used : undefined;
+      if (used !== undefined && limit !== null && limit <= used) throw new NotAllowed(`The task used ${amount(used)} weighted tokens already, so choose a higher limit`);
+      if (used !== undefined) return enter({ ...task, tokenLimit: limit }, task.step);
+      return task.tokenLimit === limit ? task : { ...task, tokenLimit: limit };
+    }
+    case 'limit-lifted':
+    case 'one-more-step':
+      if (state.kind !== 'needs-you' || !state.over) return refuse();
+      return enter(event.kind === 'one-more-step' ? { ...task, oneMoreStep: true } : task, task.step);
     case 'pushing':
     case 'pushed': {
       const { approvedCommit: commit, pushing = [] } = task;
@@ -562,7 +602,9 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       return state.kind === 'remarks' ? finishStep(task) : refuse();
     case 'retried':
       // From origin the work comes back only for a change. Everything else goes on there by itself.
-      return state.kind === 'needs-you' || (state.kind === 'away' && event.change) ? enter(triesFromZero(task), retryStep(task, event.change).id) : refuse();
+      if (state.kind !== 'needs-you' && !(state.kind === 'away' && event.change)) return refuse();
+      if (state.kind === 'needs-you' && state.over) return event.change ? enter({ ...triesFromZero(task), oneMoreStep: true }, retryStep(task, true).id) : refuse();
+      return enter(triesFromZero(task), retryStep(task, event.change).id);
     case 'advice-asked':
       if (state.kind !== 'needs-you' && state.kind !== 'your-turn') return refuse();
       return task.advice?.kind === 'asked' ? task : askAdviser(task, at);
@@ -654,6 +696,14 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
       return line(isOpen(after) ? 'The work went out just before you sent it back' : 'The work went out just before you abandoned the task', null, event.why);
     case 'limit-hit':
       return ofTry(before, line(`${step.name} paused until ${new Date(event.until).toISOString()}`, null, 'Usage limit reached'));
+    case 'over-limit':
+      return before.state.kind === 'needs-you' ? null : line(`${step.name} did not start, because the task is over its limit of tokens`, null, overWords(event.used, event.limit));
+    case 'limit-set':
+      return line(event.limit === null ? 'You removed the limit of tokens for this task' : `You set the limit of this task to ${amount(event.limit)} weighted tokens`);
+    case 'limit-lifted':
+      return line(`The limit is ${event.limit === null ? 'off' : `${amount(event.limit)} weighted tokens`} now, so the task goes on`);
+    case 'one-more-step':
+      return line('You let one more step run, although the task is over its limit of tokens');
     case 'parts-set':
       return line(`Parts set: ${after.parts.map((part) => `${part.name} (${part.risk})`).join(', ') || 'none'}`, null, leftOutWords(event.leftOut));
     case 'asked':

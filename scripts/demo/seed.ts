@@ -660,10 +660,22 @@ export async function seed(demo: string) {
   queued('reff-menu', 'Show which dishes are hot', 14 * MINUTE, ['One to three peppers beside the name']);
   queued('shop', 'Send a gift card by mail', 8 * MINUTE, ['The mail goes out on the day that you choose']);
 
+  // What each chat used.
+  for (const { id, task, chat, who, from } of store.tokens.open()) {
+    const said = Array.from({ length: 12 }, (_, i) => ({
+      message: `m${id}-${i}`, at: from, model: who === 'agent' && i > 8 ? RAN.haiku! : RAN.opus!,
+      input: 40 + i, write5m: 2_100 * (1 + (task % 4)), write1h: who === 'you' ? 1_700 : 0, read: 61_000 * (i + 1), output: 900 + 310 * i,
+    }));
+    store.tokens.add(chat, `${chat}.jsonl`, { readTo: 1, said, odd: [], isCut: false });
+    store.tokens.looked(chat, { unread: false, settled: ({ to }) => to !== null });
+  }
+
   const failed = store.history(2).find(({ went }) => went === 'badly');
   store.close();
   if (!failed) throw new Error('Task 2 should have failed once');
   const db = new DatabaseSync(join(home, 'lgtm.db'));
+  // Task 3 ran before lgtm counted tokens.
+  db.exec('DELETE FROM token_spans WHERE task_id = 3 AND id > (SELECT min(id) FROM token_spans WHERE task_id = 3); UPDATE token_spans SET chat = NULL, settled = 1, missing = 1 WHERE task_id = 3');
   const lineId = db.prepare("SELECT id FROM history WHERE task_id = 2 AND went = 'badly' LIMIT 1").get()!.id as number;
   const add = db.prepare('INSERT INTO lessons (project, kind, text, cause, task_id, line_id, at) VALUES (?, ?, ?, ?, ?, ?, ?)');
   add.run('gamerank', 'avoid', 'Do not count rows before the list is filtered', 'The test counted 19 of 20 rows', 2, lineId, now - 40 * HOUR);

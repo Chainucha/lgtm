@@ -46,6 +46,15 @@ test('a finished task stops counting, and each look counts', () => {
   expect(timesAt(done, 999)).toMatchObject({ all: 60, you: 37, lgtm: 5, looks: 2 });
 });
 
+test('a stop at the limit of tokens is your time, until you raise it or ask for another try', () => {
+  const over: TaskEvent = { kind: 'over-limit', used: 2, limit: 1 };
+  for (const goesOn of [{ kind: 'one-more-step' }, { kind: 'limit-set', limit: null }, { kind: 'limit-lifted', limit: null }] satisfies TaskEvent[]) {
+    const stopped: Events = [[0, start], [10, 'passed'], [10, start], [12, 'failed'], [15, over]];
+    expect(timesAt([...stopped, [45, goesOn]], 47).steps.do).toEqual({ agent: 10, waits: 5, you: 30 });
+    expect(timesAt(stopped, 47).steps.do).toEqual({ agent: 10, waits: 3, you: 32 });
+  }
+});
+
 test('a step done twice is one row, in the order of the loop', () => {
   const { steps } = timesAt(done, 999);
   expect(Object.keys(steps)).toEqual(['do', 'check', 'you']);

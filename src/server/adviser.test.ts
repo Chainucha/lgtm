@@ -30,6 +30,8 @@ let lgtm: (...args: string[]) => Promise<string>;
 let testsPass: boolean;
 let lessonsAfter: number | null;
 let agentsAtOnce: number;
+/** What a task used too much. */
+let over: { used: number; limit: number } | null;
 
 const INDEX = `# Wiki index
 
@@ -55,14 +57,14 @@ function connect() {
   } };
   store = openStore(join(home, 'lgtm.db'), { limits, secretsOf: () => ['s3cret'] });
   const knowledge = createKnowledge({ store, wiki: () => wikiNow, projects: () => ({}), proofFolder: () => '' });
-  adviser = createAdviser({ store, host: orca.host, limits, knowledge, wiki: () => wikiNow, lessonsAfter: () => lessonsAfter, folderOf: () => 'C:/shop' });
+  adviser = createAdviser({ store, tokens: { over: async () => over }, host: orca.host, limits, knowledge, wiki: () => wikiNow, lessonsAfter: () => lessonsAfter, folderOf: () => 'C:/shop' });
   const check = async (_: unknown, run: number): Promise<Evidence> => ({
     run, at: 0, version: 'v1', steady: true, shows: [],
     checks: [{ name: 'Tests', command: 'npm test', ok: testsPass, seconds: 1, log: '', end: testsPass ? '' : 'expected 1, got 2' }],
   });
   const post = createPost({ store, host: orca.host, runs: orca.runs });
   const models = createModels({ task: store.task, list: () => FIRST_MODELS, inFile: () => null, newestCommit: async () => null, foundIn: async () => [] });
-  driver = createDriver({ store, host: orca.host, post, limits, letIn: async () => {}, makePlace: async () => {}, check, versionOf: async () => 'v1', commitOf: async () => 'c1', baseOf: async (_, base) => base, origin: { look: async () => ({ state: 'merged' }), mergeThere: async () => ({ state: 'merged' }), follow: async () => '', leave: async () => {} }, testTogether: async () => ({ state: 'nothing', into: 'main' }), merge: async () => ({ state: 'merged', into: 'main' }), knownFor: knowledge.for, models });
+  driver = createDriver({ store, host: orca.host, post, limits, letIn: async () => {}, makePlace: async () => {}, check, versionOf: async () => 'v1', commitOf: async () => 'c1', baseOf: async (_, base) => base, origin: { look: async () => ({ state: 'merged' }), mergeThere: async () => ({ state: 'merged' }), follow: async () => '', leave: async () => {} }, testTogether: async () => ({ state: 'nothing', into: 'main' }), merge: async () => ({ state: 'merged', into: 'main' }), knownFor: knowledge.for, models, tokens: { over: async () => null, limitOf: () => null } });
   const command = createCommands({
     home, store, post, limits, stopWork: driver.stop, versionOf: async () => 'v1', leftOut: async () => [], removeCopy: async () => {},
     findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: 'hand' as const, pull_request: { then: 'you' as const, how: 'merge' as const }, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
@@ -88,6 +90,7 @@ beforeEach(() => {
   testsPass = false;
   lessonsAfter = null;
   agentsAtOnce = 2;
+  over = null;
   connect();
 });
 afterEach(() => {
@@ -171,6 +174,30 @@ test('two failed tries ask the adviser once, and the task stays stopped', async 
   expect(adviceOf(1)).toBeUndefined();
   await driver.round();
   expect(await lgtm('history', '1')).toContain('The user said about this new try:\nDo what the adviser says: change course');
+});
+
+test('over the limit of tokens nobody asks the adviser, until you do', async () => {
+  over = { used: 16_000_000, limit: 15_000_000 };
+  await fail(1);
+  await adviser.round();
+  await adviser.round();
+  const advisers = () => orca.agents().filter(({ role }) => role === 'adviser');
+  expect(advisers()).toEqual([]);
+  expect(store.task(1)).toMatchObject({ state: { kind: 'needs-you' }, advice: { kind: 'none', why: 'The task is over its limit of tokens, so lgtm did not ask the adviser' } });
+
+  await lgtm('advice', '1');
+  await adviser.round();
+  expect(advisers()).toHaveLength(1);
+});
+
+test('an adviser that already works is not cut off by the limit', async () => {
+  await fail(1);
+  await adviser.round();
+  over = { used: 16_000_000, limit: 15_000_000 };
+  await adviser.round();
+  orca.says('**Advice:** change course.');
+  await adviser.round();
+  expect(adviceOf(1)).toMatchObject({ kind: 'given' });
 });
 
 test('nobody is asked in Quick, after one failed try, or when a program around the work failed', async () => {

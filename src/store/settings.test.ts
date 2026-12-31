@@ -247,6 +247,9 @@ test.each([
   [{ compact_at: 99_999 }, ['compact_at'], 'use a whole number of tokens, from 100000 to 1000000'],
   [{ compact_at: 200_000.5 }, ['compact_at'], 'use a whole number of tokens, from 100000 to 1000000'],
   [{ compact_at: 100_000_000 }, ['compact_at'], 'use a whole number of tokens, from 100000 to 1000000'],
+  // Somebody meant 15 million.
+  [{ token_limit: 15 }, ['token_limit'], 'use a whole number of tokens, from 100000 to 1000000000'],
+  [{ token_limit: 0 }, ['token_limit'], 'use a whole number of tokens, from 100000 to 1000000000'],
 ])('the general settings %j are refused in plain words', (settings, path, message) => {
   expect(problemsOf(() => saveGeneral(home, null, settings, anything))).toEqual([{ path, message }]);
   expect(existsSync(generalFile())).toBe(false);

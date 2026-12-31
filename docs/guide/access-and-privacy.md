@@ -37,7 +37,7 @@ A message names only the number of the task. It travels through Apple, Google, M
 To show chats outside Orca and the helpers inside a chat, and to read what its own agents answer, lgtm reads three kinds of files in Claude's folders. It never changes them:
 
 - `sessions/<number>.json`, for the chats that run and their ids.
-- The end of a chat's transcript in `projects`.
+- The end of a chat's transcript in `projects`. If the chat works for a task, lgtm reads all of the transcript to count its tokens. It keeps only the numbers, the times, the models, the ids, and where the file is.
 - The `subagents` folder beside that transcript.
 
 It never opens the `.key` files there. It hides values from your `.env` files in everything that it shows.

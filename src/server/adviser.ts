@@ -9,6 +9,7 @@ import type { Learning, Uses } from '../store/lessons.ts';
 import type { Store } from '../store/store.ts';
 import { moveErrand } from './errand.ts';
 import type { Knowledge } from './knowledge.ts';
+import type { TokenCounter } from './tokens.ts';
 
 const ROLE = 'adviser';
 const MOST_TASKS = 5;
@@ -16,6 +17,8 @@ const AGAIN_AFTER_MS = 60 * 60_000;
 
 type Options = {
   store: Store;
+  /** Says when a task used more tokens than it may. */
+  tokens: Pick<TokenCounter, 'over'>;
   host: Host;
   limits: Limits;
   knowledge: Knowledge;
@@ -40,7 +43,7 @@ export type LessonsAnswer = {
 };
 export type Adviser = ReturnType<typeof createAdviser>;
 
-export function createAdviser({ store, host, limits, knowledge, wiki, lessonsAfter, folderOf, model }: Options) {
+export function createAdviser({ store, tokens, host, limits, knowledge, wiki, lessonsAfter, folderOf, model }: Options) {
   /** The agents this server follows, so that one nobody waits for any more is stopped. */
   const following = new Map<string, Agent>();
   let busy = false;
@@ -55,7 +58,13 @@ export function createAdviser({ store, host, limits, knowledge, wiki, lessonsAft
   async function advise(task: Task): Promise<void> {
     const { advice } = task;
     if (advice?.kind !== 'asked' || (!advice.agent && isFull())) return;
-    const { ask, kind: _, ...errand } = advice;
+    if (!advice.agent && advice.byItself && await tokens.over(task.id)) {
+      return void store.record(task.id, { kind: 'no-advice', ask: advice.ask, why: 'The task is over its limit of tokens, so lgtm did not ask the adviser' });
+    }
+    // You may have answered while lgtm counted.
+    const now = store.task(task.id).advice;
+    if (now?.kind !== 'asked' || now.ask !== advice.ask) return;
+    const { ask, kind: _, byItself: __, ...errand } = advice;
     const key = `${task.id}/${ask}`;
     if (errand.agent) following.set(key, errand.agent);
     const news = await moveErrand(host, errand, {

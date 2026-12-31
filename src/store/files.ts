@@ -17,6 +17,9 @@ const wholeNumber = z.int(WHOLE).min(1, WHOLE);
 const TOKENS = 'use a whole number of tokens, from 100000 to 1000000';
 /** Claude takes no smaller size, and no conversation is longer. */
 const compactAt = z.int(TOKENS).min(100_000, TOKENS).max(1_000_000, TOKENS);
+const WEIGHTED = 'use a whole number of tokens, from 100000 to 1000000000';
+/** In weighted tokens. A smaller number is most likely meant in millions. */
+export const tokenLimit = z.int(WEIGHTED).min(100_000, WEIGHTED).max(1_000_000_000, WEIGHTED);
 const minutes = z.number(ABOVE_0).positive(ABOVE_0);
 export const modelName = text.refine(isModelName, MODEL_RULE);
 const stepFile = z.strictObject({
@@ -85,6 +88,8 @@ export const settingsFile = z.strictObject({
   models: z.array(modelName).min(1, 'needs at least one model').refine((all) => new Set(all).size === all.length, 'the same model is there twice').default(FIRST_MODELS),
   /** The size in tokens at which the agents of lgtm sum up their conversation. Without it Claude decides. */
   compact_at: compactAt.optional(),
+  /** How many weighted tokens each task may use before lgtm stops it and asks you. Without it there is no limit. */
+  token_limit: tokenLimit.optional(),
   team: shared.team.default('build'),
   merge: shared.merge.default('lgtm'),
   pull_request: z.strictObject({ then: shared.pull_request.shape.then.unwrap().default('you'), how: shared.pull_request.shape.how.unwrap().default('merge') }).prefault({}),

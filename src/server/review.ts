@@ -13,7 +13,7 @@ import type { Found } from '../core/risky.ts';
 import { type Against, type CheckResult, type Difference, type Evidence, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { isWaiting, type Limits, neverReady, placeInQueue, queueWords, takingRoom, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { type Summary, summaryOf } from '../core/summary.ts';
-import { doneWords, fixStep, isOpen, NotAllowed, type Part, type PartWork, type PullRequest, retryStep, stepOf, stoppedTerminal, type Task } from '../core/task.ts';
+import { doneWords, fixStep, isOpen, NotAllowed, type Part, type PartWork, type PullRequest, retryStep, stepOf, stoppedTerminal, type Task, tryAgain } from '../core/task.ts';
 import { compareTests, type TestChange, type TestList } from '../core/test-list.ts';
 import { type Times, timesOf } from '../core/times.ts';
 import type { MergeTrouble } from '../folders/merge.ts';
@@ -22,6 +22,7 @@ import { portIsFree } from '../folders/place.ts';
 import { type AdviceView, viewAdvice } from './adviser.ts';
 import { createFoundIn } from './found.ts';
 import type { StepChoice, StepModels } from './models.ts';
+import type { TokenCounter, TokensView } from './tokens.ts';
 import { type Picture, readPictures } from './pictures.ts';
 import type { Project } from '../store/files.ts';
 import type { Comment, Store } from '../store/store.ts';
@@ -104,6 +105,10 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   /** Tests that ran before this task began and do not run now. Null when lgtm has no list from then. */
   tests: TestChange | null;
   times: Times;
+  /** Null while it used nothing yet. */
+  tokens: TokensView | null;
+  /** The task used more weighted tokens than it may, and stopped before its next step. */
+  overLimit: { used: number; limit: number } | null;
   overlaps: { task: number; title: string; files: string[] }[];
   site: { address: string; running: boolean; start: string } | null;
   folder: string;
@@ -165,6 +170,7 @@ type Options = {
   versionsUpTo: (folder: string, commit: string) => Promise<string[]>;
   testsIn: (project: string, version: string) => TestList | null;
   models: StepModels;
+  tokens: Pick<TokenCounter, 'of'>;
 };
 
 /** The page asks for the list every few seconds. Git doesn't have to answer each time. */
@@ -178,7 +184,7 @@ export type Reviews = ReturnType<typeof createReviews>;
 /** Two requests of one window can arrive in the wrong order when it closes. The numbers of a window only go up. */
 type Order = { window: string; number: number };
 
-export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, changesBetween, versionsUpTo, testsIn, mergeStateOf, newestCommit, leftOut, mergeTrouble, goesAlong, models }: Options) {
+export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, changesBetween, versionsUpTo, testsIn, mergeStateOf, newestCommit, leftOut, mergeTrouble, goesAlong, models, tokens }: Options) {
   /** The newest choice of a model for each step of a task. */
   const newest = new Map<string, Order>();
   const foundIn = createFoundIn({ projectOf, changesSince, changesBetween });
@@ -448,6 +454,8 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         since,
         tests,
         times: timesOf(task.loop, history, path, { open: line.open, stopped: task.state.kind === 'needs-you' }, Date.now()),
+        tokens: tokens.of(id),
+        overLimit: (task.state.kind === 'needs-you' && task.state.over) || null,
         overlaps,
         site,
         folder: task.place.folder,
@@ -540,6 +548,9 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       if (order) newest.set(key, order);
     },
 
+    /** Only for this task, in weighted tokens. Null removes the limit. */
+    setTokenLimit: (id: number, limit: number | null): void => void store.record(id, { kind: 'limit-set', limit }),
+
     /** The page ends a wait only when it would never end by itself. Every other order is decided in the terminal. */
     stopWaiting(id: number, other: number): void {
       if (!store.task(id).after.includes(other)) throw new NotAllowed(`Task ${id} doesn't wait for task ${other}`);
@@ -550,7 +561,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     },
 
     retry(id: number, why: string): void {
-      store.record(id, { kind: 'retried', why, ...(why && { change: true }) });
+      store.record(id, tryAgain(store.task(id), why));
     },
   };
 }

@@ -21,6 +21,7 @@ import { answerOf } from './errand.ts';
 import type { Landed, Landings, Tell } from './landings.ts';
 import type { StepModels } from './models.ts';
 import type { Post } from './post.ts';
+import type { TokenCounter } from './tokens.ts';
 
 /** The approved work on top of the newest main branch, with what the checks said about both together. */
 export type TestedTogether = Exclude<Together, { state: 'ready' }> | { state: 'tested'; into: string; commit: string; evidence: Evidence };
@@ -45,6 +46,8 @@ type Options = {
   baseOf: (folder: string, base: string) => Promise<string>;
   knownFor: (task: Task) => Known;
   models: Pick<StepModels, 'of' | 'list'>;
+  /** Says when a task used more tokens than it may. */
+  tokens: Pick<TokenCounter, 'over' | 'limitOf'>;
 };
 
 const WATCH_EVERY_MS = 30_000;
@@ -82,7 +85,7 @@ function lookOf({ terminal, state, since, said, helperIds }: Session): Look {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Moves every open task on by one step at a time. It keeps nothing itself, so a new server continues from the store. */
-export function createDriver({ store, host, post, limits, letIn, makePlace, check, testTogether, merge, origin, versionOf, commitOf, baseOf, knownFor, models }: Options) {
+export function createDriver({ store, host, post, limits, letIn, makePlace, check, testTogether, merge, origin, versionOf, commitOf, baseOf, knownFor, models, tokens }: Options) {
   const busy = new Set<number>();
   const reminded = new Set<string>();
   /** Since when an agent has ended its turn and said nothing. */
@@ -306,8 +309,18 @@ export function createDriver({ store, host, post, limits, letIn, makePlace, chec
     await finish(task, run, agent, answer ?? '');
   }
 
+  /** A task that stopped only for its limit goes on when you change that in Settings, or says the new one. */
+  async function lookAtLimit({ id }: Task): Promise<void> {
+    const over = await tokens.over(id);
+    const now = store.task(id);
+    // You may have answered meanwhile.
+    if (now.state.kind !== 'needs-you' || !now.state.over) return;
+    store.record(id, over ? { kind: 'over-limit', ...over } : { kind: 'limit-lifted', limit: tokens.limitOf(now) });
+  }
+
   async function moveOn(task: Task): Promise<void> {
     const { state } = task;
+    if (state.kind === 'needs-you' && state.over && tokens.limitOf(task) !== state.over.limit) return lookAtLimit(task);
     if (stepOf(task).who === LGTM && task.placeReady && (isWaiting(task) || state.kind === 'running')) {
       return takeTurn(() => doOwnStep(task.id));
     }
@@ -326,12 +339,18 @@ export function createDriver({ store, host, post, limits, letIn, makePlace, chec
     if (state.kind === 'ready' || state.kind === 'paused') {
       if (stepOf(task).who === YOU) return;
       if (waitsFor(task, store.tasksInPlay(), limits, Date.now())) return;
+      const over = await tokens.over(task.id);
+      // Another task may have taken the room meanwhile, or you ended this one.
+      const isStillNext = () => {
+        const now = store.task(task.id);
+        return now.step === task.step && isWaiting(now) && !waitsFor(now, store.tasksInPlay(), limits, Date.now());
+      };
+      if (!isStillNext()) return;
+      if (over) return void store.record(task.id, { kind: 'over-limit', ...over });
       if (!task.base) store.setBase(task.id, await commitOf(task.place.folder));
       if (stepOf(task).who === MAIN) return moveOn(store.recordAndTell(task.id, { kind: 'started' }, stepWords));
       const model = await models.of(task.id);
-      // Another task may have taken the room meanwhile, or you ended this one.
-      const now = store.task(task.id);
-      if (now.step !== task.step || !isWaiting(now) || waitsFor(now, store.tasksInPlay(), limits, Date.now())) return;
+      if (!isStillNext()) return;
       return moveOn(store.record(task.id, { kind: 'started', model }));
     }
 
