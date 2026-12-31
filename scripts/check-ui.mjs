@@ -2750,6 +2750,7 @@ async function usedTokens(demo, size) {
   check(await sheet.getByText(`${says} weighted tokens`).isVisible(), `${where}: the sheet has another number than the page`);
   for (const words of ['Input', 'Written to the cache', 'Read from the cache', 'Output', 'Plan', 'What weighted means']) check((await sheet.getByText(words, { exact: true }).count()) === 1, `${where}: the sheet has no "${words}"`);
   check((await sheet.getByText('It is no amount of money.').count()) === 1 && !/\$|dollar|baht/.test(await sheet.textContent()), `${where}: the sheet speaks as if this was money`);
+  check((await sheet.getByText('so the real number is a few percent higher').count()) === 1, `${where}: the sheet does not say what the number leaves out`);
   await tooWideOrSmall(page, size, where);
   await proof(page, `tokens-sheet-${size.width}`);
 
@@ -2769,6 +2770,8 @@ async function usedTokens(demo, size) {
   await row.click();
   check(await sheet.getByText('This count is not complete.').isVisible(), `${where}: the sheet does not say that something is missing`);
   await proof(page, `tokens-missing-${size.width}`);
+  await sheet.getByText('so the real number is a few percent higher').scrollIntoViewIfNeeded();
+  await proof(page, `tokens-left-out-${size.width}`);
   check(!page.errors.length, `${where} errors: ${page.errors.join(' | ')}`);
   await page.context().close();
 }

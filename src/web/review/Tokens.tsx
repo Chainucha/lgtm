@@ -38,7 +38,7 @@ export function TokensSheet({ review: { loop, open }, tokens, onClose }: { revie
       <div className="space-y-6">
         <div className="space-y-2">
           <p className="text-lead">{rows.length > 0 ? `${usedLine({ ...tokens, limit: null })} weighted tokens` : 'Not known'}</p>
-          {missing && <p>{rows.length > 0 ? 'This count is not complete. The task used more, but' : 'This task used tokens, but'} lgtm could not read all of its conversations, or it began before lgtm counted tokens.</p>}
+          {missing && <p>{rows.length > 0 ? 'This count is not complete, so the task used more.' : 'This task used tokens, but lgtm has no count.'} Either lgtm could not read everything, or your chat changed during a step, or it began before lgtm counted tokens.</p>}
           {open && <p className="text-soft">{limit === null ? 'This task has no limit.' : `The limit is ${amount(limit)}. Over it, the task stops and asks you before its next step.`}</p>}
         </div>
         {rows.length > 0 && (
@@ -47,6 +47,12 @@ export function TokensSheet({ review: { loop, open }, tokens, onClose }: { revie
             {models.length > 1 && <Table title="Weighted, by model" rows={weighted(models)} />}
             <Table title="As Claude counts them" rows={[{ name: 'Input', says: amount(kinds.input) }, { name: 'Written to the cache', says: amount(kinds.written) }, { name: 'Read from the cache', says: amount(kinds.read) }, { name: 'Output', says: amount(kinds.output) }]} />
           </>
+        )}
+        {rows.length > 0 && (
+          <section className="space-y-2 text-soft">
+            <h3 className="text-label font-bold text-text">What the number leaves out</h3>
+            <p>Claude’s files leave out a little, such as what it uses to compact a conversation, so the real number is a few percent higher.</p>
+          </section>
         )}
         <section className="space-y-2 text-soft">
           <h3 className="text-label font-bold text-text">What weighted means</h3>

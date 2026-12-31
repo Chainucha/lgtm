@@ -113,11 +113,13 @@ Some tokens cost more than others, so lgtm weighs them by price. It counts each 
 
 It is no amount of money. It also does not know that one model costs more than another. A million on Opus costs more than a million on Haiku.
 
-The number has everything that the agents of the task used, with their helpers and the adviser. Your own chat counts only for what it wrote while it did a step of this task. If it did steps of two tasks at the same time, each gets half. lgtm looks for new tokens every 30 seconds.
+The number counts the agents of the task, with their helpers and the adviser. Your own chat counts only for what it wrote while it did a step of this task. If it did steps of two tasks at the same time, each gets half. lgtm looks for new tokens every 30 seconds.
+
+lgtm counts from the files that Claude writes. They leave out a little, such as what Claude uses to compact a conversation. So the real number is a few percent higher.
 
 | The page says | What it means |
 |---|---|
-| At least 3.2 million | lgtm could not read everything. The task used more |
+| At least 3.2 million | The task used more. lgtm could not read everything, or your chat changed during a step, such as after `/clear` |
 | Not known | lgtm could read nothing, or the task ran before lgtm counted tokens |
 | Nothing | The task has used no tokens yet |
 
