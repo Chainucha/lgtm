@@ -22,14 +22,14 @@ type Options = { task: (id: number) => Task; folderOf: (project: string) => stri
 
 /** Looks at the folder where a task is started, and changes nothing. It refuses what the task could not begin with. */
 export function createStartFrom({ task, folderOf }: Options) {
-  /** The branch in this folder that a task can merge into. Null means the main branch. */
-  function branchIn({ project, branch }: { project: string; branch: string }): string | null {
+  /** The branch in this folder that a task can merge into. Without one it is the main branch. */
+  function branchIn({ project, branch }: { project: string; branch: string }): string | undefined {
     const id = taskOn(branch);
-    if (id === null) return branch || null;
+    if (id === null) return branch || undefined;
     // The branch of a task ends with that task, so work on top of it goes where that one goes.
     try {
       const other = task(id);
-      if (samePath(folderOf(other.project), project)) return other.target ?? null;
+      if (samePath(folderOf(other.project), project)) return other.target;
     } catch (error) {
       if (!(error instanceof NotAllowed)) throw error;
     }
@@ -48,7 +48,7 @@ export function createStartFrom({ task, folderOf }: Options) {
     if (name === null) throw new NotAllowed('Nothing started. No branch is open in this folder, and nothing in the project says which branch is the main one. Say where the work goes with --into name');
     const branches = await branchesOf(project);
     // A main branch that nobody named can be at origin only.
-    if (!branches.includes(name) && !(chosen === null && (await lastSeenMain(project)))) {
+    if (!branches.includes(name) && !(chosen === undefined && (await lastSeenMain(project)))) {
       const others = branches.filter((branch) => taskOn(branch) === null);
       throw new NotAllowed(`Nothing started. There is no branch "${name}" with a commit on this computer. ${others.length ? `Say another one with --into name: ${namedFiles(others)}` : 'Commit something first'}`);
     }
