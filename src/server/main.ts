@@ -3,7 +3,7 @@ import { serve } from '@hono/node-server';
 import { lgtmIsRunning, pageHost, pageUrl } from '../address.ts';
 import { runChecks } from '../checks/checks.ts';
 import { HOME, PORT } from '../config.ts';
-import { makeCopy, mergeStateOf, removeCopy, targetOf } from '../folders/copy.ts';
+import { makeCopy, mergeStateOf, removeCopy, sureMain, targetOf } from '../folders/copy.ts';
 import { landingOf } from '../core/loop.ts';
 import { branchOf } from '../core/place.ts';
 import { choosePlace } from '../folders/place.ts';
@@ -224,6 +224,7 @@ function start(): Service {
     testsIn: lists.read,
     models,
     targetOf: targetFor,
+    mainOf: (project) => sureMain(projects.get(project).folder),
     mergeStateOf: async (project, branch, task) => mergeStateOf(project, branch, await targetOf(project, task)),
     newestCommit,
     leftOut,
@@ -235,7 +236,7 @@ function start(): Service {
     },
     async goesAlong(task, landing) {
       const commit = await newestCommit(task);
-      return commit ? goesAlong(projects.get(task.project).folder, commit, landing, task.base) : [];
+      return commit ? goesAlong(projects.get(task.project).folder, commit, await targetFor(task), landing, task.base) : [];
     },
   });
   const messages = createMessages({ phones: store.phones, keys: loadSenderKeys(HOME), list: reviews.list });

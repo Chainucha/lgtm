@@ -1,7 +1,7 @@
 import { taskOn } from '../core/place.ts';
 import { NotAllowed, type Task } from '../core/task.ts';
 import { branchesOf, gitPlaceOf, samePath, sureMain, uncommittedIn } from '../folders/copy.ts';
-import { lastSeenMain } from '../folders/origin.ts';
+import { lastSeen } from '../folders/origin.ts';
 
 const NAMED = 8;
 /** The first files, and how many more there are. */
@@ -10,8 +10,6 @@ export const namedFiles = (files: string[]) => `${files.slice(0, NAMED).join(', 
 export type From = {
   /** The branch that the task starts from and merges into. */
   into: string;
-  /** The same, only when that is not the main branch. This is what the task keeps. */
-  target?: string;
   /** Null when nothing in the project says which branch is the main one. */
   main: string | null;
   /** Files of the folder that are in no commit, so the task does not have them. */
@@ -43,12 +41,11 @@ export function createStartFrom({ task, folderOf }: Options) {
 
     const { top, project } = here;
     const main = await sureMain(project);
-    const chosen = into ?? branchIn(here);
-    const name = chosen ?? main;
+    const name = into ?? branchIn(here) ?? main;
     if (name === null) throw new NotAllowed('Nothing started. No branch is open in this folder, and nothing in the project says which branch is the main one. Say where the work goes with --into name');
     const branches = await branchesOf(project);
     // A main branch that nobody named can be at origin only.
-    if (!branches.includes(name) && !(chosen === undefined && (await lastSeenMain(project)))) {
+    if (!branches.includes(name) && !(into === undefined && name === main && (await lastSeen(project, name)))) {
       const others = branches.filter((branch) => taskOn(branch) === null);
       throw new NotAllowed(`Nothing started. There is no branch "${name}" with a commit on this computer. ${others.length ? `Say another one with --into name: ${namedFiles(others)}` : 'Commit something first'}`);
     }
@@ -57,7 +54,7 @@ export function createStartFrom({ task, folderOf }: Options) {
     if (leaves.length && !leave) {
       throw new NotAllowed(`Nothing started. ${top} has changes that are in no commit, and the task would begin without them: ${namedFiles(leaves)}. Commit them first, or add --leave to start without them`);
     }
-    return { into: name, ...(name !== main && { target: name }), main, leaves };
+    return { into: name, main, leaves };
   };
 }
 

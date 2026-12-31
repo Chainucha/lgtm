@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { isAtOrigin, type Landing, NeedsYou } from '../core/landing.ts';
 import { addEnvFiles, git, gitSays, installPackages, isCopy, mainBranch, sureMain } from './copy.ts';
 import { findEnvFiles } from './env-files.ts';
-import { type AtOrigin, fetchMain, lastSeenMain, push, readBranch } from './origin.ts';
+import { type AtOrigin, fetchMain, lastSeen, push, readBranch } from './origin.ts';
 
 /** `into` is the target: the branch that the task merges into. `commit` is that branch with the work in it. No branch points to it yet. */
 export type Together =
@@ -101,7 +101,7 @@ async function newerOf(project: string, { name, commit }: AtOrigin): Promise<Tip
 export async function newestTarget(project: string, target: string, landing: Landing): Promise<Tip> {
   if (!isAtOrigin(landing)) await refuseBusy(project, target);
   if (landing.kind === 'here') return branchHere(project, target);
-  const origin = await fetchMain(project);
+  const origin = await fetchMain(project, target);
   const { name, commit } = origin;
   if (isAtOrigin(landing)) return { into: `origin/${name}`, commit };
   const newer = await newerOf(project, origin);
@@ -116,7 +116,7 @@ export async function newestTarget(project: string, target: string, landing: Lan
 export async function startOf(project: string, target: string, landing: Landing | null): Promise<string> {
   if (target !== (await sureMain(project))) return (await branchHere(project, target)).commit;
   await readBranch(project, target).catch(() => null);
-  const there = (await lastSeenMain(project))?.commit;
+  const there = (await lastSeen(project, target))?.commit;
   const here = await tipOf(project, target);
   if (!there) return here ?? (await branchHere(project, target)).commit;
   if (!here) return there;
@@ -242,8 +242,8 @@ async function forward(project: string, into: string, from: string, to: string):
 }
 
 /** Moves the main branch here on to the one at origin. It answers with the reason when yours stays where it is. */
-export async function bringMain(project: string): Promise<string | null> {
-  const { name, commit } = (await lastSeenMain(project))!;
+export async function bringMain(project: string, name: string): Promise<string | null> {
+  const { commit } = (await lastSeen(project, name))!;
   const here = await gitSays(project, 'rev-parse', '--verify', '--quiet', `refs/heads/${name}`);
   if (!here) return 'there is none';
   if (await has(project, here, commit)) return null;
@@ -259,9 +259,8 @@ export async function bringMain(project: string): Promise<string | null> {
  * Pushes the commit that was tested to the main branch at origin, and then moves main here. It answers `moved` when one of both
  * got other commits, because then nobody tested the result. `kept` says why main here stays behind. It can run again after a crash.
  */
-export async function pushMain(project: string, tested: string, isWanted: () => boolean): Promise<(Merged & { kept?: string }) | { state: 'stopped' }> {
-  const origin = await fetchMain(project);
-  const into = origin.name;
+export async function pushMain(project: string, into: string, tested: string, isWanted: () => boolean): Promise<(Merged & { kept?: string }) | { state: 'stopped' }> {
+  const origin = await fetchMain(project, into);
   if (!(await has(project, origin.commit, tested))) {
     // Exactly the newest main must be under it. A commit that you took off main since the test would come back otherwise.
     const newest = await newerOf(project, origin);
@@ -276,9 +275,9 @@ export async function pushMain(project: string, tested: string, isWanted: () => 
     const pushed = await push(project, tested, into, origin.commit);
     if (pushed.state === 'behind') return { state: 'moved', into };
     if (pushed.state === 'refused') throw new NeedsYou(`origin does not take a push to ${into}: ${pushed.why}. Allow it there and try again. For new tasks you can choose a pull request in Settings`);
-    await fetchMain(project);
+    await fetchMain(project, into);
   }
-  const kept = await bringMain(project);
+  const kept = await bringMain(project, into);
   return { state: 'merged', into, ...(kept !== null && { kept }) };
 }
 
@@ -295,7 +294,7 @@ export type MergeTrouble = { into: string; clash: string[]; unsaved: string[]; f
 /** The same as `newestTarget`, but from what this computer knows already, because a page can't wait for origin. */
 async function knownTarget(project: string, target: string, landing: Landing): Promise<Tip | null> {
   if (landing.kind === 'here') return branchHere(project, target);
-  const origin = await lastSeenMain(project);
+  const origin = await lastSeen(project, target);
   const there = origin && { into: `origin/${origin.name}`, commit: origin.commit };
   if (isAtOrigin(landing)) return there;
   const here = await branchHere(project, target);
@@ -303,9 +302,9 @@ async function knownTarget(project: string, target: string, landing: Landing): P
 }
 
 /** Commits that origin does not have and that are not of this task, newest first. They go along with the work, because it stands on them. `base` is where the task began, which can be the branch of another task. */
-export async function goesAlong(project: string, commit: string, landing: Landing, base?: string): Promise<string[]> {
+export async function goesAlong(project: string, commit: string, target: string, landing: Landing, base?: string): Promise<string[]> {
   if (landing.kind === 'here') return [];
-  const origin = await lastSeenMain(project);
+  const origin = await lastSeen(project, target);
   if (!origin) return [];
   // A project can have its main branch only at origin.
   const here = await gitSays(project, 'rev-parse', '--verify', '--quiet', `refs/heads/${origin.name}`);

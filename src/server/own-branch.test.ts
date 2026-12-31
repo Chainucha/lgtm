@@ -157,13 +157,61 @@ test('--into chooses another branch, which must be on this computer and not belo
   expect(store.openTasks()).toHaveLength(1);
 });
 
-test('main is the target of a folder on main and of one without a branch, and the task keeps no name for it', async () => {
+test('main is the target of a folder on main and of one without a branch, and the task keeps its name', async () => {
   git(project, 'switch', '-q', '--detach');
   expect(await start('One')).toContain('Merges into main.');
   git(project, 'switch', '-q', 'main');
   expect(await start('Two')).toContain('Merges into main.');
   expect(await start('Three', '--into', 'main')).toContain('Merges into main.');
-  expect(store.openTasks().map(({ target }) => target)).toEqual([undefined, undefined, undefined]);
+  expect(store.openTasks().map(({ target }) => target)).toEqual(['main', 'main', 'main']);
+});
+
+test('when another branch becomes the main one while a task runs, the task still ends in the branch that it started from', async () => {
+  await start('Fix', '--into', 'main');
+  await workAndApprove(1, 'fix.txt');
+  git(project, 'update-ref', 'refs/remotes/origin/develop', 'feature');
+  git(project, 'remote', 'set-head', 'origin', 'develop');
+  await round();
+  expect(store.task(1).state.kind).toBe('done');
+  expect(at('main^2')).toBe(at('lgtm/task-1'));
+});
+
+test('a task for main stops when main was renamed, and its work never ends in the branch that is open instead', async () => {
+  git(project, 'remote', 'remove', 'origin');
+  const feature = at('feature');
+  await start('Fix', '--into', 'main');
+  await workAndApprove(1, 'fix.txt');
+  git(project, 'branch', '-qm', 'main', 'trunk');
+  await round();
+  expect(store.task(1).state).toMatchObject({ kind: 'needs-you', why: expect.stringContaining('There is no branch main on this computer any more') });
+  expect(at('feature')).toBe(feature);
+});
+
+test('work for main is not pushed when origin has another main branch by now, and it goes on once you say that main is the one', async () => {
+  setting('merge: push\n');
+  await start('Fix', '--into', 'main');
+  await workAndApprove(1, 'fix.txt');
+  const remote = git(server, 'for-each-ref');
+  git(project, 'update-ref', 'refs/remotes/origin/develop', 'feature');
+  git(project, 'remote', 'set-head', 'origin', 'develop');
+  await round();
+  expect(store.task(1).state).toMatchObject({ kind: 'needs-you', why: expect.stringContaining('This task goes to main at origin, but develop counts as the main branch there now') });
+  expect(git(server, 'for-each-ref')).toBe(remote);
+  git(project, 'remote', 'set-head', 'origin', 'main');
+  await lgtmIn(project, 'retry', '1');
+  await round();
+  expect(store.task(1).state.kind).toBe('done');
+  expect(git(server, 'rev-parse', 'main^2')).toBe(at('lgtm/task-1'));
+});
+
+test('a main branch that is only at origin can be the target, also from the copy of a task that has it', async () => {
+  git(project, 'fetch', '-q', 'origin');
+  git(project, 'remote', 'set-head', 'origin', 'main');
+  git(project, 'branch', '-qD', 'main');
+  git(project, 'switch', '-q', '--detach');
+  expect(await start('Fix')).toContain('Merges into main.');
+  await round();
+  expect(await lgtmIn(store.task(1).place.folder, 'start', 'More', '--handover', HANDOVER)).toContain('Merges into main.');
 });
 
 test('from the copy of a task, new work goes where that task goes, and never into its branch', async () => {
@@ -247,7 +295,7 @@ test('a start needs a handover, which keeps no secret and never gets into a comm
   const said = await lgtmIn(project, 'history', '1');
   expect(said).toMatch(/From the chat that started this task.*\nThe key .+ was rejected/);
   expect(said).not.toContain('s3cret');
-  expect(said).toContain('merges into feature, not into the main branch');
+  expect(said).toContain('It merges into feature. Its own changes start at commit ');
   expect(git(store.task(1).place.folder, 'status', '--porcelain')).toBe('');
 });
 
@@ -265,6 +313,7 @@ test('a task from before tasks had a target keeps your normal folder and goes to
   git(project, 'switch', '-q', 'main');
   store.create({ project: 'shop', title: 'Old', decisions: [], parts: [], loop: withMerge(quick(READY_MADE.build!)), chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: project } });
   await start('New', '--into', 'feature');
+  expect(await start('Newer', '--into', 'main', '--after', '1 | the old one')).not.toContain('will not be in');
   git(project, 'switch', '-qc', 'lgtm/task-1');
   await workAndApprove(1, 'old.txt');
   await round();

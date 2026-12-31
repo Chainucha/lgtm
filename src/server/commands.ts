@@ -201,10 +201,11 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
 
   /** A task can wait for one that merges into another branch, but it does not get that work. */
   async function workLeftOut(task: Task, links: Link[]): Promise<string[]> {
-    const others = links.map((link) => store.task(link.task)).filter((other) => other.project === task.project && other.target !== task.target);
-    const mine = others.length ? await targetOf(task) : '';
-    return Promise.all(others.map(async (other) =>
-      `Task ${other.id} merges into ${await targetOf(other)} and task ${task.id} into ${mine}. So the work of task ${other.id} will not be in task ${task.id}, unless somebody brings it to ${mine}.`));
+    const others = links.map((link) => store.task(link.task)).filter((other) => other.project === task.project);
+    if (!others.length) return [];
+    const [mine, ...theirs] = await Promise.all([task, ...others].map(targetOf));
+    return others.flatMap(({ id }, i) => (theirs[i] === mine ? []
+      : `Task ${id} merges into ${theirs[i]} and task ${task.id} into ${mine}. So the work of task ${id} will not be in task ${task.id}, unless somebody brings it to ${mine}.`));
   }
 
   /** People say the name on the page, or the name of the file. */
@@ -239,15 +240,15 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       const team = readTeam(home, values.team ? teamId(values.team) : project.team);
       const id = store.nextId();
       const loop = values.quick ? quick(team) : { adviser: team.adviser, steps: team.steps };
-      const { into, target, main, leaves } = from;
+      const { into, main, leaves } = from;
       const usual = landingFor(project);
-      const landing = landingFor(project, target);
+      const landing = landingFor(project, into === main);
       const task = store.create({
         project: projectId,
         team: team.name,
         title,
         handover,
-        ...(target !== undefined && { target }),
+        target: into,
         decisions,
         parts: (values.part ?? []).map((part, i) => readPart(part, i, decisions.length)),
         after,

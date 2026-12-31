@@ -103,10 +103,10 @@ function handedOver(task: Task, history: HistoryLine[]): string {
   return sections.map((section) => `\n${cut(section, Math.floor(LONGEST_HANDOVER / sections.length))}\n`).join('');
 }
 
-function place({ place: where, target }: Task): string {
+function place({ place: where, target, base }: Task): string {
   if (where.kind !== 'copy') return `Folder: ${where.folder}`;
   return `Folder: ${where.folder}
-This task has its own copy of the project on branch ${where.branch}, so another task's work stays untouched.${target === undefined ? '' : ` It started from ${target} and merges into ${target}, not into the main branch, so compare it with ${target}.`}
+This task has its own copy of the project on branch ${where.branch}, so another task's work stays untouched.${target === undefined ? '' : ` It merges into ${target}.`}${base === undefined ? '' : ` Its own changes start at commit ${base}.`}
 Its site runs on http://${where.address}:${where.firstPort}. Start it with PORT=${where.firstPort} (Vite needs --port ${where.firstPort} --strictPort). Ports ${where.firstPort} to ${where.firstPort + 9} belong to this task. The .env files may be missing on purpose. Follow the project's own rules for servers and databases.`;
 }
 

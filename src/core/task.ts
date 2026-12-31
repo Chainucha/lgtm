@@ -104,8 +104,8 @@ export type Task = {
   team?: string;
   title: string;
   /**
-   * The branch it starts from and merges into, only when that is not the main branch. Ask `targetOf` for the name, because a task without one means
-   * the main branch of its project.
+   * The branch it starts from and merges into, also when that is the main branch, because another one can become that while the task runs.
+   * Ask `targetOf` for the name, because a task from before tasks had a target has none.
    */
   target?: string;
   /** What your chat knew and the decisions don't say. It stays in the database, so it is in no file and no commit. */

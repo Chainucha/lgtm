@@ -61,6 +61,7 @@ beforeEach(() => {
     projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave', merge: 'hand', pull_request: { then: 'you' as const, how: 'merge' as const }, risky, open_tasks_per_project: 3, silent_minutes: 10 }),
     teamOf: () => 'Build',
     targetOf: async ({ target = 'main' }) => target,
+    mainOf: async () => 'main',
     mergeStateOf: async () => ({ state: merge, into: 'main' }),
     newestCommit: async () => commit,
     leftOut: async () => leftOut,
@@ -401,6 +402,16 @@ test('a task says where its work goes, and is not compared with tasks that go to
   expect(await reviews.read(one)).toMatchObject({ mergesInto: 'main', overlaps: [] });
   expect(await reviews.read(two)).toMatchObject({ mergesInto: 'feature', target: 'feature', overlaps: [] });
   expect(await reviews.read(one)).not.toHaveProperty('target');
+});
+
+test('a task that names main shows no target, and is compared with one from before tasks had a target', async () => {
+  const old = toYourTurn([], true, 'C:/a');
+  const { id } = store.create({ project: 'shop', title: 'Filter', target: 'main', decisions: [], parts: [], chat: { id: 'mine', pid: 7 }, loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/b' } });
+  store.setBase(id, 'c0');
+  files = { 'C:/a': patch('list.ts', 10), 'C:/b': patch('list.ts', 10) };
+  const review = await reviews.read(id);
+  expect(review).toMatchObject({ mergesInto: 'main', overlaps: [{ task: old }] });
+  expect(review).not.toHaveProperty('target');
 });
 
 test('reads new, changed and binary files from a patch', () => {

@@ -115,7 +115,7 @@ type NewTask = {
   team?: 'build' | 'design';
   quickly?: boolean;
   ago: number;
-  /** Another branch than main, which the demo makes. */
+  /** Another branch than main. The demo makes it. */
   target?: string;
   after?: Link[];
   files?: Record<string, string>;
@@ -322,7 +322,7 @@ export async function seed(demo: string) {
     git(root, 'worktree', 'add', '-q', '-b', `lgtm/task-${id}`, folder, target ?? 'main');
     const { name, adviser, steps } = READY_MADE[team]!;
     store.create({
-      project, title, after, team: name, chat: chatOf(id), ...(target && { target }),
+      project, title, after, team: name, chat: chatOf(id), target: target ?? 'main',
       decisions: decisions.map((text, i): Decision => (typeof text === 'string' ? { id: `d${i + 1}`, text } : { id: `d${i + 1}`, text: text[1], after: `d${text[0]}` })),
       parts: parts.map(([risk, name, more], i): Part => ({ id: `p${i + 1}`, name, risk, changesDatabase: false, ...more })),
       loop: withMerge(quickly ? quick({ adviser, steps }) : { adviser, steps }),

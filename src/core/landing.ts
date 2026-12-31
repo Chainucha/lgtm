@@ -13,10 +13,10 @@ export type Strategy = 'lgtm' | 'hand' | 'push' | 'pull-request' | 'branch';
 
 type Chosen = { merge: Strategy; pull_request: { then: Then; how: How } };
 
-/** Nothing of a feature branch goes to origin, so with such a `target` the work is merged here whatever the project says. */
-export function landingFor(project: Chosen, target?: string): Landing | null {
+/** Nothing of a feature branch goes to origin, so when the target is not the main branch the work is merged here whatever the project says. */
+export function landingFor(project: Chosen, isMain = true): Landing | null {
   const landing = strategyOf(project);
-  return landing && target !== undefined ? { kind: 'here' } : landing;
+  return landing && !isMain ? { kind: 'here' } : landing;
 }
 
 function strategyOf({ merge, pull_request }: Chosen): Landing | null {

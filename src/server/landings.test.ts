@@ -330,15 +330,15 @@ test('before the long checks lgtm looks whether GitHub takes a pull request at a
 
 test('before your yes you see which commits of your main branch go to origin too', async () => {
   git(project, 'fetch', '-q', 'origin');
-  expect(await goesAlong(project, approved, PUSH)).toEqual([]);
+  expect(await goesAlong(project, approved, 'main', PUSH)).toEqual([]);
   git(project, 'commit', '-qm', 'Not pushed yet', '--allow-empty');
   const onTop = commitOn(project, 'main', 'work.txt', 'work');
   const line = [expect.stringMatching(/^[0-9a-f]+ Not pushed yet$/)];
-  expect(await goesAlong(project, onTop, PUSH)).toEqual(line);
-  expect(await goesAlong(project, onTop, BRANCH)).toEqual(line);
+  expect(await goesAlong(project, onTop, 'main', PUSH)).toEqual(line);
+  expect(await goesAlong(project, onTop, 'main', BRANCH)).toEqual(line);
   // This work began before that commit, so its branch does not have it.
-  expect(await goesAlong(project, approved, BRANCH)).toEqual([]);
-  expect(await goesAlong(project, onTop, { kind: 'here' })).toEqual([]);
+  expect(await goesAlong(project, approved, 'main', BRANCH)).toEqual([]);
+  expect(await goesAlong(project, onTop, 'main', { kind: 'here' })).toEqual([]);
 });
 
 test('before your yes the clash is looked for with the main branch that counts, and unsaved work only where it can be in the way', async () => {
@@ -445,7 +445,7 @@ test('your normal folder goes back to main once the pull request is open or clos
 test('before your yes you also see the commits of another task that this one began on', async () => {
   git(project, 'fetch', '-q', 'origin');
   const own = commitOn(project, approved, 'two.txt', 'two');
-  expect(await goesAlong(project, own, pullRequest('you'), approved)).toEqual([expect.stringMatching(/ work\.txt$/)]);
+  expect(await goesAlong(project, own, 'main', pullRequest('you'), approved)).toEqual([expect.stringMatching(/ work\.txt$/)]);
 });
 
 test('your Git settings never add a tag to a push, and lgtm does not push to another address than it reads from', async () => {

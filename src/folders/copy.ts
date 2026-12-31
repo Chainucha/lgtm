@@ -35,7 +35,7 @@ export async function sureMain(project: string): Promise<string | null> {
 /** When nothing says which one it is, the branch that is open in the project folder counts. */
 export const mainBranch = async (project: string): Promise<string> => (await sureMain(project)) ?? git(project, 'rev-parse', '--abbrev-ref', 'HEAD');
 
-/** The branch that a task starts from and merges into. Only this knows what it means when a task names none. */
+/** The branch that a task starts from and merges into. Only this knows what it means when a task names none: it is from before tasks had a target. */
 export const targetOf = async (project: string, { target }: { target?: string }): Promise<string> => target ?? mainBranch(project);
 
 /** Every branch on this computer that has a commit, spelled as Git keeps it. On Windows Git also answers to another spelling, and then moves the wrong one. */

@@ -20,6 +20,8 @@ Without `--leave`, lgtm does not start when your folder has such changes, and li
 
 A task for your main branch starts from the newest commit there is, here or at origin. If origin does not answer, it starts from what this computer has. A task for another branch starts from its newest commit on this computer. A folder without a branch counts as the main branch.
 
+The task keeps the branch that it started with, also when another one becomes your main branch later. Work that would go to origin then stops and asks you.
+
 If the branch is deleted or renamed before the task is done, the task stops and asks you. lgtm never makes the branch again by itself.
 
 `lgtm remove 3` deletes the copy of an ended task and keeps its branch. If the copy has unsaved work, lgtm keeps it.
