@@ -75,35 +75,54 @@ async function replaceSettings(file: string, text: string): Promise<string[]> {
   ];
 }
 
+const folders = configFolders();
 // All of them are read first, so a broken file stops the setup before it changes anything.
-const folders = configFolders().map((folder) => {
+for (const folder of folders) {
   const settings = join(folder, 'settings.json');
   try {
-    return { folder, settings, ...withLgtm(settingsIn(settings)) };
+    withLgtm(settingsIn(settings));
   } catch (error) {
-    return stop(`lgtm can't read ${settings}: ${(error as Error).message}.`);
+    stop(`lgtm can't read ${settings}: ${(error as Error).message}.`);
   }
-});
-
-console.log('Claude keeps its settings in each of these folders:');
-for (const { folder, settings, text, changes } of folders) {
-  const own = join(folder, 'skills/lgtm/SKILL.md');
-  // Compared at this moment, because several folders can share their skills.
-  const isNew = read(own) !== read(skill);
-  if (isNew) {
-    mkdirSync(join(folder, 'skills/lgtm'), { recursive: true });
-    copyFileSync(skill, own);
-  }
-  const notes = changes.length ? await replaceSettings(settings, text) : [];
-  const all = [...(isNew ? ['added the newest /lgtm'] : []), ...changes];
-  console.log(`  ${folder}: ${all.join(', ') || 'nothing to change'}`);
-  for (const note of notes) console.log(`    ${note}`);
-  if (JSON.parse(text).disableAllHooks === true) console.log('    Its setting disableAllHooks is on, so lgtm can\'t wake a chat there.');
 }
 
+// First, because a chat that hears a message runs this command.
 if (!process.argv.includes('--no-link')) {
-  execSync('npm link --no-audit --no-fund', { cwd: root, stdio: 'ignore' });
+  try {
+    execSync('npm link --no-audit --no-fund', { cwd: root, stdio: 'ignore' });
+  } catch {
+    stop(`The lgtm command could not be added. Run "npm link" in ${root} to see why, and then this again.`);
+  }
   console.log('Added the lgtm command to new terminals.');
+}
+
+console.log('Claude keeps its settings in each of these folders:');
+const failed: string[] = [];
+for (const folder of folders) {
+  const settings = join(folder, 'settings.json');
+  const own = join(folder, 'skills/lgtm/SKILL.md');
+  try {
+    // Compared at this moment, because several folders can share their skills.
+    const isNew = read(own) !== read(skill);
+    if (isNew) {
+      mkdirSync(join(folder, 'skills/lgtm'), { recursive: true });
+      copyFileSync(skill, own);
+    }
+    // Read again, because the settings can have changed meanwhile.
+    const { text, changes } = withLgtm(settingsIn(settings));
+    const notes = changes.length ? await replaceSettings(settings, text) : [];
+    const all = [...(isNew ? ['added the newest /lgtm'] : []), ...changes];
+    console.log(`  ${folder}: ${all.join(', ') || 'nothing to change'}`);
+    for (const note of notes) console.log(`    ${note}`);
+    if (JSON.parse(text).disableAllHooks === true) console.log('    Its setting disableAllHooks is on, so lgtm can\'t wake a chat there.');
+  } catch (error) {
+    failed.push(folder);
+    console.log(`  ${folder}: not done. ${(error as Error).message}`);
+  }
 }
 console.log('Open your chats again, so that they get the hooks.');
 console.log('To undo: remove the rules Bash(lgtm:*) and PowerShell(lgtm:*) and each hook "lgtm listen" from those settings, delete skills/lgtm there, and run "npm unlink -g lgtm".');
+if (failed.length) {
+  console.error(`lgtm could not set up ${failed.join(' and ')}. The reason stands above. Run this again when it is solved.`);
+  process.exitCode = 1;
+}

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
@@ -121,6 +121,18 @@ test('setup puts the new settings in the place of the old ones in one move, wait
   expect(read(`${MINE}.before-lgtm`)).toBe('{"model":"opus"}');
   expect(said).toContain(`${at(MINE)}.before-lgtm`);
   expect(readdirSync(at('me/.claude')).sort()).toEqual(['settings.json', 'settings.json.before-lgtm', 'skills']);
+});
+
+test.skipIf(process.platform === 'darwin')('setup goes on after a folder that it cannot change, and names that one at the end', async () => {
+  const { run, at, read } = setup({ [MINE]: '{"model":"opus"}', [PROFILE('one')]: '{}' });
+  chmodSync(at(MINE), 0o444);
+  const { code, said } = await run();
+  chmodSync(at(MINE), 0o666);
+  expect(code).toBe(1);
+  expect(read(MINE)).toBe('{"model":"opus"}');
+  expect(JSON.parse(read(PROFILE('one'))).hooks.Stop).toHaveLength(1);
+  expect(said).not.toMatch(/^\s+at /m);
+  expect(said).toMatch(/could not set up .*[\\/]me[\\/]\.claude\. /);
 });
 
 test('a settings file that is a link stays one, and the file behind it changes', async ({ skip }) => {
