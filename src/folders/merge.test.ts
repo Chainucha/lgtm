@@ -381,6 +381,28 @@ test.runIf(process.platform === 'win32')('a folder that is on "Feature" has the 
   expect(git(project, 'for-each-ref', '--format=%(refname)', 'refs/heads/feature')).toBe('refs/heads/feature');
 });
 
+test.runIf(process.platform === 'win32')('no branch moves while Git has both "feature" and "Feature", until one of them has another name', async () => {
+  const { commit } = ready(await together(commitOn('lgtm/task-1', 'work.txt', 'work', commitOn('feature', 'own.txt', 'own')), 'feature'));
+  git(project, 'pack-refs', '--all');
+  git(project, 'switch', '-qc', 'Feature', 'main');
+  git(project, 'pack-refs', '--all');
+  const before = [at('feature'), at('Feature')];
+  await expect(newestTarget(project, 'feature', { kind: 'here' })).rejects.toThrow('This project has a branch Feature and a branch feature');
+  await expect(moveTarget(project, 'feature', commit)).rejects.toThrow('git branch -m Feature Feature-2');
+  expect([at('feature'), at('Feature'), git(project, 'status', '--porcelain')]).toEqual([...before, '']);
+  git(project, 'branch', '-m', 'Feature', 'Feature-2');
+  expect(await moveTarget(project, 'feature', commit)).toEqual({ state: 'merged', into: 'feature' });
+  expect([at('feature'), at('Feature-2'), git(project, 'status', '--porcelain')]).toEqual([commit, before[1], '']);
+});
+
+test('work that went along with a squashed feature branch is in main, also when that branch is gone', async () => {
+  commitOn('lgtm/task-1', 'work.txt', 'work', commitOn('feature', 'own.txt', 'own'));
+  git(project, 'merge', '-q', '--squash', 'lgtm/task-1');
+  git(project, 'commit', '-qm', 'squashed');
+  git(project, 'branch', '-qD', 'feature');
+  expect(await mergeStateOf(project, 'lgtm/task-1', 'feature')).toEqual({ state: 'merged', into: 'main' });
+});
+
 test('when the target is gone, the work is only on the branch of the task, unless another branch has it', async () => {
   commitOn('lgtm/task-1', 'work.txt', 'work', commitOn('feature', 'own.txt', 'own'));
   const state = () => mergeStateOf(project, 'lgtm/task-1', 'feature');

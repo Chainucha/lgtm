@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { isAtOrigin, type Landing, NeedsYou } from '../core/landing.ts';
-import { addEnvFiles, git, gitSays, installPackages, isCopy, mainBranch, sureMain } from './copy.ts';
+import { addEnvFiles, branchesOf, git, gitSays, installPackages, isCopy, mainBranch, sureMain } from './copy.ts';
 import { findEnvFiles } from './env-files.ts';
 import { type AtOrigin, fetchMain, lastSeen, push, readBranch } from './origin.ts';
 
@@ -99,7 +99,7 @@ async function newerOf(project: string, { name, commit }: AtOrigin): Promise<Tip
 
 /** The target that the work is tested with, as new as it is anywhere that counts for this landing. Only the main branch has another landing than "here". */
 export async function newestTarget(project: string, target: string, landing: Landing): Promise<Tip> {
-  if (!isAtOrigin(landing)) await refuseBusy(project, target);
+  if (!isAtOrigin(landing)) await refuseUnsafeMove(project, target);
   if (landing.kind === 'here') return branchHere(project, target);
   const origin = await fetchMain(project, target);
   const { name, commit } = origin;
@@ -199,10 +199,13 @@ async function busyWith(project: string, branch: string): Promise<Busy | null> {
 
 const TAKE_BACK = { rebase: 'Finish it, or take it back with "git rebase --abort"', bisect: 'End it with "git bisect reset"' };
 
-/** Nobody may move a branch under a rebase or a bisect. */
-async function refuseBusy(project: string, branch: string): Promise<void> {
+/** Nobody may move a branch under a rebase or a bisect. And where "feature" and "Feature" are the same file for Git, moving one of two such branches moves the other one too. */
+async function refuseUnsafeMove(project: string, branch: string): Promise<void> {
   const busy = await busyWith(project, branch);
   if (busy) throw new NeedsYou(`${busy.folder} is in the middle of a ${busy.doing} of ${branch}, so lgtm does not move that branch. ${TAKE_BACK[busy.doing]}, and then try again`);
+  const isOurs = await isRefOf(project, branch);
+  const twin = (await branchesOf(project)).find((other) => other !== branch && isOurs(`refs/heads/${other}`));
+  if (twin) throw new NeedsYou(`This project has a branch ${twin} and a branch ${branch}. On this computer Git can move both when lgtm moves one. Give one another name, for example with "git branch -m ${twin} ${twin}-2", and then try again`);
 }
 
 /** Files in this folder with unsaved work that a move from one commit to another would overwrite. It takes no lock, so it never disturbs your own Git commands. */
@@ -240,7 +243,7 @@ type InTheWay = { folder: string; files: string[] };
 
 /** Moves a branch on to a later commit. It answers with your unsaved files when they are in the way, and then nothing changed. */
 async function forward(project: string, into: string, from: string, to: string): Promise<InTheWay | null> {
-  await refuseBusy(project, into);
+  await refuseUnsafeMove(project, into);
   const folder = await folderOn(project, into);
   if (!folder) {
     await git(project, 'update-ref', `refs/heads/${into}`, to, from);
@@ -285,7 +288,7 @@ export async function pushMain(project: string, into: string, tested: string, is
     const newest = await newerOf(project, origin);
     if (!newest || (newest.commit !== tested && newest.commit !== (await gitSays(project, 'rev-parse', '--verify', '--quiet', `${tested}^1`)))) return { state: 'moved', into };
     const { commit: here } = await branchHere(project, into);
-    await refuseBusy(project, into);
+    await refuseUnsafeMove(project, into);
     // Once it is pushed there is no way back, so what would stop main here is looked at first.
     const folder = await folderOn(project, into);
     const files = folder ? await filesInTheWay(folder, here, tested) : [];
