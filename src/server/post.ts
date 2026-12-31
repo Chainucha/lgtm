@@ -91,8 +91,11 @@ export function createPost({ store, runs }: Options) {
     const all = await runs.all().catch((error: Error) => void console.error(`Chats: ${error.message}`));
     if (!all) return 'unsure';
     const mine = all.filter((run) => run.chat === chat.id);
+    const own = mine.find((run) => run.pid === chat.pid);
+    // A window whose file can't be read just now is missing in the list, and that does not mean that it is closed.
+    if (!own && (await runs.chatOf(chat.pid)) === undefined) return 'unsure';
     if (!mine.length) return all.some(({ pid }) => pid === chat.pid) ? 'unsure' : 'closed';
-    const { idleSince, pid } = mine.find((run) => run.pid === chat.pid) ?? mine[0]!;
+    const { idleSince, pid } = own ?? mine[0]!;
     const { at, taken, problem } = message!;
     // The second time, the problem stays until the chat reads the message, so the card does not flip.
     if (idleSince === null || Date.now() - Math.max(idleSince, at, taken?.at ?? 0, startedAt) < PATIENCE_MS) return taken && taken.times > 1 ? problem : undefined;
