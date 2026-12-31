@@ -100,10 +100,10 @@ test('a step that moves to another chat is never complete, and a move between tw
   store.record(moved, { kind: 'given', run: 1 }, 100);
   read('mine', said('a', 150));
   // The same chat in another process is no other chat.
-  store.setChat(moved, 't2', { id: 'mine', pid: 9 }, 160);
+  store.setChat(moved, { id: 'mine', pid: 9 }, 160);
   expect(isMissing(moved, 'mine')).toBe(false);
   // After /clear the new chat gives its first command only later.
-  store.setChat(moved, 't2', { id: 'cleared', pid: 9 }, 200);
+  store.setChat(moved, { id: 'cleared', pid: 9 }, 200);
   read('cleared', said('b', 250));
   expect(isMissing(moved, 'mine', 'cleared')).toBe(true);
   store.record(moved, { kind: 'passed', run: 1, why: '', proof: [] }, 300);
@@ -111,7 +111,7 @@ test('a step that moves to another chat is never complete, and a move between tw
   expect(store.tokens.open()).toEqual([]);
 
   works(between, 100, 200);
-  store.setChat(between, 't', { id: 'other 2', pid: 2 }, 210);
+  store.setChat(between, { id: 'other 2', pid: 2 }, 210);
   works(between, 300, 400);
   read('mine 2', said('c', 150));
   read('other 2', said('d', 350));

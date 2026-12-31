@@ -2,20 +2,20 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { LISTEN_SECONDS } from './listen.ts';
 
-/** What Claude may run without asking, so a task does not stop at every wake-up. */
-export const RULE = 'Bash(lgtm:*)';
+/** What Claude may run without asking, so a task does not stop at every wake-up. On Windows it can use either tool. */
+const RULES = ['Bash(lgtm:*)', 'PowerShell(lgtm:*)'];
 /** From when a message went through Orca. lgtm added this rule itself. */
 const OLD_RULE = 'Bash(orca orchestration check:*)';
 
 const LISTEN = { type: 'command', command: 'lgtm listen', asyncRewake: true, timeout: LISTEN_SECONDS };
 /**
  * When a chat begins to listen: when it opens, and after each turn. Claude runs no hook after a turn that you stop with Esc or that ends at the usage limit,
- * so it also listens from each command of lgtm on. The filter keeps that hook away from every other command.
+ * so it also listens from each command of lgtm on. The filter keeps that hook away from every other command, and one filter can name only one tool.
  */
 const HOOKS = {
   SessionStart: { hooks: [LISTEN] },
   Stop: { hooks: [LISTEN] },
-  PostToolUse: { matcher: 'Bash', hooks: [{ ...LISTEN, if: 'Bash(lgtm *)' }] },
+  PostToolUse: { matcher: 'Bash|PowerShell', hooks: [{ ...LISTEN, if: 'Bash(lgtm *)' }, { ...LISTEN, if: 'PowerShell(lgtm *)' }] },
 };
 
 const handler = z.looseObject({ command: z.string().optional() });
@@ -30,7 +30,12 @@ const isOurs = ({ command }: z.infer<typeof handler>) => command === LISTEN.comm
 
 function withHook(groups: Groups, wanted: { hooks: object[] }): Groups {
   if (!groups.some(({ hooks }) => hooks?.some(isOurs))) return [...groups, wanted as Groups[number]];
-  return groups.map((group) => (group.hooks?.some(isOurs) ? { ...group, hooks: group.hooks.map((one) => (isOurs(one) ? (wanted.hooks[0] as typeof one) : one)) } : group));
+  return groups.map((group) => {
+    if (!group.hooks?.some(isOurs)) return group;
+    if (group.hooks.every(isOurs)) return wanted as Groups[number];
+    const first = group.hooks.findIndex(isOurs);
+    return { ...group, hooks: group.hooks.flatMap((one, i) => (i === first ? (wanted.hooks as (typeof one)[]) : isOurs(one) ? [] : [one])) };
+  });
 }
 
 /** Returns the settings text with what lgtm needs, and what is different in it. Everything else keeps its value and its place. */
@@ -40,8 +45,9 @@ export function withLgtm(text: string): { text: string; changes: string[] } {
   const changes: string[] = [];
 
   const allow = settings.permissions?.allow ?? [];
-  const rules = [...allow.filter((rule) => rule !== OLD_RULE), ...(allow.includes(RULE) ? [] : [RULE])];
-  if (!allow.includes(RULE)) changes.push(`added the rule ${RULE}`);
+  const missing = RULES.filter((rule) => !allow.includes(rule));
+  const rules = [...allow.filter((rule) => rule !== OLD_RULE), ...missing];
+  for (const rule of missing) changes.push(`added the rule ${rule}`);
   if (allow.includes(OLD_RULE)) changes.push(`removed the rule ${OLD_RULE}`);
 
   const hooks = { ...settings.hooks };

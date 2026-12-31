@@ -62,4 +62,4 @@ if (!process.argv.includes('--no-link')) {
   console.log('Added the lgtm command to new terminals.');
 }
 console.log('Open your chats again, so that they get the hooks.');
-console.log('To undo: remove the rule Bash(lgtm:*) and each hook "lgtm listen" from those settings, delete skills/lgtm there, and run "npm unlink -g lgtm".');
+console.log('To undo: remove the rules Bash(lgtm:*) and PowerShell(lgtm:*) and each hook "lgtm listen" from those settings, delete skills/lgtm there, and run "npm unlink -g lgtm".');

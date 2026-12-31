@@ -2,7 +2,7 @@
 name: lgtm
 description: Start an lgtm task from the decisions made in this chat, then follow its loop.
 disable-model-invocation: true
-allowed-tools: Bash(lgtm:*)
+allowed-tools: Bash(lgtm:*), PowerShell(lgtm:*)
 ---
 
 # Work through an lgtm task

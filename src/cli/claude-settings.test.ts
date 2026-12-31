@@ -18,14 +18,14 @@ test('adds the rule and the hooks, and keeps every other setting and hook in its
   };
   const now = after(before);
   expect(Object.keys(now)).toEqual(['zeta', 'hooks', 'permissions', 'model']);
-  expect(now.permissions).toEqual({ deny: ['Read(.env)'], allow: ['Bash(ls:*)', 'Bash(lgtm:*)'], ask: ['Bash(git push:*)'] });
+  expect(now.permissions).toEqual({ deny: ['Read(.env)'], allow: ['Bash(ls:*)', 'Bash(lgtm:*)', 'PowerShell(lgtm:*)'], ask: ['Bash(git push:*)'] });
   expect(Object.keys(now.hooks)).toEqual(['PreToolUse', 'Stop', 'SessionStart', 'PostToolUse']);
   expect(now.hooks.PreToolUse).toEqual(before.hooks.PreToolUse);
   expect(now.hooks.Stop.slice(0, 2)).toEqual(before.hooks.Stop);
-  expect([commands(now.hooks.Stop), commands(now.hooks.SessionStart), commands(now.hooks.PostToolUse)]).toEqual([['sound', 'log', 'lgtm listen'], ['memory', 'lgtm listen'], ['lgtm listen']]);
+  expect([commands(now.hooks.Stop), commands(now.hooks.SessionStart), commands(now.hooks.PostToolUse)]).toEqual([['sound', 'log', 'lgtm listen'], ['memory', 'lgtm listen'], ['lgtm listen', 'lgtm listen']]);
   expect(now.hooks.Stop[2].hooks[0]).toEqual({ type: 'command', command: 'lgtm listen', asyncRewake: true, timeout: 604_800 });
-  // Claude starts this one only for a command of lgtm.
-  expect(now.hooks.PostToolUse[0]).toMatchObject({ matcher: 'Bash', hooks: [{ if: 'Bash(lgtm *)' }] });
+  // Claude starts these only for a command of lgtm. On Windows it can use either tool, and one filter names one tool.
+  expect(now.hooks.PostToolUse).toMatchObject([{ matcher: 'Bash|PowerShell', hooks: [{ if: 'Bash(lgtm *)' }, { if: 'PowerShell(lgtm *)' }] }]);
 });
 
 test('a second setup changes nothing, not even the form of the file', () => {
@@ -37,7 +37,7 @@ test('a second setup changes nothing, not even the form of the file', () => {
 
 test('takes away only the rule for messages of Orca that lgtm added itself', () => {
   const allow = ['Bash(orca:*)', 'Bash(orca orchestration check:*)', 'Bash(orca orchestration send:*)', 'Bash(lgtm:*)'];
-  expect(after({ permissions: { allow } }).permissions.allow).toEqual(['Bash(orca:*)', 'Bash(orca orchestration send:*)', 'Bash(lgtm:*)']);
+  expect(after({ permissions: { allow } }).permissions.allow).toEqual(['Bash(orca:*)', 'Bash(orca orchestration send:*)', 'Bash(lgtm:*)', 'PowerShell(lgtm:*)']);
   expect(withLgtm(JSON.stringify({ permissions: { allow } })).changes).toContain('removed the rule Bash(orca orchestration check:*)');
 });
 
@@ -45,6 +45,9 @@ test('a hook of lgtm with other values is put right where it stands', () => {
   const other = { type: 'command', command: 'mine' };
   const now = after({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'lgtm listen', timeout: 5 }, other] }, { hooks: [other] }] } });
   expect(now.hooks.Stop).toEqual([{ hooks: [{ type: 'command', command: 'lgtm listen', asyncRewake: true, timeout: 604_800 }, other] }, { hooks: [other] }]);
+  // One for Bash alone gets the one for PowerShell too, and stays the only group.
+  const wanted = after({}).hooks.PostToolUse;
+  expect(after({ hooks: { PostToolUse: [{ matcher: 'Bash', hooks: [wanted[0].hooks[0]] }] } }).hooks.PostToolUse).toEqual(wanted);
 });
 
 test.each(['{ broken', '{"permissions":{"allow":"all"}}', '{"hooks":{"Stop":{}}}', '[]'])('stops at settings it cannot read: %s', (text) => {
