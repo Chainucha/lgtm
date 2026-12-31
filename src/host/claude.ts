@@ -246,8 +246,8 @@ export function transcripts() {
   };
 }
 
-/** Gives every Claude chat that runs on this computer. One that is open in two windows is there twice. It only reads. It throws when it can't tell which chats run. */
-export function claudeChats({ agents = () => [], folders = configFolders, processes = realProcesses, now = Date.now }: Options & { agents?: () => StartedAgent[] } = {}): () => Promise<Chat[]> {
+/** Gives every Claude chat that runs on this computer. One that is open in two windows is there twice. `ofTasks` are the chats of open tasks. It only reads. It throws when it can't tell which chats run. */
+export function claudeChats({ agents = () => [], ofTasks = () => [], folders = configFolders, processes = realProcesses, now = Date.now }: Options & { agents?: () => StartedAgent[]; ofTasks?: () => string[] } = {}): () => Promise<Chat[]> {
   const running = new Map<number, { startedAt: number; inOrca: boolean; at: number }>();
   const transcriptOf = transcripts();
   const read = new Map<string, { end: number; words: Words }>();
@@ -295,6 +295,8 @@ export function claudeChats({ agents = () => [], folders = configFolders, proces
     const started = agents();
     // Claude lists an agent a moment before lgtm knows its chat.
     const isStarted = ({ kind, name, sessionId }: SessionFile) => kind === 'bg' && started.some((one) => (one.id === null ? one.name === name : one.chat === sessionId));
+    // Orca tells the words of its chats. When it no longer lists the chat of a task, the end of the transcript still says why that one stopped.
+    const withWords = new Set(ofTasks());
     const configs = folders();
     const projects = realFolders(configs.map((config) => join(config, 'projects')));
     const files = await onlyClaude(await readSessions(configs, processes));
@@ -302,7 +304,7 @@ export function claudeChats({ agents = () => [], folders = configFolders, proces
       files.map(async ({ file, inOrca }): Promise<Chat> => {
         const isAgent = isStarted(file);
         const transcript = await transcriptOf(file.sessionId, projects);
-        const words: Words = transcript && (isAgent || !inOrca) ? await lastWords(transcript) : {};
+        const words: Words = transcript && (isAgent || !inOrca || withWords.has(file.sessionId)) ? await lastWords(transcript) : {};
         const helpers = transcript ? await helpersIn(join(transcript.slice(0, -'.jsonl'.length), 'subagents'), now()) : { helpers: [], helpersUnreadable: false };
         return {
           id: file.sessionId,

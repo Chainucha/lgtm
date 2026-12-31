@@ -12,7 +12,7 @@ const START = NOW - 60 * MINUTE;
 const CWD = join(tmpdir(), 'shop');
 
 /** A made-up computer: one config folder of Claude, and the processes that run. */
-function computer(agents: StartedAgent[] = []) {
+function computer(agents: StartedAgent[] = [], ofTasks: string[] = []) {
   const config = mkdtempSync(join(tmpdir(), 'lgtm-claude-'));
   const project = join(config, 'projects', 'C--code-shop');
   mkdirSync(join(config, 'sessions'), { recursive: true });
@@ -51,6 +51,7 @@ function computer(agents: StartedAgent[] = []) {
     },
     read: claudeChats({
       agents: () => agents,
+      ofTasks: () => ofTasks,
       folders: () => [config],
       now: () => now,
       processes,
@@ -134,6 +135,15 @@ test('a chat outside Orca tells what you asked last and what it said last', asyn
     { type: 'user', message: { content: '<local-command-stdout>x</local-command-stdout>' } },
     { type: 'something new', message: 5 }, 'half a li');
   expect((await pc.read())[0]).toMatchObject({ title: 'Blue filters', asked: 'dark', said: 'Done', state: 'waiting', since: START + 10, folder: CWD, helpers: [] });
+});
+
+test('of the chats in Orca only those of an open task tell their last words', async () => {
+  const pc = computer([], ['chat-10']);
+  for (const pid of [10, 11]) {
+    pc.chat(pid, {}, { parent: 3 });
+    pc.says(pid, claude("You've hit your 5-hour limit"));
+  }
+  expect((await pc.read()).map(({ where, said }) => [where, said])).toEqual([['orca', "You've hit your 5-hour limit"], ['orca', '']]);
 });
 
 test('only what lgtm started is an agent of lgtm, and it tells what it does right now', async () => {

@@ -74,7 +74,7 @@ export type Chat = {
   /** `agent` means that lgtm started it, in the background. `elsewhere` means outside Orca, and Claude doesn't tell for sure where. */
   where: 'orca' | 'agent' | 'terminal' | 'editor' | 'elsewhere';
   title: string;
-  /** Both are empty for a chat in Orca, because Orca tells them. */
+  /** Both are empty for a chat in Orca that has no open task, because Orca tells them. */
   asked: string;
   said: string;
   /** What it does right now. Only an agent of lgtm has it, because Orca tells it for its own chats. */

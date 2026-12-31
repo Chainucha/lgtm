@@ -108,7 +108,7 @@ function start(): Service {
     return commit ? (await changesSince(task.place.folder, commit)).files.map(({ path }) => path) : [];
   }
   const post = createPost({ store, runs: claudeRuns() });
-  const chats = claudeChats({ agents: store.agents.all });
+  const chats = claudeChats({ agents: store.agents.all, ofTasks: () => store.openTasks().flatMap(({ chat }) => chat?.id ?? []) });
   const landings = createLandings({
     folderOf: (project) => projects.get(project).folder,
     checksOf: (task) => store.history(task.id).findLast(({ step, went }) => task.loop.steps.find(({ id }) => id === step)?.does === 'test-together' && went === 'well')?.proof ?? [],
