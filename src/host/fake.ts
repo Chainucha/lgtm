@@ -25,6 +25,7 @@ export function fakeHost() {
   const runs: Runs = {
     all: async () => [...chats].map(([pid, { chat, idleSince, inside }]): Run => ({ chat, pid, parents: inside ? [inside, inside * 10, 1] : [pid * 10, 1], idleSince })),
     chatOf: async (pid) => chats.get(pid)?.chat ?? null,
+    isClaude: async (pid) => chats.has(pid),
   };
   const get = (agent: Agent) => agents.get(agent.id)!;
   const shown: { agent: string; beside: string | undefined }[] = [];

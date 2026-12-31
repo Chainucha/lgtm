@@ -101,6 +101,11 @@ export type Runs = {
   all(): Promise<Run[]>;
   /** The chat that a Claude process runs. Null means that it runs none any more, and undefined that lgtm can't tell just now. */
   chatOf(pid: number): Promise<string | null | undefined>;
+  /**
+   * Whether a process is still the Claude that `chatOf` speaks of. When a Claude is stopped the hard way, its file stays and another program can get its number.
+   * It can take a second, so ask only when it matters. It throws when it can't tell.
+   */
+  isClaude(pid: number): Promise<boolean>;
 };
 
 /** The agents that lgtm starts. They run in Claude's own background service, so they end with no terminal and not with lgtm. */

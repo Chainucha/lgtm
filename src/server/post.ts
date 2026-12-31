@@ -24,6 +24,8 @@ const WRONG_MS = 10_000;
 
 const chatRef = ({ chat, claude, terminal }: Listener): ChatRef => ({ id: chat, pid: claude, ...(terminal && { terminal }) });
 
+const isSameWindow = (a: ChatRef | undefined, b: ChatRef) => a?.id === b.id && a.pid === b.pid;
+
 /** The only sender of messages to your chats. A message stays on its task until the chat has read it, so a new server goes on with it. */
 export function createPost({ store, runs }: Options) {
   const startedAt = Date.now();
@@ -34,10 +36,15 @@ export function createPost({ store, runs }: Options) {
   let isBusy = false;
 
   const tasksOf = (chat: string) => store.openTasks().filter((task) => task.chat?.id === chat);
-  /** Whether a process runs a chat. A message or a task goes to another window only on `gone`. With `unknown` the next round looks again. */
+  /** Whether a process runs a chat, going by Claude's file. */
   async function runsIn(claude: number, chat: string): Promise<'yes' | 'gone' | 'unknown'> {
     const now = await runs.chatOf(claude);
     return now === undefined ? 'unknown' : now === chat ? 'yes' : 'gone';
+  }
+  /** Whether another window may take over what this one has. Only when that is sure. Else the next round looks again. */
+  async function hasLeft({ id, pid }: ChatRef): Promise<boolean> {
+    if ((await runsIn(pid, id)) === 'gone') return true;
+    return !(await runs.isClaude(pid).catch((error: Error) => (console.error(`Chats: ${error.message}`), true)));
   }
 
   /**
@@ -48,7 +55,7 @@ export function createPost({ store, runs }: Options) {
     const known = waiting.get(chat.pid);
     if (known?.chat === chat.id) return known;
     const other = [...waiting.values()].findLast((one) => one.chat === chat.id);
-    return other && (await runsIn(chat.pid, chat.id)) === 'gone' ? other : undefined;
+    return other && (await hasLeft(chat)) ? other : undefined;
   }
 
   /** How often this process would have got the message then, or null when it may not have it now. */
@@ -57,7 +64,7 @@ export function createPost({ store, runs }: Options) {
     // The one that took it asks once more, so the answer never got there.
     if (taken.by === listener.id) return taken.times;
     // What a closed chat took is lost.
-    if (taken.pid !== listener.claude && (await runsIn(taken.pid, listener.chat)) === 'gone') return 1;
+    if (taken.pid !== listener.claude && (await hasLeft({ id: listener.chat, pid: taken.pid }))) return 1;
     return taken.times < MOST_TIMES && Date.now() - Math.max(taken.at, listener.since) >= AGAIN_MS ? taken.times + 1 : null;
   }
 
@@ -71,7 +78,7 @@ export function createPost({ store, runs }: Options) {
     // From here on nothing waits, so no other round can hand over the same message.
     const now = store.task(id);
     const isSame = now.message?.at === message.at && now.message.taken?.at === message.taken?.at && now.message.readAt === undefined;
-    if (!isSame || isOver(now, message) || now.chat?.id !== listener.chat || waiting.get(listener.claude) !== listener) return false;
+    if (!isSame || isOver(now, message) || !isSameWindow(now.chat, chat) || waiting.get(listener.claude) !== listener) return false;
     // Saved first. When lgtm stops before the answer goes out, the listener asks again and is known.
     store.changeMessage(id, message, { taken: { by: listener.id, pid: listener.claude, at: Date.now(), times }, problem: times > 1 ? message.problem : undefined });
     store.setChat(id, chatRef(listener));
@@ -142,8 +149,10 @@ export function createPost({ store, runs }: Options) {
         signal.addEventListener('abort', () => one.end(null), { once: true });
       });
       for (const { id } of tasks) {
-        const { pid, id: its } = store.task(id).chat!;
-        if (pid === claude || (await runsIn(pid, its)) === 'gone') store.setChat(id, chatRef(listener));
+        const known = store.task(id).chat!;
+        const isFree = known.pid === claude || (await hasLeft(known));
+        // That can take a second, and a command can have moved the task meanwhile.
+        if (isFree && isSameWindow(store.task(id).chat, known)) store.setChat(id, chatRef(listener));
         await tell(store.task(id));
       }
       return heard;

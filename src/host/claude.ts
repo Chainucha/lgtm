@@ -116,7 +116,7 @@ function parentsOf(process: Process, all: Map<number, Process>): (Process & { pi
 const runsInOrca = (process: Process, all: Map<number, Process>) => parentsOf(process, all).some(({ name }) => /^orca/i.test(name));
 
 /** A process that only got the number of an ended chat started later than that chat wrote its file. */
-const isChat = (process: Pick<Process, 'startedAt'>, file: SessionFile) => process.startedAt <= file.startedAt + START_MS;
+const isChat = (process: Pick<Process, 'startedAt'>, file: Pick<SessionFile, 'startedAt'>) => process.startedAt <= file.startedAt + START_MS;
 
 type Words = { title?: string; asked?: string; said?: string; tool?: { name: string; input: string } };
 
@@ -210,9 +210,11 @@ async function readSessions(configs: string[], { isAlive }: Processes): Promise<
 
 type Options = { folders?: () => string[]; processes?: Processes; now?: () => number };
 
-/** Unlike the list of chats it keeps nothing, so it is right at the moment you ask. It throws when it can't tell which chats run. */
-export function claudeRuns({ folders = configFolders, processes = realProcesses }: Omit<Options, 'now'> = {}): Runs {
-  /** The newest file with this number, because an ended chat can have left one in another folder. Claude writes it in place, so `file` is null while only a part of it is there. */
+/** Unlike the list of chats it is right at the moment you ask. Only `isClaude` remembers its answers, for a minute. It throws when it can't tell which chats run. */
+export function claudeRuns({ folders = configFolders, processes = realProcesses, now = Date.now }: Options = {}): Runs {
+  const known = new Map<number, { startedAt: number; at: number; isClaude: Promise<boolean> }>();
+
+  /** The newest file with this number, because an ended chat can have left one in another folder. Claude writes it in place, so `file` is null while only a part of it is there. Then `startedAt` is its last change. */
   async function sessionOf(pid: number): Promise<{ file: SessionFile | null; startedAt: number } | undefined> {
     const found = await Promise.all(folders().map(async (config) => {
       const path = join(config, 'sessions', `${pid}.json`);
@@ -240,6 +242,20 @@ export function claudeRuns({ folders = configFolders, processes = realProcesses 
       if (!processes.isAlive(pid)) return null;
       const newest = await sessionOf(pid);
       return newest ? newest.file?.sessionId : null;
+    },
+    async isClaude(pid) {
+      const file = processes.isAlive(pid) && (await sessionOf(pid));
+      if (!file) return false;
+      const { startedAt } = file;
+      const last = known.get(pid);
+      if (last?.startedAt === startedAt && now() - last.at < TRUSTED_MS) return last.isClaude;
+      const isClaude = processes.list().then((all) => {
+        const process = all.get(pid);
+        return process !== undefined && isChat(process, file);
+      });
+      known.set(pid, { startedAt, at: now(), isClaude });
+      isClaude.catch(() => known.delete(pid));
+      return isClaude;
     },
   };
 }

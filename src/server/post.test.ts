@@ -362,8 +362,42 @@ function openTwice() {
     /** Claude writes the file in place, so for a moment only a part of it is there. */
     savesHalf: (pid: number) => writeFileSync(file(pid), `{"pid":${pid},"sess`),
     ends: (pid: number) => (running.delete(pid), rmSync(file(pid))),
+    /** Claude ended the hard way, so its file stays, and Windows gave its number to another program. */
+    givesNumberAway: (pid: number) => running.set(pid, { parent: 1, name: 'notepad.exe', startedAt: Date.now() + 60_000 }),
   };
 }
+
+test('a chat that was opened again gets its message also when another program has the number of its old process', async () => {
+  openTwice().givesNumberAway(10);
+  const again = listens(11, { chat: 'c1' });
+  await expect.poll(() => again.got ?? '').toContain('lgtm task 1');
+  expect(store.task(1).chat!.pid).toBe(11);
+});
+
+test('a half file that an ended Claude left behind does not hold its message, when another program has its number', async () => {
+  const pc = openTwice();
+  pc.savesHalf(10);
+  pc.givesNumberAway(10);
+  const again = listens(11, { chat: 'c1' });
+  await expect.poll(() => again.got ?? '').toContain('lgtm task 1');
+});
+
+test('a task that a command moves while lgtm looks at the processes stays with that window', async () => {
+  const [known, other, third] = ['t1', 't2', 't3'].map((terminal) => orca.opens(terminal, 'c1')) as [number, number, number];
+  asks({ id: 'c1', pid: known });
+  answer();
+  orca.runs.isClaude = async (pid) => {
+    if (pid !== known) return true;
+    store.setChat(1, { id: 'c1', pid: third });
+    return false;
+  };
+  const one = listens(other);
+  await round();
+  expect([one.got, store.task(1).chat!.pid]).toEqual([undefined, third]);
+  store.setChat(1, { id: 'c1', pid: known });
+  await round();
+  expect([one.got, store.task(1).chat!.pid]).toEqual([undefined, third]);
+});
 
 test('a message and its task stay where they are while the file of their window can not be read', async () => {
   const pc = openTwice();

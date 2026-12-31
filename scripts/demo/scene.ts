@@ -96,6 +96,7 @@ export const claudeChats = () => async (): Promise<Chat[]> => [
 export const claudeRuns = (): Runs => ({
   all: async () => open.map(({ id }) => ({ chat: `c-${id}`, pid: pidOf(id), parents: [1], idleSince: null })),
   chatOf: async () => null,
+  isClaude: async () => false,
 });
 
 export const configFolders = (): string[] => [];

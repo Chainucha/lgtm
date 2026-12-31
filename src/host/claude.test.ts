@@ -19,6 +19,7 @@ function computer(agents: StartedAgent[] = [], ofTasks: string[] = []) {
   mkdirSync(project, { recursive: true });
   const running = new Map<number, Process>([[1, { parent: 0, name: 'explorer.exe', startedAt: 1 }], [2, { parent: 1, name: 'Orca.exe', startedAt: 2 }], [3, { parent: 2, name: 'bash.exe', startedAt: 3 }]]);
   let lists = 0;
+  let isBroken = false;
   let now = NOW;
   const runs = (pid: number, more: Partial<Process> = {}) => running.set(pid, { parent: 1, name: 'claude.exe', startedAt: START - 2_000, ...more });
   const jsonl = (rows: unknown[]) => rows.map((row) => `${typeof row === 'string' ? row : JSON.stringify(row)}\n`).join('');
@@ -26,12 +27,14 @@ function computer(agents: StartedAgent[] = [], ofTasks: string[] = []) {
     isAlive: (pid: number) => running.has(pid),
     list: async () => {
       lists++;
+      if (isBroken) throw new Error('no list');
       return running;
     },
   };
   return {
-    config, project, running, runs, now: claudeRuns({ folders: () => [config], processes }),
+    config, project, running, runs, now: claudeRuns({ folders: () => [config], processes, now: () => now }),
     lists: () => lists,
+    breaks: (now: boolean) => void (isBroken = now),
     wait: (ms: number) => (now += ms),
     chat(pid: number, more = {}, process: Partial<Process> = {}) {
       runs(pid, process);
@@ -124,6 +127,37 @@ test('the chat of a process is gone without its file, and not known while the fi
   expect(await pc.now.chatOf(10)).toBeUndefined();
   rmSync(file);
   expect(await pc.now.chatOf(10)).toBeNull();
+});
+
+test('a process that started after the file was written is not that Claude, and asking again costs nothing for a minute', async () => {
+  const pc = computer();
+  pc.chat(10);
+  pc.chat(11, {}, { name: 'notepad.exe', startedAt: START + 10 * MINUTE });
+  // Its file was cut off, so the time of its last change counts.
+  pc.chat(12, {}, { name: 'notepad.exe', startedAt: NOW + 10 * MINUTE });
+  pc.chat(13);
+  for (const pid of [12, 13]) writeFileSync(join(pc.config, 'sessions', `${pid}.json`), '{"pid": 1');
+  const all = () => Promise.all([10, 11, 12, 13, 99].map(pc.now.isClaude));
+  expect(await all()).toEqual([true, false, false, true, false]);
+  const lists = pc.lists();
+  await all();
+  expect(pc.lists()).toBe(lists);
+  // A Claude that was stopped the hard way meanwhile, and another program with its number.
+  pc.runs(10, { startedAt: NOW });
+  pc.wait(MINUTE);
+  expect(await pc.now.isClaude(10)).toBe(false);
+  // The same chat, opened again in a process that got the old number.
+  pc.chat(10, { startedAt: NOW }, { startedAt: NOW - 2_000 });
+  expect(await pc.now.isClaude(10)).toBe(true);
+});
+
+test('when the processes can not be listed it is an error, and the next question asks again', async () => {
+  const pc = computer();
+  pc.chat(10);
+  pc.breaks(true);
+  await expect(pc.now.isClaude(10)).rejects.toThrow('no list');
+  pc.breaks(false);
+  expect(await pc.now.isClaude(10)).toBe(true);
 });
 
 test('a chat that is open twice is there once for each process', async () => {
