@@ -2758,7 +2758,7 @@ async function usedTokens(demo, size) {
   await page.go('#/task/3');
   check((await row.textContent()) === 'Weighted tokensNot known', `${where}: an old task says "${await row.textContent()}"`);
   await row.click();
-  check((await sheet.getByText('it began before lgtm counted tokens').count()) === 1 && !/\b0\b/.test((await sheet.textContent()).replace(/What weighted means.*/s, '')), `${where}: an old task does not say why, or has a 0`);
+  check((await sheet.getByText('the task began before lgtm counted tokens').count()) === 1 && !/\b0\b/.test((await sheet.textContent()).replace(/What weighted means.*/s, '')), `${where}: an old task does not say why, or has a 0`);
   await proof(page, `tokens-unknown-${size.width}`);
   await page.go('#/task/19');
   check(!(await row.count()), `${where}: a task that used nothing has a count`);
@@ -2768,7 +2768,7 @@ async function usedTokens(demo, size) {
   check((await row.textContent()).startsWith('Weighted tokensAt least ') && (await row.textContent()).endsWith('of 15 million'), `${where}: a count that misses something says "${await row.textContent()}"`);
   await tooWideOrSmall(page, size, `${where}, not complete,`);
   await row.click();
-  check(await sheet.getByText('This count is not complete.').isVisible(), `${where}: the sheet does not say that something is missing`);
+  check(await sheet.getByText('This count is not complete').isVisible(), `${where}: the sheet does not say that something is missing`);
   await proof(page, `tokens-missing-${size.width}`);
   await sheet.getByText('so the real number is a few percent higher').scrollIntoViewIfNeeded();
   await proof(page, `tokens-left-out-${size.width}`);

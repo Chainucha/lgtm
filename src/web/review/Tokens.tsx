@@ -38,7 +38,7 @@ export function TokensSheet({ review: { loop, open }, tokens, onClose }: { revie
       <div className="space-y-6">
         <div className="space-y-2">
           <p className="text-lead">{rows.length > 0 ? `${usedLine({ ...tokens, limit: null })} weighted tokens` : 'Not known'}</p>
-          {missing && <p>{rows.length > 0 ? 'This count is not complete, so the task used more.' : 'This task used tokens, but lgtm has no count.'} Either lgtm could not read everything, or your chat changed during a step, or it began before lgtm counted tokens.</p>}
+          {missing && <p>{rows.length > 0 ? 'This count is not complete, so the task used more.' : 'This task used tokens, but lgtm has no count.'} Either lgtm could not read everything, or your chat changed during a step, or the task began before lgtm counted tokens.</p>}
           {open && <p className="text-soft">{limit === null ? 'This task has no limit.' : `The limit is ${amount(limit)}. Over it, the task stops and asks you before its next step.`}</p>}
         </div>
         {rows.length > 0 && (
