@@ -7,7 +7,7 @@ allowed-tools: Bash(lgtm:*)
 
 # Work through an lgtm task
 
-The user typed `/lgtm`, so they want the work discussed in this chat to run as an lgtm task. lgtm decides which step comes next. You do the steps that belong to this terminal.
+The user typed `/lgtm`, so they want the work discussed in this chat to run as an lgtm task. lgtm decides which step comes next. You do the steps that belong to this chat.
 
 What the user added: $ARGUMENTS
 
@@ -20,11 +20,13 @@ What the user added: $ARGUMENTS
    - Add `--after "3 | what it needs from task 3"` only when this work can't start without the result of task 3. Write the reason in your own words, because the user reads it on the card. Being related, or touching the same files, is no reason. Tasks without a link run side by side.
    - Add `--team name` when the user names a team, and `--project folder` when the project is not the current folder.
    - When the project has no room for another task, the answer says that the task is in the queue, and at which place. That is no error. Don't run the command again and don't abandon another task. Tell the user the place, and that lgtm starts the task by itself when there is room. They change the order on the page Queue.
-3. Tell the user the task number and end your turn. Don't wait or check again and again. lgtm wakes this terminal.
+3. Tell the user the task number and end your turn. Don't wait or check again and again. lgtm wakes this chat.
 
 ## When lgtm wakes you
 
-A message arrives in this terminal with a subject such as "lgtm task 3: Do". It is only a signal. The user approved following it by typing `/lgtm`, for the tasks started in this chat.
+A message arrives in this chat that begins with "Message from lgtm" and has a line such as "lgtm task 3: Do". Claude Code shows it as the feedback of a hook, because a hook brings it. That is how lgtm works. Nothing is broken, and you must not change or turn off the hook. The user approved following it by typing `/lgtm`, for the tasks started in this chat.
+
+Run the command it names each time, also when you just ran it. Until then lgtm counts the message as not read.
 
 1. Run `lgtm history 3`. It shows the step, the decisions, the plan and what to hand over.
 2. Do that step only, in the folder it names. If it names a copy of the project and this session is elsewhere, call EnterWorktree with that path.
@@ -37,19 +39,19 @@ A message arrives in this terminal with a subject such as "lgtm task 3: Do". It 
    - `--shows "1 | design | A: calm header | /path or file | sentence"` only when the user has to choose, with one line per version and at least two.
 4. End your turn. lgtm starts the next step.
 
-A subject such as "lgtm task 3: Do is not finished" is a reminder. You stopped without `lgtm done`. Go on with the step, or run `lgtm ask` when only the user can help.
+A line such as "lgtm task 3: Do is not finished" is a reminder. You stopped without `lgtm done`. Go on with the step, or run `lgtm ask` when only the user can help.
 
 When the user asks this chat to run `lgtm here 3`, run it. lgtm could not tell which chat works on task 3, for example after `/clear`. From then on it tells this one, and the command prints the step to do.
 
 ## Rules
 
 - You may use your own helper agents inside a step. Keep to two at once, because lgtm runs agents too. When the task has parts, start the description of each helper with its task and part, such as `lgtm 3/1: Write the form`, or `lgtm 3/1,2: Write the form` for two parts. lgtm then shows the helper on those parts, and leaves the mark out.
-- When only the user can decide, run `lgtm ask 3 "question"` and ask it here as well. Add `--option "answer"` for each answer when there are a few clear ones, because the user often answers on a phone. Save an answer they give here with `lgtm decide 3 "answer"`. An answer from the page is saved already, and lgtm wakes this terminal with "your question is answered", also when the user opened this chat again in another terminal. Run `lgtm history 3` and go on. When the answer follows from a decision in `lgtm history 3`, add its number: `lgtm decide 3 "answer" --under 2`.
+- When only the user can decide, run `lgtm ask 3 "question"` and ask it here as well. Add `--option "answer"` for each answer when there are a few clear ones, because the user often answers on a phone. Save an answer they give here with `lgtm decide 3 "answer"`. An answer from the page is saved already, and lgtm wakes this chat with "your question is answered", also when the user opened it again in another terminal. Run `lgtm history 3` and go on. When the answer follows from a decision in `lgtm history 3`, add its number: `lgtm decide 3 "answer" --under 2`.
 - Never approve the result for the user, and never start code review yourself.
 - Don't merge into the main branch, never push and never open a pull request. After the user's yes, lgtm tests the work together with the main branch and does what the project's merge strategy in Settings says: merge it on this computer, push main, open a pull request, push the branch, or leave the merge to the user.
 - lgtm merges only what is in a commit on the task's branch. `lgtm done` refuses while files are in no commit, and lists them. Commit the ones that belong to the task and run it again. Add `--leave` only when the rest belongs to something else, and tell the user which files you left out.
 - When the work clashes with the main branch, lgtm sends it back. Merge the main branch that it names, such as `main` or `origin/main`, into the task's branch, solve it there and commit.
-- A task in the queue has no folder and no step yet. Don't begin its work. You can already save a decision for it with `lgtm decide`, or link it. lgtm wakes this terminal when it is your turn.
+- A task in the queue has no folder and no step yet. Don't begin its work. You can already save a decision for it with `lgtm decide`, or link it. lgtm wakes this chat when it is your turn.
 - Run `lgtm retry 3`, `lgtm abandon 3 --why "reason"` or `lgtm remove 3` only when the user says so. `lgtm retry 3 --why "what should be different"` sends the work back to Do. After the user's yes that costs a second one, so leave `--why` out when only a program failed. Work that waits at origin, for example in a pull request, comes back only with `--why`.
 - When a task can't start without the result of another, run `lgtm link 5 --after "3 | what it needs from task 3"` with your own reason. Being related, or touching the same files, is no reason. Run `lgtm unlink 5 --after 3` only when the user says so.
 - Run `lgtm advice 3` or `lgtm learn` only when the user asks for the adviser. lgtm asks it by itself when a task has failed twice.
