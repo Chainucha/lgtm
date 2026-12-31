@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, expect, test } from 'vitest';
 import { NeedsYou } from '../core/landing.ts';
-import { backToTarget, baseOf, branchHere, mergeTrouble, moveTarget, picturesCopy, picturesFolder, putTogether, startOf, type Together, togetherFolder } from './merge.ts';
+import { backToTarget, baseOf, branchHere, mergeTrouble, moveTarget, newestTarget, picturesCopy, picturesFolder, putTogether, startOf, type Together, togetherFolder } from './merge.ts';
 
 const HERE = { kind: 'here' } as const;
 let project: string;
@@ -343,4 +343,31 @@ test('a task for a feature branch begins with what this computer has, also when 
   git(server, 'update-ref', 'refs/heads/feature', theirs);
   git(project, 'fetch', '-q');
   expect(await startOf(project, 'feature', HERE)).toBe(feature);
+});
+
+test.each([
+  ['a rebase', ['rebase', '-q', '--exec', 'false', 'HEAD~1'], ['rebase', '--abort']],
+  ['a bisect', ['bisect', 'start', 'HEAD', 'HEAD~2'], ['bisect', 'reset']],
+])('a branch in the middle of %s is open in no folder, but lgtm leaves it alone and names the folder', async (doing, begin, takeBack) => {
+  commitOn('feature', 'own.txt', 'own');
+  const work = commitOn('lgtm/task-1', 'work.txt', 'work', commitOn('feature', 'more.txt', 'more'));
+  const { commit } = ready(await together(work, 'feature'));
+  const folder = join(mkdtempSync(join(tmpdir(), 'lgtm-merge-')), 'mine');
+  git(project, 'worktree', 'add', '-q', folder, 'feature');
+  const before = at('feature');
+  // A rebase that stops ends with an error.
+  try { git(folder, ...begin); } catch {}
+  expect(git(folder, 'branch', '--show-current')).toBe('');
+
+  for (const tried of [newestTarget(project, 'feature', HERE), moveTarget(project, 'feature', commit)]) {
+    const error = await tried.catch((one: Error) => one);
+    expect(error).toBeInstanceOf(NeedsYou);
+    for (const words of ['mine', doing, `git ${takeBack.join(' ')}`]) expect((error as Error).message).toContain(words);
+  }
+  expect(at('feature')).toBe(before);
+
+  git(folder, ...takeBack);
+  expect((await newestTarget(project, 'feature', HERE)).commit).toBe(before);
+  expect(await moveTarget(project, 'feature', commit)).toEqual({ state: 'merged', into: 'feature' });
+  expect([at('feature'), git(folder, 'status', '--porcelain'), read('work.txt', folder)]).toEqual([commit, '', 'work']);
 });

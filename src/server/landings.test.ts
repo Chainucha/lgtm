@@ -180,6 +180,14 @@ test('push: unsaved work in the way is found before the push, so nothing is half
   expect(readFileSync(join(project, 'work.txt'), 'utf8')).toBe('mine');
 });
 
+test('push: a bisect of main here is found before the push', async () => {
+  const task = await tested(PUSH);
+  const before = at(server, 'main');
+  git(project, 'bisect', 'start');
+  await expect(landings.land(task, task.testedCommit, YES, NOTHING)).rejects.toThrow('is in the middle of a bisect of main');
+  expect(at(server, 'main')).toBe(before);
+});
+
 test('push: a main branch that origin protects stops the task and says why', async () => {
   const task = await tested(PUSH);
   const hook = join(server, 'hooks', 'update');

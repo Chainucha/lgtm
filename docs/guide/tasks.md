@@ -100,7 +100,7 @@ After your yes and the code review, lgtm does two steps itself. A project that y
 
 **Test together** puts the work on top of the newest commit of the branch it merges into, in a folder of its own beside the project, and runs all checks there. Your folder and that branch stay as they are. Tasks go one after the other, so each is tested with the ones merged into the same branch before it. If the work clashes or a check fails, it goes back to Do, and you check it again. The second failure stops the task.
 
-**Merge** moves the branch to exactly what was tested. If it got other commits meanwhile, lgtm tests again first. If the merge would overwrite unsaved work, lgtm changes nothing, stops, and names the files. Commit or undo them and press **Try again**.
+**Merge** moves the branch to exactly what was tested. If it got other commits meanwhile, lgtm tests again first. If the merge would overwrite unsaved work, lgtm changes nothing, stops, and names the files. Commit or undo them and press **Try again**. It also stops while a folder is in the middle of a rebase or a bisect of that branch.
 
 By default lgtm merges on this computer only. It does not push, and it does not get the newest work from your server before the merge, so do that yourself. To push main or open a pull request instead, see [How work reaches main](settings.md#how-work-reaches-main).
 

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { isAtOrigin, type Landing, NeedsYou } from '../core/landing.ts';
 import { addEnvFiles, git, gitSays, installPackages, isCopy, mainBranch, sureMain } from './copy.ts';
@@ -99,6 +99,7 @@ async function newerOf(project: string, { name, commit }: AtOrigin): Promise<Tip
 
 /** The target that the work is tested with, as new as it is anywhere that counts for this landing. Only the main branch has another landing than "here". */
 export async function newestTarget(project: string, target: string, landing: Landing): Promise<Tip> {
+  if (!isAtOrigin(landing)) await refuseBusy(project, target);
   if (landing.kind === 'here') return branchHere(project, target);
   const origin = await fetchMain(project);
   const { name, commit } = origin;
@@ -153,6 +154,41 @@ async function folderOn(project: string, branch: string): Promise<string | null>
   return folder && existsSync(folder) ? folder : null;
 }
 
+type Busy = { folder: string; doing: 'rebase' | 'bisect' };
+
+/** The folder that rebases or bisects a branch, or null. It has no branch open then, and "git rebase --abort" puts the branch back on its old commit. */
+async function busyWith(project: string, branch: string): Promise<Busy | null> {
+  const shared = await git(project, 'rev-parse', '--path-format=absolute', '--git-common-dir');
+  const copies = join(shared, 'worktrees');
+  const read = (...path: string[]) => {
+    try {
+      return readFileSync(join(...path), 'utf8').trim();
+    } catch {
+      return '';
+    }
+  };
+  const all = [
+    { own: shared, folder: dirname(shared) },
+    ...(existsSync(copies) ? readdirSync(copies) : []).map((name) => ({ own: join(copies, name), folder: dirname(resolve(copies, name, read(copies, name, 'gitdir'))) })),
+  ];
+  for (const { own, folder } of all) {
+    if (!existsSync(folder)) continue;
+    // A rebase can move other branches along, and it keeps them in lines of their own.
+    const rebased = [read(own, 'rebase-merge', 'head-name'), read(own, 'rebase-apply', 'head-name'), ...linesOf(read(own, 'rebase-merge', 'update-refs'))];
+    if (rebased.includes(`refs/heads/${branch}`)) return { folder, doing: 'rebase' };
+    if (read(own, 'BISECT_START') === branch) return { folder, doing: 'bisect' };
+  }
+  return null;
+}
+
+const TAKE_BACK = { rebase: 'Finish it, or take it back with "git rebase --abort"', bisect: 'End it with "git bisect reset"' };
+
+/** Nobody may move a branch under a rebase or a bisect. */
+async function refuseBusy(project: string, branch: string): Promise<void> {
+  const busy = await busyWith(project, branch);
+  if (busy) throw new NeedsYou(`${busy.folder} is in the middle of a ${busy.doing} of ${branch}, so lgtm does not move that branch. ${TAKE_BACK[busy.doing]}, and then try again`);
+}
+
 /** Files in this folder with unsaved work that a move from one commit to another would overwrite. It takes no lock, so it never disturbs your own Git commands. */
 async function filesInTheWay(folder: string, from: string, to: string): Promise<string[]> {
   const list = async (...args: string[]) => (await git(folder, '--no-optional-locks', ...args)).split('\0').filter(Boolean);
@@ -188,6 +224,7 @@ type InTheWay = { folder: string; files: string[] };
 
 /** Moves a branch on to a later commit. It answers with your unsaved files when they are in the way, and then nothing changed. */
 async function forward(project: string, into: string, from: string, to: string): Promise<InTheWay | null> {
+  await refuseBusy(project, into);
   const folder = await folderOn(project, into);
   if (!folder) {
     await git(project, 'update-ref', `refs/heads/${into}`, to, from);
@@ -211,6 +248,8 @@ export async function bringMain(project: string): Promise<string | null> {
   if (!here) return 'there is none';
   if (await has(project, here, commit)) return null;
   if (!(await has(project, commit, here))) return 'it has commits that origin does not have';
+  const busy = await busyWith(project, name);
+  if (busy) return `${busy.folder} is in the middle of a ${busy.doing} of it`;
   const inTheWay = await forward(project, name, here, commit).catch((error: Error) => error);
   if (inTheWay instanceof Error) return 'Git could not move it';
   return inTheWay && `${inTheWay.folder} has unsaved work in ${inTheWay.files.join(', ')}`;
@@ -228,6 +267,7 @@ export async function pushMain(project: string, tested: string, isWanted: () => 
     const newest = await newerOf(project, origin);
     if (!newest || (newest.commit !== tested && newest.commit !== (await gitSays(project, 'rev-parse', '--verify', '--quiet', `${tested}^1`)))) return { state: 'moved', into };
     const { commit: here } = await branchHere(project, into);
+    await refuseBusy(project, into);
     // Once it is pushed there is no way back, so what would stop main here is looked at first.
     const folder = await folderOn(project, into);
     const files = folder ? await filesInTheWay(folder, here, tested) : [];
