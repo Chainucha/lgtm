@@ -46,6 +46,7 @@ import { createReviews } from './review.ts';
 import { agentsInUse, createSessions } from './sessions.ts';
 import { createSettings } from './settings.ts';
 import { createStartFrom } from './start-from.ts';
+import { createStatistics } from './statistics.ts';
 import { createSwarmFolders } from './swarm-folders.ts';
 import { createTailscale } from './tailscale.ts';
 import { createTeams } from './teams.ts';
@@ -272,6 +273,7 @@ function start(): Service {
       hasBranch: async (task) => (await newestCommit(task).catch(() => null)) !== null,
     },
   });
+  const statistics = createStatistics({ store });
   // lgtm can have stopped after it forgot something and before its files were gone.
   database.deleteFiles();
   setInterval(driver.round, ROUND_MS);
@@ -279,7 +281,7 @@ function start(): Service {
   // On its own, because the driver leaves a task alone while its checks run, and those take minutes.
   setInterval(() => void post.round(), ROUND_MS);
   setInterval(adviser.round, ROUND_MS);
-  setInterval(() => void tokens.round().catch((error: Error) => console.error(`Tokens: ${error.message}`)), COUNT_MS);
+  setInterval(() => void tokens.round().then(statistics.count).catch((error: Error) => console.error(`Tokens: ${error.message}`)), COUNT_MS);
   setInterval(() => void host.removeLeftovers().catch((error: Error) => console.error(`Agents: ${error.message}`)), LEFTOVERS_MS);
   setInterval(() => void messages.round().catch((error: Error) => console.error(`Messages: ${error.message}`)), ROUND_MS);
 
@@ -303,6 +305,7 @@ function start(): Service {
     messages,
     reviews,
     database,
+    statistics,
   };
 }
 

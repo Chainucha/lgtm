@@ -6,6 +6,7 @@ import { etag } from 'hono/etag';
 import { secureHeaders } from 'hono/secure-headers';
 import { z } from 'zod';
 import { MOST_AGENTS } from '../core/split.ts';
+import { PERIODS } from '../core/statistics.ts';
 import { NotAllowed, type Task } from '../core/task.ts';
 import { HostError } from '../host/host.ts';
 import { FileMistake, tokenLimit } from '../store/files.ts';
@@ -20,6 +21,7 @@ import type { Queue } from './queue.ts';
 import type { Reviews } from './review.ts';
 import type { Sessions, ShowAnswer } from './sessions.ts';
 import type { SettingsFiles, SettingsProblems } from './settings.ts';
+import type { StatisticsReader } from './statistics.ts';
 import type { TeamProblems, Teams } from './teams.ts';
 import { BOARD_VIEWS, type createBoardStore } from '../store/board.ts';
 
@@ -57,7 +59,7 @@ const retryBody = z.object({ why: z.string().trim().max(10_000) });
 /** What a hook gets. Null means that there is nothing to wait for. */
 export type Heard = { text: string | null };
 
-export type Service = { command: (call: Call) => Promise<string>; listen: Post['listen']; reviews: Reviews; queue: Pick<Queue, 'sort' | 'remove'>; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore>; teams: Teams; settings: SettingsFiles; adviser: Adviser; messages: Messages; database: Database };
+export type Service = { command: (call: Call) => Promise<string>; listen: Post['listen']; reviews: Reviews; queue: Pick<Queue, 'sort' | 'remove'>; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore>; teams: Teams; settings: SettingsFiles; adviser: Adviser; messages: Messages; database: Database; statistics: Pick<StatisticsReader, 'read'> };
 type Options = { token: string; port: number; tailscale: () => Promise<Tailscale | null>; webDir: string; proofDir: string; service: () => Service };
 
 const idOf = (c: Context) => Number(c.req.param('id'));
@@ -160,6 +162,11 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
   app.put('/api/settings/projects/:project', async (c) => {
     const { version, project } = await readBody(c, projectBody);
     return c.json(service().settings.saveProject(c.req.param('project'), version, project, isFar(c)));
+  });
+
+  app.get('/api/statistics', async (c) => {
+    const { project = null, days } = c.req.query();
+    return c.json(await service().statistics.read({ project, days: PERIODS.find((one) => String(one) === days) ?? null }));
   });
 
   app.use('/api/database/*', onlyFromPage());
