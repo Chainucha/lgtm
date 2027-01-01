@@ -63,6 +63,8 @@ function changeSettings(file: string): { text: string; changes: string[]; notes:
   }
   try {
     writeFileSync(next, text, { mode, flush: true });
+    // Writing takes a moment, and you can save a setting in it. Then the next try begins with that one.
+    if (before && !readFileSync(target).equals(before)) throw new Error('something else kept changing it. Close your chats and run this again');
     renameSync(next, target);
   } finally {
     rmSync(next, { force: true });
