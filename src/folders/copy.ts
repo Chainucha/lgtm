@@ -182,7 +182,26 @@ async function takeLinksAway(folder: string): Promise<number> {
 }
 const linksGone = (many: number) => (many ? `. Nothing behind a link was deleted, but ${many === 1 ? 'one link' : `${many} links`} in the folder ${many === 1 ? 'is' : 'are'} gone, so install the packages again before you use it` : '');
 
-/** What would be lost if the copy were deleted. Commits are safe, because the branch stays. */
+/** What Git keeps in the own folder of a copy while something is half done there. */
+const HALF_DONE: [file: string, what: string, back: string][] = [
+  ['rebase-merge', 'rebase', 'git rebase --abort'],
+  ['rebase-apply', 'rebase', 'git rebase --abort'],
+  ['MERGE_HEAD', 'merge', 'git merge --abort'],
+  ['CHERRY_PICK_HEAD', 'cherry-pick', 'git cherry-pick --abort'],
+  ['REVERT_HEAD', 'revert', 'git revert --abort'],
+  ['BISECT_LOG', 'bisect', 'git bisect reset'],
+];
+
+/** Why commits would be lost with the copy although all of them are made, or null. Only the commits of a branch stay. */
+async function commitsAtRisk(folder: string): Promise<string | null> {
+  const own = await git(folder, 'rev-parse', '--absolute-git-dir');
+  const open = HALF_DONE.find(([file]) => existsSync(join(own, file)));
+  if (open) return `${folder} is in the middle of a ${open[1]}. Finish it there, or take it back with "${open[2]}"`;
+  if (await gitSays(folder, 'for-each-ref', '--count=1', '--contains', 'HEAD', 'refs/heads')) return null;
+  return `${folder} has commits that are on no branch. Keep them with "git branch new-name" there`;
+}
+
+/** What would be lost if the copy were deleted, apart from commits. */
 export async function unsavedWork(project: string, place: Copy): Promise<string[]> {
   const changed = await git(place.folder, 'ls-files', '--modified', '--deleted', '--others', '--exclude-standard');
   const staged = await git(place.folder, 'diff', '--cached', '--name-only');
@@ -194,13 +213,20 @@ export async function unsavedWork(project: string, place: Copy): Promise<string[
   return [...new Set([...files, ...settings.map((file) => nameIn(place.folder, file))])];
 }
 
-/** The copy with what would be lost, or null when `removeCopy` would delete nothing. */
-export const findCopy = async (project: string, place: Copy): Promise<{ folder: string; unsaved: string[] } | null> =>
-  ((await isCopy(project, place.folder)) ? { folder: place.folder, unsaved: await unsavedWork(project, place) } : null);
+/** A copy, and what would be lost with it. `risk` says why commits would be, and then it can't be deleted. */
+export type FoundCopy = { folder: string; risk: string | null; unsaved: string[] };
+
+/** Null when `removeCopy` would delete nothing. */
+export async function findCopy(project: string, place: Copy): Promise<FoundCopy | null> {
+  if (!(await isCopy(project, place.folder))) return null;
+  return { folder: place.folder, risk: await commitsAtRisk(place.folder), unsaved: await unsavedWork(project, place) };
+}
 
 export async function removeCopy(project: string, place: Copy): Promise<void> {
-  if (!(await isCopy(project, place.folder))) return;
-  const unsaved = await unsavedWork(project, place);
+  const copy = await findCopy(project, place);
+  if (!copy) return;
+  const { risk, unsaved } = copy;
+  if (risk) throw new Error(`The copy was kept. ${risk}`);
   if (unsaved.length) throw new Error(`${place.folder} has unsaved work and was kept: ${unsaved.join(', ')}`);
   const links = await takeLinksAway(place.folder);
   try {

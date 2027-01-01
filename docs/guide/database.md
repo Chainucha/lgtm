@@ -43,7 +43,8 @@ Tasks that come after it no longer wait for it. No other task ever gets its numb
 lgtm does not remove a task while:
 
 - it is open
-- its copy has unsaved work
+- its copy has unsaved work, or commits that are on no branch
+- a rebase, merge, or cherry-pick is not finished in its copy
 - it is an attempt of a contest that you did not decide yet
 - the adviser reads it, or writes about it in your wiki
 - its proof folder holds a link to another place

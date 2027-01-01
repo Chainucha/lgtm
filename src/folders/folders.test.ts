@@ -110,8 +110,51 @@ test.each([
   writeFileSync(join(copy.folder, file), 'KEY=work');
   then(copy);
   await expect(removeCopy(project, copy)).rejects.toThrow(file);
-  expect(await findCopy(project, copy)).toEqual({ folder: copy.folder, unsaved: [file] });
+  expect(await findCopy(project, copy)).toEqual({ folder: copy.folder, risk: null, unsaved: [file] });
   expect(readFileSync(join(copy.folder, file), 'utf8')).toBe('KEY=work');
+});
+
+test('a copy with commits that are on no branch stays until they have one', async () => {
+  const { project, copy } = newProject();
+  await makeCopy(project, copy, 'leave', () => startOf(project, 'main', null));
+  git(copy.folder, 'switch', '-q', '--detach');
+  expect((await findCopy(project, copy))!.risk).toBeNull();
+  writeFileSync(join(copy.folder, 'page.txt'), 'on no branch');
+  save(copy.folder, 'on no branch');
+  const why = `${copy.folder} has commits that are on no branch`;
+  expect(await findCopy(project, copy)).toMatchObject({ risk: expect.stringContaining(why), unsaved: [] });
+  await expect(removeCopy(project, copy)).rejects.toThrow(why);
+  git(copy.folder, 'branch', 'mine');
+  await removeCopy(project, copy);
+  expect(git(project, 'show', 'mine:page.txt')).toBe('on no branch');
+});
+
+test.each([
+  ['rebase', ['rebase', '-q', '--exec', 'exit 1', 'HEAD~1']],
+  ['merge', ['merge', '-q', '--no-commit', '-s', 'ours', 'other']],
+  ['cherry-pick', ['cherry-pick', 'other']],
+])('a copy in the middle of a %s stays, also when no file in it differs', async (what, start) => {
+  const { project, copy } = newProject();
+  for (const [name, value] of [['user.name', 't'], ['user.email', 't@example.com']] as const) git(project, 'config', name, value);
+  git(project, 'switch', '-qc', 'other');
+  writeFileSync(join(project, 'page.txt'), 'other');
+  save(project, 'other');
+  git(project, 'switch', '-q', 'main');
+  await makeCopy(project, copy, 'leave', () => startOf(project, 'main', null));
+  writeFileSync(join(copy.folder, 'page.txt'), 'work');
+  save(copy.folder, 'work');
+  try {
+    git(copy.folder, ...start);
+  } catch {
+    // It stops in the middle, and that is the point.
+  }
+  if (what === 'cherry-pick') {
+    git(copy.folder, 'checkout', '-q', '--ours', 'page.txt');
+    git(copy.folder, 'add', '.');
+  }
+  expect(git(copy.folder, 'status', '--porcelain')).toBe('');
+  await expect(removeCopy(project, copy)).rejects.toThrow(`in the middle of a ${what}. Finish it there, or take it back with "git ${what} --abort"`);
+  expect(existsSync(copy.folder)).toBe(true);
 });
 
 test('knows when a branch is merged, also when it was squashed and main went on', async () => {
@@ -149,7 +192,7 @@ test('a clean copy is deleted, its commits stay on the branch', async () => {
   await makeCopy(project, copy, 'copy', () => startOf(project, 'main', null));
   writeFileSync(join(copy.folder, 'page.txt'), 'finished');
   save(copy.folder, 'finished');
-  expect(await findCopy(project, copy)).toEqual({ folder: copy.folder, unsaved: [] });
+  expect(await findCopy(project, copy)).toEqual({ folder: copy.folder, risk: null, unsaved: [] });
   await removeCopy(project, copy);
   expect(await findCopy(project, copy)).toBeNull();
   expect(existsSync(copy.folder)).toBe(false);

@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { isDecided } from '../core/contest.ts';
 import { branchOf } from '../core/place.ts';
 import { isOpen, NotAllowed, type Task } from '../core/task.ts';
+import type { FoundCopy } from '../folders/copy.ts';
 import type { ProofFiles } from '../folders/proof-files.ts';
 import type { Backup } from '../store/backups.ts';
 import type { Store } from '../store/store.ts';
@@ -14,9 +15,8 @@ export type Removal = { lines: number; comments: number; pictures: number; files
 export type RemovalAnswer = Removal & { title: string; bytes: number; lessons: number; branch: string | null };
 export type Removed = { backup: string; left: boolean };
 
-/** The folder of a task's own copy, while there is one, and its files that are in no commit. */
-export type CopyOfTask = { folder: string; unsaved: string[] } | null;
-export type Copies = { of: (task: Task) => Promise<CopyOfTask>; remove: (task: Task) => Promise<void>; hasBranch: (task: Task) => Promise<boolean> };
+/** `of` gives the task's own copy, while there is one. */
+export type Copies = { of: (task: Task) => Promise<FoundCopy | null>; remove: (task: Task) => Promise<void>; hasBranch: (task: Task) => Promise<boolean> };
 
 type Options = {
   store: Store;
@@ -43,14 +43,15 @@ export function createRemoval({ store, files, copies, worksOn, backUp, cleanUp }
   }
 
   async function copyOf(task: Task): Promise<string | null> {
-    let copy: CopyOfTask;
+    let copy: FoundCopy | null;
     try {
       copy = await copies.of(task);
     } catch (error) {
       throw new NotAllowed(`lgtm can't tell whether the copy of task ${task.id} has unsaved work. ${(error as Error).message}`);
     }
     if (!copy) return null;
-    const { folder, unsaved } = copy;
+    const { folder, risk, unsaved } = copy;
+    if (risk) throw new NotAllowed(risk);
     if (!unsaved.length) return folder;
     const more = unsaved.length - FILES_NAMED;
     throw new NotAllowed(`${folder} has unsaved work: ${unsaved.slice(0, FILES_NAMED).join(', ')}${more > 0 ? ` and ${more} more` : ''}. Commit it or throw it away first`);

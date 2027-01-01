@@ -5,10 +5,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { READY_MADE } from '../core/ready-made.ts';
 import type { NewTask } from '../core/task.ts';
+import type { FoundCopy } from '../folders/copy.ts';
 import { openStore, type Store } from '../store/store.ts';
 import { FileChanged } from '../store/whole-file.ts';
 import { type Chosen, createDatabase, type Database } from './database.ts';
-import type { Copies, CopyOfTask, Removal } from './removal.ts';
+import type { Copies, Removal } from './removal.ts';
 
 const input: NewTask = { project: 'shop', title: 'Filter', decisions: [], parts: [], loop: READY_MADE.build!, chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: 'C:/shop' } };
 
@@ -20,7 +21,7 @@ let store: Store;
 let database: Database;
 let wiki: string | null;
 let works: number[];
-let copy: CopyOfTask;
+let copy: FoundCopy | null;
 let removedCopies: number[];
 let noBranch: boolean;
 
@@ -331,7 +332,7 @@ test('the question names what goes and what stays, and your yes removes everythi
     store.saveEvidence(task, { run: 1, at: 1, version: 'v', steady: true, checks: [], shows: [] });
   }
   store.board.move({ view: 'team', card: `task ${id}`, x: 1, y: 2 });
-  copy = { folder: 'C:/shop.worktrees/task-1', unsaved: [] };
+  copy = { folder: 'C:/shop.worktrees/task-1', risk: null, unsaved: [] };
   const before = rowsOf(other);
   expect(await database.removal(id)).toEqual({ title: 'Filter', lines: store.history(id).length, comments: 1, pictures: 1, files: 2, bytes: 15, copy: 'C:/shop.worktrees/task-1', after: [], lessons: 1, branch: `lgtm/task-${id}` });
 
@@ -393,10 +394,12 @@ test('a task that is open is never removed', async () => {
   expect(backups()).toEqual([]);
 });
 
-test('a task whose copy has unsaved work, or whose copy nobody can look at, is not removed', async () => {
+test('a task whose copy has unsaved work or commits on no branch, or whose copy nobody can look at, is not removed', async () => {
   const id = ended(3);
-  copy = { folder: 'C:/copy', unsaved: ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts', '.env'] };
+  copy = { folder: 'C:/copy', risk: null, unsaved: ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts', '.env'] };
   await refused(id, 'C:/copy has unsaved work: a.ts, b.ts, c.ts, d.ts, e.ts and 2 more. Commit it or throw it away first');
+  copy = { folder: 'C:/copy', risk: 'C:/copy has commits that are on no branch', unsaved: [] };
+  await refused(id, 'C:/copy has commits that are on no branch');
   copies.of = async () => { throw new Error('There is no project "shop"'); };
   await refused(id, `lgtm can't tell whether the copy of task ${id} has unsaved work. There is no project "shop"`);
   copies.of = async () => copy;
@@ -450,14 +453,14 @@ test('when something changed after the question, or the copy did, the task stays
     await refused(id, 'Something changed in task', asked);
   }
   const again = await askedFor(id);
-  copy = { folder: 'C:/copy', unsaved: [] };
+  copy = { folder: 'C:/copy', risk: null, unsaved: [] };
   await refused(id, 'The copy of task', again);
   expect(backups()).toEqual([]);
 });
 
 test('without a backup the task and its copy stay', async () => {
   const id = ended(3);
-  copy = { folder: 'C:/copy', unsaved: [] };
+  copy = { folder: 'C:/copy', risk: null, unsaved: [] };
   const asked = await askedFor(id);
   writeFileSync(join(home, 'backup'), 'a file');
   await refused(id, 'Nothing was deleted, because lgtm could not make a backup first', asked);
@@ -465,7 +468,7 @@ test('without a backup the task and its copy stay', async () => {
 
 test('a copy that could not be deleted keeps the task', async () => {
   const id = ended(3);
-  copy = { folder: 'C:/copy', unsaved: [] };
+  copy = { folder: 'C:/copy', risk: null, unsaved: [] };
   const { remove } = copies;
   copies.remove = async () => { throw new Error('a file is busy'); };
   await refused(id, `Task ${id} stays, because its copy could not be deleted. a file is busy`, await askedFor(id));
