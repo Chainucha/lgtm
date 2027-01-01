@@ -3,7 +3,8 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Button } from '@/components/ui/button.tsx';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.tsx';
 import { Input } from '@/components/ui/input.tsx';
-import type { Team } from '../../core/loop.ts';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select.tsx';
+import { MOST_ROUNDS, type Team } from '../../core/loop.ts';
 import { READY_MADE } from '../../core/ready-made.ts';
 import type { TeamLine } from '../../server/teams.ts';
 import { useOffline } from '../api.ts';
@@ -16,12 +17,13 @@ import { PickList, PickMenu, type PickRow } from '../shell/PickList.tsx';
 import { Sheet } from '../shell/Sheet.tsx';
 import { useToast } from '../shell/Toasts.tsx';
 import { useMedia } from '../shell/useMedia.ts';
-import { addStep, changeStep, type Field, type Mode, modeOf, moveStep, problemsOf, removeStep, sameTeam, withMode } from './edit.ts';
+import { addStep, changeStep, type Field, type Mode, modeOf, moveStep, problemsOf, removeStep, sameTeam, withLoop, withMode } from './edit.ts';
 import { LoopView, PhoneLoop } from './Loop.tsx';
 import { StepEditor } from './StepEditor.tsx';
 import { isNew, type TeamsState, useTeams } from './useTeams.ts';
 
 const SAVED_FOR_MS = 6_000;
+const ROUNDS = Array.from({ length: MOST_ROUNDS }, (_, i) => i + 1);
 const addressOf = (id: string) => `#/teams/${id}`;
 const inAddress = () => nameInAddress('teams');
 const andList = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? ''));
@@ -260,7 +262,14 @@ function Editor({ row: { id, line }, title, fresh, teams, taken, onGo, onCreate 
                 </details>
               )}
             </div>
-            {mode && <div className="ml-auto max-sm:w-full"><Choice label="Loop" value={mode} options={modes} onChange={(to) => to !== 'custom' && to !== mode && edit(withMode(id, team, to), `The loop is now ${to === 'quick' ? 'Quick' : 'Standard'}.`)} /></div>}
+            <label className="ml-auto flex items-center gap-2 text-label text-soft">
+              Rounds on its own
+              <NativeSelect value={team.loop ?? ''} onChange={({ target: { value } }) => edit(withLoop(team, value ? Number(value) : null), value ? `Tasks run in a loop of up to ${value} ${value === '1' ? 'round' : 'rounds'}.` : 'Tasks run in no loop.')}>
+                <NativeSelectOption value="">Off</NativeSelectOption>
+                {ROUNDS.map((rounds) => <NativeSelectOption key={rounds} value={rounds}>Up to {rounds}</NativeSelectOption>)}
+              </NativeSelect>
+            </label>
+            {mode && <div className="max-sm:w-full"><Choice label="Loop" value={mode} options={modes} onChange={(to) => to !== 'custom' && to !== mode && edit(withMode(id, team, to), `The loop is now ${to === 'quick' ? 'Quick' : 'Standard'}.`)} /></div>}
           </header>
           <div className="px-4 py-4 sm:px-6 md:min-h-0 md:flex-1 md:overflow-y-auto">
             {roomy ? <LoopView team={team} problems={problems} chosen={chosen} onChoose={setPicked} onAdd={add} onMove={move} /> : <PhoneLoop team={team} problems={problems} onOpen={open} />}

@@ -7,8 +7,8 @@ export type Field = 'name' | 'who' | 'hands_over' | 'if_fails';
 /** `short` stands at the step, `text` under the field. Amber warns, red stops a save. */
 export type StepProblem = { step: number; field: Field | null; short: string; text: string; tone: 'red' | 'amber' };
 
-const parts = ({ adviser, steps }: Loop) => JSON.stringify([adviser, steps.map(({ id, name, who, hands_over, extra, model, if_fails, tries }) => [id, name, who, hands_over, extra ?? null, model ?? null, if_fails ?? null, tries])]);
-export const sameLoop = (a: Loop, b: Loop) => parts(a) === parts(b);
+const parts = ({ adviser, steps, loop }: Loop & Pick<Team, 'loop'>) => JSON.stringify([adviser, loop ?? null, steps.map(({ id, name, who, hands_over, extra, model, if_fails, tries }) => [id, name, who, hands_over, extra ?? null, model ?? null, if_fails ?? null, tries])]);
+export const sameLoop = (a: Parameters<typeof parts>[0], b: Parameters<typeof parts>[0]) => parts(a) === parts(b);
 export const sameTeam = (a: Team, b: Team) => a.name === b.name && sameLoop(a, b);
 
 /** Which ready-made loop this is. Your own teams have none to go back to. */
@@ -18,6 +18,9 @@ export function modeOf(id: string, team: Team): Mode | null {
   return sameLoop(team, own) ? 'standard' : sameLoop(team, quick(own)) ? 'quick' : 'custom';
 }
 export const withMode = (id: string, team: Team, mode: 'standard' | 'quick'): Team => ({ name: team.name, ...(mode === 'quick' ? quick(READY_MADE[id]!) : { adviser: READY_MADE[id]!.adviser, steps: READY_MADE[id]!.steps }) });
+
+/** Null means that its tasks run in no loop. */
+export const withLoop = ({ loop: _, ...team }: Team, rounds: number | null): Team => (rounds === null ? team : { ...team, loop: rounds });
 
 export function addStep(team: Team, at: number): { team: Team; id: string } {
   let n = 1;
