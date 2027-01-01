@@ -381,7 +381,8 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
       // lgtm can stop after it told the agent and before it saved that. Telling it now would cut its work off, so that waits for the end of its turn.
       // Then it can hear an answer twice, which costs one short turn and changes nothing.
       const seen = await host.look(agent);
-      const last = seen === 'gone' ? null : await host.readAnswer(agent);
+      // Claude can end the process of an agent after it asked the next thing. That question still counts.
+      const last = seen === 'gone' ? await host.readAnswer(agent).catch(() => null) : await host.readAnswer(agent);
       if ((seen === 'working' || seen === 'waiting') && last === null) return store.heard(id, seen === 'waiting');
       // It can have heard you already and ask the next thing. Telling it now would make it forget that question.
       const questions = last === null ? [] : questionsIn(store.task(id), last);

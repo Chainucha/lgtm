@@ -2852,6 +2852,75 @@ test('a new message of the agent replaces all its questions, and one that it ask
   expect(stateOf()).toMatchObject({ asks: { open: [{ question: 'Which size?', number: 2 }, { question: 'Which font?', number: 3 }] } });
 });
 
+test('a question that stands inside another one has an answer of its own', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Dark? Also on the phone?');
+  await round();
+  await lgtm('decide', '1', 'Yes', '--answer', '1');
+  // It asks the shorter one before it heard the answer to the longer one.
+  orca.says('LGTM: asks - Dark?');
+  await round();
+  expect(shown()).toMatchObject({ question: 'Dark?', number: 2 });
+  await lgtm('decide', '1', 'Yes', '--answer', '2');
+  await round();
+  orca.says('LGTM: asks - Dark? Also on the phone?');
+  await round();
+  await lgtm('decide', '1', 'No', '--answer', '3');
+  await round();
+  // The last word on "Dark?" is still "Yes", so the same answer is no new decision.
+  orca.says('LGTM: asks - Dark?');
+  await round();
+  await lgtm('decide', '1', 'Yes', '--answer', '4');
+  expect(store.task(1).decisions.slice(1).map(({ text, answers }) => [text.split('\n')[0], answers])).toEqual([['Yes', 'Dark? Also on the phone?'], ['Yes', 'Dark?'], ['No', 'Dark? Also on the phone?']]);
+});
+
+test('a new message does not show a question again that you answered and the agent did not hear yet', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?\nLGTM: asks - Which size?');
+  await round();
+  await lgtm('decide', '1', 'Blue', '--answer', '1');
+  orca.says('LGTM: asks - Which colour?\nLGTM: asks - Which font?');
+  later(60_000);
+  await round();
+  expect(stateOf()).toMatchObject({ asks: { open: [{ question: 'Which font?', number: 3 }], heard: [{ text: expect.stringContaining('Blue') }] } });
+  // Nothing is open any more, so it hears the answer.
+  orca.says('LGTM: asks - Which colour?');
+  later(60_000);
+  await round();
+  await round();
+  expect(toldLast()).toContain('- Decision 2: Blue\n  Your answer to: Which colour?');
+  expect(store.history(1).map(({ what }) => what)).not.toContain('builder asks you ');
+});
+
+test('the same question with other options shows the new ones', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?\nOPTION: Blue');
+  await round();
+  orca.says('LGTM: asks - Which colour?\nOPTION: Blue\nOPTION: Red');
+  later(60_000);
+  await round();
+  expect(shown()).toMatchObject({ options: ['Blue', 'Red'], number: 1 });
+  const lines = store.history(1).length;
+  later(60_000);
+  await round();
+  expect(store.history(1)).toHaveLength(lines);
+});
+
+test('a question that the agent asked after your answer counts also when its process is gone', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?');
+  await round();
+  await lgtm('decide', '1', 'Blue', '--answer', '1');
+  await orca.host.tellAgent({ id: 'agent-1', chat: 'chat of agent-1' }, 'Blue');
+  orca.says('LGTM: asks - How dark?');
+  orca.becomes('gone');
+  store.close();
+  connect();
+  await round();
+  expect(shown()).toMatchObject({ question: 'How dark?', number: 2 });
+  expect(orca.newest().told).toHaveLength(2);
+});
+
 test('the last answer to a question is the last decision, also when it was given before', async () => {
   await atBuilder();
   for (const [i, word] of ['Yes', 'No', 'Yes'].entries()) {

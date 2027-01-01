@@ -80,8 +80,8 @@ export type Question = { question: string; options?: string[] };
 
 /** One of an agent. Its number belongs to it alone in this task, because the same words can come twice. */
 export type AgentQuestion = Question & { number: number };
-/** What you said, with the number of the decision that it is now. `answers` is the number of the question it answers, if any. */
-export type Heard = { decision: number; text: string; answers?: number };
+/** What you said, with the number of the decision that it is now. `answers` is the number of the question of the agent that it answers, if any, and `question` has the words of that one. */
+export type Heard = { decision: number; text: string; answers?: number; question?: string };
 
 /** What the agent of a step asked you. `open` are its questions without an answer. `heard` is what you said since it asked, which it did not get yet. */
 export type Asks = { open: AgentQuestion[]; heard: Heard[] };
@@ -505,7 +505,7 @@ function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answe
   const same = decisions.findLastIndex((decision) => decision.text === text);
   // "Yes", "No" and "Yes" again to one question must end with "Yes", because a fresh agent finds only the decisions.
   const asked = open.find(({ number }) => number === answers)?.question;
-  const isOverruled = asked !== undefined && decisions.slice(same + 1).some((decision) => decision.text.includes(asked));
+  const isOverruled = asked !== undefined && decisions.slice(same + 1).some((decision) => decision.answers === asked);
   const known = isOverruled ? -1 : same;
   const number = known < 0 ? decisions.length + 1 : known + 1;
   if (under !== undefined) {
@@ -529,16 +529,14 @@ function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answe
     ...(!old ? { decisions: [...decisions, { id: `d${number}`, text, ...change, ...(answered !== undefined && { answers: answered }), at }] } : changes && { decisions: decisions.with(known, { ...old, ...change }) }),
   };
   if (state.kind !== 'running' || !state.asks || (old && answers === undefined && ofChat === undefined)) return next;
-  const heard: Heard = { decision: number, text: ofChat === undefined ? text : withQuestion(text, ofChat), ...(answers !== undefined && { answers }) };
+  const heard: Heard = { decision: number, text: ofChat === undefined ? text : withQuestion(text, ofChat), ...(answers !== undefined && { answers }), ...(asked !== undefined && { question: asked }) };
   return { ...next, state: { ...state, asks: { open: open.filter((one) => one.number !== answers), heard: [...state.asks.heard, heard] } } };
 }
 
-/** The agent's last message stays the same until it hears you. Then each question in it is open or answered, and every open one is in it. */
-function isSameMessage({ open, heard }: Asks, questions: Question[]): boolean {
-  const isAnswered = (question: string) => heard.some(({ text, answers }) => answers !== undefined && text.includes(question));
-  return questions.every(({ question }) => open.some((one) => one.question === question) || isAnswered(question))
-    && open.every((one) => questions.some(({ question }) => question === one.question));
-}
+/** What is still open of the agent's last message. That one stays the same until it hears you, so it can have questions that you answered already. */
+const stillOpen = ({ heard }: Pick<Asks, 'heard'>, questions: Question[]) => questions.filter(({ question }) => !heard.some((one) => one.question === question));
+
+const isSameQuestion = (one: Question, other: Question) => one.question === other.question && JSON.stringify(one.options) === JSON.stringify(other.options);
 
 function workOnPart(task: Task, { part: number, done }: Extract<TaskEvent, { kind: 'part-worked' }>, at: number): Task {
   const { id, parts, partWork = {} } = task;
@@ -720,10 +718,11 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       if (state.kind !== 'running' || state.run !== event.run) return task;
       if (!state.agent) return refuse();
       const { asks } = state;
-      if (asks && isSameMessage(asks, event.questions)) return task;
+      const asked = stillOpen({ heard: asks?.heard ?? [] }, event.questions);
+      if (asks && asked.length === asks.open.length && asked.every((one) => asks.open.some((other) => isSameQuestion(one, other)))) return task;
       let { questions = 0 } = task;
       // A question that it asks once more keeps its number, because the page may show it now.
-      const open = event.questions.map((one) => ({ ...one, number: asks?.open.find(({ question }) => question === one.question)?.number ?? ++questions }));
+      const open = asked.map((one) => ({ ...one, number: asks?.open.find(({ question }) => question === one.question)?.number ?? ++questions }));
       return { ...task, questions, state: { ...state, agent: state.agent, waiting: false, asks: { open, heard: asks?.heard ?? [] } } };
     }
     case 'decided':
@@ -878,7 +877,7 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'asked':
       return line(`Question for you: ${event.question}`);
     case 'agent-asked':
-      return line(`${step.who} asks you ${openOf(after)}`);
+      return waitsForAnswer(after) ? line(`${step.who} asks you ${openOf(after)}`) : null;
     case 'went-ahead':
       return line(`${step.who} went on without your answer to ${openOf(before)}`);
     case 'decided':
