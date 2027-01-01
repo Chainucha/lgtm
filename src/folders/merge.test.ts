@@ -383,21 +383,24 @@ test.runIf(process.platform === 'win32')('a folder that is on "Feature" has the 
 
 test.runIf(process.platform === 'win32')('no branch moves while Git has both "feature" and "Feature", until one of them has another name', async () => {
   const { commit } = ready(await together(commitOn('lgtm/task-1', 'work.txt', 'work', commitOn('feature', 'own.txt', 'own')), 'feature'));
+  const [feature, main] = [at('feature'), at('main')];
   git(project, 'pack-refs', '--all');
-  git(project, 'switch', '-qc', 'Feature', 'main');
+  git(project, 'branch', 'Feature', 'main');
   git(project, 'pack-refs', '--all');
-  // Only "feature" is a loose file now. "git branch -m Feature" would take that one.
-  const tip = at('feature');
-  git(project, 'update-ref', 'refs/heads/feature', at('feature^'));
-  git(project, 'update-ref', 'refs/heads/feature', tip);
-  const before = [at('feature'), at('Feature')];
+  // Now only "feature" is a file of its own. Git reads that one for "Feature" too, and "git branch -m" would take it.
+  git(project, 'update-ref', 'refs/heads/feature', main);
+  git(project, 'update-ref', 'refs/heads/feature', feature);
+  const listed = () => git(project, 'for-each-ref', '--format=%(refname:short) %(objectname)', 'refs/heads').split('\n').filter((line) => /^feature/i.test(line));
+  expect(listed()).toEqual([`Feature ${main}`, `feature ${feature}`]);
+
   await expect(newestTarget(project, 'feature', { kind: 'here' })).rejects.toThrow('This project has a branch Feature and a branch feature');
   await expect(moveTarget(project, 'feature', commit)).rejects.toThrow(/git pack-refs --all.*git branch -m Feature Feature-2/);
-  expect([at('feature'), at('Feature'), git(project, 'status', '--porcelain')]).toEqual([...before, '']);
+  expect(listed()).toEqual([`Feature ${main}`, `feature ${feature}`]);
+
   git(project, 'pack-refs', '--all');
   git(project, 'branch', '-m', 'Feature', 'Feature-2');
   expect(await moveTarget(project, 'feature', commit)).toEqual({ state: 'merged', into: 'feature' });
-  expect([at('feature'), at('Feature-2'), git(project, 'status', '--porcelain')]).toEqual([commit, before[1], '']);
+  expect(listed()).toEqual([`Feature-2 ${main}`, `feature ${commit}`]);
 });
 
 test.runIf(process.platform === 'win32')('a commit made on "Feature" is a commit on "feature", and is no second branch', async () => {
