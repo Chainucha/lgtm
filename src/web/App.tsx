@@ -27,6 +27,7 @@ const BoardPage = later(() => import('./board/Board.tsx').then((file) => file.Bo
 const DatabasePage = later(() => import('./database/DatabasePage.tsx').then((file) => file.DatabasePage));
 const GraphPage = later(() => import('./graph/GraphPage.tsx').then((file) => file.GraphPage));
 const SettingsPage = later(() => import('./settings/SettingsPage.tsx').then((file) => file.SettingsPage));
+const StatisticsPage = later(() => import('./statistics/StatisticsPage.tsx').then((file) => file.StatisticsPage));
 const TeamsPage = later(() => import('./teams/TeamsPage.tsx').then((file) => file.TeamsPage));
 
 type Open = Exclude<Page, 'task'> | number;
@@ -34,7 +35,7 @@ const CANVAS: Open[] = ['board', 'graph', 'teams', 'settings'];
 /** The number of the contest in the address. Any of its attempts names it. */
 const inContest = (): number | null => Number(/^#\/contest\/(\d+)$/.exec(location.hash)?.[1] ?? 0) || null;
 /** Null when the address names no page, as when lgtm has just opened. */
-const pageInAddress = (): Open | null => Number(/^#\/task\/(\d+)(\/parts)?$/.exec(location.hash)?.[1] ?? 0) || (inContest() !== null ? 'contest' : location.hash === '#/list' ? 'list' : location.hash === '#/queue' ? 'queue' : location.hash === '#/agents' ? 'agents' : location.hash === '#/lessons' ? 'lessons' : location.hash === '#/database' ? 'database' : /^#\/graph(\/|$)/.test(location.hash) ? 'graph' : /^#\/teams(\/|$)/.test(location.hash) ? 'teams' : /^#\/settings(\/|$)/.test(location.hash) ? 'settings' : location.hash ? 'board' : null);
+const pageInAddress = (): Open | null => Number(/^#\/task\/(\d+)(\/parts)?$/.exec(location.hash)?.[1] ?? 0) || (inContest() !== null ? 'contest' : location.hash === '#/list' ? 'list' : location.hash === '#/queue' ? 'queue' : location.hash === '#/agents' ? 'agents' : location.hash === '#/lessons' ? 'lessons' : location.hash === '#/database' ? 'database' : /^#\/statistics(\?|$)/.test(location.hash) ? 'statistics' : /^#\/graph(\/|$)/.test(location.hash) ? 'graph' : /^#\/teams(\/|$)/.test(location.hash) ? 'teams' : /^#\/settings(\/|$)/.test(location.hash) ? 'settings' : location.hash ? 'board' : null);
 const partsInAddress = () => /^#\/task\/\d+\/parts$/.test(location.hash);
 const isForm = (open: Open | Page): open is Form => open in FORMS;
 
@@ -132,6 +133,7 @@ export function App() {
         {open === 'teams' && <TeamsPage />}
         {open === 'settings' && <SettingsPage />}
         {open === 'database' && <DatabasePage />}
+        {open === 'statistics' && <StatisticsPage />}
         {open === 'graph' && <GraphPage tasks={tasks} sessions={sessions} listed={showsList} />}
       </Suspense>
       {open === 'queue' && <QueuePage tasks={tasks} />}
