@@ -6,9 +6,9 @@ const MINUTE = 60_000;
 
 test('a few stand one by one, and from five on there is the usual one and the longest', () => {
   const [few, many] = [{ of: 3, each: [0, 12 * MINUTE, 90 * MINUTE] }, { of: 16, usual: 31 * MINUTE, most: 180 * MINUTE }];
-  expect([usualWords(few), ofWords(few)]).toEqual(['under a minute, 12 min, 1 h 30 min', 'all 3']);
+  expect([usualWords(few), ofWords(few)]).toEqual(['under a minute, 12 min, 1 h 30 min', 'each of 3 tasks']);
   expect([usualWords(many), ofWords(many)]).toEqual(['31 min', 'usual of 16, longest 3 h']);
-  expect(ofWords({ of: 1, each: [5] })).toBe('the only one');
+  expect(ofWords({ of: 1, each: [5] })).toBe('the only task');
   expect(ofWords({ of: 9, usual: 1, most: 3_200_000 }, amount, 'most')).toBe('usual of 9, most 3.2 million');
 });
 

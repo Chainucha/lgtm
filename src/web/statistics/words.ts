@@ -10,7 +10,7 @@ export const WAIT: Record<(typeof WAITS)[number], string> = { check: 'For your c
 export const usualWords = (values: Usual, say: (value: number) => string = lasted): string => ('each' in values ? values.each.map(say).join(', ') : say(values.usual));
 /** Of how many that is, such as "usual of 25, longest 3 h". */
 export const ofWords = (values: Usual, say: (value: number) => string = lasted, most = 'longest'): string =>
-  'each' in values ? (values.of === 1 ? 'the only one' : `all ${values.of}`) : `usual of ${values.of}, ${most} ${say(values.most)}`;
+  'each' in values ? (values.of === 1 ? 'the only task' : `each of ${values.of} tasks`) : `usual of ${values.of}, ${most} ${say(values.most)}`;
 
 /** How many first reviews found something that had to be fixed. */
 export function firstReviews(tries: { kind: Kind; tasks: number; first: number }[]): string | null {

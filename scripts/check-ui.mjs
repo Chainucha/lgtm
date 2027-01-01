@@ -20,7 +20,7 @@ const MIDDLE = { width: 820, height: 1180 };
 const NARROW = { width: 1100, height: 800 };
 const DESK = { width: 1280, height: 800 };
 const WIDE = { width: 1440, height: 900 };
-const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/queue', '#/agents', '#/teams', '#/lessons', '#/settings', '#/settings/shop', '#/database', ...Array.from({ length: 27 }, (_, i) => `#/task/${i + 1}`), '#/contest/23', ...[2, 5, 7, 9, 13, 16, 17].map((id) => `#/task/${id}/parts`)];
+const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/queue', '#/agents', '#/teams', '#/lessons', '#/statistics', '#/settings', '#/settings/shop', '#/database', ...Array.from({ length: 27 }, (_, i) => `#/task/${i + 1}`), '#/contest/23', ...[2, 5, 7, 9, 13, 16, 17].map((id) => `#/task/${id}/parts`)];
 const FINGER = 44;
 
 const failures = [];
@@ -131,7 +131,7 @@ async function theme(demo) {
 // Slice 2: the shell.
 async function shell(demo) {
   const phone = await openPage(demo, PHONE);
-  for (const hash of ['', '#/board', '#/graph', '#/queue', '#/agents', '#/teams', '#/lessons', '#/settings', '#/settings/shop', '#/database', '#/task/8']) {
+  for (const hash of ['', '#/board', '#/graph', '#/queue', '#/agents', '#/teams', '#/lessons', '#/statistics', '#/settings', '#/settings/shop', '#/database', '#/task/8']) {
     await phone.go(hash);
     const tabs = await phone.locator('[data-bar=tab] a').evaluateAll((all) => all.map((tab) => tab.getBoundingClientRect()).map(({ width, height, bottom }) => ({ width, height, bottom })));
     check(tabs.length === 6 && tabs.every(({ width, height, bottom }) => Math.min(width, height) >= FINGER && Math.round(bottom) === PHONE.height), `${hash} on a phone has no 6 tabs at the bottom: ${JSON.stringify(tabs)}`);
@@ -147,7 +147,7 @@ async function shell(demo) {
   const wide = await openPage(demo, WIDE);
   await wide.go('');
   check(!(await wide.getByRole('button', { name: 'More', exact: true }).count()), 'The menu More is still there');
-  check((await wide.getByRole('navigation', { name: 'Pages' }).getByRole('link').count()) === 5, 'The sidebar has no 5 pages above your work');
+  check((await wide.getByRole('navigation', { name: 'Pages' }).getByRole('link').count()) === 6, 'The sidebar has no 6 pages above your work');
   await wide.getByRole('button', { name: 'View' }).click();
   await wide.getByRole('menuitemcheckbox', { name: 'Show as list' }).click();
   check(wide.url().endsWith('#/list') && !(await wide.locator('.react-flow').count()), 'Show as list does not show the list');
@@ -3251,7 +3251,111 @@ async function swarmCards(demo) {
   await page.context().close();
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, 15: importance, 16: settings, 17: landings, 18: queue, 19: models, 20: tokens, 21: contests, 22: database, 23: swarm, pages: everyPage };
+// Slice 24: the page Statistics.
+async function statistics(demo) {
+  for (const size of [PHONE, THIN, MIDDLE, DESK]) await statisticsPage(demo, size);
+  await statisticsChoice(demo);
+  await statisticsLittle(demo);
+}
+
+const part = (page, name) => page.getByRole('region', { name, exact: true });
+const wordsOf = async (locator) => (await locator.innerText()).replace(/\s+/g, ' ');
+
+async function statisticsPage(demo, size) {
+  const page = await openPage(demo, size);
+  const where = `${sizeName(size)} Statistics`;
+  await page.go('#/settings');
+  const inSettings = page.getByRole('menuitem', { name: /^Statistics/ });
+  if (size.width < 640) {
+    await page.getByRole('button', { name: /^General/ }).tap();
+    await inSettings.tap();
+  } else await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Statistics' }).click();
+  await page.getByRole('heading', { name: 'Statistics', level: 1 }).waitFor();
+  check((await page.getByRole('link', { name: 'Back to Settings' }).isVisible()) === size.width < 640, `${where}: the way back to Settings is wrong`);
+  await page.go('#/statistics');
+  const answer = await page.evaluate(() => fetch('/api/statistics').then((got) => got.json()));
+
+  const got = await wordsOf(part(page, 'How much got done'));
+  check(got.includes('Tasks done 14 All are merged. 5 more ended without being done, 1 of them as an attempt that you did not pick.') && got.includes('From start to end 1 h 26 min usual of 14, longest 15 h 47 min') && got.includes('Of that, waited for you 33 min usual of 14, longest 14 h 6 min'), `${where} says ${got}`);
+  check(/\d+ open tasks are not in these numbers yet\./.test(got), `${where} does not say that open tasks are missing`);
+  // Under 5 each one stands there, and a phone has a list where a computer has a table.
+  const time = await wordsOf(part(page, 'Where the time goes'));
+  check((size.width < 640 ? /Do 26 min usual of 14, longest 1 h 7 min/ : /Do 26 min 1 h 7 min 14/).test(time) && (size.width < 640 ? /In the queue 45 min, 3 h 10 min each of 2 tasks/ : /In the queue each 45 min, 3 h 10 min 2/).test(time), `${where}: the time says ${time}`);
+  const fixes = await wordsOf(part(page, 'What needed a fix'));
+  check(fixes.includes('3 of 12 first reviews found something that had to be fixed.') && (size.width < 640 ? /Plan 14 tries, 0 needed a fix, and 2 more without a result Good the first time in 14 of 14 tasks/ : /Plan 14 0 2 14 of 14 tasks/).test(fixes), `${where}: the fixes say ${fixes}`);
+  const used = await wordsOf(part(page, 'What it used'));
+  check(used.includes('lgtm has a whole count of 18 of these 19 tasks, and only those are in here.') && used.includes('It is no amount of money'), `${where}: the tokens say ${used}`);
+  check(!/[%$]|rate\b|dollar|baht/i.test(got + time + fixes + used), `${where} has a percentage or money in it`);
+
+  // A bar is as long as its number says, and each one has its number beside it.
+  const bars = await page.locator('[data-bar-of]').evaluateAll((all) => all.map((one) => ({ of: Number(one.dataset.barOf), length: one.getBoundingClientRect().width / one.parentElement.clientWidth, hidden: one.getAttribute('aria-hidden') })));
+  const kinds = answer.time.works.length;
+  const ofPart = [bars.slice(0, kinds), bars.slice(kinds)];
+  check(bars.length === kinds + answer.tokens.kinds.length && bars.every(({ hidden }) => hidden === 'true'), `${where} has ${bars.length} bars`);
+  // The cell of a table has room on its left side.
+  for (const some of ofPart) check(some.every(({ of, length }) => Math.abs(length / Math.max(...some.map((one) => one.length)) - of / Math.max(...some.map((one) => one.of))) < 0.03), `${where}: the bars are ${JSON.stringify(some)}`);
+
+  const list = part(page, '19 tasks');
+  const more = list.getByRole('button', { name: /^Show \d+ more$/ });
+  check((await more.count()) === (size.width < 768 ? 1 : 0), `${where}: the button for more tasks is wrong`);
+  if (await more.count()) await more.click();
+  const links = await list.getByRole('link').evaluateAll((all) => all.map((one) => one.hash));
+  check(links.join() === answer.tasks.map(({ id }) => `#/task/${id}`).join(), `${where}: the tasks link to ${links.join()}`);
+
+  await tooWideOrSmall(page, size, where);
+  const broken = await page.evaluate(() => [...document.querySelectorAll('main, main *')].filter((one) => one.scrollWidth > one.clientWidth + 1 && getComputedStyle(one).display !== 'inline' && !one.closest('.sr-only')).map((one) => one.textContent.slice(0, 30)));
+  check(!broken.length, `${where}: wider than its place is ${broken.join(' | ')}`);
+  const tiny = await tinyIn(page.getByRole('main'));
+  check(!tiny.length, `${where} has tiny words: ${tiny.join(' | ')}`);
+  // On a computer only the part beside the sidebar scrolls. Words for the ear made the window scroll too.
+  if (size.width >= 1024) check((await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)) <= 0, `${where}: the window scrolls into nothing`);
+  await proof(page, `statistics-${size.width}`);
+  check(!page.errors.length, `${where} errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+async function statisticsChoice(demo) {
+  const page = await openPage(demo, DESK);
+  await page.go('#/statistics');
+  await page.getByRole('combobox', { name: 'Project' }).selectOption('reff-menu');
+  await part(page, '4 tasks').waitFor();
+  await page.getByRole('radio', { name: 'Everything' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await part(page, '3 tasks').waitFor();
+  check(page.url().endsWith('#/statistics?project=reff-menu&days=30'), `The address of a choice is ${page.url()}`);
+  const time = await wordsOf(part(page, 'Where the time goes'));
+  check(/Each task Tasks/.test(time) && /Do 14 min, 32 min 2/.test(time) && !/Usual|Longest|middle/.test(time) && !(await page.locator('[data-bar-of]').count()), `Two tasks say ${time}`);
+  await page.go('#/statistics?project=reff-menu&days=30');
+  check((await page.getByRole('combobox', { name: 'Project' }).inputValue()) === 'p:reff-menu' && (await page.getByRole('radio', { name: '30 days' }).isChecked()) && (await part(page, '3 tasks').isVisible()), 'The address does not keep what you chose');
+  await page.go('#/statistics');
+  await page.getByRole('radio', { name: '30 days' }).click();
+  await page.waitForURL(/days=30$/);
+  await page.goBack();
+  await part(page, '19 tasks').waitFor();
+  check(await page.getByRole('radio', { name: 'Everything' }).isChecked(), 'Back does not go to what you chose before');
+  await page.getByRole('link', { name: 'Gift wrapping as a choice' }).click();
+  await page.getByRole('heading', { name: 'Gift wrapping as a choice' }).first().waitFor();
+  check(!page.errors.length, `The choices of Statistics errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+/** Nothing ended, nothing counted, and tasks that were removed. */
+async function statisticsLittle(demo) {
+  const page = await openPage(demo, PHONE);
+  const change = await page.answer('/api/statistics', (all) => ({ ...all, projects: [], ended: { all: 0, done: 0, merged: 0, notPicked: 0 }, tasks: [] }));
+  await page.go('#/statistics');
+  check((await page.getByText(/^When a task has ended, this page shows how long/).isVisible()) && !(await page.getByRole('region').count()) && !(await page.getByRole('combobox').count()), 'Without an ended task Statistics does not say what will stand there');
+  change((all) => ({ ...all, gone: 3, tokens: { all: { of: 0, each: [] }, kinds: [], models: [] } }));
+  await page.go('#/statistics');
+  check(await page.getByText('Up to 3 removed tasks are missing in all numbers.').isVisible(), 'Statistics does not say how many removed tasks are missing');
+  check((await page.getByText('lgtm has a whole count of none of these tasks yet.').isVisible()) && !(await page.getByText('By model').count()), 'Statistics does not say that it knows no tokens');
+  await page.go('#/statistics?project=gone');
+  check(await page.getByText('No task of this choice has ended.').isVisible(), 'A project without an ended task says nothing');
+  check(!page.errors.length, `Statistics with little errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, 15: importance, 16: settings, 17: landings, 18: queue, 19: models, 20: tokens, 21: contests, 22: database, 23: swarm, 24: statistics, pages: everyPage };
 
 const [slice, given] = process.argv.slice(2);
 const wanted = slice ? slice.split(',') : Object.keys(SLICES);
