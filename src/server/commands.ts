@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { brief, decisionsText, judgeBrief, historyText, type Known, knownText, roundLines } from '../core/brief.ts';
-import { alsoDecided, attemptIds, contestWords, isUndecided, MOST_ATTEMPTS } from '../core/contest.ts';
+import { alsoDecided, attemptIds, contestWords, isUndecided, MOST_ATTEMPTS, unheardWords } from '../core/contest.ts';
 import { landingFor } from '../core/landing.ts';
 import { type Link, linkCommand, readLink } from '../core/links.ts';
 import { BUILDER, contested, isCheckedNext, isMaker, landingOf, looped, loopedProblem, MAIN, MOST_ROUNDS, quick, REVIEWER, type Rounds, type Team, withJudge, withMerge } from '../core/loop.ts';
@@ -434,7 +434,8 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       // All attempts need the same facts, but what one of their agents writes down is its own.
       const rivals = isOnly || (isUndecided(task) && (await isOurAgent(call))) ? [] : rivalsOf(task);
       const isNoAnswer = question === undefined && waitsForAnswer(task) && task.question === undefined;
-      const also = rivals.length ? ` Also for ${rivals.map((one) => `attempt ${one.contest!.letter}`).join(' and ')}.` : '';
+      const unheard = unheardWords(rivals.map((one) => ({ letter: one.contest!.letter, state: one.state.kind })));
+      const also = rivals.length ? ` Also for ${rivals.map((one) => `attempt ${one.contest!.letter}`).join(' and ')}.${unheard && ` ${unheard}`}` : '';
       return change(task, event, `${isNoAnswer ? 'Saved as a decision, and not as an answer to the agent.' : 'Saved.'}${also}`, rivals.map((one) => ({ id: one.id, event: alsoDecided(task, event, one) })));
     },
 

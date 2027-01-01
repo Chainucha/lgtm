@@ -63,7 +63,7 @@ The user says something like `/lgtm contest`: two agents solve the same task wit
 
 The agent `builder` does the work, so this chat has no step until the user picked one. Never do the work of an attempt here, and never say which attempt is better unless the user asks you to compare them.
 
-When the user decides something more, `lgtm decide 3 "text"` tells every attempt. Add `--only` when it is meant for just this one. An answer to the question of one attempt works the same way: name the task of the attempt that asked. Only the user picks, on the page of the contest. After that, the picked attempt is an ordinary task, and the others have ended.
+When the user decides something more, `lgtm decide 3 "text"` tells every attempt. Add `--only` when it is meant for just this one. An answer to the question of one attempt works the same way: name the task of the attempt that asked. When lgtm says that an attempt is ready and can't hear it, tell the user. Only the user picks, on the page of the contest. After that, the picked attempt is an ordinary task, and the others have ended.
 
 ## When lgtm wakes you
 

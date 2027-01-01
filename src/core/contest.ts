@@ -85,6 +85,10 @@ export function attemptWord(task: Task): string {
   }
 }
 
+/** An attempt that is ready has no agent, so what you decide now only shows on its page. Empty when none of these is ready. */
+export const unheardWords = (attempts: { letter: Letter; state: Task['state']['kind'] }[]): string =>
+  attempts.filter(({ state }) => state === 'your-turn').map(({ letter }) => `Attempt ${letter} is ready already, so no agent there hears this. If it changes something for ${letter}, press "Ask ${letter} for a change" on the page of the contest.`).join(' ');
+
 type Decided = Extract<TaskEvent, { kind: 'decided' | 'answered' }>;
 /** What you decided in one attempt, for another one. There it answers no question, and the decision it follows from can have another number or be missing. */
 export function alsoDecided(from: Task, event: Decided, to: Task): Decided {

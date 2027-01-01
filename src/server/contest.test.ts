@@ -12,6 +12,7 @@ import { addReadyMadeTeams } from '../store/files.ts';
 import { openStore, type Store } from '../store/store.ts';
 import { readTeamFiles, saveTeam } from '../store/teams.ts';
 import { heirWords, pickRequest } from '../web/contest/rows.ts';
+import { othersOf } from '../web/review/Question.tsx';
 import { createApp, type Service } from './app.ts';
 import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
@@ -259,6 +260,30 @@ test('a question names its attempt, and your answer goes to the other one as a d
   await lgtm(['decide', '2', 'Only in B', '--only', '--under', '1']);
   expect(store.task(2).decisions).toHaveLength(3);
   expect(store.task(1).decisions).toHaveLength(2);
+});
+
+test('an answer for all says which attempt is ready and can not hear it', async () => {
+  const words = 'Attempt A is ready already, so no agent there hears this. If it changes something for A, press "Ask A for a change"';
+  await start('--contest', '3');
+  await round();
+  await toCheck(1);
+  for (const id of [2, 3]) says(id, 'LGTM: passed - a plan');
+  await round();
+  await round();
+  says(2, 'LGTM: asks - Newest first?');
+  await round();
+  const { others, unheard } = othersOf(await reviews.read(2));
+  expect(others).toBe('the other attempts');
+  expect(unheard).toContain(words);
+  expect(unheard).not.toContain('Attempt C');
+  const said = await lgtm(['decide', '2', 'Yes', '--answer', '1']);
+  expect(said).toContain(`Also for attempt A and attempt C. ${words}`);
+  // What the words say to do reaches an agent, with the decision.
+  reviews.comment(1, null, 'Follow the new decision');
+  reviews.askForChanges(1);
+  await round();
+  expect(agentOf(1).told[0]).toContain('Your answer to: Newest first?');
+  expect(await lgtm(['decide', '2', 'Blue'])).not.toContain('is ready already');
 });
 
 test('the number of an earlier decision fits each attempt', async () => {

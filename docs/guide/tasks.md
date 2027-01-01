@@ -163,7 +163,7 @@ The page of the contest shows the attempts side by side: their checks, each deci
 
 If the code of an attempt changed after you opened the page, lgtm refuses the pick and asks you to look again.
 
-When an agent asks you something, the question names its attempt. Your answer also goes to the other attempts as a decision. Turn off **Also tell the other attempt** when it is only meant for this one. In a chat, `lgtm decide 3 "text"` tells all attempts, and `--only` keeps it to task 3.
+When an agent asks you something, the question names its attempt. Your answer also goes to the other attempts as a decision. Turn off **Also tell the other attempt** when it is only meant for this one. In a chat, `lgtm decide 3 "text"` tells all attempts, and `--only` keeps it to task 3. An attempt that is ready has no agent to hear it. lgtm then says so, and **Ask A for a change** brings it to attempt A.
 
 ### A contest and the database
 

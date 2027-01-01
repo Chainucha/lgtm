@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActButton } from '@/components/ActButton.tsx';
+import { unheardWords } from '../../core/contest.ts';
 import { Textarea } from '@/components/ui/textarea.tsx';
 import { ask, isHere, type Review, useKept } from '../api.ts';
 import { ShowTaskTerminal } from '../ShowTerminal.tsx';
@@ -18,6 +19,8 @@ type Answer = {
   words: string;
   /** The attempts of its contest that can hear the answer too, such as "the other attempt". Empty where there are none. */
   others: string;
+  /** Which of them can't hear it now, in whole sentences. */
+  unheard: string;
   forAll: boolean;
   setForAll: (on: boolean) => void;
   send: (question: string) => void;
@@ -26,15 +29,15 @@ type Answer = {
 };
 
 /** An answer about the task is mostly true for every attempt, so they hear it unless you say no. */
-function othersOf({ id, contest, questionNumber }: Review): string {
+export function othersOf({ id, contest, questionNumber }: Pick<Review, 'id' | 'contest' | 'questionNumber'>): Pick<Answer, 'others' | 'unheard'> {
   const others = (questionNumber !== undefined && contestIn({ contest })?.attempts.filter((one) => one.id !== id && one.state !== 'abandoned')) || [];
-  return others.length > 1 ? 'the other attempts' : others.length ? 'the other attempt' : '';
+  return { others: others.length > 1 ? 'the other attempts' : others.length ? 'the other attempt' : '', unheard: unheardWords(others) };
 }
 
 /** An answer can't be taken back, so you choose first and send with a second press. */
 export function useAnswer(review: Review, { run }: Sending, onSent: () => void): Answer {
   const { id, question, questionNumber: number, options } = review;
-  const others = othersOf(review);
+  const { others, unheard } = othersOf(review);
   const [forAll, setForAll] = useState(true);
   const [chosen, choose] = useState<Answer['chosen']>(null);
   const shown = number === undefined ? question : `${number}.${question}`;
@@ -53,7 +56,7 @@ export function useAnswer(review: Review, { run }: Sending, onSent: () => void):
   const own = !options.length || chosen === 'own';
   const words = own ? typed.trim() : typeof chosen === 'number' ? (options[chosen] ?? '') : '';
   return {
-    chosen: own ? 'own' : chosen, choose, typed, type, words, isElsewhere, others, forAll, setForAll,
+    chosen: own ? 'own' : chosen, choose, typed, type, words, isElsewhere, others, unheard, forAll, setForAll,
     send: (about) => void run(async () => {
       sent.current = true;
       try {
@@ -81,7 +84,7 @@ function Option({ text, name, on, onChoose }: { text: string; name: string; on: 
 }
 
 export function Question({ review: { id, options, asker }, question, answer, hasTerminal }: { review: Review; question: string; answer: Answer; hasTerminal: boolean }) {
-  const { chosen, choose, typed, type, others, forAll, setForAll } = answer;
+  const { chosen, choose, typed, type, others, unheard, forAll, setForAll } = answer;
   return (
     <section aria-label="Question for you" className="space-y-4">
       <div>
@@ -96,6 +99,7 @@ export function Question({ review: { id, options, asker }, question, answer, has
       )}
       {chosen === 'own' && <Textarea aria-label="Your answer in your own words" placeholder="Your answer" autoFocus={options.length > 0} rows={3} value={typed} onChange={(event) => type(event.target.value)} className="min-h-24" />}
       {others && <Tick at="all" label={`Also tell ${others}`} on={forAll} onChange={setForAll} />}
+      {unheard && forAll && <p className="text-small text-amber">{unheard}</p>}
       {isHere() && hasTerminal && <ShowTaskTerminal task={id} variant="ghost" className="-ml-3 text-soft" />}
     </section>
   );
