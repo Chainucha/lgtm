@@ -147,7 +147,7 @@ After a chat is closed or a task has ended, lgtm no longer knows the helpers, an
 
 ### Questions
 
-When Claude needs a decision from you, the task page shows the question, and says so when an agent asks it. Choose an answer or write one, and press **Send answer**. You can also answer in the terminal. lgtm saves an answer from the page as a decision and tells your chat, or the agent that asked. The page shows whether your chat has received it.
+When Claude needs a decision from you, the task page shows the question, and says so when an agent asks it. Choose an answer or write one, and press **Send answer**. You can also answer in your chat. lgtm saves an answer from the page as a decision and tells your chat, or the agent that asked. The page shows whether your chat has received it.
 
 ## Keys
 
