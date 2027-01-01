@@ -151,7 +151,7 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   couldWaitFor: number | null;
 };
 
-type MergeState = { state: 'merged' | 'waiting' | 'no-target'; into: string } | { state: 'no-branch' };
+type MergeState = { state: 'merged' | 'waiting'; into: string } | { state: 'no-target'; into: string; wasMerged?: boolean } | { state: 'no-branch' };
 
 type Options = {
   proofFolder: string;
@@ -206,8 +206,9 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     if (known && Date.now() - known.at < GIT_KEPT_MS) return known.state;
     const state = (async (): Promise<MergeState> => {
       const found = await mergeStateOf(projectOf(task.project).folder, branchOf(task.id), task);
-      // lgtm merged it there itself, so a target that is gone now was yours to delete.
-      return found.state === 'no-target' && landing?.kind === 'here' ? { ...found, state: 'merged' } : found;
+      // lgtm merged it there itself, so the target was yours to delete. Commits after your yes are still nowhere else.
+      const wasMerged = found.state === 'no-target' && landing?.kind === 'here' && (await newestCommit(task)) === task.approvedCommit;
+      return wasMerged ? { ...found, wasMerged } : found;
     })().catch(() => null);
     merges.set(task.id, { at: Date.now(), state });
     return state;
@@ -307,7 +308,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       ...(task.afterWhy && { afterWhy: task.afterWhy }),
       ...picturesOf(task.id, evidence),
       now: task.question ? `Question for you: ${task.question}` : now(task, merge),
-      alert: merge?.state === 'waiting' || merge?.state === 'no-target' ? 'amber' : alertOf(task, silentAfterMs(task.project), Date.now(), store.tasksInPlay()),
+      alert: merge?.state === 'waiting' || (merge?.state === 'no-target' && !merge.wasMerged) ? 'amber' : alertOf(task, silentAfterMs(task.project), Date.now(), store.tasksInPlay()),
       open: isOpen(task),
       asks: isOpen(task) && task.question !== undefined,
       untold: isUntold(task),

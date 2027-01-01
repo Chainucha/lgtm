@@ -204,8 +204,10 @@ async function refuseUnsafeMove(project: string, branch: string): Promise<void> 
   const busy = await busyWith(project, branch);
   if (busy) throw new NeedsYou(`${busy.folder} is in the middle of a ${busy.doing} of ${branch}, so lgtm does not move that branch. ${TAKE_BACK[busy.doing]}, and then try again`);
   const isOurs = await isRefOf(project, branch);
-  const twin = (await branchesOf(project)).find((other) => other !== branch && isOurs(`refs/heads/${other}`));
-  if (twin) throw new NeedsYou(`This project has a branch ${twin} and a branch ${branch}. On this computer Git can move both when lgtm moves one. Give one another name, for example with "git branch -m ${twin} ${twin}-2", and then try again`);
+  const branches = await branchesOf(project);
+  // A commit in a folder that is on "Feature" gives the only branch that spelling, and then there is no second one.
+  const twin = branches.includes(branch) && branches.find((other) => other !== branch && isOurs(`refs/heads/${other}`));
+  if (twin) throw new NeedsYou(`This project has a branch ${twin} and a branch ${branch}. On this computer Git can move both when lgtm moves one. Give one another name, and then try again. Run "git pack-refs --all" first, because Git can lose one of them otherwise, and then for example "git branch -m ${twin} ${twin}-2"`);
 }
 
 /** Files in this folder with unsaved work that a move from one commit to another would overwrite. It takes no lock, so it never disturbs your own Git commands. */

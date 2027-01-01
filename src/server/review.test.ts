@@ -344,7 +344,20 @@ test('a task that lgtm merged itself does not ask for you when its branch is gon
     store.record(id, { kind: 'started' });
     store.record(id, { kind: 'passed', run, why: 'ok', proof: [] });
   }
-  expect(await reviews.list()).toMatchObject([{ id, alert: 'grey', now: 'Done and merged into main' }]);
+  const now = `Done, but the branch main is gone, and the work is only on lgtm/task-${id}`;
+  expect(await reviews.list()).toMatchObject([{ id, alert: 'grey', now }]);
+});
+
+test('commits after your yes are only on the branch of the task, so it asks for you when the target is gone', async () => {
+  merge = 'no-target';
+  const id = toYourTurn([], true, 'C:/shop', withMerge(READY_MADE.build!));
+  await reviews.approve(id, [], { version: 'v1', commit, goesAlong: [] });
+  for (let run = 4; store.task(id).state.kind !== 'done'; run++) {
+    store.record(id, { kind: 'started' });
+    store.record(id, { kind: 'passed', run, why: 'ok', proof: [] });
+  }
+  commit = 'later';
+  expect(await reviews.list()).toMatchObject([{ id, alert: 'amber' }]);
 });
 
 test('the list says what a task waits for, and asks for you when that was abandoned', async () => {

@@ -386,13 +386,29 @@ test.runIf(process.platform === 'win32')('no branch moves while Git has both "fe
   git(project, 'pack-refs', '--all');
   git(project, 'switch', '-qc', 'Feature', 'main');
   git(project, 'pack-refs', '--all');
+  // Only "feature" is a loose file now. "git branch -m Feature" would take that one.
+  const tip = at('feature');
+  git(project, 'update-ref', 'refs/heads/feature', at('feature^'));
+  git(project, 'update-ref', 'refs/heads/feature', tip);
   const before = [at('feature'), at('Feature')];
   await expect(newestTarget(project, 'feature', { kind: 'here' })).rejects.toThrow('This project has a branch Feature and a branch feature');
-  await expect(moveTarget(project, 'feature', commit)).rejects.toThrow('git branch -m Feature Feature-2');
+  await expect(moveTarget(project, 'feature', commit)).rejects.toThrow(/git pack-refs --all.*git branch -m Feature Feature-2/);
   expect([at('feature'), at('Feature'), git(project, 'status', '--porcelain')]).toEqual([...before, '']);
+  git(project, 'pack-refs', '--all');
   git(project, 'branch', '-m', 'Feature', 'Feature-2');
   expect(await moveTarget(project, 'feature', commit)).toEqual({ state: 'merged', into: 'feature' });
   expect([at('feature'), at('Feature-2'), git(project, 'status', '--porcelain')]).toEqual([commit, before[1], '']);
+});
+
+test.runIf(process.platform === 'win32')('a commit made on "Feature" is a commit on "feature", and is no second branch', async () => {
+  commitOn('feature', 'own.txt', 'own');
+  git(project, 'switch', '-q', 'Feature');
+  git(project, 'commit', '-q', '--allow-empty', '-m', 'mine');
+  const mine = at('HEAD');
+  const { commit } = ready(await together(commitOn('lgtm/task-1', 'work.txt', 'work', mine), 'feature'));
+  expect(await newestTarget(project, 'feature', { kind: 'here' })).toMatchObject({ commit: mine });
+  expect(await moveTarget(project, 'feature', commit)).toEqual({ state: 'merged', into: 'feature' });
+  expect([at('HEAD'), git(project, 'status', '--porcelain')]).toEqual([commit, '']);
 });
 
 test('work that went along with a squashed feature branch is in main, also when that branch is gone', async () => {
