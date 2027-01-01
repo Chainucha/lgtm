@@ -5,6 +5,7 @@ import { HOME, PORT } from '../config.ts';
 import { thisChat, thisTerminal } from '../host/this-terminal.ts';
 
 const NOT_RUNNING = 'lgtm is not running. Start it with "lgtm restart".';
+const STOP_MS = 10_000;
 
 async function run(args: string[]): Promise<{ ok: boolean; text: string }> {
   try {
@@ -13,11 +14,14 @@ async function run(args: string[]): Promise<{ ok: boolean; text: string }> {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ args, cwd: process.cwd(), terminal: thisTerminal(), claude: thisChat() }),
+      // The others can wait for work, or for a message.
+      ...(args[0] === 'stop' && { signal: AbortSignal.timeout(STOP_MS) }),
     });
     return { ok: res.ok, text: await res.text() };
   } catch (error) {
     const { code, cause } = error as NodeJS.ErrnoException & { cause?: NodeJS.ErrnoException };
     if (code === 'ENOENT' || cause?.code === 'ECONNREFUSED') return { ok: false, text: NOT_RUNNING };
+    if ((error as Error).name === 'TimeoutError') return { ok: false, text: `lgtm did not answer. ${await (await import('./held-port.ts')).portTrouble('silent')}` };
     throw error;
   }
 }

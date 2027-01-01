@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
-import { type AddressInfo, createServer as createSilent } from 'node:net';
+import { type AddressInfo, createServer as createSilent, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -35,6 +35,41 @@ test('an lgtm that does not stop is not started a second time', async () => {
   const said = await restart(async () => {}, { port, patience: 200, launch: async (command) => launched.push(command) });
   expect(said).toEqual({ ok: false, text: 'lgtm did not stop, so it was not started again.' });
   expect(launched).toEqual([]);
+});
+
+/** As an lgtm that is too busy to answer, or one that hangs. */
+async function silent(): Promise<() => Promise<unknown>> {
+  const sockets: Socket[] = [];
+  const server = createSilent((socket) => void sockets.push(socket.on('error', () => {})));
+  await new Promise<void>((ready) => server.listen(port, '127.0.0.1', ready));
+  const end = () => new Promise((closed) => (sockets.forEach((socket) => socket.destroy()), server.close(closed)));
+  undo.push(end);
+  return end;
+}
+
+test('an lgtm that is too busy to answer is asked to stop too', async () => {
+  const end = await silent();
+  let asked = 0;
+  const launch = async () => (await live(), process.pid);
+  expect(await restart(async () => (asked++, end()), { port, home: tmpdir(), launch })).toEqual({ ok: true, text: 'lgtm is live.' });
+  expect(asked).toBe(1);
+});
+
+test('a restart names the process when nobody answers and it does not stop', async () => {
+  await silent();
+  const launched: unknown[] = [];
+  const said = await restart(() => Promise.reject(new Error('no answer')), { port, home: tmpdir(), patience: 200, launch: async (command) => launched.push(command) });
+  expect(said).toEqual({ ok: false, text: `lgtm did not stop, so it was not started again. Port ${port} is used by another program, or by an lgtm that hangs (process ${process.pid}). End that program first.` });
+  expect(launched).toEqual([]);
+});
+
+test('lgtm stop does not wait for ever', async () => {
+  await silent();
+  const { home, lgtm } = computer();
+  undo.pop();
+  mkdirSync(home);
+  writeFileSync(join(home, 'token'), 'secret-token');
+  expect(await lgtm('stop')).toEqual({ code: 1, said: expect.stringMatching(new RegExp(`^lgtm did not answer\\. .*\\(process ${process.pid}\\)`)) });
 });
 
 test('waits for a slow start as long as its program runs', async () => {
@@ -130,7 +165,7 @@ test('a start says which other program has the port', async () => {
   await answers({}, port);
   const { lgtm } = computer();
   undo.pop();
-  expect(await lgtm('restart')).toEqual({ code: 1, said: expect.stringContaining(`Port ${port} is used by another program.`) });
+  expect(await lgtm('restart')).toEqual({ code: 1, said: expect.stringContaining(`Port ${port} is used by another program (process ${process.pid}).`) });
 }, 60_000);
 
 test('open starts lgtm first when it is off, and it stays off after a stop', async () => {

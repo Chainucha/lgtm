@@ -1,7 +1,8 @@
 import { once } from 'node:events';
 import { createServer, type Server } from 'node:http';
-import { STARTS_HEADER } from '../address.ts';
+import { type At, STARTS_HEADER } from '../address.ts';
 import { PORT } from '../config.ts';
+import { listenerOn } from '../host/processes.ts';
 
 let held: Server | undefined;
 
@@ -25,4 +26,10 @@ export async function freePort(): Promise<void> {
   if (!server) return;
   server.closeAllConnections();
   await new Promise((closed) => server.close(closed));
+}
+
+/** Why lgtm can't have the port. It ends nothing by itself, because that can be a program of yours. */
+export async function portTrouble(at: At, port = PORT): Promise<string> {
+  const pid = await listenerOn(port);
+  return `Port ${port} is used by another program${at === 'other' ? '' : ', or by an lgtm that hangs'}${pid ? ` (process ${pid})` : ''}. End that program first.`;
 }

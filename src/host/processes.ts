@@ -28,6 +28,19 @@ export function readProcesses(output: string): Map<number, Process> {
   return found;
 }
 
+/** The process that listens on a port of this computer, or null when nothing can say it. */
+export async function listenerOn(port: number): Promise<number | null> {
+  const isWindows = process.platform === 'win32';
+  try {
+    const output = await (isWindows ? run('netstat', ['-ano', '-p', 'TCP']) : run('lsof', ['-nP', '-t', `-iTCP:${port}`, '-sTCP:LISTEN']));
+    // Only the one that listens has no address on the other side. The word for it is in the language of Windows.
+    const line = isWindows ? new RegExp(`^\\s*TCP\\s+(?:127\\.0\\.0\\.1|0\\.0\\.0\\.0):${port}\\s+0\\.0\\.0\\.0:0\\s.*?(\\d+)\\s*$`, 'm') : /^(\d+)/;
+    return Number(line.exec(output)?.[1]) || null;
+  } catch {
+    return null;
+  }
+}
+
 export const processes: Processes = {
   isAlive(pid) {
     try {

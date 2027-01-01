@@ -5,6 +5,7 @@ import { HOME, PORT } from '../config.ts';
 import { processes } from '../host/processes.ts';
 import { endOfLog } from '../start-server.ts';
 import { notOpened, openPage } from './browser.ts';
+import { portTrouble } from './held-port.ts';
 import { startOutside } from './outside.ts';
 
 const STOP_MS = 10_000;
@@ -51,9 +52,13 @@ async function start({ launch = startOutside, home = HOME, port = PORT }: Option
 /** `stop` asks the running one to end. */
 export async function restart(stop: () => Promise<unknown>, options: Options = {}): Promise<Said> {
   const { port = PORT, patience = STOP_MS } = options;
-  if (await lgtmIsRunning(port)) {
-    await stop();
-    if ((await becomes(['off', 'other', 'starting'], patience, port)) === 'live') return { ok: false, text: 'lgtm did not stop, so it was not started again.' };
+  const before = await lgtmAt(port);
+  // A busy one answers late or not at all, and it is still the old one.
+  if (before === 'live' || before === 'silent') {
+    const [at] = await Promise.all([becomes(['off', 'other', 'starting'], patience, port), stop().catch(() => {})]);
+    const text = 'lgtm did not stop, so it was not started again.';
+    if (at === 'live') return { ok: false, text };
+    if (at === 'silent') return { ok: false, text: `${text} ${await portTrouble(at, port)}` };
   }
   return start(options);
 }

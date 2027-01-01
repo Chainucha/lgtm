@@ -5,7 +5,7 @@ import { type At, becomes } from '../address.ts';
 import { HOME, PORT } from '../config.ts';
 import { notOpened, openPage } from './browser.ts';
 import { fillEnvironment } from './environment.ts';
-import { holdPort } from './held-port.ts';
+import { holdPort, portTrouble } from './held-port.ts';
 
 /** Only `npm start` has it. */
 const opens = process.argv.includes('--open');
@@ -43,7 +43,7 @@ export async function giveWay(at: At): Promise<void> {
     console.log('lgtm is already running.');
     return showPage();
   }
-  console.error(`Port ${PORT} is used by another program. Close it and start lgtm again.`);
+  console.error(await portTrouble(at));
   process.exitCode = 1;
 }
 
