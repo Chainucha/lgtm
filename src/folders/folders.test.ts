@@ -150,13 +150,18 @@ test('a folder with many files that Git ignores is one line, and the packages of
   for (let i = 0; i < 25; i++) put(`rows/of/${i}.bin`);
   for (let i = 0; i < 21; i++) put(`api/${i}.tmp`);
   put('one.tmp');
-  const own = [{ name: 'api/', bytes: 84, files: 21 }, { name: 'one.tmp', bytes: 4 }, { name: 'rows/', bytes: 100, files: 25 }];
+  writeFileSync(join(copy.folder, 'rows/of/shop.sqlite'), 'many rows');
+  put('rows/tool/.git/HEAD');
   const found = (await findCopy(project, copy))!;
+  const own = found.own.toSorted((a, b) => a.name.localeCompare(b.name));
   expect(found.unsaved).toEqual([]);
-  expect(found.own.toSorted((a, b) => a.name.localeCompare(b.name))).toEqual(own);
+  expect(own).toMatchObject([{ name: 'api/', bytes: 84, files: 21 }, { name: 'one.tmp', bytes: 4 }, { name: 'rows/', bytes: 109, files: 26, largest: ['of/shop.sqlite', expect.any(String), expect.any(String)] }, { name: 'rows/tool/.git/', files: 1 }]);
   put('rows/new.bin');
   await expect(removeCopy(project, copy, own)).rejects.toThrow('only this copy has rows/. Git ignores it');
   unlinkSync(join(copy.folder, 'rows/new.bin'));
+  renameSync(join(copy.folder, 'rows/of/1.bin'), join(copy.folder, 'rows/of/notes.md'));
+  await expect(removeCopy(project, copy, own)).rejects.toThrow('only this copy has rows/. Git ignores it');
+  renameSync(join(copy.folder, 'rows/of/notes.md'), join(copy.folder, 'rows/of/1.bin'));
   await removeCopy(project, copy, own);
   expect(existsSync(copy.folder)).toBe(false);
 });
@@ -171,6 +176,33 @@ test('a copy that Git would keep loses no link', async () => {
   await removeCopy(project, copy);
   expect(existsSync(copy.folder)).toBe(false);
   isWhole();
+});
+
+test('an install never empties what a link in a commit leads to outside the copy', async () => {
+  const { project, copy } = newProject();
+  git(project, 'config', 'core.symlinks', 'true');
+  const outside = join(dirname(project), 'shared');
+  mkdirSync(outside);
+  writeFileSync(join(outside, 'mine.txt'), 'mine');
+  writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'made-up', version: '1.0.0', workspaces: ['packages/*'] }));
+  mkdirSync(join(project, 'packages/a'), { recursive: true });
+  writeFileSync(join(project, 'packages/a/package.json'), JSON.stringify({ name: 'a', version: '1.0.0' }));
+  execFileSync('npm', ['install', '--package-lock-only', '--offline', '--no-audit', '--no-fund'], { cwd: project, shell: true, stdio: 'ignore' });
+  symlinkSync(outside, join(project, 'packages/a/node_modules'), 'dir');
+  save(project, 'a workspace with a link');
+  await makeCopy(project, copy, 'leave', () => startOf(project, 'main', null));
+  expect(readFileSync(join(outside, 'mine.txt'), 'utf8')).toBe('mine');
+});
+
+test('a copy with a submodule keeps its links, because Git keeps such a copy', async () => {
+  const { project, copy, outside } = await copyAndOutside();
+  const other = newProject().project;
+  git(copy.folder, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', other.replaceAll('\\', '/'), 'sub');
+  save(copy.folder, 'a submodule');
+  symlinkSync(outside, join(copy.folder, 'linked'), 'junction');
+  await expect(removeCopy(project, copy)).rejects.toThrow('has submodules, and Git deletes no copy with submodules');
+  expect(lstatSync(join(copy.folder, 'linked')).isSymbolicLink()).toBe(true);
+  unlinkSync(join(copy.folder, 'linked'));
 });
 
 test('an install keeps a link named node_modules that is in a commit', async () => {

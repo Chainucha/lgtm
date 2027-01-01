@@ -1,4 +1,5 @@
 import { exec, execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { lstat, readdir, readFile, realpath, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -106,9 +107,12 @@ export async function installPackages(copy: string): Promise<void> {
     const command = INSTALL[lock.split('/').at(-1)!]!;
     const cwd = join(copy, dirname(lock));
     // A hook of the project can link the packages of your folder into a copy. An install begins by emptying that folder, also through a link.
-    // One that is in a commit belongs to the project, and goes only where this install would empty it.
+    // One that is in a commit belongs to the project. It stays when it leads to nothing outside, and when this install would not begin with it.
     const committed = await committedLinks(copy);
-    for (const link of await linksIn(cwd)) if (basename(link) === 'node_modules' && (link === join(cwd, 'node_modules') || !committed.includes(nameIn(copy, link)))) await unlink(link);
+    for (const link of await linksIn(cwd)) {
+      if (basename(link) !== 'node_modules') continue;
+      if (link === join(cwd, 'node_modules') || !committed.includes(nameIn(copy, link)) || !(await staysInside(copy, link))) await unlink(link);
+    }
     await runShell(command, { cwd, maxBuffer: LOTS, windowsHide: true });
   }
   writeFileSync(ready, locks);
@@ -172,6 +176,12 @@ async function lookIn(folder: string, leaveOut: string[] = [], found: Inside = {
 }
 export const linksIn = async (folder: string): Promise<string[]> => (await lookIn(folder)).links;
 
+/** Also when it leads nowhere, because then there is nothing to lose behind it. */
+async function staysInside(folder: string, link: string): Promise<boolean> {
+  const real = await realpath(link).catch(() => null);
+  return real === null || isInside(await realpath(folder), real);
+}
+
 const LINK_MODE = '120000';
 const committedLinks = async (folder: string): Promise<string[]> =>
   (await git(folder, 'ls-files', '--stage', '-z')).split('\0').filter((line) => line.startsWith(LINK_MODE)).map((line) => line.slice(line.indexOf('\t') + 1));
@@ -206,11 +216,13 @@ const HALF_DONE: [file: string, what: string, back: string][] = [
   ['BISECT_LOG', 'bisect', 'git bisect reset'],
 ];
 
-/** Why commits would be lost with the copy although all of them are made, or null. Only the commits of a branch stay. */
+/** Why the copy can't go although all work in it is in commits, or null. Only the commits of a branch stay. */
 async function commitsAtRisk(folder: string): Promise<string | null> {
   const own = await git(folder, 'rev-parse', '--absolute-git-dir');
   const open = HALF_DONE.find(([file]) => existsSync(join(own, file)));
   if (open) return `${folder} is in the middle of a ${open[1]}. Finish it there, or take it back with "${open[2]}"`;
+  const modules = join(own, 'modules');
+  if (existsSync(modules) && (await readdir(modules)).length) return `${folder} has submodules, and Git deletes no copy with submodules`;
   if (await gitSays(folder, 'for-each-ref', '--count=1', '--contains', 'HEAD', 'refs/heads')) return null;
   return `${folder} has commits that are on no branch. Keep them with "git branch new-name" there`;
 }
@@ -236,21 +248,39 @@ async function isInProject(project: string, copy: string, name: string): Promise
   return (await readFile(own)).equals(await readFile(other));
 }
 
-/** A file that Git ignores and that only the copy has. With `files` it stands for that many of them in one folder, and its name ends with a slash. */
-export type OwnFile = { name: string; bytes: number; files?: number };
+/**
+ * A file that Git ignores and that only the copy has. With `files` it stands for that many of them in one folder, and its name ends with a slash.
+ * `largest` names a few of them, and `mark` changes with each name and size.
+ */
+export type OwnFile = { name: string; bytes: number; files?: number; largest?: string[]; mark?: string };
+const LARGEST = 3;
+/** The end of a name that stands for a whole repository inside the copy. Its commits are nowhere else. */
+const REPOSITORY = /^(.*?(?:^|\/)\.git\/)./;
 /** Nobody reads a longer list of one folder, and a tool can write thousands of files there. */
 const MOST_OF_A_FOLDER = 20;
+
+function asOne(folder: string, all: OwnFile[]): OwnFile {
+  const sorted = all.toSorted((a, b) => b.bytes - a.bytes || (a.name < b.name ? -1 : 1));
+  const inside = (name: string) => (folder === './' ? name : name.slice(folder.length));
+  return {
+    name: folder, bytes: all.reduce((sum, { bytes }) => sum + bytes, 0), files: all.length,
+    largest: sorted.slice(0, LARGEST).map(({ name }) => inside(name)),
+    mark: createHash('sha256').update(sorted.map(({ name, bytes }) => `${bytes} ${name}`).join('\0')).digest('hex'),
+  };
+}
 
 /** Folders with many files become one line. `known` are the files of the copy that are no secret to Git. */
 function inFolders(own: OwnFile[], known: Set<string>, asKey: (name: string) => string): OwnFile[] {
   const shared = new Set([...known].flatMap((name) => pathsTo(name).slice(0, -1)));
   const folderOf = (name: string) => {
+    const repository = REPOSITORY.exec(name)?.[1];
+    if (repository) return repository;
     const folders = pathsTo(name).slice(0, -1);
     // The whole folder when Git knows nothing in it, otherwise only the one where the file is.
     return `${folders.find((folder) => !shared.has(asKey(folder))) ?? folders.at(-1) ?? '.'}/`;
   };
   return [...Map.groupBy(own, ({ name }) => folderOf(name))].flatMap(([name, all]) =>
-    (all.length > MOST_OF_A_FOLDER ? [{ name, bytes: all.reduce((sum, { bytes }) => sum + bytes, 0), files: all.length }] : all));
+    (all.length > MOST_OF_A_FOLDER || REPOSITORY.test(all[0]!.name) ? [asOne(name, all)] : all));
 }
 /** A copy, and what would be lost with it. With a `risk` or `unsaved` files it is never deleted. `risk` says why commits would be lost. */
 export type FoundCopy = { folder: string; risk: string | null; unsaved: string[]; own: OwnFile[] };
@@ -283,8 +313,10 @@ async function filesAtRisk(project: string, { folder }: Copy): Promise<Pick<Foun
 
 /** What makes Git refuse to delete a copy. Asked before anything in it is taken away. */
 async function gitKeeps(folder: string): Promise<string | null> {
-  if (existsSync(join(await git(folder, 'rev-parse', '--absolute-git-dir'), 'locked'))) return `It is locked. Unlock it with "git worktree unlock ${folder}"`;
-  const changed = (await git(folder, 'status', '--porcelain', '-z')).split('\0').filter(Boolean).map((line) => line.slice(3));
+  const own = await git(folder, 'rev-parse', '--absolute-git-dir');
+  if (existsSync(join(own, 'locked'))) return `It is locked. Unlock it with "git worktree unlock ${folder}"`;
+  // The branch comes first, so that the space before the first file stays.
+  const changed = (await git(folder, 'status', '--porcelain', '--branch', '-z')).split('\0').slice(1).filter(Boolean).map((line) => line.slice(3));
   return changed.length ? `It has unsaved work: ${namedFiles(changed)}` : null;
 }
 
@@ -301,7 +333,7 @@ export async function removeCopy(project: string, place: Copy, agreed: OwnFile[]
   const { risk, unsaved, own } = copy;
   if (risk) throw new Error(`The copy was kept. ${risk}`);
   if (unsaved.length) throw new Error(`${place.folder} has unsaved work and was kept: ${namedFiles(unsaved)}`);
-  const more = own.filter(({ name, bytes, files }) => !agreed.some((one) => one.name === name && one.bytes === bytes && one.files === files)).map(({ name }) => name);
+  const more = own.filter(({ name, bytes, mark }) => !agreed.some((one) => one.name === name && one.bytes === bytes && one.mark === mark)).map(({ name }) => name);
   if (more.length) {
     const [them, are] = more.length === 1 ? ['it', 'is'] : ['them', 'are'];
     throw new Error(`${place.folder} was kept, because only this copy has ${namedFiles(more)}. Git ignores ${them}, so ${them === 'it' ? 'it' : 'they'} ${are} in no commit. Only the user can delete ${them}, with "Remove this task" on the page of the task`);

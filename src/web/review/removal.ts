@@ -11,7 +11,10 @@ export const goesOf = ({ lines, comments, pictures, files, copy }: RemovalAnswer
 ];
 
 /** You can want these, and no commit has them. Empty when the copy has none. */
-export const ownOf = ({ copy }: RemovalAnswer): string[] => (copy?.own ?? []).map(({ name, bytes, files }) => `${name}${files ? ` with ${count(files, 'file')}` : ''}, ${bytes ? bytesText(bytes) : 'empty'}`);
+export const ownOf = ({ copy }: RemovalAnswer): string[] => (copy?.own ?? []).map(({ name, bytes, files, largest = [] }) => {
+  const what = name.endsWith('.git/') ? ', a Git repository of its own' : files ? ` with ${count(files, 'file')}, such as ${[largest.slice(0, -1).join(', '), largest.at(-1)].filter(Boolean).join(' and ')}` : '';
+  return `${name}${what}, ${bytes ? bytesText(bytes) : 'empty'}`;
+});
 
 export const staysOf = (id: number, { branch, lessons }: RemovalAnswer): string[] => [
   branch === null ? 'Your project and all that is in Git' : `The branch ${branch} with all commits`,
