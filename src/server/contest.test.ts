@@ -183,6 +183,24 @@ test('the page takes a whole contest out of the queue, and none of it when an at
   expect([2, 3].map((id) => store.task(id).state.kind)).toEqual(['abandoned', 'abandoned']);
 });
 
+test('a contest in the queue keeps its number on the page when attempt A ended, so you can still sort and remove it', async () => {
+  most = 1;
+  await lgtm(['start', 'First', '--handover', 'x']);
+  await start('--contest', '3');
+  await lgtm(['start', 'Last', '--handover', 'x']);
+  await lgtm(['abandon', '2', '--why', 'Too small']);
+  const lines = async () => (await reviews.list()).filter((line) => line.queue).sort((a, b) => a.queue!.place - b.queue!.place).map(({ id }) => id);
+  expect(await lines()).toEqual([2, 5]);
+  queue.sort('shop', [5, 2]);
+  expect(await lines()).toEqual([5, 2]);
+  queue.sort('shop', [2, 5]);
+  expect(await lines()).toEqual([2, 5]);
+  queue.remove(2);
+  expect([3, 4].map((id) => store.task(id).state.kind)).toEqual(['abandoned', 'abandoned']);
+  expect(() => queue.remove(2)).toThrow('left the queue already');
+  expect(await lines()).toEqual([5]);
+});
+
 test('a plan that changes the database stops its attempt, and the other one goes on', async () => {
   await start('--contest');
   await round();
@@ -488,5 +506,13 @@ test('a task that waits for a contest names it by one number, and the page can e
   expect(await after()).toMatchObject({ after: [1], afterWhy: { 1: 'uses the filter' } });
   await reviews.pickNone(1);
   reviews.stopWaiting(3, 1);
+  expect(store.task(3).after).toEqual([]);
+});
+
+test('the command that the page names ends the wait for a contest, whichever attempt the task waits for', async () => {
+  await start('--contest');
+  await lgtm(['start', 'After it', '--handover', 'x', '--after', '2 | uses the filter']);
+  expect(() => reviews.stopWaiting(3, 1)).toThrow('run lgtm unlink 3 --after 1');
+  expect(await lgtm(['unlink', '3', '--after', '1'])).toContain('Saved.');
   expect(store.task(3).after).toEqual([]);
 });

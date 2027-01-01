@@ -45,10 +45,10 @@ export function createQueue({ store, limits, folderOf, choosePlace, oneAtATime }
 
     sort: (project: string, tasks: number[]) => store.sortQueue(project, tasks),
 
-    /** Only from the queue. A task that started meanwhile has work, and this must not end it. */
+    /** Only from the queue. A task that started meanwhile has work, and this must not end it. The number of a contest stands for its attempts that are still open. */
     remove(id: number): void {
-      const entry = store.attemptsOf(id).filter((one) => one.id === id || isOpen(one));
-      if (entry.some(({ state }) => state.kind !== 'queued')) throw new NotAllowed(`Task ${id} left the queue already, so nothing changed`);
+      const entry = store.attemptsOf(id).filter(isOpen);
+      if (!entry.length || entry.some(({ state }) => state.kind !== 'queued')) throw new NotAllowed(`Task ${id} left the queue already, so nothing changed`);
       store.abandonAll(id, 'Removed from the queue');
     },
   };

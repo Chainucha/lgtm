@@ -383,13 +383,13 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     },
 
     /**
-     * `ids` is the whole queue as you put it. A task that left it meanwhile is not sorted, and one that came meanwhile stays behind the others.
+     * `ids` is the whole queue as you put it. The number of a contest stands for its attempts, also when the one with that number ended. A task that left it meanwhile is not sorted, and one that came meanwhile stays behind the others.
      * Nothing happened to the tasks themselves, so it changes neither their history nor when they changed last.
      */
     sortQueue(project: string, ids: number[], at = Date.now()): void {
       inOneGo(() => {
         const queue = queueOf(project, openTasks());
-        const sorted = [...new Set(ids.flatMap((id) => queue.filter((one) => one.id === id).map(entryOf)))].flatMap((entry) => queue.filter((one) => entryOf(one) === entry));
+        const sorted = [...new Set(ids.flatMap((id) => queue.filter((one) => one.id === id || entryOf(one) === id).map(entryOf)))].flatMap((entry) => queue.filter((one) => entryOf(one) === entry));
         [...sorted, ...queue.filter((task) => !sorted.includes(task))].forEach((task, i) => saveBody.run(JSON.stringify(apply(task, { kind: 'sorted', turn: i + 1 }, at)), task.id));
       });
     },

@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { brief, decisionsText, judgeBrief, historyText, type Known, knownText, roundLines } from '../core/brief.ts';
-import { alsoDecided, contestWords, isUndecided, MOST_ATTEMPTS } from '../core/contest.ts';
+import { alsoDecided, attemptIds, contestWords, isUndecided, MOST_ATTEMPTS } from '../core/contest.ts';
 import { landingFor } from '../core/landing.ts';
 import { type Link, linkCommand, readLink } from '../core/links.ts';
 import { BUILDER, contested, isCheckedNext, isMaker, landingOf, looped, loopedProblem, MAIN, MOST_ROUNDS, quick, REVIEWER, type Rounds, type Team, withJudge, withMerge } from '../core/loop.ts';
@@ -406,7 +406,8 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       const said = await changeLinks(args, linkCommand(5, 3), (after) => ({ kind: 'linked', after: (links = after.map(readLink)) }));
       return [said, ...(await workLeftOut(taskFrom(args.find((arg) => /^\d+$/.test(arg))), links))].join('\n');
     },
-    unlink: (args) => changeLinks(args, 'lgtm unlink 5 --after 3', (after) => ({ kind: 'unlinked', after: after.map((id) => readId(id, '--after 3')) })),
+    /** The page shows a contest under one number, and the task can wait for another of its attempts. */
+    unlink: (args) => changeLinks(args, 'lgtm unlink 5 --after 3', (after) => ({ kind: 'unlinked', after: after.map((id) => store.task(readId(id, '--after 3'))).flatMap(({ id, contest }) => (contest && isUndecided({ contest }) ? attemptIds(contest) : [id])) })),
 
     async decide(input, call) {
       const isOnly = input.includes('--only');
