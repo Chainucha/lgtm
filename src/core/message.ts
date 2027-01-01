@@ -1,6 +1,6 @@
 import { MAIN } from './loop.ts';
 import { isWaiting } from './schedule.ts';
-import { type Message, stepOf, type Task } from './task.ts';
+import { type Heard, type Message, stepOf, type Task } from './task.ts';
 
 /** What lgtm tells your chat. Each one only says where to read on, so the newest can always replace an older one. */
 export type Words = Pick<Message, 'subject' | 'body' | 'run'>;
@@ -20,11 +20,12 @@ export function stepWords(task: Task): Words {
   return { subject: `lgtm task ${task.id}: ${stepOf(task).name}`, body: readOn(task.id), run: task.runs };
 }
 
-/** What an agent hears after its questions. It still has its brief and its work, so it only gets your words. */
-export const answersFor = (answers: string[]): string => `The user answered. Each answer is a decision of the task now:
-${answers.map((answer) => `- ${answer.replaceAll('\n', '\n  ')}`).join('\n')}
+const heardLines = (heard: Heard[]) => heard.map(({ decision, text }) => `- Decision ${decision}: ${text.replaceAll('\n', '\n  ')}`).join('\n');
+const heardPart = (words: string, heard: Heard[]) => (heard.length ? `${words}\n${heardLines(heard)}\n\n` : '');
 
-Go on with the step. End with an LGTM line again: passed or failed when you are finished, or asks when you need the user once more.`;
+/** What an agent hears after its questions. It still has its brief and its work, so it only gets your words, with the numbers that its next message needs. */
+export const answersFor = (heard: Heard[]): string => `${heardPart('The user answered. Each answer is a decision of the task now:', heard.filter(({ answers }) => answers !== undefined))}${
+  heardPart('The user also decided this. It answers none of your questions:', heard.filter(({ answers }) => answers === undefined))}Go on with the step. Where you name a decision, use these numbers. End with an LGTM line again: passed or failed when you are finished, or asks when you need the user once more.`;
 
 export function reminderWords(task: Task): Words {
   const { name } = stepOf(task);

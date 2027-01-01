@@ -145,7 +145,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
       {problem && <p role="alert" className="text-red">{problem}</p>}
       {open !== 'steps' && <ModelProblems review={review} choices={choices} />}
       {answer.isElsewhere && !review.question && <ElsewhereNote />}
-      {review.question && <Question key={review.question} review={review} question={review.question} answer={answer} hasTerminal={hasTerminal} />}
+      {review.question && <Question key={`${review.questionNumber}.${review.question}`} review={review} question={review.question} answer={answer} hasTerminal={hasTerminal} />}
       {!review.yourTurn && !review.question && <Stands review={review} standing={standingOf(review, !!asker, Date.now())} tasks={tasks} asker={asker} hasTerminal={hasTerminal} />}
       {/* Right after what you said the bar says it, when it can. A message that arrived needs no line. */}
       {review.message && review.message.state !== 'read' && !review.question && !(said && showsSaid && saysMessage(review, said)) && <p role="status" className="break-words text-soft"><MessageWords message={review.message} /></p>}

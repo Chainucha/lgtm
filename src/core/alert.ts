@@ -1,6 +1,6 @@
 import { isUntold } from './message.ts';
 import { neverReady } from './schedule.ts';
-import { asksOf, isOpen, stoppedTerminal, type Task } from './task.ts';
+import { asksOf, isOpen, questionOf, stoppedTerminal, type Task } from './task.ts';
 
 /** Red needs you now, amber is ready for you, grey is normal. */
 export type Alert = 'red' | 'amber' | 'grey';
@@ -15,7 +15,7 @@ export const showsUntold = (task: Task, silentAfterMs: number, at: number, all: 
 
 export function alertOf(task: Task, silentAfterMs: number, at: number, all: Task[]): Alert {
   if (task.state.kind === 'needs-you') return 'red';
-  if (neverReady(task, all).length || (task.question !== undefined && isOpen(task))) return 'amber';
+  if (neverReady(task, all).length || (isOpen(task) && questionOf(task))) return 'amber';
   if (showsUntold(task, silentAfterMs, at, all)) return 'amber';
   switch (task.state.kind) {
     case 'your-turn':

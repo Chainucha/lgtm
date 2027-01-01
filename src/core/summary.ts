@@ -1,7 +1,7 @@
 import type { Alert } from './alert.ts';
 import { workStep, YOU } from './loop.ts';
 import { type Evidence, judge, whatFailed } from './proof.ts';
-import { isOpen, type NotDone, stepOf, type Task } from './task.ts';
+import { isOpen, type NotDone, questionOf, stepOf, type Task } from './task.ts';
 
 /** A task in four lines. Each `text` can be read alone, and the rest says where it comes from. */
 export type Summary = {
@@ -62,8 +62,9 @@ function notDoneOf({ task, said, evidence, version }: Known): Summary['notDone']
 }
 
 function neededOf({ task, alert, now }: Known): Summary['needed'] {
-  const { question, state } = task;
-  if (question !== undefined && isOpen(task)) return { text: question, kind: 'answer' };
+  const { state } = task;
+  const asked = isOpen(task) && questionOf(task);
+  if (asked) return { text: asked.question, kind: 'answer' };
   if (state.kind === 'your-turn') return { text: 'Your yes, or what should be different', kind: 'yes' };
   if (state.kind === 'remarks') return { text: `Fix what ${stepOf(task).name} found, or go on without`, kind: 'choose' };
   if (state.kind === 'needs-you' && state.over) return { text: sentences('Raise or remove its limit', state.why), kind: 'raise' };

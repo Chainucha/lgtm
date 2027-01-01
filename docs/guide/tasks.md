@@ -44,6 +44,7 @@ A task starts with the decisions that you made in the chat. The review shows pro
 
 - `lgtm decide 3 "text"` adds a decision to a task.
 - `lgtm decide 3 "text" --under 2` adds one that follows from decision 2. The task page shows such decisions as a tree. At the start, `--decision "under 1 | text"` does the same.
+- `lgtm decide 3 "text" --answer 1` answers question 1 of the agent that does the work. Without `--answer` the question stays open. `lgtm history 3` shows the open questions with their numbers.
 
 The planner divides the work into parts and marks the risky ones. A high-risk part needs a yes of its own and shows the proof of its own decisions. If the planner expects more than 1,000 changed lines, it names the parts that could be a task of their own, and Claude asks you before the work starts.
 

@@ -48,7 +48,7 @@ Claude can use these agents in your other chats too, because they are in your us
 In the ready-made teams, Claude does the **Do** step of Build and Design in your own chat. An agent can do it too. Open **Teams**, choose the step, and choose `builder` or another agent that edits files. Then your chat stays free, and each try of the step starts with a fresh agent.
 
 - **It works on the branch of the task and commits there.** If it finishes with files in no commit, lgtm asks it once to commit them or to name them as left out. The task page shows what is still in no commit.
-- **It can ask you.** The task page, the board and your phone show the question, and the task waits. Your answer goes to the same agent, and it goes on where it stopped. If that agent is gone, a fresh one starts the step again and reads your answer with the other decisions. An agent that waits for your answer does not count in **Agents at once**.
+- **It can ask you.** The task page, the board and your phone show the question, and the task waits. Your answer goes to the same agent, and it goes on where it stopped. What you decide without answering the question reaches the agent together with the answer. If that agent is gone, a fresh one starts the step again and reads your answer with the other decisions. An agent that waits for your answer does not count in **Agents at once**.
 - **Its permissions are the ones in your Claude settings.** `builder.md` sets none. When Claude asks for a permission that your settings don't give, the card turns amber, and the agent waits until you [answer in its terminal](tasks.md#an-agent-waits-for-you). So allow there what the work needs, such as editing files, `git commit`, `lgtm part` and your tests.
 
 ## Write your own agent

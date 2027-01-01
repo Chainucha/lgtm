@@ -13,7 +13,7 @@ import type { Found } from '../core/risky.ts';
 import { type Against, type CheckResult, type Difference, type Evidence, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { goesOnWords, isWaiting, type Limits, neverReady, placeInQueue, queueWords, takingRoom, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { type Summary, summaryOf } from '../core/summary.ts';
-import { answerText, askerOf, asksOf, doneWords, fixStep, isOpen, NotAllowed, type Part, type PartWork, type PullRequest, retryStep, stepOf, stoppedTerminal, type Task, tryAgain, waitsForAnswer } from '../core/task.ts';
+import { answerText, asksOf, doneWords, fixStep, isOpen, NotAllowed, type Part, type PartWork, type PullRequest, questionOf, retryStep, stepOf, stoppedTerminal, type Task, tryAgain, waitsForAnswer } from '../core/task.ts';
 import { compareTests, type TestChange, type TestList } from '../core/test-list.ts';
 import { type Times, timesOf } from '../core/times.ts';
 import type { MergeTrouble } from '../folders/merge.ts';
@@ -89,6 +89,8 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   /** What became of your last answer, or why your chat was not told of its step. */
   message: MessageView | null;
   question: string | null;
+  /** Only a question of an agent has one. An answer names it, because the same words can come twice. */
+  questionNumber?: number;
   /** Answers to choose from, or none. */
   options: string[];
   /** The content of the folder that this page shows. An approval names it, so it can't cover something newer. */
@@ -297,7 +299,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     const [merge, target] = await Promise.all([mergeOf(task), otherTarget(task)]);
     const at = task.loop.steps.findIndex((step) => step.id === task.step);
     const evidence = store.evidence(task.id);
-    const asker = askerOf(task);
+    const asked = questionOf(task);
     return {
       id: task.id,
       title: task.title,
@@ -313,11 +315,11 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       after: task.after,
       ...(task.afterWhy && { afterWhy: task.afterWhy }),
       ...picturesOf(task.id, evidence),
-      now: task.question ? `${asker ? `${asker} asks you` : 'Question for you'}: ${task.question}` : now(task, merge),
+      now: asked ? `${asked.asker ? `${asked.asker} asks you` : 'Question for you'}: ${asked.question}` : now(task, merge),
       alert: merge?.state === 'waiting' || (merge?.state === 'no-target' && !merge.wasMerged) ? 'amber' : alertOf(task, silentAfterMs(task.project), Date.now(), store.tasksInPlay()),
       open: isOpen(task),
-      asks: isOpen(task) && task.question !== undefined,
-      ...(asker && { asker }),
+      asks: isOpen(task) && asked !== null,
+      ...(asked?.asker && { asker: asked.asker }),
       ...(asksOf(task) && !waitsForAnswer(task) && { answered: true }),
       untold: isUntold(task),
       ...(waitsForChat(task) && { waitsForChat: true }),
@@ -457,6 +459,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         isYours ? foundIn(task, commit) : [],
         isOpen(task) ? models.all(task) : [],
       ]);
+      const asked = questionOf(task);
       const waits = isWaiting(task) && waitsFor(task, store.tasksInPlay(), limits, Date.now()) !== null;
       return {
         ...line,
@@ -465,10 +468,11 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         canRetry: task.state.kind === 'needs-you',
         retryStep: retryStep(task).id,
         changeStep: retryStep(task, true).id,
-        asksInTerminal: !!task.question || !!stoppedTerminal(task) || neverReady(task, store.tasksInPlay()).length > 0 || task.state.kind === 'needs-you' || (task.state.kind === 'running' && !!task.state.waiting),
+        asksInTerminal: !!asked || !!stoppedTerminal(task) || neverReady(task, store.tasksInPlay()).length > 0 || task.state.kind === 'needs-you' || (task.state.kind === 'running' && !!task.state.waiting),
         message: isOpen(task) ? viewMessage(task) : null,
-        question: task.question ?? null,
-        options: task.options ?? [],
+        question: asked?.question ?? null,
+        ...(asked?.number !== undefined && { questionNumber: asked.number }),
+        options: asked?.options ?? [],
         version,
         run: evidence?.run ?? null,
         decisions: judge(task.decisions, evidence, version).map((judged) => {
@@ -525,13 +529,12 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     },
 
     /** Saves your answer, and the message about it when your chat asked. The page then shows how far that message got. */
-    answer(id: number, question: string, text: string): void {
-      const task = store.task(id);
-      if (task.question !== question) throw new NotAllowed('This question was answered already, or there is a newer one. Load the page again');
-      const event = { kind: 'decided', text: answerText(text, question) } as const;
+    answer(id: number, { question, number, text }: { question: string; number?: number; text: string }): void {
+      const asked = questionOf(store.task(id));
+      if (asked?.question !== question || asked.number !== number) throw new NotAllowed('This question was answered already, or there is a newer one. Load the page again');
       // The agent that asked gets it from the driver, and your chat has nothing to do with it.
-      if (askerOf(task)) store.record(id, event);
-      else store.recordAndTell(id, event, answerWords);
+      if (number !== undefined) store.record(id, { kind: 'answered', question: number, text });
+      else store.recordAndTell(id, { kind: 'decided', text: answerText(text, question) }, answerWords);
     },
 
     comment(id: number, decision: string | null, text: string): void {

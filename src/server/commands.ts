@@ -11,7 +11,7 @@ import { judge } from '../core/proof.ts';
 import { readShows, SHOWS_FORMS } from '../core/shows.ts';
 import { branchOf, type Place } from '../core/place.ts';
 import { goesOnWords, isWaiting, type Limits, projectIsFull, queueWords, waitsFor, waitsForTasks } from '../core/schedule.ts';
-import { apply, asksOf, type Decision, doneWords, isOpen, NotAllowed, parentProblem, type Part, stepOf, stoppedTerminal, type Task, type TaskEvent, tryAgain } from '../core/task.ts';
+import { apply, asksOf, type Decision, doneWords, isOpen, NotAllowed, parentProblem, type Part, stepOf, stoppedTerminal, type Task, type TaskEvent, tryAgain, waitsForAnswer } from '../core/task.ts';
 import { findEnvFiles } from '../folders/env-files.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type Project, readTeam } from '../store/files.ts';
@@ -47,7 +47,7 @@ type Options = {
 const USAGE = `lgtm start "title" --handover "what was rejected and why, which files matter, what the user cares about" [--decision "text"]... [--decision "under 1 | text"]... [--part "low|medium|high[, database][, for 1 2][, after 1] | name"]... [--after "3 | what it needs from task 3"]... [--quick] [--team name] [--project folder] [--into branch] [--leave]
 lgtm link <task> --after "3 | what it needs from task 3"...
 lgtm unlink <task> --after <task>...
-lgtm decide <task> "what the user decided" [--under <number of an earlier decision>]
+lgtm decide <task> "what the user decided" [--under <number of an earlier decision>] [--answer <number of the agent's question>]
 lgtm ask <task> "question for the user" [--option "answer to choose"]...
 lgtm done <task> --run <number> --why "text" --not-done "what you left out and why"|"3 | why"|nothing... [--proof "text"]... [--shows "one of the lines below"]... [--leave] [--failed]
 ${SHOWS_FORMS.map((form) => `     --shows "${form}"`).join('\n')}
@@ -95,14 +95,14 @@ function readDecision(input: string, index: number): Decision {
   return { id, text, after: `d${under}` };
 }
 
-/** Takes `--under 2` out of the words. Everything else belongs to the decision, also words that look like an option. */
-function readUnder(args: string[]): { words: string[]; under?: number } {
-  const at = args.findIndex((arg) => /^--under(=|$)/.test(arg));
+/** Takes an option such as `--under 2` out of the words. Everything else belongs to the decision, also words that look like an option. */
+function takeNumber(args: string[], option: '--under' | '--answer', what: string): { words: string[]; number?: number } {
+  const at = args.findIndex((arg) => arg === option || arg.startsWith(`${option}=`));
   if (at < 0) return { words: args };
-  const joined = args[at] !== '--under';
-  const number = joined ? args[at]!.slice('--under='.length) : args[at + 1];
-  if (!number || !/^\d+$/.test(number)) throw new NotAllowed('Give the number of an earlier decision: lgtm decide 3 "text" --under 2');
-  return { words: args.toSpliced(at, joined ? 1 : 2), under: Number(number) };
+  const joined = args[at] !== option;
+  const number = joined ? args[at]!.slice(option.length + 1) : args[at + 1];
+  if (!number || !/^\d+$/.test(number)) throw new NotAllowed(`Give the number of ${what}: lgtm decide 3 "text" ${option} 2`);
+  return { words: args.toSpliced(at, joined ? 1 : 2), number: Number(number) };
 }
 
 function readId(input: string | undefined, example: string): number {
@@ -153,6 +153,14 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
     return later ? `${now(task)}. The next step waits for ${later}` : now(task);
   }
 
+  /** Your chat answers by the number, because other words of yours are no answer to the agent. */
+  function openQuestions(task: Task): string {
+    const { open } = asksOf(task)!;
+    const { name, who } = stepOf(task);
+    return `${name} waits for the user to answer ${who}. ${open.map(({ number, question, options }) =>
+      `Question ${number}: ${question}${options ? ` (${options.join(' / ')})` : ''}`).join(' ')} To save an answer, run lgtm decide ${task.id} "the answer" --answer ${open[0]!.number}, with the number of its question`;
+  }
+
   function now(task: Task): string {
     const { state } = task;
     const step = stepOf(task);
@@ -160,6 +168,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       case 'queued':
         return lower(queueWords(task, store.tasksInPlay()));
       case 'running':
+        if (waitsForAnswer(task)) return openQuestions(task);
         if (asksOf(task)) return goesOnWords(task, store.tasksInPlay(), limits);
         return stoppedTerminal(task) ?? `${step.name} is being done by ${step.who === MAIN ? 'the main terminal' : step.who}${state.model ? ` (${modelWords(state.model)})` : ''}${state.waiting ? ', which waits for you in its terminal' : ''}`;
       case 'ready':
@@ -294,10 +303,15 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
     unlink: (args) => changeLinks(args, 'lgtm unlink 5 --after 3', (after) => ({ kind: 'unlinked', after: after.map((id) => readId(id, '--after 3')) })),
 
     async decide(args, call) {
-      const { words: [id, ...words], under } = readUnder(args);
+      const { words: rest, number: under } = takeNumber(args, '--under', 'an earlier decision');
+      const { words: [id, ...words], number: question } = takeNumber(rest, '--answer', "the agent's question");
       const decision = words.join(' ').trim();
       if (!decision) throw new NotAllowed('Say what was decided: lgtm decide 3 "text"');
-      return change(await movesTo(taskFrom(id), call), { kind: 'decided', text: decision, ...(under !== undefined && { under }) }, 'Saved.');
+      const task = await movesTo(taskFrom(id), call);
+      const said = { text: decision, ...(under !== undefined && { under }) };
+      if (question !== undefined) return change(task, { kind: 'answered', question, ...said }, 'Saved.');
+      const isNoAnswer = waitsForAnswer(task) && task.question === undefined;
+      return change(task, { kind: 'decided', ...said }, isNoAnswer ? 'Saved as a decision, and not as an answer to the agent.' : 'Saved.');
     },
 
     async ask(args, call) {

@@ -332,7 +332,7 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
         const { state } = store.task(id);
         // Abandoned meanwhile, and telling it can have started it again.
         if (state.kind !== 'running' || state.run !== run) return await host.stopAgent(agent).catch(() => {});
-        const answers = state.asks?.answers.slice(told) ?? [];
+        const answers = state.asks?.heard.slice(told) ?? [];
         if (!answers.length) return void store.record(id, { kind: 'given', run });
         await host.tellAgent(agent, answersFor(answers));
         told += answers.length;

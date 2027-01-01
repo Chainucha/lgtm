@@ -25,8 +25,8 @@ function inMinutes(times: Times) {
 }
 
 /** Plays a task, each event at its minute, and tells the times in minutes. An `old` history has lines without a kind. */
-function timesAt(events: Events, now: number, { old = false, landing = null as Landing | null } = {}) {
-  let task = createTask(1, { project: 'shop', title: 'Filter', decisions: [], parts: [], loop: withMerge(quick(READY_MADE.build!), landing), chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: 'C:/shop' } }, 0);
+function timesAt(events: Events, now: number, { old = false, landing = null as Landing | null, team = READY_MADE.build! } = {}) {
+  let task = createTask(1, { project: 'shop', title: 'Filter', decisions: [], parts: [], loop: withMerge(quick(team), landing), chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: 'C:/shop' } }, 0);
   const history: HistoryRow[] = [{ at: 0, kind: 'created', step: task.step, what: 'Task created: Filter', went: null, why: '', proof: [] }];
   for (const [minute, one] of events) {
     const event: TaskEvent = typeof one === 'string' ? { kind: one, run: task.runs, why: '', proof: [] } : one;
@@ -68,6 +68,11 @@ test('a task that is ready for you counts until now', () => {
 test('a question counts until its answer, also when two were asked', () => {
   expect(timesAt([[0, start], [5, ask], [15, answer], [20, 'passed']], 20)).toMatchObject({ you: 10 });
   expect(timesAt([[0, start], [5, ask], [8, { ...ask, question: 'And which place?' }], [15, answer]], 20)).toMatchObject({ you: 10 });
+});
+
+test('a question of an agent counts until you answer it, and other words of yours do not end that', () => {
+  const asks: Events = [[0, start], [1, { kind: 'launched', run: 1, agent: { id: 'a1', chat: 'c1' } }], [5, { kind: 'agent-asked', run: 1, questions: [{ question: 'Which date?' }] }], [8, answer]];
+  expect(timesAt([...asks, [15, { kind: 'answered', question: 1, text: 'Today' }]], 20, { team: READY_MADE.research! })).toMatchObject({ you: 10 });
 });
 
 test('a stop counts until you try again, a failure that lgtm repeats does not', () => {

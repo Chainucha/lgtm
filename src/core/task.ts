@@ -75,8 +75,13 @@ export type Watch = { pid?: number; from: number | null; remindedAt?: number; st
 /** `options` are answers to choose from, when it came with any. */
 export type Question = { question: string; options?: string[] };
 
-/** What the agent of a step asked you. `open` are its questions without an answer, and the task shows the first one. `answers` are your words since it asked, which it did not get yet. */
-export type Asks = { open: Question[]; answers: string[] };
+/** One of an agent. Its number belongs to it alone in this task, because the same words can come twice. */
+export type AgentQuestion = Question & { number: number };
+/** What you said, with the number of the decision that it is now. `answers` is the number of the question it answers, if any. */
+export type Heard = { decision: number; text: string; answers?: number };
+
+/** What the agent of a step asked you. `open` are its questions without an answer. `heard` is what you said since it asked, which it did not get yet. */
+export type Asks = { open: AgentQuestion[]; heard: Heard[] };
 
 type Running = { kind: 'running'; run: number; given: boolean; model?: StepModel; version?: string; heardAt?: number; waiting?: boolean; again?: true; watch?: Watch };
 
@@ -165,7 +170,9 @@ export type Task = {
   pushing?: string[];
   /** The commits of others that the page named before your yes, because they go to origin with this work. */
   alongSeen?: string[];
-  /** A question that waits for your answer. */
+  /** How many questions its agents asked you, so that each has a number of its own. */
+  questions?: number;
+  /** A question of your chat that waits for your answer. What an agent asks stands in the state, see `questionOf`. */
   question?: string;
   /** Answers to choose from, when the question came with any. */
   options?: string[];
@@ -243,8 +250,10 @@ export type TaskEvent =
   | { kind: 'asked'; question: string; options?: string[] }
   /** The agent of the step ended its turn with these questions, and waits for you. */
   | { kind: 'agent-asked'; run: number; questions: Question[] }
-  /** `under` is the number of the decision this one follows from. */
+  /** `under` is the number of the decision this one follows from. It answers the question of your chat, if there is one. */
   | { kind: 'decided'; text: string; under?: number }
+  /** A decision that answers a question of the agent, by the number of that question. */
+  | { kind: 'answered'; question: number; text: string; under?: number }
   /** A link that is there already gets the new reason. */
   | { kind: 'linked'; after: Link[] }
   | { kind: 'unlinked'; after: number[] }
@@ -271,8 +280,13 @@ export const stoppedTerminal = ({ state }: Task): string | null => (state.kind =
 export const asksOf = ({ state }: Pick<Task, 'state'>): Asks | undefined => (state.kind === 'running' ? state.asks : undefined);
 /** It waits for you, and not for lgtm to tell it your answers. */
 export const waitsForAnswer = (task: Pick<Task, 'state'>): boolean => !!asksOf(task)?.open.length;
-/** The agent whose question the task shows, or null when your chat asked it. */
-export const askerOf = (task: Task): string | null => (task.question !== undefined && asksOf(task)?.open[0]?.question === task.question ? stepOf(task).who : null);
+/** The question that the task shows. One of your chat goes before those of the agent. Only one of an agent has an `asker` and a number. */
+export function questionOf(task: Task): (Question & { asker?: string; number?: number }) | null {
+  const { question, options } = task;
+  if (question !== undefined) return { question, ...(options && { options }) };
+  const first = asksOf(task)?.open[0];
+  return first ? { ...first, asker: stepOf(task).who } : null;
+}
 
 export const isOpen = (task: Task) => task.state.kind !== 'done' && task.state.kind !== 'abandoned';
 
@@ -404,6 +418,9 @@ function approve(task: Task, already: string[], { parts: ids, commit, found = []
   return all ? finishStep({ ...rest, ...(commit && { approvedCommit: commit }), ...(along.length && { alongSeen: along }) }) : { ...task, state: { kind: 'your-turn', approved, ...(commit && { commit }) } };
 }
 
+/** An answer such as "No" says nothing without its question. */
+export const answerText = (text: string, question: string) => `${text}\nYour answer to: ${question}`;
+
 /** The numbers are what people and agents type. A decision only follows from an earlier one, so there is never a circle. */
 export function parentProblem(number: number, under: number): string | null {
   if (under === number) return `Decision ${number} can't follow from itself`;
@@ -411,8 +428,24 @@ export function parentProblem(number: number, under: number): string | null {
   return under > number ? `Decision ${number} was made before decision ${under}, so it can't follow from it` : null;
 }
 
-function decide(task: Task, { text, under }: Extract<TaskEvent, { kind: 'decided' }>, at: number): Task {
-  const { decisions } = task;
+const withQuestion = (text: string, question: string) => (text.includes(question) ? text : answerText(text, question));
+
+/** An answer to an agent is saved with its question. A fresh agent finds only the decisions, and "No" says nothing there. */
+function decisionText(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answered' }>): string {
+  const asked = event.kind === 'answered' ? asksOf(task)?.open.find(({ number }) => number === event.question) : undefined;
+  return asked ? withQuestion(event.text, asked.question) : event.text;
+}
+
+function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answered' }>, at: number): Task {
+  const { decisions, state } = task;
+  const { under } = event;
+  const text = decisionText(task, event);
+  const open = asksOf(task)?.open ?? [];
+  const answers = event.kind === 'answered' ? event.question : undefined;
+  if (answers !== undefined && !open.some(({ number }) => number === answers)) {
+    const others = open.length ? `The open ones are ${LIST.format(open.map(({ number }) => String(number)))}. ` : '';
+    throw new NotAllowed(`Question ${answers} of task ${task.id} does not wait for an answer now. ${others}Nothing changed.`);
+  }
   const known = decisions.findIndex((decision) => decision.text === text);
   const number = known < 0 ? decisions.length + 1 : known + 1;
   if (under !== undefined) {
@@ -425,26 +458,17 @@ function decide(task: Task, { text, under }: Extract<TaskEvent, { kind: 'decided
   const after = under === undefined ? undefined : decisions[under - 1]!.id;
   const old = decisions[known];
   const moves = !!old && after !== undefined && old.after !== after;
-  if (old && !moves && task.question === undefined) return task;
+  // Only words that name no question of the agent can be about the one of your chat.
+  const ofChat = answers === undefined ? task.question : undefined;
+  if (old && !moves && answers === undefined && ofChat === undefined) return task;
   const { question: _, options: __, ...rest } = task;
-  if (!old) return { ...rest, decisions: [...decisions, { id: `d${number}`, text, ...(after && { after }), at }] };
-  return moves ? { ...rest, decisions: decisions.with(known, { ...old, after }) } : rest;
-}
-
-const ANSWER_TO = 'Your answer to: ';
-/** An answer such as "No" says nothing without its question. */
-export const answerText = (text: string, question: string) => `${text}\n${ANSWER_TO}${question}`;
-
-/** Your words also go to the agent that waits. The question that the task showed is answered, and the next one of the agent takes its place. */
-function answerAgent(before: Task, after: Task, text: string): Task {
-  const { state } = after;
-  if (after === before || state.kind !== 'running' || !state.asks) return after;
-  const { question } = before;
-  // The same command once more is no answer to the next question.
-  if (after.decisions === before.decisions && state.asks.answers.some((answer) => answer === text || answer.startsWith(`${text}\n${ANSWER_TO}`))) return before;
-  const open = state.asks.open.slice(askerOf(before) ? 1 : 0);
-  const answer = question === undefined || text.includes(question) ? text : answerText(text, question);
-  return { ...after, ...open[0], state: { ...state, asks: { open, answers: [...state.asks.answers, answer] } } };
+  const next: Task = {
+    ...(ofChat === undefined ? task : rest),
+    ...(!old ? { decisions: [...decisions, { id: `d${number}`, text, ...(after && { after }), at }] } : moves && { decisions: decisions.with(known, { ...old, after }) }),
+  };
+  if (state.kind !== 'running' || !state.asks || (old && answers === undefined && ofChat === undefined)) return next;
+  const heard: Heard = { decision: number, text: ofChat === undefined ? text : withQuestion(text, ofChat), ...(answers !== undefined && { answers }) };
+  return { ...next, state: { ...state, asks: { open: open.filter((one) => one.number !== answers), heard: [...state.asks.heard, heard] } } };
 }
 
 function workOnPart(task: Task, { part: number, done }: Extract<TaskEvent, { kind: 'part-worked' }>, at: number): Task {
@@ -471,7 +495,7 @@ function chooseModel(task: Task, { step: id, model }: Extract<TaskEvent, { kind:
 }
 
 /** What can happen to a task in the queue. Everything else belongs to a step, and none of its steps has started. */
-const IN_QUEUE: TaskEvent['kind'][] = ['let-in', 'sorted', 'asked', 'decided', 'model-chosen', 'linked', 'unlinked', 'abandoned'];
+const IN_QUEUE: TaskEvent['kind'][] = ['let-in', 'sorted', 'asked', 'decided', 'answered', 'model-chosen', 'linked', 'unlinked', 'abandoned'];
 
 /** Returns the same task object when the event changes nothing. */
 export function apply(task: Task, event: TaskEvent, at: number): Task {
@@ -617,12 +641,13 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       if (event.run > task.runs || !isMaker(task.loop, task.step) || !event.questions.length) return refuse();
       if (state.kind !== 'running' || state.run !== event.run || state.asks) return task;
       if (!state.agent) return refuse();
-      const waits: Task = { ...task, state: { ...state, agent: state.agent, waiting: false, asks: { open: event.questions, answers: [] } } };
-      // A question of your chat came first. That of the agent shows after its answer.
-      return task.question === undefined ? { ...waits, ...event.questions[0] } : waits;
+      const { questions = 0 } = task;
+      const open = event.questions.map((one, i) => ({ ...one, number: questions + i + 1 }));
+      return { ...task, questions: questions + open.length, state: { ...state, agent: state.agent, waiting: false, asks: { open, heard: [] } } };
     }
     case 'decided':
-      return isOpen(task) ? answerAgent(task, decide(task, event, at), event.text) : refuse();
+    case 'answered':
+      return isOpen(task) ? decide(task, event, at) : refuse();
     case 'linked': {
       const after = [...new Set([...task.after, ...event.after.map((link) => link.task)])];
       const afterWhy: Task['afterWhy'] = { ...task.afterWhy, ...Object.fromEntries(event.after.map((link) => [link.task, link.why])) };
@@ -760,9 +785,12 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'asked':
       return line(`Question for you: ${event.question}`);
     case 'agent-asked':
-      return line(`${step.who} asks you: ${event.questions.map(({ question }) => question).join(' / ')}`);
+      return line(`${step.who} asks you ${(asksOf(after)?.open ?? []).map(({ number, question }) => `question ${number}: ${question}`).join(' / ')}`);
     case 'decided':
-      return line(event.under === undefined ? `You decided: ${event.text}` : `You decided, following from ${event.under}: ${event.text}`);
+    case 'answered': {
+      const text = decisionText(before, event);
+      return line(event.under === undefined ? `You decided: ${text}` : `You decided, following from ${event.under}: ${text}`);
+    }
     case 'linked': {
       const changed = after.after.filter((id) => after.afterWhy?.[id] !== before.afterWhy?.[id]);
       const [known, fresh] = [changed.filter((id) => before.after.includes(id)), changed.filter((id) => !before.after.includes(id))];
