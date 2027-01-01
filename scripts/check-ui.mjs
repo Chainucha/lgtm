@@ -1607,9 +1607,9 @@ async function importance(demo) {
 
   // What is important has most of the room, and no words are cut off.
   const narrow = await open(TIGHT);
-  for (const [n, one] of [0, 1, 3, 11].flatMap((n) => [[n, null], [n, narrow]])) {
+  for (const [n, one] of [0, 1, 3, 12].flatMap((n) => [[n, null], [n, narrow]])) {
     const on = one?.page ?? page;
-    if (n === 11) (one ?? { tasks }).tasks((all) => all);
+    if (n === 12) (one ?? { tasks }).tasks((all) => all);
     else if (one) {
       one.tasks((all) => {
         const first = all.filter(({ alert }) => alert !== 'grey').slice(0, n);
@@ -1617,7 +1617,7 @@ async function importance(demo) {
       });
       one.chats((all) => ({ ...all, sessions: all.sessions.map((chat) => (chat.state === 'waiting' ? { ...chat, state: 'idle' } : chat)) }));
     } else only(n);
-    if (n === 11) (one ?? { chats }).chats((all) => all);
+    if (n === 12) (one ?? { chats }).chats((all) => all);
     await on.mouse.move(5, 5);
     await on.go('');
     const board = on.locator('main[data-large]');
@@ -1669,9 +1669,9 @@ async function importance(demo) {
   await page.waitForURL(/#\/task\/\d+$/, { timeout: 3_000 }).catch(() => check(false, 'A click on a tile opens nothing'));
   only(1);
   await page.go('');
-  const { x, y, width, height } = await area('needs').getByText('Review', { exact: true }).boundingBox();
+  const { x, y, width, height } = await area('needs').getByText('Compare', { exact: true }).boundingBox();
   await page.mouse.click(x + width / 2, y + height / 2);
-  await page.waitForURL(/#\/task\/\d+$/, { timeout: 3_000 }).catch(() => check(false, 'A click on Review opens nothing'));
+  await page.waitForURL(/#\/contest\/23$/, { timeout: 3_000 }).catch(() => check(false, 'A click on Compare opens nothing'));
   for (const hash of ['#/agents', '#/list', '#/graph']) {
     await page.go(hash);
     const missed = await deaf(page, 'body');

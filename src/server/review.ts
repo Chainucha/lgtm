@@ -98,7 +98,7 @@ export type RoundLine = Pick<Round, 'number' | 'at' | 'did'> & { step: string; f
 export type ContestReview = {
   line: TaskLine;
   attempts: (Review & {
-    /** What you left open for it: its plan changes the database, so it may go on only alone. */
+    /** Its plan changes the database, so it waits until you let it go on alone. */
     heldForDatabase: boolean;
   })[];
 };
