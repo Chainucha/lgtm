@@ -21,7 +21,7 @@ import { ALERT_TEXT, count, splitDecision } from '../words.ts';
 import { addressOf, contestIn } from '../work.ts';
 import { AttemptHead } from './AttemptHead.tsx';
 import { PickSheet } from './PickSheet.tsx';
-import { type Attempt, databaseIn, decisionRows, manifestLines, modelsOf } from './rows.ts';
+import { type Attempt, databaseIn, decisionRows, heirWords, manifestLines, modelsOf } from './rows.ts';
 
 type Props = { id: number; changedAt: string | undefined; next: TaskLine | null; desk: boolean };
 
@@ -52,7 +52,8 @@ function Contest({ contest: { line, attempts }, problem, reload, next, desk }: {
   const { shared, own } = decisionRows(attempts);
   const letterOf = ({ contest }: Attempt) => contest!.letter;
   const undecided = !!contestIn(line) && line.open;
-  const picked = line.contest!.alone ? attempts.find(({ id }) => id === line.id) : undefined;
+  /** The one that goes on, because you picked it or because the others ended. */
+  const heir = line.contest!.alone ? attempts.find(({ id }) => id === line.id) : undefined;
   const many = shown.length > 1;
 
   /** One thing about every attempt. On a phone they stand under each other, each with its letter. */
@@ -90,7 +91,7 @@ function Contest({ contest: { line, attempts }, problem, reload, next, desk }: {
             {!desk && <Button asChild variant="ghost" className="-ml-3 h-11 gap-1 pr-3 pl-2 text-label text-soft"><a href="#/"><ChevronLeft aria-hidden className="size-5" />Work</a></Button>}
             <h1 className="pt-1 text-title break-words">{line.title}</h1>
             <p className="text-small text-soft">{line.project}, contest of {attempts.length} attempts</p>
-            <p role="status" className={`mt-2 break-words ${ALERT_TEXT[line.alert]}`}>{picked ? <>You picked attempt {letterOf(picked)}. {picked.now}</> : line.now}</p>
+            <p role="status" className={`mt-2 break-words ${ALERT_TEXT[line.alert]}`}>{heir ? `${heirWords(line)}. ${heir.now}` : line.now}</p>
             {problem && <p role="alert" className="mt-2 text-red">{problem}</p>}
           </header>
           {!desk && <Choice<Show> label="Show" value={show} onChange={setShow} className="sticky top-2 z-10" options={[{ value: 'all', text: 'All' }, ...attempts.map((one) => ({ value: one.id, text: letterOf(one), name: `Attempt ${letterOf(one)}` }))]} />}
@@ -112,8 +113,8 @@ function Contest({ contest: { line, attempts }, problem, reload, next, desk }: {
           {undecided && <div className="border-t border-faint pt-2"><Button variant="ghost" className="-ml-4 h-11 text-soft" onClick={() => setOpen({ what: 'none' })}>Pick none</Button></div>}
         </div>
       </main>
-      {picked
-        ? <Bar><Button asChild size="lg" className="@max-2xl:flex-1"><a href={`#/task/${picked.id}`}>Open attempt {letterOf(picked)}</a></Button></Bar>
+      {heir
+        ? <Bar><Button asChild size="lg" className="@max-2xl:flex-1"><a href={`#/task/${heir.id}`}>Open attempt {letterOf(heir)}</a></Button></Bar>
         : !line.open ? <Bar><Button asChild size="lg" className="@max-2xl:flex-1"><a href={next ? addressOf(next) : '#/'}><span className="truncate">{next ? `Next: ${next.title}` : 'Work'}</span></a></Button></Bar>
           : <PickBar attempts={shown} sending={sending} onPick={(of) => setOpen({ what: 'pick', of })} />}
       {open?.what === 'pick' && <PickSheet attempt={open.of} others={attempts.filter((one) => one.id !== open.of.id && one.open).map(letterOf)} reload={reload} onClose={close} />}
@@ -156,13 +157,14 @@ function PickButton({ attempt, sending, onPick }: { attempt: Attempt; sending: S
 }
 
 function ChecksOf({ attempt }: { attempt: Attempt }) {
-  const { checks } = attempt;
+  const { checks, inShort } = attempt;
   if (!checks.length) return <p className="text-soft">lgtm did not run them yet.</p>;
   const [failed, passed] = [checks.filter(({ ok }) => !ok), checks.filter(({ ok }) => ok)];
   return (
     <>
       {failed.length > 0 && <Checks review={attempt} checks={failed} first />}
       {passed.length > 0 && <p className="break-words"><span className="text-soft">Passed:</span> {passed.map(({ name, tests }) => (tests ? `${name}, ${count(tests.passed, 'test')}` : name)).join('. ')}</p>}
+      {inShort.checked.changed && <p className={isCalm(attempt) ? 'text-soft' : 'text-amber'}>The code changed after that.</p>}
     </>
   );
 }

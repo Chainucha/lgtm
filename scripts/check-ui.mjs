@@ -2940,6 +2940,20 @@ async function contestPage(demo, size) {
   await sheet.waitFor({ state: 'detached' });
   check(sent.length === 1 && sent[0].startsWith('/api/tasks/24/approve') && JSON.parse(sent[0].split(' ').slice(1).join(' ')).version === version, `${where}: the pick sent ${sent.join(' | ')}`);
 
+  // B works again, and A went on without a yes. Only the words of the page can show both.
+  const says = (words) => page.getByText(words, { exact: true }).isVisible();
+  change((all) => ({ ...all, attempts: all.attempts.map((one, i) => (i ? { ...one, yourTurn: false, state: 'running', inShort: { ...one.inShort, checked: { ...one.inShort.checked, changed: true } } } : one)) }));
+  await page.go('#/contest/23');
+  const old = page.getByRole('region', { name: 'Checks' }).getByText('The code changed after that.');
+  check((await old.count()) === 1 && (await page.getByRole('region', { name: 'Checks' }).locator('[data-attempt=B]').getByText('The code changed after that.').isVisible()), `${where}: the checks of code that changed since do not say so`);
+  for (const [more, words] of [[{}, 'Attempt A goes on alone. Check'], [{ picked: true }, 'You picked attempt A. Check']]) {
+    change((all) => ({ line: { ...all.line, contest: { ...all.line.contest, alone: true, ...more } }, attempts: all.attempts.map((one) => ({ ...one, now: 'Check' })) }));
+    await page.go('#/contest/23');
+    check(await says(words), `${where}: the page does not say "${words}"`);
+  }
+  change((all) => all);
+  await page.go('#/contest/23');
+
   sent.length = 0;
   await page.getByRole('button', { name: 'Pick none' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Pick none' }).click();

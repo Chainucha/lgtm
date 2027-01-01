@@ -533,7 +533,7 @@ export function fixStep(task: Task): Step {
 const stillApproved = (state: Extract<TaskState, { kind: 'your-turn' }>, commit: string | undefined) => (state.commit === commit ? state.approved : []);
 
 /** From now on it is a task like any other. */
-const withoutRivals = ({ contest }: Task): Pick<Task, 'contest'> => (contest ? { contest: { ...contest, alone: true } } : {});
+const withoutRivals = ({ contest }: Task, picked = false): Pick<Task, 'contest'> => (contest && !contest.alone ? { contest: { ...contest, alone: true, ...(picked && { picked }) } } : {});
 
 function approve(task: Task, already: string[], { parts: ids, looked, commit, found = [], along = [] }: Extract<TaskEvent, { kind: 'approved' }>): Task {
   const parts = [...task.parts, ...found];
@@ -551,7 +551,7 @@ function approve(task: Task, already: string[], { parts: ids, looked, commit, fo
   // Nothing may be left to choose, when a risky change went away after you approved the rest.
   if (!all && chosen.length === 0) throw new NotAllowed('Say which parts you approve');
   const { approvedCommit: _, alongSeen: __, ...rest } = task;
-  return all ? finishStep({ ...rest, ...withoutRivals(task), ...(commit && { approvedCommit: commit }), ...(along.length && { alongSeen: along }) }) : { ...task, state: { kind: 'your-turn', approved, ...(commit && { commit }) } };
+  return all ? finishStep({ ...rest, ...withoutRivals(task, true), ...(commit && { approvedCommit: commit }), ...(along.length && { alongSeen: along }) }) : { ...task, state: { kind: 'your-turn', approved, ...(commit && { commit }) } };
 }
 
 /** An agent without an open question that heard all of your words simply goes on. */

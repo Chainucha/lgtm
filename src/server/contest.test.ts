@@ -10,7 +10,7 @@ import { fakeHost } from '../host/fake.ts';
 import { addReadyMadeTeams } from '../store/files.ts';
 import { openStore, type Store } from '../store/store.ts';
 import { readTeamFiles, saveTeam } from '../store/teams.ts';
-import { pickRequest } from '../web/contest/rows.ts';
+import { heirWords, pickRequest } from '../web/contest/rows.ts';
 import { createApp, type Service } from './app.ts';
 import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
@@ -406,6 +406,34 @@ test('you ask one attempt for a change, and the contest waits for it again', asy
   expect((await reviews.list())[0]).toMatchObject({ now: '1 of 2 attempts is ready', alert: 'grey' });
   await round();
   expect(agentOf(2).told[0]).toContain('Larger letters');
+});
+
+test('the checks of an attempt that changes its code after them say so, and those of the other one do not', async () => {
+  await bothReady();
+  reviews.comment(2, null, 'Larger letters');
+  reviews.askForChanges(2);
+  const changed = async () => (await reviews.readContest(1)).attempts.map(({ checks, inShort }) => [checks[0]!.ok, !!inShort.checked.changed]);
+  expect(await changed()).toEqual([[true, false], [true, false]]);
+  versions['C:/shop-2'] = 'v2';
+  expect(await changed()).toEqual([[true, false], [true, true]]);
+});
+
+test('the page says that you picked an attempt only when you did', async () => {
+  const words = async () => heirWords((await reviews.readContest(1)).line);
+  await bothReady();
+  await lgtm(['abandon', '1', '--why', 'Too big']);
+  expect(await words()).toBe('Attempt B goes on alone');
+  // Your yes comes when there is nothing left to choose.
+  await reviews.approve(2, [], await seenOf(2));
+  expect(await words()).toBe('Attempt B goes on alone');
+  await lgtm(['abandon', '2', '--why', 'Too big']);
+  expect(await words()).toBe('Attempt B went on alone');
+});
+
+test('the page says which attempt you picked', async () => {
+  await bothReady();
+  await reviews.approve(2, [], await seenOf(2));
+  expect(heirWords((await reviews.readContest(1)).line)).toBe('You picked attempt B');
 });
 
 test('you can pick none, once', async () => {

@@ -7,8 +7,8 @@ import { isOpen, type NotDone, questionOf, stepOf, type Task } from './task.ts';
 export type Summary = {
   /** The worker's own sentence, which is no proof. `by` is null while nobody has handed over work. */
   done: { text: string; by: string | null };
-  /** Only what lgtm saw itself. `went` is null before the first check. */
-  checked: { text: string; went: 'well' | 'badly' | null };
+  /** Only what lgtm saw itself. `went` is null before the first check. `changed` means that the code is another one since. */
+  checked: { text: string; went: 'well' | 'badly' | null; changed?: true };
   /** `said` is the worker's list, or null when it did not say. `unproven` holds the ids of decisions without proof. */
   notDone: { text: string; said: NotDone[] | null; unproven: string[] };
   /** The one thing that waits for you. `choose` is about what an agent found after your yes. `look` is a stop that you solve in a terminal or by hand. */
@@ -44,7 +44,7 @@ function checkedOf({ task, evidence, version }: Known): Summary['checked'] {
   const proof = verdicts.length > 0 && `${count('proven')} of ${verdicts.length} decisions proven${met ? `, ${met} met as an agent judged` : ''}${yours ? `, ${yours} for you to judge` : ''}`;
   // The folder of an ended task can hold other work by now.
   const changed = isOpen(task) && (!evidence.steady || evidence.version !== version);
-  return { text: sentences(failed ?? passed, proof, changed && 'The code changed after that'), went: failed ? 'badly' : 'well' };
+  return { text: sentences(failed ?? passed, proof, changed && 'The code changed after that'), went: failed ? 'badly' : 'well', ...(changed && { changed }) };
 }
 
 function notDoneOf({ task, said, evidence, version }: Known): Summary['notDone'] {

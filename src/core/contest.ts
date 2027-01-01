@@ -14,9 +14,9 @@ const WAYS: Record<Letter, string> = {
 
 /**
  * Several ordinary tasks that solve the same thing without seeing each other. `id` is the number of the first one, and the others follow it without a gap.
- * `from` is the commit that all of them begin at. `alone` means that the others ended, so this one is a task like any other from then on.
+ * `from` is the commit that all of them begin at. `alone` means that the others ended, so this one is a task like any other from then on. `picked` means that they ended by your yes to this one.
  */
-export type Contest = { id: number; letter: Letter; of: number; way: string; from?: string; alone?: true };
+export type Contest = { id: number; letter: Letter; of: number; way: string; from?: string; alone?: true; picked?: true };
 
 /** One for each attempt. An empty way gets the usual one. */
 export const attemptsFrom = (id: number, ways: string[]): Contest[] =>

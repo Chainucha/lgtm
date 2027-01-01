@@ -1,4 +1,4 @@
-import type { ContestReview, Review } from '../api.ts';
+import type { ContestReview, Review, TaskLine } from '../api.ts';
 import type { Judged } from '../review/Proof.tsx';
 import { yesesOf } from '../review/stops.ts';
 
@@ -18,6 +18,12 @@ export function decisionRows(attempts: Pick<Attempt, 'decisions'>[]): { shared: 
   const isShared = ({ of: all }: DecisionRow) => all.filter(Boolean).length > 1;
   const alone = new Set(rows.filter((row) => !isShared(row)).map(({ text }) => text));
   return { shared: rows.filter(isShared), own: attempts.map(({ decisions }) => decisions.filter(({ decision }) => alone.has(decision.text))) };
+}
+
+/** Why only one attempt is left. You gave no yes to one that went on because the others ended. */
+export function heirWords({ contest, open }: Pick<TaskLine, 'contest' | 'open'>): string {
+  const { letter, picked } = contest!;
+  return picked ? `You picked attempt ${letter}` : `Attempt ${letter} ${open ? 'goes' : 'went'} on alone`;
 }
 
 /** Where projects write down what they need from others. */
