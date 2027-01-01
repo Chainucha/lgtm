@@ -38,6 +38,12 @@ test('a card names the branch that its work goes to only when that is not the ma
   expect(cards.map(({ item }) => whereOf(item))).toEqual(['shop', 'shop, into feature']);
 });
 
+test('an agent that has your answer coming is not at work yet', () => {
+  const now = 'Do waits for one of the 2 agents at work to finish';
+  const [card] = cardsOf(groupWork([task(1, { answered: true, now })], [], NOW));
+  expect(card).toMatchObject({ alert: 'grey', mark: 'waiting', status: 'Waiting', about: now });
+});
+
 test('a task in the queue counts as waiting, and says so also where a list shows only one line', () => {
   const queued = (id: number, place: number, more: Partial<TaskLine> = {}) => task(id, { state: 'queued', queue: { place, since: 0, open: 3, limit: 3 }, now: `In the queue, place ${place}. It starts by itself when there is room`, ...more });
   const gone = task(3, { open: false, state: 'abandoned' });
