@@ -157,7 +157,7 @@ function forMain(task: Task, run: number): string {
 Finished: lgtm done ${task.id} --run ${run} --why "why it is right, in one sentence" --proof "what you saw" --not-done "what you left out, and why"${checked ? ' --shows "1 | test | title of the test" --shows "2 | page | /path | what is different now, and where to look"' : ''}
 Use --not-done once for each thing you left out or did differently, ${task.parts.length ? 'with "1 | why" when it is about part 1, ' : ''}or write --not-done nothing. The user reads it as it is.
 Not possible: the same command with --failed, and the reason in --why
-You need the user: lgtm ask ${task.id} "question", ask it here too, then lgtm decide ${task.id} "the answer"${task.decisions.length ? ' (with --under 1 when it follows from decision 1)' : ''}${checked ? `\n\n${showsRule(task)}` : ''}`;
+You need the user: lgtm ask ${task.id} "question", ask it here too, then lgtm decide ${task.id} "the answer" --answer${task.decisions.length ? ' (with --under 1 when it follows from decision 1)' : ''}${checked ? `\n\n${showsRule(task)}` : ''}`;
 }
 
 /** For the agent that plans. `models` go from the cheapest to the strongest. */

@@ -49,7 +49,7 @@ type Options = {
 const USAGE = `lgtm start "title" --handover "what was rejected and why, which files matter, what the user cares about" [--decision "text"]... [--decision "under 1 | text"]... [--decision "mine | text"]... [--part "low|medium|high[, database][, for 1 2][, after 1] | name"]... [--after "3 | what it needs from task 3"]... [--quick | --loop 5 | --loop off] [--team name] [--project folder] [--into branch] [--leave]
 lgtm link <task> --after "3 | what it needs from task 3"...
 lgtm unlink <task> --after <task>...
-lgtm decide <task> "what the user decided"|"mine | what only the user can judge" [--under <number of an earlier decision>] [--answer <number of the agent's question>]
+lgtm decide <task> "what the user decided"|"mine | what only the user can judge" [--under <number of an earlier decision>] [--answer [<number of the agent's question>]]
 lgtm ask <task> "question for the user" [--option "answer to choose"]...
 lgtm done <task> --run <number> --why "text" --not-done "what you left out and why"|"3 | why"|nothing... [--proof "text"]... [--shows "one of the lines below"]... [--leave] [--failed]
 ${SHOWS_FORMS.map((form) => `     --shows "${form}"`).join('\n')}
@@ -335,15 +335,22 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
     unlink: (args) => changeLinks(args, 'lgtm unlink 5 --after 3', (after) => ({ kind: 'unlinked', after: after.map((id) => readId(id, '--after 3')) })),
 
     async decide(args, call) {
-      const { words: rest, number: under } = takeNumber(args, '--under', 'an earlier decision');
+      // Without a number it answers the question that the chat itself asked with lgtm ask.
+      const bare = args.findIndex((arg, i) => arg === '--answer' && (args[i + 1] ?? '--').startsWith('--'));
+      const { words: rest, number: under } = takeNumber(bare < 0 ? args : args.toSpliced(bare, 1), '--under', 'an earlier decision');
       const { words: [id, ...words], number: question } = takeNumber(rest, '--answer', "the agent's question");
       const decision = words.join(' ').trim();
       if (!decision) throw new NotAllowed('Say what was decided: lgtm decide 3 "text"');
       const said = { ...readMarks(decision), ...(under !== undefined && { under }) };
+      // A goal would count as reached without proof when the agent that works on it could say what needs none.
+      if (said.mine || bare >= 0) {
+        const caller = await post.callerOf(call);
+        if (caller && isOurs(caller.id)) throw new NotAllowed('Nothing was saved. lgtm started you for one step, and only the user can say what needs no proof. To ask them, end your turn with the line that the brief names');
+      }
       const task = await movesTo(taskFrom(id), call);
       if (question !== undefined) return change(task, { kind: 'answered', question, ...said }, 'Saved.');
       const isNoAnswer = waitsForAnswer(task) && task.question === undefined;
-      return change(task, { kind: 'decided', ...said }, isNoAnswer ? 'Saved as a decision, and not as an answer to the agent.' : 'Saved.');
+      return change(task, { kind: 'decided', ...said, ...(bare >= 0 && { answers: true as const }) }, isNoAnswer ? 'Saved as a decision, and not as an answer to the agent.' : 'Saved.');
     },
 
     async ask(args, call) {

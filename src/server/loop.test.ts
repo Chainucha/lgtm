@@ -11,7 +11,7 @@ import { answerWords } from '../core/message.ts';
 import { FIRST_MODELS } from '../core/models.ts';
 import type { Found } from '../core/risky.ts';
 import type { CheckResult, Evidence, ShowsResult } from '../core/proof.ts';
-import { questionOf, RETRY_AFTER_MS, type Task } from '../core/task.ts';
+import { apply, questionOf, RETRY_AFTER_MS, type Task } from '../core/task.ts';
 import type { Place } from '../core/place.ts';
 import { fakeHost, settled } from '../host/fake.ts';
 import { AgentGone, HostError, NotTrusted } from '../host/host.ts';
@@ -2842,6 +2842,18 @@ test('a question that the agent asks after your answer reaches you, when lgtm st
   expect(toldLast()).toContain('- Decision 2: Blue\n  Your answer to: Which colour?\n- Decision 3: Very\n  Your answer to: How dark?');
 });
 
+test('an answer that an older lgtm saved is not asked for again', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?');
+  await round();
+  await lgtm('decide', '1', 'Blue', '--answer', '1');
+  const { state } = store.task(1);
+  if (state.kind !== 'running' || !state.agent || !state.asks) throw new Error(state.kind);
+  const old = { ...state, agent: state.agent, asks: { ...state.asks, heard: state.asks.heard.map(({ question: _, ...one }) => one) } };
+  const event = { kind: 'agent-asked' as const, run: state.run, questions: [{ question: 'Which colour?' }] };
+  expect(apply({ ...store.task(1), state: old }, event, 0).state).toEqual(old);
+});
+
 test('a new message of the agent replaces all its questions, and one that it asks again keeps its number', async () => {
   await atBuilder();
   orca.says('LGTM: asks - Which colour?\nLGTM: asks - Which size?');
@@ -3006,6 +3018,13 @@ test('an agent at Do knows the rules for commits, says which part it is at, and 
   await fromChat(agent, 'part', '1', '1', '--done');
   expect(store.task(1).partWork).toEqual({ p1: { startedAt: expect.any(Number), doneAt: expect.any(Number) } });
   await expect(fromChat(agent, 'ask', '1', 'Which colour?')).rejects.toThrow('end your turn with the line that the brief names');
+  // It can save a decision, but it can't say that one needs no proof.
+  await lgtm('ask', '1', 'Which colour?');
+  for (const args of [['mine | Filter the list'], ['Blue', '--answer'], ['--answer', '--under', '1', 'Blue']]) {
+    await expect(fromChat(agent, 'decide', '1', ...args)).rejects.toThrow('only the user can say what needs no proof');
+  }
+  expect(store.task(1).question).toBe('Which colour?');
+  await lgtm('decide', '1', 'Blue', '--answer');
   await expect(fromChat(agent, 'done', '1', '--run', '1', '--why', 'ok', '--not-done', 'nothing')).rejects.toThrow('Do is the work of builder');
   await fromChat(agent, 'history', '1');
   expect(store.task(1)).toMatchObject({ chat: { id: 'chat of main-1' } });

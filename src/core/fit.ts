@@ -10,9 +10,10 @@ export type Piece = string | { text: string; keeps: 'start' | 'end' };
 const textOf = (piece: Piece) => (typeof piece === 'string' ? piece : piece.text);
 export const wholeOf = (pieces: Piece[]) => pieces.map(textOf).join('');
 
-/** As much of the text as fits, with the note in place of the rest. */
+/** As much of the text as fits, with the note in place of the rest. Nothing when not even the note fits. */
 function cutTo(text: string, keeps: 'start' | 'end', most: number, note: string): string {
   const keep = (count: number) => (keeps === 'start' ? `${text.slice(0, count)}… ${note}` : `${note} …${text.slice(text.length - count)}`);
+  if (lengthInCommand(keep(0)) > most) return '';
   let [fits, tooLong] = [0, text.length];
   while (tooLong - fits > 1) {
     const middle = Math.floor((fits + tooLong) / 2);

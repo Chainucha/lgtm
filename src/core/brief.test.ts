@@ -102,6 +102,16 @@ test.each([['the worker', 'do', 20], ['the worker after many tries', 'do', 60], 
   expect(task.handover).toBe(LONG);
 });
 
+test('a text without room is left out, when the decisions take almost all of it', () => {
+  const { task, history, known } = longLoop(3);
+  const withDecisions = (length: number) => ({ ...task, decisions: [{ id: 'd1', text: 'x'.repeat(length) }] });
+  const bare = lengthInCommand(brief({ ...withDecisions(1), handover: '' }, [], NOTHING_KNOWN, [], null));
+  for (let left = 0; left <= 1_000; left += 50) {
+    const text = brief(withDecisions(LONGEST_TEXT - bare - left), history, known, [], null);
+    expect(lengthInCommand(text), `${left} left`).toBeLessThanOrEqual(LONGEST_TEXT);
+  }
+});
+
 test('a brief that fits is not cut, and has the whole line of each round', () => {
   const { told } = longLoop(3, { text: 'The filter drops a row. '.repeat(12) });
   expect(told()).toBe(told(Infinity));

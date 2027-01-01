@@ -45,7 +45,7 @@ A task starts with the decisions that you made in the chat. The review shows pro
 - `lgtm decide 3 "text"` adds a decision to a task.
 - `lgtm decide 3 "text" --under 2` adds one that follows from decision 2. The task page shows such decisions as a tree. At the start, `--decision "under 1 | text"` does the same.
 - `--decision "mine | text"` at the start marks one that only you can judge, such as how a page feels. The review then asks you, and does not say that proof is missing. Use `"mine, under 1 | text"` for both.
-- `lgtm decide 3 "text" --answer 1` answers question 1 of the agent that does the work. Without `--answer` the question stays open. `lgtm history 3` shows the open questions with their numbers.
+- `lgtm decide 3 "text" --answer 1` answers question 1 of the agent that does the work. Without `--answer` the question stays open. `lgtm history 3` shows the open questions with their numbers. `--answer` without a number answers the question that your own chat asked.
 
 The planner divides the work into parts and marks the risky ones. A high-risk part needs a yes of its own and shows the proof of its own decisions. If the planner expects more than 1,000 changed lines, it names the parts that could be a task of their own, and Claude asks you before the work starts.
 
@@ -78,13 +78,13 @@ The plan comes first, once. Then each round has these steps:
 
 **The goal is reached** when all of this passes for the same files. Then the task is ready for you, as any other. Decisions that only you can judge wait for you and never cost a round. What you answer to a question needs no proof either. Anything else that you decide while the loop runs does, and `lgtm decide 3 "mine | text"` marks one that only you can judge.
 
-**When a round fails,** the next worker gets what failed, and one line for each earlier round. Fewer failed tests, or fewer errors of a check, are progress. If two rounds in a row bring it no further, or the same thing fails again, lgtm asks the adviser and gives the next worker the advice. Two code reviews can't be compared, so after each two that fail in a row lgtm asks the adviser and goes on. It gives the adviser 2 minutes from the moment that it begins. When all places for agents are taken, the adviser gets the next free one.
+**When a round fails,** the next worker gets what failed, and one line for each earlier round. Fewer failed tests, or fewer errors of a check, are progress. If two rounds in a row bring it no further, or the same thing fails again, lgtm asks the adviser and gives the next worker the advice. Two code reviews can't be compared, so after each two that fail in a row lgtm asks the adviser and goes on. A team without the adviser goes on without advice. It gives the adviser 2 minutes from the moment that it begins. When all places for agents are taken, the adviser gets the next free one.
 
 The task stops and needs you when:
 
 - all rounds are used
 - the same thing fails again after the adviser helped. When no advice came, lgtm asks again instead
-- lgtm would ask the adviser, but the team has none
+- lgtm would ask the adviser about a failed check, but the team has none
 - the worker says that it can't be done
 
 The page then says why, and shows each round with what failed in it and what it tried. You can try again, with a hint or with new advice, or abandon the task. A new try counts from round 1, and the earlier rounds stay on the page. The same happens when you ask for changes.

@@ -51,7 +51,9 @@ test.each<[string, Rounds, Next, number?]>([
 ])('%s', (_name, all, next, most = 9) => {
   const rounds = roundsOf(all);
   expect(afterRound(rounds, most, true)).toBe(next);
-  expect(afterRound(rounds, most, false)).toBe(next === 'ask' || next === 'same again' ? 'no adviser' : next);
+  // Without an adviser only the number of rounds ends a row of failed reviews.
+  const isReviewLast = all.at(-1)!.includes(review);
+  expect(afterRound(rounds, most, false)).toBe(next === 'ask' || next === 'same again' ? (isReviewLast ? 'go on' : 'no adviser') : next);
 });
 
 test('an adviser that gave nothing may be asked again', () => {

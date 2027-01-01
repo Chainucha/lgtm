@@ -482,7 +482,7 @@ test('an answer to a question needs no proof, and any other decision during the 
   await round();
   await lgtm('decide', '1', 'Yes', '--answer', '1');
   await lgtm('ask', '1', 'Which date?');
-  await lgtm('decide', '1', 'Today');
+  await lgtm('decide', '1', 'Today', '--answer');
   await lgtm('decide', '1', 'mine | It feels calm');
   await lgtm('decide', '1', 'mine, under 1 | Also on the phone');
   await lgtm('decide', '1', 'Sort by name');
@@ -499,6 +499,29 @@ test('an answer to a question needs no proof, and any other decision during the 
   await tries();
   await reviewed(CLEAN);
   expect(task().state.kind).toBe('your-turn');
+});
+
+test('a requirement that comes in while a question of the chat is open needs proof, and the answer on the page does not', async () => {
+  await start();
+  await lgtm('ask', '1', 'May I delete the old cache file?');
+  await lgtm('decide', '1', 'The list must export to CSV');
+  expect(task().decisions.at(-1)).not.toHaveProperty('answers');
+  await expect(lgtm('decide', '1', 'Yes', '--answer')).rejects.toThrow('No question of your chat waits for an answer in task 1. Leave out --answer. Nothing changed.');
+  await tries();
+  expect(roundsSeen()).toEqual(['1 check: 2. The list must export to CSV']);
+});
+
+test('a team without the adviser goes on after failed reviews until its rounds are used up', async () => {
+  const { team, version: file } = readTeamFiles(home).find(({ id }) => id === 'build')!;
+  saveTeam(home, 'build', file, { ...team!, adviser: false });
+  await start();
+  for (let i = 1; i <= 5; i++) {
+    expect(task()).toMatchObject({ step: 'do' });
+    await tries();
+    await reviewed(FAULT);
+  }
+  expect(why()).toContain('5');
+  expect(task().state.kind).toBe('needs-you');
 });
 
 test('a stop by the limit of tokens costs no round', async () => {

@@ -39,6 +39,27 @@ test('the same errors are the same in another order, at other lines, and with ot
   expect(isLessError(errorLinesOf(`${error(1)}\n${error(1, 9)}\n${error(1, 12)}`), errorLinesOf(`${error(1)}\n${error(1, 9)}`))).toBe(true);
 });
 
+/** What ESLint writes for errors on this many lines of one file. */
+const lint = (count: number) => ['C:/shop/src/a.ts', ...Array.from({ length: count }, (_, i) => `  ${i + 1}:5  error  'x${'y'.repeat(i % 30)}' is never used  no-unused-vars`), '', `✖ ${count} problems (${count} errors, 0 warnings)`, '  3 errors and 0 warnings potentially fixable with the \`--fix\` option.'].join('\n');
+
+test('the lines of ESLint begin with their place, and still each of them counts', () => {
+  expect(errorLinesOf(lint(160)).count).toBe(160);
+  expect(isLessError(errorLinesOf(lint(160)), errorLinesOf(lint(120)))).toBe(true);
+  expect(isSameError(errorLinesOf(lint(120)), errorLinesOf(lint(80)))).toBe(false);
+});
+
+test('lines that only count are left out, and one error has the same words as many', () => {
+  expect(errorLinesOf(`${error(1)}\n Test Files  1 failed | 4 passed (5)\n      Tests  3 failed | 20 passed (23)\n3 failing\nFound 1 error in src/a.ts:3`).count).toBe(1);
+  expect(isLessError(errorLinesOf(`${error(1)}\n${error(2)}\ncould not compile due to 2 previous errors`), errorLinesOf(`${error(1)}\ncould not compile due to 1 previous error`))).toBe(true);
+});
+
+test('a coverage that rises is not the same failure', () => {
+  const coverage = (percent: string) => errorLinesOf(`ERROR: Coverage for lines (${percent}) does not meet the threshold (90%), 12 files`);
+  expect(isSameError(coverage('61%'), coverage('75.5%'))).toBe(false);
+  expect(isSameError(coverage('61.25 %'), coverage('61.25 %'))).toBe(true);
+  expect(plainMessage('12 of 30 files, 88.5% in 3 s')).toBe('<n> of <n> files, 88.5% in <n>');
+});
+
 test('without a line that names an error the warnings count, and then the end', () => {
   const unformatted = (...files: string[]) => `Checking formatting...\n${files.map((file) => `[warn] ${file}\n`).join('')}`;
   expect(isLessError(errorLinesOf(unformatted('a.ts', 'b.ts')), errorLinesOf(unformatted('b.ts')))).toBe(true);

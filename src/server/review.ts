@@ -549,7 +549,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       if (asked?.question !== question || asked.number !== number) throw new NotAllowed('This question was answered already, or there is a newer one. Load the page again');
       // The agent that asked gets it from the driver, and your chat has nothing to do with it.
       if (number !== undefined) store.record(id, { kind: 'answered', question: number, text });
-      else store.recordAndTell(id, { kind: 'decided', text: answerText(text, question) }, answerWords);
+      else store.recordAndTell(id, { kind: 'decided', text: answerText(text, question), answers: true }, answerWords);
     },
 
     comment(id: number, decision: string | null, text: string): void {

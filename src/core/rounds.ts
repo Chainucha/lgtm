@@ -67,7 +67,7 @@ export function afterRound(rounds: Round[], most: number, adviser: boolean): Nex
   if (rounds.length >= most) return 'used up';
   const now = rounds.at(-1)!;
   const before = rounds.slice(0, -1);
-  if (isReview(now)) return failedReviews(rounds) < 2 ? 'go on' : adviser ? 'ask' : 'no adviser';
+  if (isReview(now)) return adviser && failedReviews(rounds) >= 2 ? 'ask' : 'go on';
   const isStuck = before.length > 0 && !isProgress(before.at(-1)!, now);
   if (!isStuck && !before.some((one) => isEqual(one, now))) return 'go on';
   if (!adviser) return 'no adviser';

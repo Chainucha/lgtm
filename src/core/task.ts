@@ -265,8 +265,8 @@ export type TaskEvent =
   | { kind: 'agent-asked'; run: number; questions: Question[] }
   /** The agent ended its work although you did not answer here, for example because you wrote in its terminal. */
   | { kind: 'went-ahead'; run: number }
-  /** `under` is the number of the decision this one follows from, and `mine` means that only you can judge it. It answers the question of your chat, if there is one. */
-  | { kind: 'decided'; text: string; under?: number; mine?: true }
+  /** `under` is the number of the decision this one follows from, and `mine` means that only you can judge it. It closes the question of your chat, if there is one. `answers` says that it is the answer to it, and no decision of its own. */
+  | { kind: 'decided'; text: string; under?: number; mine?: true; answers?: true }
   /** A decision that answers a question of the agent, by the number of that question. */
   | { kind: 'answered'; question: number; text: string; under?: number; mine?: true }
   /** A link that is there already gets the new reason. */
@@ -521,7 +521,12 @@ function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answe
   const changes = !!old && ((after !== undefined && old.after !== after) || (!!mine && !old.mine));
   // Only words that name no question of the agent can be about the one of your chat.
   const ofChat = answers === undefined ? task.question : undefined;
-  const answered = asked ?? ofChat;
+  // Only the command or the page knows that. A requirement that came in between must not pass for an answer, because that one needs no proof.
+  const isAnswer = event.kind === 'decided' && event.answers;
+  if (isAnswer && ofChat === undefined) {
+    throw new NotAllowed(`No question of your chat waits for an answer in task ${task.id}. ${open.length ? `To answer the agent, add the number of its question: --answer ${open[0]!.number}` : 'Leave out --answer'}. Nothing changed.`);
+  }
+  const answered = asked ?? (isAnswer ? ofChat : undefined);
   if (old && !changes && answers === undefined && ofChat === undefined) return task;
   const { question: _, options: __, ...rest } = task;
   const next: Task = {
@@ -534,7 +539,9 @@ function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answe
 }
 
 /** What is still open of the agent's last message. That one stays the same until it hears you, so it can have questions that you answered already. */
-const stillOpen = ({ heard }: Pick<Asks, 'heard'>, questions: Question[]) => questions.filter(({ question }) => !heard.some((one) => one.question === question));
+const stillOpen = ({ heard }: Pick<Asks, 'heard'>, questions: Question[]) => questions.filter(({ question }) =>
+  // An older lgtm did not save the words of the question on their own.
+  !heard.some((one) => (one.question === undefined ? one.answers !== undefined && one.text.includes(question) : one.question === question)));
 
 const isSameQuestion = (one: Question, other: Question) => one.question === other.question && JSON.stringify(one.options) === JSON.stringify(other.options);
 

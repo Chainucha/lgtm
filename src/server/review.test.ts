@@ -692,6 +692,7 @@ test('your answer is saved as a decision with a message for your chat, and the p
   expect(await reviews.read(id)).toMatchObject({ question: 'Which date?', options: ['Today', 'Tomorrow'] });
   expect((await reviews.read(id)).message).toBeNull();
   reviews.answer(id, { question: 'Which date?', text: 'Today' });
+  expect(store.task(id).decisions.at(-1)).toMatchObject({ answers: 'Which date?' });
   expect(store.task(id).message).toMatchObject({ subject: `lgtm task ${id}: your question is answered`, body: `Run: lgtm history ${id}` });
   const says = async () => (await reviews.read(id)).message;
   expect(await says()).toEqual({ state: 'on its way', text: 'Saved. lgtm is telling your chat.' });
