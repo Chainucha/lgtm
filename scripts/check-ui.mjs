@@ -3127,12 +3127,12 @@ async function removing(demo) {
   await page.getByRole('button', { name: 'Remove this task' }).tap();
   const question = page.getByRole('dialog', { name: 'Remove task 26 for good?' });
   await question.waitFor();
-  for (const line of [/^The history with \d+ lines/, /^4 pictures$/, /^Its copy of the project in/, /^The branch lgtm\/task-26 with all commits$/]) check(await question.getByText(line).isVisible(), `The question about a removal does not say ${line}`);
+  for (const line of [/^The history with \d+ lines/, /^4 pictures$/, /^Its copy of the project in/, /^data\/players\.sqlite, 4 KB$/, /^The branch lgtm\/task-26 with all commits$/]) check(await question.getByText(line).isVisible(), `The question about a removal does not say ${line}`);
   await page.waitForTimeout(400);
   await proof(page, 'database-remove');
   await question.getByRole('button', { name: 'Remove task 26' }).tap();
   await page.getByText('Task 26 is removed.').first().waitFor();
-  check(sent.length === 1 && sent[0].pictures === 4 && sent[0].copy.endsWith('task-26') && new URL(page.url()).hash === '#/', `A removal sent ${JSON.stringify(sent)} and went to ${page.url()}`);
+  check(sent.length === 1 && sent[0].pictures === 4 && sent[0].copy.folder.endsWith('task-26') && sent[0].copy.own.length === 1 && new URL(page.url()).hash === '#/', `A removal sent ${JSON.stringify(sent)} and went to ${page.url()}`);
   check(!page.errors.length, `Removing a task errors: ${page.errors.join(' | ')}`);
   await page.context().close();
 }

@@ -751,6 +751,9 @@ export async function seed(demo: string) {
     },
   });
   await Promise.all(running);
+  // Git ignores this one, and only the copy has it, so the question about removing task 26 names it.
+  write(join(folders.gamerank!, '.git/info'), { exclude: 'data/\n' });
+  write(`${folders.gamerank}.worktrees/task-26`, { 'data/players.sqlite': 'made up '.repeat(512) });
 
   // What each chat used.
   for (const { id, task, chat, who, from } of store.tokens.open()) {
