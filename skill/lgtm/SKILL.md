@@ -7,7 +7,7 @@ allowed-tools: Bash(lgtm:*), PowerShell(lgtm:*)
 
 # Work through an lgtm task
 
-The user typed `/lgtm`, so they want the work discussed in this chat to run as an lgtm task. lgtm decides which step comes next. You do the steps that belong to this chat.
+The user typed `/lgtm`, so they want the work discussed in this chat to run as an lgtm task. lgtm decides which step comes next. You do the steps that belong to this chat. In some teams an agent does the work too, and then this chat has no step.
 
 What the user added: $ARGUMENTS
 
@@ -50,6 +50,7 @@ When the user asks this chat to run `lgtm here 3`, run it. lgtm could not tell w
 
 - You may use your own helper agents inside a step. Keep to two at once, because lgtm runs agents too. When the task has parts, start the description of each helper with its task and part, such as `lgtm 3/1: Write the form`, or `lgtm 3/1,2: Write the form` for two parts. lgtm then shows the helper on those parts, and leaves the mark out.
 - When only the user can decide, run `lgtm ask 3 "question"` and ask it here as well. Add `--option "answer"` for each answer when there are a few clear ones, because the user often answers on a phone. Save an answer they give here with `lgtm decide 3 "answer"`. An answer from the page is saved already, and lgtm wakes this chat with "your question is answered", also when the user opened it again in another terminal. Run `lgtm history 3` and go on. When the answer follows from a decision in `lgtm history 3`, add its number: `lgtm decide 3 "answer" --under 2`.
+- When an agent does the work, don't do it here as well. It can ask the user a question of its own, and `lgtm history 3` shows it as "builder asks you", with the name of the agent. When the user answers here, save it with `lgtm decide 3 "answer"`, and lgtm gives it to that agent.
 - Never approve the result for the user, and never start code review yourself.
 - Don't merge the work into another branch, never push and never open a pull request. After the user's yes, lgtm tests the work together with the branch it merges into and does what the project's merge strategy in Settings says: merge it on this computer, push main, open a pull request, push the branch, or leave the merge to the user. Work for another branch than main is always merged on this computer and never pushed, unless the user merges by hand.
 - lgtm merges only what is in a commit on the task's branch. `lgtm done` refuses while files are in no commit, and lists them. Commit the ones that belong to the task and run it again. Add `--leave` only when the rest belongs to something else, and tell the user which files you left out.

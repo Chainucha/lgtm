@@ -170,9 +170,11 @@ lgtm runs its agents in the background of Claude, and Claude does that only in a
 
 ### An agent waits for you
 
-The card turns amber when an agent asks for a permission. Press **Show terminal** to open a terminal in Orca with that agent, and answer there. When Orca does not answer, the page gives you the command `claude attach` for any other terminal. For your own chat outside Orca it gives you `claude --resume`. You can close the terminal at any time, because the agent does not run in it.
+The card turns amber when an agent asks for a permission. An agent has the permissions in your Claude settings, and waits when it needs another one. Press **Show terminal** to open a terminal in Orca with that agent, and answer there. When Orca does not answer, the page gives you the command `claude attach` for any other terminal. For your own chat outside Orca it gives you `claude --resume`. You can close the terminal at any time, because the agent does not run in it.
 
 When its step is over, lgtm takes the agent off Claude's list and keeps the conversation. You can go on with it yourself with `claude --resume`. From then on it is a chat of yours, and lgtm leaves it alone. Do this only when the agent is off Claude's list, because lgtm tries again to remove one that Claude refused to remove.
+
+An agent that does the work can also [ask you a question](agents.md#let-an-agent-do-the-work). Answer that on the task page.
 
 ### An agent leaves a command running
 
