@@ -7,7 +7,7 @@ import { steppedOf, WorkPicture } from '../shell/WorkPicture.tsx';
 import { Time } from '../SessionRow.tsx';
 import { ALERT_TEXT } from '../words.ts';
 import { attemptsLine, contestIn, lines } from '../work.ts';
-import { Attempts } from '../contest/Attempts.tsx';
+import { Attempts } from './Attempts.tsx';
 import { Actions } from './Actions.tsx';
 import { AtLevel, useLevel } from './AtLevel.tsx';
 import { besideStatus, CARD, type Card, doingOf, intoOf, isPrivate, type Level, shortOf, sizeOf, whereOf, ZOOM } from './cards.ts';

@@ -10,7 +10,7 @@ import { heardFrom } from '../words.ts';
 import { agentsOfCard } from '../agents/agents.ts';
 import { CardHelpers } from '../agents/ChatDrawing.tsx';
 import { useSteady } from '../agents/useSteady.ts';
-import { Attempts } from '../contest/Attempts.tsx';
+import { Attempts } from './Attempts.tsx';
 import { attemptsLine, contestIn } from '../work.ts';
 import { Actions } from './Actions.tsx';
 import { besideStatus, type Card, isPrivate, whereOf } from './cards.ts';
