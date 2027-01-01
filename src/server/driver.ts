@@ -333,6 +333,9 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
     const key = `${id}/${run}`;
     if (Date.now() - (readAt.get(key) ?? 0) < WATCH_EVERY_MS) return;
     readAt.set(key, Date.now());
+    const seen = await host.look(agent);
+    // It can write a line that looks like a result in the middle of its work.
+    if (seen === 'working' || seen === 'waiting') return;
     const text = await host.readAnswer(agent);
     const task = store.task(id);
     // You may have answered here meanwhile, and then the agent hears that first.
@@ -358,7 +361,11 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
       // lgtm can stop after it told the agent and before it saved that. Telling it now would cut its work off, so that waits for the end of its turn.
       // Then it can hear an answer twice, which costs one short turn and changes nothing.
       const seen = await host.look(agent);
-      if ((seen === 'working' || seen === 'waiting') && (await host.readAnswer(agent)) === null) return store.heard(id, seen === 'waiting');
+      const last = seen === 'gone' ? null : await host.readAnswer(agent);
+      if ((seen === 'working' || seen === 'waiting') && last === null) return store.heard(id, seen === 'waiting');
+      // It can have heard you already and ask the next thing. Telling it now would make it forget that question.
+      const questions = last === null ? [] : questionsIn(store.task(id), last);
+      if (questions.length && waitsForAnswer(store.record(id, { kind: 'agent-asked', run, questions }))) return;
       // You can decide more while it is told.
       for (;;) {
         const { state } = store.task(id);

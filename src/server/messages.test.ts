@@ -104,16 +104,16 @@ test('another reason, or the same one a second time, is a new message', async ()
   expect(sent.map(({ body }) => open(body).body)).toEqual(['Task 5 has a question for you', 'Task 5 is ready for you to check', 'Task 5 is ready for you to check']);
 });
 
-test('a question of an agent in place of one of your chat is a new message, and its next question is not', async () => {
+test('each question of an agent is a new message, also in place of one of your chat', async () => {
   messages.add(device, PAGE);
   await after(0);
-  const asks = (asker?: string) => ({ ...line(5, 'running', 'amber', true), ...(asker && { asker }) });
-  for (const one of [asks(), asks('builder'), asks('builder')]) {
+  const asks = (questionNumber?: number) => ({ ...line(5, 'running', 'amber', true), ...(questionNumber && { asker: 'builder', questionNumber }) });
+  for (const one of [asks(), asks(1), asks(1), asks(2)]) {
     tasks = [one];
     await after(3_000);
     await after(20_000);
   }
-  expect(sent).toHaveLength(2);
+  expect(sent).toHaveLength(3);
 });
 
 test('a phone that is gone is forgotten', async () => {

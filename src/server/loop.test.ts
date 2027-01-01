@@ -2815,6 +2815,54 @@ test('an agent that went on without your answer, because you wrote in its termin
   expect(store.history(1).slice(-2).map(({ what }) => what)).toEqual(['builder went on without your answer to question 1: Which colour?', 'Do passed']);
 });
 
+test('a line that looks like a result in the middle of its work does not end the step of an agent that went on', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?');
+  await round();
+  orca.says('LGTM: passed - ok');
+  orca.becomes('working');
+  later(60_000);
+  await round();
+  expect(store.task(1).step).toBe('do');
+  expect(orca.newest().closed).toBe(false);
+});
+
+test('a question that the agent asks after your answer reaches you, when lgtm stopped right after it told it', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?');
+  await round();
+  await lgtm('decide', '1', 'Blue', '--answer', '1');
+  await orca.host.tellAgent({ id: 'agent-1', chat: 'chat of agent-1' }, 'Blue');
+  orca.says('LGTM: asks - How dark?');
+  await round();
+  expect(shown()).toMatchObject({ question: 'How dark?', number: 2 });
+  expect(orca.newest().told).toHaveLength(2);
+  await lgtm('decide', '1', 'Very', '--answer', '2');
+  await round();
+  expect(toldLast()).toContain('- Decision 2: Blue\n  Your answer to: Which colour?\n- Decision 3: Very\n  Your answer to: How dark?');
+});
+
+test('a new message of the agent replaces all its questions, and one that it asks again keeps its number', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?\nLGTM: asks - Which size?');
+  await round();
+  orca.says('LGTM: asks - Which size?\nLGTM: asks - Which font?');
+  later(60_000);
+  await round();
+  expect(stateOf()).toMatchObject({ asks: { open: [{ question: 'Which size?', number: 2 }, { question: 'Which font?', number: 3 }] } });
+});
+
+test('the last answer to a question is the last decision, also when it was given before', async () => {
+  await atBuilder();
+  for (const [i, word] of ['Yes', 'No', 'Yes'].entries()) {
+    orca.says('LGTM: asks - Dark mode?');
+    await round();
+    await lgtm('decide', '1', word, '--answer', String(i + 1));
+    await round();
+  }
+  expect(store.task(1).decisions.slice(1).map(({ text }) => text.split('\n')[0])).toEqual(['Yes', 'No', 'Yes']);
+});
+
 test('an agent that went on and asks something else shows the new question, and still hears what you said before', async () => {
   await atBuilder();
   orca.says('LGTM: asks - Which colour?\nLGTM: asks - Which size?');

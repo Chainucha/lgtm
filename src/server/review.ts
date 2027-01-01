@@ -42,6 +42,8 @@ export type TaskLine = {
   asks: boolean;
   /** The agent that asks it. Without one your chat does. */
   asker?: string;
+  /** The number of that question. */
+  questionNumber?: number;
   /** You answered its agent, which did not go on yet. */
   answered?: true;
   /** Your chat did not get what it has to hear, and `now` says why. */
@@ -320,6 +322,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       open: isOpen(task),
       asks: isOpen(task) && asked !== null,
       ...(asked?.asker && { asker: asked.asker }),
+      ...(asked?.number !== undefined && { questionNumber: asked.number }),
       ...(asksOf(task) && !waitsForAnswer(task) && { answered: true }),
       untold: isUntold(task),
       ...(waitsForChat(task) && { waitsForChat: true }),
