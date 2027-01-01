@@ -76,7 +76,7 @@ Statistics shows what your ended tasks took. Choose one project, or the tasks th
 | The list of tasks | The same numbers for each task, with a link to it |
 
 - **Usual** is the middle one of all values, so one night of waiting doesn't change it much. The page always says how many tasks a number comes from. With fewer than five tasks you see each value, because that is too few to say what is usual.
-- **Time counts only for tasks that are done.** All tries of a step in one task count together. Agents that work at the same time count once.
+- **Time counts only for tasks that are done.** All tries of a step in one task count together. Agents that work at the same time count once. A step that your own chat does counts from its start to its result, so the time when you were away is in it, unless lgtm asked you something.
 - **Waited for you** is the time of your check, of a question to you, and after a stop.
 - **A fix counts at the step that asked for it.** When the code review finds a mistake in the work, it counts at Review and not at Do. This also counts for tasks that ended without being done.
 - **A try has no result** when a program, the usage limit, or you ended it. That is no fix, because nobody judged the work.
