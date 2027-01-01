@@ -57,6 +57,7 @@ type Options = {
 };
 
 const USAGE = `lgtm start "title" --handover "what was rejected and why, which files matter, what the user cares about" [--decision "text"]... [--decision "under 1 | text"]... [--decision "mine | text"]... [--decision "judge | text"]... [--part "low|medium|high[, database][, for 1 2][, after 1] | name"]... [--after "3 | what it needs from task 3"]... [--quick | --loop 5 | --loop auto | --loop off | --contest [2|3] [--way "how this attempt works"]...] [--swarm [2-5]] [--team name] [--project folder] [--into branch] [--leave]
+     --swarm is worth it for large work with parts that are really apart. It can be faster, it costs more tokens, and the result is not better
 lgtm link <task> --after "3 | what it needs from task 3"...
 lgtm unlink <task> --after <task>...
 lgtm decide <task> "what the user decided"|"mine | what only the user can judge"|"judge | what an agent judges in a loop" [--under <number of an earlier decision>] [--answer [<number of the agent's question>]] [--only]

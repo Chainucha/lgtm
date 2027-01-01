@@ -572,3 +572,17 @@ test('files outside the list of a part are kept with the result, and block nothi
   expect(team().mates[0]!.done!.outside).toEqual(['README.md']);
   expect(team().did[0]!.outside).toEqual([]);
 });
+
+test('in a loop only the first round is a swarm, and the next one fixes the joined work with one agent', async () => {
+  await atWork(3, '--loop', '5');
+  const first = [1, 2, 3].map((number) => agent(number)!);
+  checksPass = false;
+  for (const number of [3, 1, 2]) finishes(number);
+  await until(() => task().rounds?.length === 1);
+  await until(() => agent(1) && !first.includes(agent(1)!));
+  for (let i = 0; i < 4; i++) await driver.round();
+  expect([task().step, working()]).toEqual(['do', 1]);
+  expect(agent(1)!.told[0]).toContain('Tests');
+  expect(agent(1)!.told[0]).not.toContain('you are agent 1');
+  for (const name of ['export', 'list', 'mail']) expect(inBranch(`src/${name}/a.ts`)).toBe(true);
+});

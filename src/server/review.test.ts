@@ -931,3 +931,23 @@ test('a task over its limit says so, and goes on after you raise it', async () =
   expect(store.history(id).at(-1)!.kind).toBe('one-more-step');
   expect(await reviews.read(id)).toMatchObject({ overLimit: null, now: 'Plan starts next' });
 });
+
+test('the switch of a swarm turns on and off until the work begins, and your terminal gets its step back', async () => {
+  const { id } = store.create({
+    project: 'shop', title: 'Filter', decisions: [{ id: 'd1', text: 'in the link' }], parts: [], chat: { id: 'mine', pid: 7 },
+    loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' },
+  });
+  const workOf = () => store.task(id).loop.steps.find((step) => step.id === 'do')!.who;
+  expect((await reviews.read(id)).swarm).toMatchObject({ most: null, locked: null, agents: [] });
+  store.record(id, { kind: 'started' });
+  reviews.setSwarm(id, 5);
+  expect([(await reviews.read(id)).swarm!.most, workOf()]).toEqual([5, 'builder']);
+  reviews.setSwarm(id, null);
+  expect([(await reviews.read(id)).swarm!.most, workOf()]).toEqual([null, 'main']);
+
+  store.record(id, { kind: 'passed', run: 1, why: 'a plan', proof: [] });
+  store.record(id, { kind: 'started' });
+  expect(() => reviews.setSwarm(id, 5)).toThrow();
+  expect(store.task(id)).not.toHaveProperty('swarm');
+  expect((await reviews.read(id)).swarm).toBeNull();
+});
