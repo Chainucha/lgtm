@@ -40,7 +40,7 @@ Press **Remove this task** at the end of the page of a task that ended. lgtm nam
 
 A copy can hold files that Git ignores, such as a small database. If your project folder does not have the same file, the question names it with its size, because it goes with the copy. Many of them in one folder become one line with their number. lgtm does not name what a tool makes again, such as `node_modules`, `dist`, `.next`, caches, and logs. A link in the copy goes, and what it leads to stays.
 
-Tasks that come after it no longer wait for it. No other task ever gets its number.
+Tasks that come after it no longer wait for it. No other task ever gets its number. Its numbers are gone from [Statistics](board.md#statistics).
 
 lgtm does not remove a task while:
 
