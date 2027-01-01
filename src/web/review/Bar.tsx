@@ -17,11 +17,11 @@ import { lookAt, type StopProps } from './Stops.tsx';
 /** `yes` is false when you asked for changes. After an answer the bar follows how far the message about it gets. */
 export type Said = { text: string; yes: boolean; isAnswer?: true };
 
-/** The buttons at the thumb. It takes the place of the pages at the bottom. */
-export function Bar({ problem = '', children }: { problem?: string; children: ReactNode }) {
+/** The buttons at the thumb. It takes the place of the pages at the bottom. `wide` is for a page that is as wide as the contest. */
+export function Bar({ problem = '', wide = false, children }: { problem?: string; wide?: boolean; children: ReactNode }) {
   return (
     <section aria-label="Your decision" data-bar="action" className="@container sticky bottom-0 z-20 shrink-0 border-t border-line bg-header pb-[env(safe-area-inset-bottom)]">
-      <div className="mx-auto max-w-180 px-4 py-2 @2xl:px-6">
+      <div className={`mx-auto px-4 py-2 @2xl:px-6 ${wide ? 'max-w-360' : 'max-w-180'}`}>
         {problem && <p role="alert" className="pb-2 break-words text-red">{problem}</p>}
         <div className="flex gap-3 @2xl:justify-end">{children}</div>
       </div>

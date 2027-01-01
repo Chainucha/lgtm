@@ -1,5 +1,5 @@
 import { ChevronLeft } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type CSSProperties, type ReactNode, useState } from 'react';
 import { ActButton } from '@/components/ActButton.tsx';
 import { Ask } from '@/components/Ask.tsx';
 import { Choice } from '@/components/Choice.tsx';
@@ -94,12 +94,12 @@ function Contest({ contest: { line, attempts }, problem, reload, next, desk }: {
             <p role="status" className={`mt-2 break-words ${ALERT_TEXT[line.alert]}`}>{heir ? `${heirWords(line)}. ${heir.now}` : line.now}</p>
             {problem && <p role="alert" className="mt-2 text-red">{problem}</p>}
           </header>
-          {!desk && <Choice<Show> label="Show" value={show} onChange={setShow} className="sticky top-2 z-10" options={[{ value: 'all', text: 'All' }, ...attempts.map((one) => ({ value: one.id, text: letterOf(one), name: `Attempt ${letterOf(one)}` }))]} />}
+          {!desk && <div data-switch className="sticky top-0 z-10 -mx-4 bg-page px-4 py-2 sm:-mx-6 sm:px-6"><Choice<Show> label="Show" value={show} onChange={setShow} options={[{ value: 'all', text: 'All' }, ...attempts.map((one) => ({ value: one.id, text: letterOf(one), name: `Attempt ${letterOf(one)}` }))]} /></div>}
 
           {/* On a wide page the letters stay in sight, so you always know whose column you read. */}
           {desk && <div aria-hidden className="sticky top-0 z-10 grid gap-4 border-b border-line bg-page py-2 text-label font-bold" style={columns}>{attempts.map((attempt) => <p key={attempt.id}>Attempt {letterOf(attempt)}</p>)}</div>}
           <section aria-label="The attempts" className="grid items-start gap-4" style={columns}>
-            {shown.map((attempt) => <AttemptHead key={attempt.id} attempt={attempt} sending={sending} onAsk={(asking) => setOpen({ what: 'change', of: attempt, asking })} onAlone={() => setOpen({ what: 'alone', of: attempt })} />)}
+            {shown.map((attempt) => <AttemptHead key={attempt.id} attempt={attempt} titled={!desk} sending={sending} onAsk={(asking) => setOpen({ what: 'change', of: attempt, asking })} onAlone={() => setOpen({ what: 'alone', of: attempt })} />)}
           </section>
           {row('Checks', (attempt) => <ChecksOf attempt={attempt} />)}
           {shared.map(({ text, of }) => row(text, (attempt, i) => (of[i] ? proof(attempt, of[i]) : <p className="text-soft">This attempt does not have this decision.</p>), true))}
@@ -114,9 +114,9 @@ function Contest({ contest: { line, attempts }, problem, reload, next, desk }: {
         </div>
       </main>
       {heir
-        ? <Bar><Button asChild size="lg" className="@max-2xl:flex-1"><a href={`#/task/${heir.id}`}>Open attempt {letterOf(heir)}</a></Button></Bar>
-        : !line.open ? <Bar><Button asChild size="lg" className="@max-2xl:flex-1"><a href={next ? addressOf(next) : '#/'}><span className="truncate">{next ? `Next: ${next.title}` : 'Work'}</span></a></Button></Bar>
-          : <PickBar attempts={shown} sending={sending} onPick={(of) => setOpen({ what: 'pick', of })} />}
+        ? <Bar wide><Button asChild size="lg" className="@max-2xl:flex-1"><a href={`#/task/${heir.id}`}>Open attempt {letterOf(heir)}</a></Button></Bar>
+        : !line.open ? <Bar wide><Button asChild size="lg" className="@max-2xl:flex-1"><a href={next ? addressOf(next) : '#/'}><span className="truncate">{next ? `Next: ${next.title}` : 'Work'}</span></a></Button></Bar>
+          : <PickBar attempts={shown} columns={columns} sending={sending} onPick={(of) => setOpen({ what: 'pick', of })} />}
       {open?.what === 'pick' && <PickSheet attempt={open.of} others={attempts.filter((one) => one.id !== open.of.id && one.open).map(letterOf)} reload={reload} onClose={close} />}
       {open?.what === 'change' && <ChangeSheet review={open.of} asking={open.asking} reload={reload} onClose={close} />}
       {open?.what === 'alone' && <Ask title={`Go on with attempt ${letterOf(open.of)} alone?`} text="The work on every other attempt ends. This one builds its plan, with the change of the database, and you check it when it is ready." yes={`Go on with ${letterOf(open.of)}`} onNo={close} onYes={() => doing(`/api/tasks/${open.of.id}/alone`, reload, close)} />}
@@ -136,11 +136,16 @@ async function doing(path: string, reload: () => Promise<void>, close: () => voi
   return null;
 }
 
-/** One button for each attempt that is ready. They stand in the order of their letters, and none of them is the better one. */
-function PickBar({ attempts, sending, onPick }: { attempts: Attempt[]; sending: Sending; onPick: (attempt: Attempt) => void }) {
+/** One button for each attempt that is ready, on a wide page below its column. They stand in the order of their letters, and none of them is the better one. */
+function PickBar({ attempts, columns, sending, onPick }: { attempts: Attempt[]; columns: CSSProperties | undefined; sending: Sending; onPick: (attempt: Attempt) => void }) {
   const ready = attempts.filter(({ yourTurn }) => yourTurn);
   if (!ready.length) return null;
-  return <Bar problem={sending.problem}>{ready.map((attempt) => <PickButton key={attempt.id} attempt={attempt} sending={sending} onPick={onPick} />)}</Bar>;
+  const button = (attempt: Attempt) => <PickButton key={attempt.id} attempt={attempt} sending={sending} onPick={onPick} />;
+  return (
+    <Bar problem={sending.problem} wide>
+      {columns ? <div className="grid flex-1 gap-4" style={columns}>{attempts.map((attempt) => <div key={attempt.id}>{attempt.yourTurn && button(attempt)}</div>)}</div> : ready.map(button)}
+    </Bar>
+  );
 }
 
 /** A pick and a change can't go together, so a change that you did not send takes its place. */

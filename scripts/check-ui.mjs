@@ -2914,6 +2914,28 @@ async function contestPage(demo, size) {
     const [a, b] = cells;
     check(cells.map(({ letter }) => letter).join('') === 'AB' && (wide ? a.y === b.y && a.x < b.x : a.x === b.x && a.y < b.y), `${where}: the attempts do not stand ${wide ? 'beside' : 'under'} each other at "${name}": ${JSON.stringify(cells)}`);
   }
+  const named = await page.getByText('Attempt A', { exact: true }).evaluateAll((all) => {
+    const end = document.querySelector('section[aria-label=Checks]').getBoundingClientRect().top;
+    return all.map((one) => one.getBoundingClientRect()).filter(({ height, bottom }) => height > 1 && bottom < end).length;
+  });
+  check(named === 1, `${where}: the page names attempt A ${named} times at its top`);
+  if (wide) {
+    const lefts = async (locator) => locator.evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().x)));
+    const [columns, picks] = [await lefts(page.getByRole('region', { name: 'Checks' }).getByRole('group')), await lefts(bar(page).getByRole('button'))];
+    check(picks.length === 2 && picks.every((x, i) => Math.abs(x - columns[i]) <= 8), `${where}: the buttons at ${picks} do not stand below their columns at ${columns}`);
+  } else {
+    // While you scroll, nothing of the page shows above the switch that stays at the top.
+    await page.evaluate(() => window.scrollTo(0, 900));
+    await page.waitForTimeout(200);
+    const above = await page.evaluate(() => {
+      const top = document.querySelector('[role=radiogroup][aria-label=Show]').getBoundingClientRect().top;
+      const own = (one) => one.closest('[data-switch]');
+      return { top, seen: [0, 1, 2, 3].flatMap((y) => [20, innerWidth / 2, innerWidth - 20].map((x) => document.elementFromPoint(x, (top * y) / 4))).filter((one) => !own(one)).map((one) => one.tagName) };
+    });
+    check(above.top < 60 && !above.seen.length, `${where}: above the switch at ${above.top} the page shows ${above.seen.join()}`);
+    await page.screenshot({ path: join(WEB, `../../dist/proof/contest-scrolled-${size.width}.png`) });
+    await page.evaluate(() => window.scrollTo(0, 0));
+  }
   await tooWideOrSmall(page, size, where);
   check(!(await page.getByText(/recommend|better|winner|best/i).filter({ hasNotText: 'Its way' }).count()), `${where}: the page says which attempt is better`);
   await proof(page, `contest-${size.width}`);

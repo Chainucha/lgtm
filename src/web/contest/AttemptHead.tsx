@@ -6,10 +6,11 @@ import type { Sending } from '../review/useSending.ts';
 import { ALERT_TEXT } from '../words.ts';
 import type { Attempt } from './rows.ts';
 
-type Props = { attempt: Attempt; sending: Sending; onAsk: (asking: Asking) => void; onAlone: () => void };
+/** `titled`: nothing above it says which attempt it is. */
+type Props = { attempt: Attempt; titled: boolean; sending: Sending; onAsk: (asking: Asking) => void; onAlone: () => void };
 
 /** What one attempt does now, and what you can do about only this one. */
-export function AttemptHead({ attempt, sending, onAsk, onAlone }: Props) {
+export function AttemptHead({ attempt, titled, sending, onAsk, onAlone }: Props) {
   const { id, question, questionNumber, yourTurn, canRetry, heldForDatabase, now, alert, decisions, contest } = attempt;
   const { letter, attempts } = contest!;
   const changes = useChanges(attempt);
@@ -17,7 +18,7 @@ export function AttemptHead({ attempt, sending, onAsk, onAlone }: Props) {
   return (
     <div className="space-y-3 rounded-lg bg-raised p-4">
       <div>
-        <h2 className="text-lead">Attempt {letter}</h2>
+        <h2 className={titled ? 'text-lead' : 'sr-only'}>Attempt {letter}</h2>
         {!question && <p className={`break-words ${ALERT_TEXT[alert]}`}>{yourTurn ? attempts.find((one) => one.id === id)!.says : now}</p>}
       </div>
       {question && (
