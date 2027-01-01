@@ -1,3 +1,4 @@
+import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import { attemptIds, attemptsFrom, type Contest, entryOf, isUndecided } from '../core/contest.ts';
@@ -12,6 +13,7 @@ import type { HistoryRow, LineKind } from '../core/path.ts';
 import type { Place } from '../core/place.ts';
 import type { Evidence } from '../core/proof.ts';
 import { AGENT_SCHEMA, createAgentStore } from './agents.ts';
+import { createBackups } from './backups.ts';
 import { BOARD_SCHEMA, createBoardStore } from './board.ts';
 import { createLessonStore, GIVEN_SCHEMA, LESSON_SCHEMA, LESSONS_ALONE } from './lessons.ts';
 import { createLookStore, LOOK_AGAIN, LOOK_SCHEMA } from './looks.ts';
@@ -333,6 +335,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
 
   return {
     agents: createAgentStore(db),
+    backups: createBackups(db, join(dirname(file), 'backup')),
     board: createBoardStore(db),
     looks: createLookStore(db),
     phones: createPhoneStore(db),

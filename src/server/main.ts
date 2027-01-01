@@ -27,6 +27,7 @@ import type { TestList } from '../core/test-list.ts';
 import { createAdviser } from './adviser.ts';
 import { createApp, type Service } from './app.ts';
 import { createCommands } from './commands.ts';
+import { createDatabase } from './database.ts';
 import { createDriver } from './driver.ts';
 import { createFacts } from './facts.ts';
 import { createFoundIn } from './found.ts';
@@ -280,6 +281,7 @@ function start(): Service {
     settings: createSettings(HOME, settings.now),
     messages,
     reviews,
+    database: createDatabase({ store }),
   };
 }
 

@@ -24,6 +24,8 @@ const shown: string[] = [];
 const sessions = { list: async () => ({ sessions: [], outsideRead: true, orcaProblem: null }), show: async (id: string) => (shown.push(id), { command: null as null }), showTask: async () => ({ command: 'claude attach a1', says: 'Run this:' }), showAgent: async () => ({ command: null as null }) };
 
 const places: unknown[] = [];
+const asked: unknown[][] = [];
+const database = { read: () => ({}), backup: () => (asked.push(['backup']), {}) };
 const queued: unknown[] = [];
 /** What asks for a message, and how the last one ends. */
 const heard: { id: string; signal: AbortSignal; answers: (text: string | null) => void }[] = [];
@@ -40,7 +42,7 @@ beforeAll(() => {
   mkdirSync(join(proofDir, '3', '2'), { recursive: true });
   writeFileSync(join(proofDir, '3', '2', '1-tests.log'), '<b>log</b>');
   writeFileSync(join(proofDir, 'secret.log'), 'no');
-  app = createApp({ token, port: 4517, tailscale: async () => (tailscaleOn ? { host: far, login: 'me@example.com' } : null), webDir, proofDir, service: () => ({ command: async () => 'ran', listen: hear, reviews, queue, sessions, task: () => null as never, board, teams: null as never, settings: null as never, adviser: null as never, messages: { add: (phone: { endpoint: string }, page: string) => void phonesAdded.push(`${phone.endpoint} ${page}`) } as never }) });
+  app = createApp({ token, port: 4517, tailscale: async () => (tailscaleOn ? { host: far, login: 'me@example.com' } : null), webDir, proofDir, service: () => ({ command: async () => 'ran', listen: hear, reviews, queue, sessions, task: () => null as never, board, teams: null as never, settings: null as never, adviser: null as never, messages: { add: (phone: { endpoint: string }, page: string) => void phonesAdded.push(`${phone.endpoint} ${page}`) } as never, database: database as never }) });
 });
 
 const get = (path: string, headers: Record<string, string>) =>
@@ -300,4 +302,17 @@ test('over Tailscale you can decide on the page, but not send commands', async (
   expect(approved).toContainEqual(['far']);
   expect((await send('/api/command', { origin: `https://${far}`, authorization: `Bearer ${token}` }, { args: ['ports'], cwd: 'C:/', terminal: null })).status).toBe(403);
   expect((await send('/api/listen', { origin: `https://${far}`, authorization: `Bearer ${token}` }, { id: 'l1', chat: 'c1', claude: 7, terminal: null })).status).toBe(403);
+});
+
+test.each([
+  ['/api/database/backup', {}, ['backup']],
+])('only the page can send %s, and an agent with the right token can not', async (path, body, does) => {
+  asked.length = 0;
+  const send = (headers: Record<string, string>) => app.request(`http://${headers.host}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  const own = { host: page, cookie: `lgtm=${token}`, origin: `http://${page}` };
+  const agents: Record<string, string>[] = [{ host: cli, authorization: `Bearer ${token}` }, { host: page, authorization: `Bearer ${token}` }, { host: page, cookie: `lgtm=${token}` }, { ...own, origin: 'https://evil.example' }];
+  for (const agent of agents) expect((await send(agent)).status).toBe(403);
+  expect(asked).toEqual([]);
+  expect((await send(own)).status).toBe(200);
+  expect(asked).toEqual([does]);
 });

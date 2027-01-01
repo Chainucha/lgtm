@@ -12,6 +12,7 @@ import { FileChanged, WrongValues } from '../store/whole-file.ts';
 import { isFar, onlyFromPage, requireToken, type Tailscale } from './access.ts';
 import type { Adviser } from './adviser.ts';
 import type { Call } from './commands.ts';
+import type { Database } from './database.ts';
 import type { Messages } from './messages.ts';
 import type { Post } from './post.ts';
 import type { Queue } from './queue.ts';
@@ -47,7 +48,7 @@ const retryBody = z.object({ why: z.string().trim().max(10_000) });
 /** What a hook gets. Null means that there is nothing to wait for. */
 export type Heard = { text: string | null };
 
-export type Service = { command: (call: Call) => Promise<string>; listen: Post['listen']; reviews: Reviews; queue: Pick<Queue, 'sort' | 'remove'>; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore>; teams: Teams; settings: SettingsFiles; adviser: Adviser; messages: Messages };
+export type Service = { command: (call: Call) => Promise<string>; listen: Post['listen']; reviews: Reviews; queue: Pick<Queue, 'sort' | 'remove'>; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore>; teams: Teams; settings: SettingsFiles; adviser: Adviser; messages: Messages; database: Database };
 type Options = { token: string; port: number; tailscale: () => Promise<Tailscale | null>; webDir: string; proofDir: string; service: () => Service };
 
 const idOf = (c: Context) => Number(c.req.param('id'));
@@ -151,6 +152,10 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
     const { version, project } = await readBody(c, projectBody);
     return c.json(service().settings.saveProject(c.req.param('project'), version, project, isFar(c)));
   });
+
+  app.use('/api/database/*', onlyFromPage());
+  app.get('/api/database', (c) => c.json(service().database.read()));
+  app.post('/api/database/backup', (c) => c.json(service().database.backup()));
 
   app.use('/api/lessons/*', onlyFromPage());
   app.get('/api/lessons', (c) => c.json(service().adviser.lessons()));
