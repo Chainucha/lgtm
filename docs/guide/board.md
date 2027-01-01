@@ -133,6 +133,7 @@ While you check, lgtm already looks if a merge would clash with the branch it go
 ## More on a task page
 
 - **The rounds** of a task [in a loop](tasks.md#let-a-task-work-in-a-loop) stand under its row of steps, the newest last: what failed in each, what it tried, and the [help](tasks.md#when-a-loop-is-stuck) after it. The card says "Round 2 of 5" or "Round 4, auto" while it runs.
+- **An attempt** of a [contest](tasks.md#let-attempts-compete) has a page of its own, with a link to the page that shows all attempts side by side. Your last yes there picks it, and the button says so.
 - **More** on a computer says the task in four lines: what is done, what is checked, what is not done, and which decision it needs from you. The first and third line are the words of the worker. The second is what lgtm saw. When the work went back, the page says that these lines are about the try before.
 - **The middle of the page** shows who works on the task right now, in a few words, such as "Runs npm test". lgtm never shows the whole command, because a key can be in it.
 - **The time** a task took, how long it waited for you, and how often it came to you are facts for you, not a score.

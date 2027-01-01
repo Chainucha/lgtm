@@ -5,6 +5,7 @@ import type { Card } from './board/cards.ts';
 import { graphOf, heldBy } from './graph/links.ts';
 import { byProject, firstOf } from './home.ts';
 import { NowCard } from './NowCard.tsx';
+import { attemptsLine, contestIn } from './work.ts';
 import { WorkRow } from './SessionRow.tsx';
 
 /** So many rows leave what stands below them in sight. */
@@ -26,7 +27,7 @@ export function Needs({ needs, tasks, now }: Props) {
   const [all, setAll] = useState(false);
   const graph = useMemo(() => graphOf(tasks), [tasks]);
   const held = ({ item }: Card) => (item.kind === 'task' ? heldWords(heldBy(graph, item.task.id).length) : '');
-  const row = (card: Card) => <WorkRow key={card.key} card={card} now={now} rest={held(card)} />;
+  const row = (card: Card) => <WorkRow key={card.key} card={card} now={now} rest={[card.item.kind === 'task' && contestIn(card.item.task) ? attemptsLine(contestIn(card.item.task)!) : '', held(card)].filter(Boolean).join('. ')} />;
   const first = firstOf(needs, isHere());
   const rows = needs.filter((card) => card !== first);
   const more = all ? 0 : rows.length - ROWS;

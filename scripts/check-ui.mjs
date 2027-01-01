@@ -20,7 +20,7 @@ const MIDDLE = { width: 820, height: 1180 };
 const NARROW = { width: 1100, height: 800 };
 const DESK = { width: 1280, height: 800 };
 const WIDE = { width: 1440, height: 900 };
-const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/queue', '#/agents', '#/teams', '#/lessons', '#/settings', '#/settings/shop', ...Array.from({ length: 22 }, (_, i) => `#/task/${i + 1}`), ...[2, 5, 7, 9, 13, 16, 17].map((id) => `#/task/${id}/parts`)];
+const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/queue', '#/agents', '#/teams', '#/lessons', '#/settings', '#/settings/shop', ...Array.from({ length: 24 }, (_, i) => `#/task/${i + 1}`), '#/contest/23', ...[2, 5, 7, 9, 13, 16, 17].map((id) => `#/task/${id}/parts`)];
 const FINGER = 44;
 
 const failures = [];
@@ -168,8 +168,8 @@ async function pictures(demo) {
   await openAll(phone);
   const empty = await phone.locator('[data-picture]').evaluateAll((all) => all.filter((one) => !(one instanceof HTMLImageElement) && !one.querySelector('[data-step-block], svg')).length);
   check(!empty, `${empty} pictures of work are empty`);
-  const linked = await phone.locator('main a[href^="#/task/"]').evaluateAll((all) => all.map((link) => [link.hash, !!link.closest('li, article')?.querySelector('[data-picture]')]));
-  check(linked.length === 22 && linked.every(([, drawn]) => drawn), `Not every task has a picture: ${JSON.stringify(linked)}`);
+  const linked = await phone.locator('main :is(a[href^="#/task/"], a[href^="#/contest/"])').evaluateAll((all) => all.map((link) => [link.hash, !!link.closest('li, article')?.querySelector('[data-picture]')]));
+  check(linked.length === 23 && linked.every(([, drawn]) => drawn), `Not every task has a picture: ${JSON.stringify(linked)}`);
   await phone.context().close();
 }
 
@@ -836,8 +836,8 @@ async function board(demo) {
   const room = await page.locator('.react-flow').boundingBox();
   // Everything open stands in one place, either in the list or on the board.
   const once = async (where) => {
-    const tasks = await page.evaluate(() => [...document.querySelectorAll('nav[aria-label="Your work"] a, .react-flow__node-card')].map((one) => (one.dataset.id ?? one.hash.replace('#/task/', 'task '))));
-    check(new Set(tasks).size === tasks.length && tasks.filter((one) => one.startsWith('task ')).length === 22, `${where} has these tasks, and not each of them once: ${tasks.sort().join(', ')}`);
+    const tasks = await page.evaluate(() => [...document.querySelectorAll('nav[aria-label="Your work"] a, .react-flow__node-card')].map((one) => (one.dataset.id ?? one.hash.replace(/^#\/(task|contest)\//, 'task '))));
+    check(new Set(tasks).size === tasks.length && tasks.filter((one) => one.startsWith('task ')).length === 23, `${where} has these tasks, and not each of them once: ${tasks.sort().join(', ')}`);
   };
   await once('The board');
   check(await page.locator('[data-id="task 8"]').getByText('Edits search.js').isVisible(), 'A card at work does not say what is done right now');
@@ -883,7 +883,7 @@ async function board(demo) {
   // On the board the list has no rows for what is at work, so the task gets one at once, below the others.
   const needsYou = (id) => change((all) => all.map((task) => (task.id === id ? { ...task, alert: 'amber', state: 'your-turn' } : task)));
   const counted = (n) => page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: new RegExp(`^Work\\s*${n}`) }).waitFor({ timeout: 10_000 });
-  const rows = () => list.locator('[data-needs] a').evaluateAll((all) => all.map((one) => one.hash.replace('#/task/', 'task ')));
+  const rows = () => list.locator('[data-needs] a').evaluateAll((all) => all.map((one) => one.hash.replace(/^#\/(task|contest)\//, 'task ')));
   change((all) => all);
   await page.go('');
   await list.getByRole('link').first().hover();
@@ -943,7 +943,7 @@ async function changes(demo) {
     await page.getByRole('link', { name: 'Teams' }).hover();
     await page.waitForTimeout(600);
     const twice = await page.evaluate(() => {
-      const listed = [...document.querySelectorAll('nav[aria-label="Your work"] a')].map((one) => one.hash.replace('#/task/', 'task '));
+      const listed = [...document.querySelectorAll('nav[aria-label="Your work"] a')].map((one) => one.hash.replace(/^#\/(task|contest)\//, 'task '));
       return [...document.querySelectorAll('.react-flow__node-card')].map((one) => one.dataset.id).filter((id) => listed.includes(id));
     });
     check(!twice.length, `${what}: also after the mouse left these are in both places: ${twice.join(', ')}`);
@@ -1110,7 +1110,7 @@ async function order(demo) {
     check(nodes.every(({ left, right, top, bottom }) => left >= canvas.left && right <= canvas.right && top >= canvas.top && bottom <= canvas.bottom), 'Order does not fit its room');
     const zoom = await page.locator('.react-flow__viewport').evaluate((view) => new DOMMatrix(getComputedStyle(view).transform).a);
     check(zoom <= 1.25, `Order is ${zoom} times its size`);
-    const beside = await page.getByRole('complementary', { name: 'Order of work' }).locator('a').evaluateAll((all) => all.map((one) => one.hash.replace('#/task/', 'task ')));
+    const beside = await page.getByRole('complementary', { name: 'Order of work' }).locator('a').evaluateAll((all) => all.map((one) => one.hash.replace(/^#\/(task|contest)\//, 'task ')));
     check(!(await page.locator('.react-flow__node-card').evaluateAll((all, ids) => all.some((one) => ids.includes(one.dataset.id)), beside)) && (more || beside.length === 7), `Beside the order stand ${beside.join(', ')}`);
     await page.locator('[data-id="task 6"] button').click();
     const panel = page.getByRole('complementary', { name: 'Order of work' });
@@ -1588,8 +1588,8 @@ async function importance(demo) {
 
   // One place for each open task, and none in the list at the left.
   const shownOnce = async (what) => {
-    const found = await page.evaluate(() => [...document.querySelectorAll('a[href^="#/task/"], .react-flow__node-card[data-id^="task "]')].map((one) => one.dataset.id ?? one.hash.replace('#/task/', 'task ')));
-    check(new Set(found).size === found.length && found.length === 22, `${what} has these tasks, and not each of them once: ${found.sort().join(', ')}`);
+    const found = await page.evaluate(() => [...document.querySelectorAll('a[href^="#/task/"], a[href^="#/contest/"], .react-flow__node-card[data-id^="task "]')].map((one) => one.dataset.id ?? one.hash.replace(/^#\/(task|contest)\//, 'task ')));
+    check(new Set(found).size === found.length && found.length === 23, `${what} has these tasks, and not each of them once: ${found.sort().join(', ')}`);
   };
   await shownOnce('Importance');
   await page.getByRole('button', { name: 'Hide the list' }).click();
@@ -1607,9 +1607,9 @@ async function importance(demo) {
 
   // What is important has most of the room, and no words are cut off.
   const narrow = await open(TIGHT);
-  for (const [n, one] of [0, 1, 3, 11].flatMap((n) => [[n, null], [n, narrow]])) {
+  for (const [n, one] of [0, 1, 3, 12].flatMap((n) => [[n, null], [n, narrow]])) {
     const on = one?.page ?? page;
-    if (n === 11) (one ?? { tasks }).tasks((all) => all);
+    if (n === 12) (one ?? { tasks }).tasks((all) => all);
     else if (one) {
       one.tasks((all) => {
         const first = all.filter(({ alert }) => alert !== 'grey').slice(0, n);
@@ -1617,7 +1617,7 @@ async function importance(demo) {
       });
       one.chats((all) => ({ ...all, sessions: all.sessions.map((chat) => (chat.state === 'waiting' ? { ...chat, state: 'idle' } : chat)) }));
     } else only(n);
-    if (n === 11) (one ?? { chats }).chats((all) => all);
+    if (n === 12) (one ?? { chats }).chats((all) => all);
     await on.mouse.move(5, 5);
     await on.go('');
     const board = on.locator('main[data-large]');
@@ -1669,9 +1669,9 @@ async function importance(demo) {
   await page.waitForURL(/#\/task\/\d+$/, { timeout: 3_000 }).catch(() => check(false, 'A click on a tile opens nothing'));
   only(1);
   await page.go('');
-  const { x, y, width, height } = await area('needs').getByText('Review', { exact: true }).boundingBox();
+  const { x, y, width, height } = await area('needs').getByText('Compare', { exact: true }).boundingBox();
   await page.mouse.click(x + width / 2, y + height / 2);
-  await page.waitForURL(/#\/task\/\d+$/, { timeout: 3_000 }).catch(() => check(false, 'A click on Review opens nothing'));
+  await page.waitForURL(/#\/contest\/23$/, { timeout: 3_000 }).catch(() => check(false, 'A click on Compare opens nothing'));
   for (const hash of ['#/agents', '#/list', '#/graph']) {
     await page.go(hash);
     const missed = await deaf(page, 'body');
@@ -2889,7 +2889,180 @@ async function limitInSettings(demo, size) {
   await page.context().close();
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, 15: importance, 16: settings, 17: landings, 18: queue, 19: models, 20: tokens, pages: everyPage };
+// Slice 21: a contest. Tasks 23 and 24 are its attempts, and nothing here reaches the server.
+async function contests(demo) {
+  for (const size of [PHONE, NARROW, WIDE]) await contestPage(demo, size);
+  await contestCards(demo);
+  await contestAnswer(demo);
+}
+
+async function contestPage(demo, size) {
+  const page = await openPage(demo, size);
+  const where = `${sizeName(size)} contest`;
+  const wide = size.width >= 1024;
+  const sent = [];
+  await page.route(/\/api\/(tasks|contests)\/\d+\/.+/, async (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (!pathname.endsWith('/looks')) sent.push(`${pathname} ${route.request().postData()}`);
+    await route.fulfill({ status: 204 });
+  });
+  const change = await page.answer('/api/contests/23', (all) => all);
+  await page.go('#/contest/23');
+  check(await page.getByText('Ready for you to pick one').last().isVisible(), `${where}: the page does not say that you can pick`);
+  for (const name of ['Checks', 'New games stand above the ranking', 'A game counts as new for 14 days', 'Decided in one attempt only', 'What changed', 'Tests from before', 'What the agent says it left out', 'How it was made']) {
+    const cells = await page.getByRole('region', { name }).getByRole('group', { name: /^Attempt / }).evaluateAll((all) => all.map((one) => ({ letter: one.dataset.attempt, x: one.getBoundingClientRect().x, y: one.getBoundingClientRect().y })));
+    const [a, b] = cells;
+    check(cells.map(({ letter }) => letter).join('') === 'AB' && (wide ? a.y === b.y && a.x < b.x : a.x === b.x && a.y < b.y), `${where}: the attempts do not stand ${wide ? 'beside' : 'under'} each other at "${name}": ${JSON.stringify(cells)}`);
+  }
+  const named = await page.getByText('Attempt A', { exact: true }).evaluateAll((all) => {
+    const end = document.querySelector('section[aria-label=Checks]').getBoundingClientRect().top;
+    return all.map((one) => one.getBoundingClientRect()).filter(({ height, bottom }) => height > 1 && bottom < end).length;
+  });
+  check(named === 1, `${where}: the page names attempt A ${named} times at its top`);
+  if (wide) {
+    const lefts = async (locator) => locator.evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().x)));
+    const [columns, picks] = [await lefts(page.getByRole('region', { name: 'Checks' }).getByRole('group')), await lefts(bar(page).getByRole('button'))];
+    check(picks.length === 2 && picks.every((x, i) => Math.abs(x - columns[i]) <= 8), `${where}: the buttons at ${picks} do not stand below their columns at ${columns}`);
+  } else {
+    // While you scroll, nothing of the page shows above the switch that stays at the top.
+    await page.evaluate(() => window.scrollTo(0, 900));
+    await page.waitForTimeout(200);
+    const above = await page.evaluate(() => {
+      const top = document.querySelector('[role=radiogroup][aria-label=Show]').getBoundingClientRect().top;
+      const own = (one) => one.closest('[data-switch]');
+      return { top, seen: [0, 1, 2, 3].flatMap((y) => [20, innerWidth / 2, innerWidth - 20].map((x) => document.elementFromPoint(x, (top * y) / 4))).filter((one) => !own(one)).map((one) => one.tagName) };
+    });
+    check(above.top < 60 && !above.seen.length, `${where}: above the switch at ${above.top} the page shows ${above.seen.join()}`);
+    await page.screenshot({ path: join(WEB, `../../dist/proof/contest-scrolled-${size.width}.png`) });
+    await page.evaluate(() => window.scrollTo(0, 0));
+  }
+  await tooWideOrSmall(page, size, where);
+  check(!(await page.getByText(/recommend|better|winner|best/i).filter({ hasNotText: 'Its way' }).count()), `${where}: the page says which attempt is better`);
+  await proof(page, `contest-${size.width}`);
+  if (!wide) {
+    await page.getByRole('radio', { name: 'Attempt B' }).tap();
+    check((await page.locator('[data-attempt=A]').count()) === 0 && (await bar(page).getByRole('button').allTextContents()).join() === 'Pick B', `${where}: with only attempt B shown, A is still there`);
+    await page.getByRole('radio', { name: 'All' }).tap();
+  }
+  // A picture opens as on a task page.
+  await page.getByRole('button', { name: /^See all of/ }).first().click();
+  check(await page.getByRole('dialog').isVisible(), `${where}: a picture does not open`);
+  await page.keyboard.press('Escape');
+
+  // A pick counts for what the page showed when you pressed, also when newer code came meanwhile.
+  await bar(page).getByRole('button', { name: 'Pick B' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Pick attempt B?' });
+  check(await sheet.getByText('Attempt A ends.').isVisible(), `${where}: the sheet does not say that attempt A ends`);
+  await proof(page, `contest-pick-${size.width}`);
+  const { version } = (await page.evaluate(async () => (await (await fetch('/api/contests/23')).json()).attempts[1]));
+  change((all) => ({ ...all, attempts: all.attempts.map((one) => ({ ...one, version: 'newer' })) }));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.waitForTimeout(500);
+  await sheet.getByRole('button', { name: 'Pick B' }).click();
+  await sheet.waitFor({ state: 'detached' });
+  check(sent.length === 1 && sent[0].startsWith('/api/tasks/24/approve') && JSON.parse(sent[0].split(' ').slice(1).join(' ')).version === version, `${where}: the pick sent ${sent.join(' | ')}`);
+
+  // B works again, and A went on without a yes. Only the words of the page can show both.
+  const says = (words) => page.getByText(words, { exact: true }).isVisible();
+  change((all) => ({ ...all, attempts: all.attempts.map((one, i) => (i ? { ...one, yourTurn: false, state: 'running', inShort: { ...one.inShort, checked: { ...one.inShort.checked, changed: true } } } : one)) }));
+  await page.go('#/contest/23');
+  const old = page.getByRole('region', { name: 'Checks' }).getByText('The code changed after that.');
+  check((await old.count()) === 1 && (await page.getByRole('region', { name: 'Checks' }).locator('[data-attempt=B]').getByText('The code changed after that.').isVisible()), `${where}: the checks of code that changed since do not say so`);
+  for (const [more, words] of [[{}, 'Attempt A goes on alone. Check'], [{ picked: true }, 'You picked attempt A. Check']]) {
+    change((all) => ({ line: { ...all.line, contest: { ...all.line.contest, alone: true, ...more } }, attempts: all.attempts.map((one) => ({ ...one, now: 'Check' })) }));
+    await page.go('#/contest/23');
+    check(await says(words), `${where}: the page does not say "${words}"`);
+  }
+  change((all) => all);
+  await page.go('#/contest/23');
+
+  sent.length = 0;
+  await page.getByRole('button', { name: 'Pick none' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Pick none' }).click();
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+  check(sent.join() === '/api/contests/23/none {}', `${where}: to pick none sent ${sent.join(' | ')}`);
+
+  // Each risky part needs a look of its own.
+  const risky = ['Sign in', 'Payment'].map((name, i) => ({ id: `r${i}`, name, risk: 'high', changesDatabase: false, approved: false, files: [] }));
+  const low = { id: 'low', name: 'Colours', risk: 'low', changesDatabase: false, approved: false };
+  sent.length = 0;
+  change((all) => ({ ...all, attempts: all.attempts.map((one) => ({ ...one, parts: [low], found: risky })) }));
+  await page.go('#/contest/23');
+  await bar(page).getByRole('button', { name: 'Pick A' }).click();
+  const pick = page.getByRole('dialog').getByRole('button', { name: 'Pick A' });
+  check((await pick.getAttribute('aria-disabled')) === 'true', `${where}: you can pick without a look at what is high risk`);
+  await page.getByRole('checkbox', { name: 'I looked at: Sign in' }).check();
+  check((await pick.getAttribute('aria-disabled')) === 'true', `${where}: one look is enough for two high-risk parts`);
+  await page.getByRole('checkbox', { name: 'I looked at: Payment' }).check();
+  check((await pick.getAttribute('aria-disabled')) === null, `${where}: you can't pick after you looked at what is high risk`);
+  await pick.click();
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+  const yes = sent.length === 1 ? JSON.parse(sent[0].split(' ').slice(1).join(' ')) : {};
+  check(yes.parts?.join() === 'low,r0,r1' && yes.looked?.join() === 'r0,r1', `${where}: a pick with two high-risk parts sent ${sent.join(' | ')}`);
+  check(!page.errors.length, `${where} errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+/** The line of a contest, with these words for its attempts. */
+const contestWith = (now, alert, state, says) => (all) => all.map((task) => (task.id !== 23 ? task : {
+  ...task, now, alert, state, contest: { ...task.contest, attempts: says.map((one, i) => ({ ...task.contest.attempts[0], id: 23 + i, letter: 'ABC'[i], says: one, alert: one === 'Ready' ? 'amber' : 'grey' })) },
+}));
+
+async function contestCards(demo) {
+  const page = await openPage(demo, WIDE);
+  await byProject(page);
+  const change = await page.answer('/api/tasks', contestWith('1 of 3 attempts is ready', 'grey', 'running', ['Ready', 'Check, waits', 'Plan']));
+  await page.go('');
+  const card = page.locator('[data-id="task 23"]');
+  check((await card.getByText('1 of 3 attempts is ready').isVisible()) && (await card.getByRole('list', { name: 'Attempts' }).getByRole('listitem').allTextContents()).join() === 'A Ready,B Check, waits,C Plan', `The card of a contest says ${await card.textContent()}`);
+  await page.getByRole('button', { name: 'Hide the list' }).click();
+  const check3 = async (what) => {
+    for (const key of ['1', '2', '3']) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(500);
+      const cut = await card.locator('article').evaluate((one) => one.scrollHeight > one.clientHeight + 1 || [...one.querySelectorAll('button, p, img, li')].some((part) => part.getBoundingClientRect().bottom > one.getBoundingClientRect().bottom));
+      check(!cut, `The card of a contest that ${what} is cut off at level ${key}`);
+      await card.screenshot({ path: join(WEB, `../../dist/proof/contest-card-${what.replaceAll(' ', '-')}-${key}.png`) });
+    }
+  };
+  await check3('works');
+  change(contestWith('Ready for you to pick one', 'amber', 'your-turn', ['Ready', 'Ready', 'Ready']));
+  await page.waitForTimeout(3_500);
+  await check3('is ready');
+  check(!page.errors.length, `Cards of a contest errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+async function contestAnswer(demo) {
+  const page = await openPage(demo, PHONE);
+  const sent = [];
+  await page.route(/\/api\/tasks\/\d+\/answer/, async (route) => {
+    sent.push(route.request().postDataJSON());
+    await route.fulfill({ status: 204 });
+  });
+  const asks = { yourTurn: false, state: 'running', question: 'Which day counts as the first?', questionNumber: 1, options: ['The day it came out'], asker: 'builder' };
+  await page.answer('/api/contests/23', (all) => ({ ...all, attempts: all.attempts.map((one) => (one.id === 24 ? { ...one, ...asks } : one)) }));
+  await page.answer('/api/tasks/24', (one) => ({ ...one, ...asks }));
+  for (const hash of ['#/contest/23', '#/task/24']) {
+    await page.go(hash);
+    const box = page.getByRole('checkbox', { name: 'Also tell the other attempt' });
+    check(await box.isChecked(), `${hash}: the box to tell the other attempt is not on at first`);
+    const unheard = page.getByText('Attempt A is ready already, so no agent there hears this.');
+    check(await unheard.isVisible(), `${hash}: nothing says that attempt A is ready and can not hear the answer`);
+    await box.uncheck();
+    check(!(await unheard.count()), `${hash}: it still speaks of attempt A when that one is not told`);
+    await box.check();
+    await page.getByRole('radio', { name: 'The day it came out' }).check();
+    if (hash === '#/task/24') await box.uncheck();
+    await page.getByRole('button', { name: 'Send answer' }).tap();
+    await page.waitForTimeout(300);
+  }
+  check(sent.map(({ forAll, number }) => `${forAll} ${number}`).join() === 'true 1,false 1', `An answer in a contest sent ${JSON.stringify(sent)}`);
+  check(!page.errors.length, `Answers in a contest errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, 15: importance, 16: settings, 17: landings, 18: queue, 19: models, 20: tokens, 21: contests, pages: everyPage };
 
 const [slice, given] = process.argv.slice(2);
 const wanted = slice ? slice.split(',') : Object.keys(SLICES);

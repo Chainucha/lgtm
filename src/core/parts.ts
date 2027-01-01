@@ -158,6 +158,12 @@ export function readParts(text: string, models: string[] = FIRST_MODELS): PartLi
   return read;
 }
 
+/** The parts of a plan that change the database. A PART line that lgtm can't read counts too when it names the database, because in a contest such a change must not go by unseen. The name of a file or folder doesn't count. */
+export const databaseParts = ({ parts, unread }: Pick<PartLines, 'parts' | 'unread'>): Omit<Part, 'id' | 'after'>[] => [
+  ...parts.filter(({ changesDatabase }) => changesDatabase).map(({ id: _, after: __, ...part }) => part),
+  ...unread.filter((line) => /(?<![\w/\\.-])database(?![\w/\\-]|\.\w)/i.test(line)).map((line) => ({ name: line.slice(0, 100), risk: 'high' as const, changesDatabase: true })),
+];
+
 /** For the history. */
 export const leftOutOf = ({ unread, unclear }: Pick<PartLines, 'unread' | 'unclear'>): string[] => [
   ...unread.map((line) => `lgtm can't read "${line.slice(0, 100)}"`),

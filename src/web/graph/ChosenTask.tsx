@@ -6,6 +6,7 @@ import type { Card } from '../board/cards.ts';
 import { IconButton } from '../shell/IconButton.tsx';
 import { StatusMark } from '../shell/StatusMark.tsx';
 import { partsAddress } from '../parts/PartsRow.tsx';
+import { contestIn } from '../work.ts';
 import { type Graph, type Kind, reach } from './links.ts';
 import { StopWaiting } from './StopWaiting.tsx';
 
@@ -32,7 +33,7 @@ export function ChosenTask({ task, graph, cards, onChoose, heading }: Props) {
         {/* The reason why it waits stands below, with its task. */}
         {card && !card.why && card.about !== card.status && <p className="mt-2 break-words text-soft">{card.about}</p>}
         {card && <div className="mt-3 flex flex-wrap items-center gap-2"><Actions card={card} /></div>}
-        <p className="mt-3"><a href={partsAddress(task.id)} className="rounded-md text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">Show its parts</a></p>
+        {!contestIn(task) && <p className="mt-3"><a href={partsAddress(task.id)} className="rounded-md text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">Show its parts</a></p>}
       </section>
       <Linked title="Waits for" more={further('before', before.length)} moreText="before that">
         {before.map(({ from, kind }) => (

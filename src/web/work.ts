@@ -5,6 +5,15 @@ import { timeOf } from './words.ts';
 export type Item = { key: string; project: string; at: number } & ({ kind: 'task'; task: TaskLine; session: SessionLine | null; chats: SessionLine[] } | { kind: 'session'; session: SessionLine });
 export type Groups = { needsYou: Item[]; finished: Item[]; working: Item[]; older: Item[]; olderUnseen: number };
 
+/** The contest that this line stands for, until you picked one of its attempts. */
+export const contestIn = ({ contest }: Pick<TaskLine, 'contest'>) => (contest && !contest.alone ? contest : undefined);
+/** The tasks behind one line. */
+export const idsOf = (task: Pick<TaskLine, 'id' | 'contest'>): number[] => contestIn(task)?.attempts.map(({ id }) => id) ?? [task.id];
+/** The page that one line of work opens. */
+export const addressOf = (task: Pick<TaskLine, 'id' | 'contest'>): string => `#/${contestIn(task) ? 'contest' : 'task'}/${task.id}`;
+/** The attempts in one line, such as "A: Ready. B: Do". */
+export const attemptsLine = ({ attempts }: NonNullable<TaskLine['contest']>): string => attempts.map(({ letter, says }) => `${letter}: ${says}`).join('. ');
+
 const DAY_MS = 24 * 3_600_000;
 const URGENCY = { red: 0, amber: 1, grey: 2 };
 /** For a task these are your terminal and the agent of its step. */
@@ -13,8 +22,8 @@ const newest = (a: Item, b: Item) => b.at - a.at;
 const urgency = (item: Item) => (item.kind === 'task' && item.task.alert === 'red' ? URGENCY.red : URGENCY.amber);
 
 /** The chat of a task that you would go to: the one that waits for you, else one that is still open. */
-export function chatOf(sessions: SessionLine[], task: number): SessionLine | null {
-  const own = sessions.filter((session) => session.task === task);
+export function chatOf(sessions: SessionLine[], tasks: number[]): SessionLine | null {
+  const own = sessions.filter(({ task }) => task !== null && tasks.includes(task));
   return own.find(({ state }) => state === 'waiting') ?? own.find(({ open }) => open) ?? null;
 }
 
@@ -23,15 +32,16 @@ export function groupWork(tasks: TaskLine[], sessions: SessionLine[], now: numbe
   const groups: Groups = { needsYou: [], finished: [], working: [], older: [], olderUnseen: 0 };
 
   for (const task of tasks) {
-    const own = sessions.filter((session) => session.task === task.id);
-    const session = chatOf(own, task.id);
+    const ids = idsOf(task);
+    const own = sessions.filter((session) => session.task !== null && ids.includes(session.task));
+    const session = chatOf(own, ids);
     const item: Item = { kind: 'task', key: `task ${task.id}`, project: task.project, at: task.changedAt, task, session, chats: own };
     if (task.alert !== 'grey' || (task.open && session?.state === 'waiting')) groups.needsYou.push(item);
     else if (!task.open) groups.older.push(item);
     else groups.working.push(item);
   }
 
-  const openTasks = new Set(tasks.filter(({ open }) => open).map(({ id }) => id));
+  const openTasks = new Set(tasks.filter(({ open }) => open).flatMap(idsOf));
   for (const session of sessions) {
     if (session.task !== null && (openTasks.has(session.task) || !isBusy(session))) continue;
     // Without words there is nothing to recognise it by, so it shows only while something happens.

@@ -1,3 +1,4 @@
+import { entryOf, oneEach } from './contest.ts';
 import { HELP } from './help.ts';
 import { isAgent, LGTM } from './loop.ts';
 import { asksOf, errandsOf, helpersAtWork, isOpen, namesOf, rungOf, stepOf, type Task, waitsForAnswer } from './task.ts';
@@ -110,24 +111,24 @@ export const heldByQueue = (ids: number[], all: Task[]): number | undefined =>
 
 const waitsForQueue = (task: Task, all: Task[]): boolean => isWaiting(task) && heldByQueue(task.after, all) !== undefined;
 
-/** The tasks that take up room in the project. */
+/** The tasks that take up room in the project, with one attempt for each contest. */
 export const takingRoom = (project: string, all: Task[]): Task[] =>
-  all.filter((task) =>
+  oneEach(all.filter((task) =>
     task.project === project && isOpen(task) && task.state.kind !== 'queued' &&
     // Work at origin can wait there for days, and nobody works on it here.
     task.state.kind !== 'away' &&
     // Otherwise a full project could wait for its own queue for ever.
-    !waitsForQueue(task, all));
+    !waitsForQueue(task, all)));
 
 type Queued = Task & { state: Extract<Task['state'], { kind: 'queued' }> };
 const isQueued = (task: Task): task is Queued => task.state.kind === 'queued';
 
-/** The queue of the project, the first one first. */
+/** The queue of the project, the first one first. The attempts of a contest stand one after the other. */
 export const queueOf = (project: string, all: Task[]): Queued[] =>
   all.filter(isQueued).filter((task) => task.project === project).sort((a, b) => a.state.turn - b.state.turn || a.id - b.id);
 
 /** Where a queued task stands, counted from 1. */
-export const placeInQueue = ({ id, project }: Task, all: Task[]): number => queueOf(project, all).findIndex((task) => task.id === id) + 1;
+export const placeInQueue = (one: Task, all: Task[]): number => oneEach(queueOf(one.project, all)).findIndex((task) => entryOf(task) === entryOf(one)) + 1;
 
 export function queueWords(task: Task, all: Task[]): string {
   const tasks = waitsForTasks(task, all);
@@ -135,8 +136,12 @@ export function queueWords(task: Task, all: Task[]): string {
 }
 
 /** The task that may leave the queue now. One that waits for other tasks does not block those behind it. */
-export const nextInQueue = (project: string, all: Task[], limits: Limits): Task | undefined =>
-  projectIsFull(project, all, limits) ? undefined : queueOf(project, all).find((task) => waitsForTasks(task, all) === null);
+export function nextInQueue(project: string, all: Task[], limits: Limits): Task | undefined {
+  const free = queueOf(project, all).filter((task) => waitsForTasks(task, all) === null);
+  // The room of a contest is for all its attempts.
+  const begun = free.find((task) => all.some((other) => other.id !== task.id && entryOf(other) === entryOf(task) && isOpen(other) && other.state.kind !== 'queued'));
+  return begun ?? (projectIsFull(project, all, limits) ? undefined : free[0]);
+}
 
 /** Why the project has no room for one more task, or null when it has. `all` holds the open tasks and the ones they come after. */
 export function projectIsFull(project: string, all: Task[], limits: Limits): string | null {

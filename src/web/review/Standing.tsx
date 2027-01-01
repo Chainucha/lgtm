@@ -3,7 +3,7 @@ import { StopWaiting } from '../graph/StopWaiting.tsx';
 import { BLOCK } from '../shell/Blocks.tsx';
 import { ShowTaskTerminal } from '../ShowTerminal.tsx';
 import { ALERT_TEXT, isProven } from '../words.ts';
-import { readable } from '../work.ts';
+import { addressOf, readable } from '../work.ts';
 import { PullRequestLink } from './Away.tsx';
 import { readDecisions } from './decided.ts';
 import { DecisionTree, DecisionWords } from './DecisionTree.tsx';
@@ -28,9 +28,9 @@ export function Stands({ review, standing: { lead, text, tone }, tasks, asker, h
         {review.state === 'queued' && <a href="#/queue" className="rounded-sm text-soft underline underline-offset-4 hover:text-text focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">See the queue</a>}
       </div>
       {asker?.said && <p className="max-h-60 overflow-y-auto rounded-lg bg-raised px-4 py-3 break-words whitespace-pre-wrap">{readable(asker.said)}</p>}
-      {others.map(({ id, title, now, state }) => (
+      {others.map(({ id, title, now, state, contest }) => (
         <div key={id} className="space-y-3">
-          <a href={`#/task/${id}`} className={`${BLOCK} block border-input px-4 py-3 hover:bg-lift focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring`}>
+          <a href={addressOf({ id, ...(contest && { contest }) })} className={`${BLOCK} block border-input px-4 py-3 hover:bg-lift focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring`}>
             <span className="block font-medium break-words">{title}</span>
             <span className="block text-small text-soft">Task {id}. {now}</span>
             {review.afterWhy?.[id] && <span className="mt-1 block break-words">Why: {review.afterWhy[id]}</span>}

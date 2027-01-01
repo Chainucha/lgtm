@@ -6,7 +6,7 @@ import { waitingOf } from '../graph/links.ts';
 import { MAIN } from '../../core/loop.ts';
 import { roundTitle } from '../../core/rounds.ts';
 import { count, timeOf } from '../words.ts';
-import { canShow, chatsOf, type Groups, type Item, keepOrder, lineOf, PRIVATE, titleOf } from '../work.ts';
+import { attemptsLine, canShow, chatsOf, contestIn, type Groups, type Item, keepOrder, lineOf, PRIVATE, titleOf } from '../work.ts';
 
 /** How much a card stands out. `old` is work that ended or that nobody touched lately. */
 export type Group = 'needsYou' | 'finished' | 'working' | 'older';
@@ -93,7 +93,7 @@ export const whereOf = (item: Item): string => [item.project, intoOf(item)].filt
 export const doingOf = ({ item }: Card): string => chatsOf(item).find(({ doing }) => doing)?.doing ?? '';
 
 /** A list is quiet about work that goes well, and only the round of a loop is news there. */
-export const saysStatus = ({ alert, item }: Pick<Card, 'alert' | 'item'>) => alert !== 'grey' || (item.kind === 'task' && !!item.task.round);
+export const saysStatus = ({ alert, item }: Pick<Card, 'alert' | 'item'>) => alert !== 'grey' || (item.kind === 'task' && (!!item.task.round || (item.task.open && !!contestIn(item.task))));
 
 export const isPrivate = (item: Item) => item.kind === 'session' && item.session.private;
 
@@ -120,6 +120,11 @@ function read(item: Item, group: Group, tasks: ReadonlyMap<number, TaskLine>): C
     return { ...base, alert, mark: 'waiting', status: 'In the queue', title, about: `Place ${place} in the queue. ${why}`, ...(waiting?.why && { why: waiting.why }) };
   }
   if (waiting) return { ...base, alert, mark: 'waiting', status: waiting.text, short: waiting.short, title, about: waiting.about ?? about, ...(waiting.why && { why: waiting.why }) };
+  const contest = task.open && contestIn(task);
+  if (contest && (alert === 'grey' || task.state === 'your-turn' || task.state === 'needs-you')) {
+    const [mark, short] = alert === 'grey' ? (['working', about.replace(/ attempts (is|are)/, '')] as const) : task.state === 'your-turn' ? (['ready', 'Pick one'] as const) : (['stopped', 'Stopped'] as const);
+    return { ...base, alert, mark, status: about, short, title, about: attemptsLine(contest) };
+  }
   if (task.state === 'needs-you') return { ...base, alert, mark: 'stopped', status: step ? `Stopped at ${step.name}` : 'Stopped', short: 'Stopped', title, about: after(`Stopped at ${step?.name}. `) };
   if (alert === 'red') return { ...base, alert, mark: 'silent', status: 'Gone silent', title, about: task.heardAt && step ? `${step.name}, no sign of life since ${timeOf(task.heardAt)}` : about };
   if (task.state === 'your-turn') return { ...base, alert, mark: 'ready', status: 'Ready for you', title, about: eyesOf(task) };

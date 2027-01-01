@@ -66,7 +66,7 @@ beforeEach(() => {
     mergeStateOf: async () => ({ state: merge, into: 'main' }),
     newestCommit: async () => commit,
     leftOut: async () => leftOut,
-    goesAlong: async () => along,
+    goesAlong: async () => along, stopWork: async () => {},
     mergeTrouble: async () => trouble,
     versionOf: async () => version,
     changesBetween: async (_folder, _from, to) => committed[to] ?? [],

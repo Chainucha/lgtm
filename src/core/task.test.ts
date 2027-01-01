@@ -96,6 +96,16 @@ test('low and medium parts are approved together, each high part on its own', ()
   expect(play(some, { kind: 'approved', parts: ['prices'] }).step).toBe('review');
 });
 
+test('a yes for everything at once counts when you ticked each high part, and never for a part of it', () => {
+  const task = atYou({ parts: [part('text'), part('login', { risk: 'high' }), part('prices', { risk: 'high' })] });
+  const parts = ['text', 'login', 'prices'];
+  expect(play(task, { kind: 'approved', parts, looked: ['login', 'prices'] }).step).toBe('review');
+  expect(() => play(task, { kind: 'approved', parts, looked: ['login'] })).toThrow('high-risk');
+  expect(() => play(task, { kind: 'approved', parts: ['login'], looked: [] })).toThrow('high-risk');
+  // For example a risky change that lgtm found after the page was loaded.
+  expect(() => play(task, { kind: 'approved', parts, looked: ['login', 'prices'], found: [part('found', { risk: 'high' })] })).toThrow('nothing was approved');
+});
+
 test('a part that changes the database is always high risk, also when set later', () => {
   const later = play(make(1), { kind: 'parts-set', parts: [part('prices', { changesDatabase: true })] });
   expect(later.parts[0]!.risk).toBe('high');

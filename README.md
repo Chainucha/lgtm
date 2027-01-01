@@ -95,6 +95,10 @@ There are two more teams. **Design** plans with `ux-ui-designer`, and **Research
 
 Type `/lgtm loop 5` to let lgtm work for up to 5 rounds without you. Claude first agrees with you on a goal that lgtm can check. Then an agent does the work, lgtm runs the checks, and another agent reviews the code. What no test can show can be part of the goal too, because a fresh agent judges it. If something fails, the next round starts with a fresh agent that knows what the earlier rounds tried. When the same thing keeps failing, lgtm asks `adviser`, then `researcher`, then three agents for new ideas, before it asks you. You look when the goal is reached or the rounds are used up. With `/lgtm loop auto` you give no number of rounds: the work goes on until the goal is reached, it comes no further, or it reaches a limit of tokens. See [Let a task work in a loop](docs/guide/tasks.md#let-a-task-work-in-a-loop).
 
+## Let two attempts compete
+
+Type `/lgtm contest` when you want to choose between two solutions. Two agents solve the same task without seeing each other. You see the results side by side and pick one. It goes on to the merge, and the other one ends. See [Let attempts compete](docs/guide/tasks.md#let-attempts-compete).
+
 ## Commands you may need
 
 | Command | What it does |

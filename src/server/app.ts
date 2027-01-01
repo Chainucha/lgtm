@@ -24,11 +24,11 @@ import { BOARD_VIEWS, type createBoardStore } from '../store/board.ts';
 const callBody = z.object({ args: z.array(z.string()), cwd: z.string(), terminal: z.string().nullable(), claude: z.number().int().positive().nullable().default(null) });
 const listenBody = z.object({ id: z.string().min(1), chat: z.string().min(1), claude: z.number().int().positive(), terminal: z.string().nullable() });
 const commentBody = z.object({ decision: z.string().nullable(), text: z.string().trim().min(1).max(10_000) });
-const answerBody = z.object({ question: z.string(), number: z.number().int().positive().optional(), text: z.string().trim().min(1).max(10_000) });
+const answerBody = z.object({ question: z.string(), number: z.number().int().positive().optional(), text: z.string().trim().min(1).max(10_000), forAll: z.boolean().default(false) });
 const lookBody = z.object({ decision: z.string(), look: z.string().regex(/^[0-9a-f]{64}$/) });
 const phoneBody = z.object({ endpoint: z.string().max(2_000), keys: z.object({ p256dh: z.string().regex(/^[\w-]{87}=?$/), auth: z.string().regex(/^[\w-]{22}(==)?$/) }) });
 const endpointBody = z.object({ endpoint: z.string().max(2_000) });
-const approveBody = z.object({ parts: z.array(z.string()), version: z.string(), commit: z.string().nullable(), goesAlong: z.array(z.string()).default([]) });
+const approveBody = z.object({ parts: z.array(z.string()), looked: z.array(z.string()).optional(), version: z.string(), commit: z.string().nullable(), goesAlong: z.array(z.string()).default([]) });
 const remarksBody = z.object({ run: z.number().int(), fix: z.boolean() });
 const queueBody = z.object({ tasks: z.array(z.number().int().positive()).max(1_000) });
 const modelBody = z.object({ step: z.string(), model: z.string().nullable(), order: z.object({ window: z.string().max(40), number: z.number() }).optional() });
@@ -182,7 +182,18 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
     return c.body(null, 204);
   });
 
+  app.use('/api/contests/*', onlyFromPage());
+  app.get('/api/contests/:id{[0-9]+}', async (c) => c.json(await service().reviews.readContest(idOf(c))));
+  app.post('/api/contests/:id{[0-9]+}/none', async (c) => {
+    await service().reviews.pickNone(idOf(c));
+    return c.body(null, 204);
+  });
+
   app.use('/api/tasks/:id/*', onlyFromPage());
+  app.post('/api/tasks/:id{[0-9]+}/alone', async (c) => {
+    await service().reviews.goOnAlone(idOf(c));
+    return c.body(null, 204);
+  });
   app.post('/api/tasks/:id{[0-9]+}/advice', (c) => {
     service().adviser.ask(idOf(c));
     return c.body(null, 204);
@@ -210,8 +221,8 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
     return c.body(null, 204);
   });
   app.post('/api/tasks/:id{[0-9]+}/approve', async (c) => {
-    const { parts, ...seen } = await readBody(c, approveBody);
-    await service().reviews.approve(idOf(c), parts, seen);
+    const { parts, looked, ...seen } = await readBody(c, approveBody);
+    await service().reviews.approve(idOf(c), parts, seen, looked);
     return c.body(null, 204);
   });
   app.post('/api/tasks/:id{[0-9]+}/changes', (c) => {

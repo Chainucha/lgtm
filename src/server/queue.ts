@@ -1,6 +1,6 @@
 import type { Place } from '../core/place.ts';
 import { type Limits, nextInQueue } from '../core/schedule.ts';
-import { NotAllowed } from '../core/task.ts';
+import { isOpen, NotAllowed } from '../core/task.ts';
 import type { Store } from '../store/store.ts';
 
 type Options = {
@@ -45,10 +45,11 @@ export function createQueue({ store, limits, folderOf, choosePlace, oneAtATime }
 
     sort: (project: string, tasks: number[]) => store.sortQueue(project, tasks),
 
-    /** Only from the queue. A task that started meanwhile has work, and this must not end it. */
+    /** Only from the queue. A task that started meanwhile has work, and this must not end it. The number of a contest stands for its attempts that are still open. */
     remove(id: number): void {
-      if (store.task(id).state.kind !== 'queued') throw new NotAllowed(`Task ${id} left the queue already, so nothing changed`);
-      store.record(id, { kind: 'abandoned', why: 'Removed from the queue' });
+      const entry = store.attemptsOf(id).filter(isOpen);
+      if (!entry.length || entry.some(({ state }) => state.kind !== 'queued')) throw new NotAllowed(`Task ${id} left the queue already, so nothing changed`);
+      store.abandonAll(id, 'Removed from the queue');
     },
   };
 }

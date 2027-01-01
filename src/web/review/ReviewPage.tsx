@@ -168,6 +168,11 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
       : review.yourTurn && stop ? <WalkBar {...props} stop={stop} reload={reload} onSaid={setSaid} tell={setTold} />
         : showsSaid && said ? <SaidBar review={review} said={said} next={next} />
           : review.isAway && <AwayBar onBack={() => setOpen('back')} />;
+  const inContest = review.contest && (
+    <p className="text-small text-soft">
+      Attempt {review.contest.letter} of {review.contest.attempts.length}. <a href={`#/contest/${review.contest.id}`} className="rounded-sm underline underline-offset-4 hover:text-text focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">See all attempts side by side</a>
+    </p>
+  );
   const goesTo = review.open && review.mergesInto && <p className="text-small break-words text-soft">Merges into {review.mergesInto}</p>;
   const tokens = review.tokens && <TokensRow tokens={review.tokens} onOpen={() => setOpen('tokens')} />;
   const sheets = (
@@ -201,6 +206,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
               <div className="space-y-1">
                 <h1 className="line-clamp-3 text-title break-words" title={review.title}>{review.title}</h1>
                 <p className="flex justify-between gap-3 text-small text-soft"><span className="truncate">{review.project}, task {review.id}</span>{at && <span className="shrink-0 tabular-nums"><span className="sr-only">Stop </span>{at}</span>}</p>
+                {inContest}
                 {goesTo}
                 {steps}
                 {rounds}
@@ -229,6 +235,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
             : <span aria-hidden className="w-16" />}
         </div>
         <h1 className="line-clamp-2 pt-1 text-title break-words" title={review.title}>{review.title}</h1>
+        {inContest}
         <div className="pt-1">{steps}</div>
         {rounds}
         {known.length > 0 && stop?.shows !== 'all' && <HeadsUpRow known={known} onOpen={() => setOpen('known')} />}

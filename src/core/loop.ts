@@ -120,13 +120,22 @@ export function loopedProblem(team: Loop): string | null {
   return after.some(({ who }) => who === LGTM) ? null : 'a loop needs a step of lgtm between the work and your check, because only its checks can say that the goal is reached';
 }
 
+/** An agent does what your chat would do before your check. */
+const byBuilder = (steps: Step[]): Step[] => {
+  const yours = steps.findIndex(({ who }) => who === YOU);
+  return steps.map((step, i) => (i < yours && step.who === MAIN ? { ...step, who: BUILDER } : step));
+};
+
+/** In a contest agents do all the work before your check, because your chat would know every attempt. */
+export const contested = ({ adviser, steps }: Loop): Loop => ({ adviser, steps: byBuilder(steps) });
+
 /** In a loop agents do all the work before your check, and code review looks at it there, so that lgtm can go round without you. */
 export function looped(team: Loop, rounds: Rounds): Loop {
   const work = workStep(team)!.id;
   const review = team.steps.find(({ who }) => who === REVIEWER);
   const rest = team.steps.filter(({ who }) => who !== REVIEWER);
   const yours = rest.findIndex(({ who }) => who === YOU);
-  const ordered = [...rest.slice(0, yours), ...(review ? [review] : []), ...rest.slice(yours)];
+  const ordered = byBuilder([...rest.slice(0, yours), ...(review ? [review] : []), ...rest.slice(yours)]);
   const from = ordered.findIndex(({ id }) => id === work);
   const until = ordered.findIndex(({ who }) => who === YOU);
   const ids = new Set(ordered.map(({ id }) => id));
@@ -136,7 +145,7 @@ export function looped(team: Loop, rounds: Rounds): Loop {
     steps: ordered.map(({ if_fails, ...step }, i) => {
       if (i > from && i < until) return { ...step, if_fails: work };
       const back = if_fails !== undefined && ids.has(if_fails) ? { if_fails } : {};
-      return { ...step, ...back, ...(i < until && step.who === MAIN && { who: BUILDER }) };
+      return { ...step, ...back };
     }),
   };
 }

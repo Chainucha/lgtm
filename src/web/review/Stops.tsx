@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button.tsx';
 import { type Review, send } from '../api.ts';
 import { iconOf } from '../shell/LoopShape.tsx';
 import { count, isProven, lacksProof, splitDecision, timeOf } from '../words.ts';
+import { contestIn } from '../work.ts';
 import { AskedLabel, AskedMore, lastSaid } from './Asked.tsx';
 import { Chain } from './Chain.tsx';
 import { Changes } from './Changes.tsx';
@@ -234,6 +235,7 @@ function Yes({ review, changes, sending, known, onAsk, stop }: StopProps & { sto
   return (
     <div className="space-y-4">
       {since?.approved && since.files.length > 0 && <p>The code changed after your yes, so it needs your yes again.</p>}
+      {contestIn(review) && <p>Your yes picks attempt {review.contest!.letter}. The work on every other attempt ends.</p>}
       <After review={review} />
       {stop.shows === 'all' && <div><p className="text-small text-soft">It covers</p><p className="break-words">{covers.join(', ') || 'The whole task'}</p></div>}
       {review.files.length > 0 && <p className="text-small text-soft">The change has {sizeOf(review.files)}.</p>}

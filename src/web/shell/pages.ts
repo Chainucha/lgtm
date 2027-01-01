@@ -2,12 +2,12 @@ import { Bot, BriefcaseBusiness, GraduationCap, ListOrdered, type LucideIcon, Se
 
 /** Ways to see the same work. A canvas needs room, so a window below 1024 px has only the list, as its Home. */
 export type Form = 'board' | 'list' | 'graph';
-export type Page = Form | 'queue' | 'agents' | 'teams' | 'lessons' | 'settings' | 'task';
+export type Page = Form | 'queue' | 'agents' | 'teams' | 'lessons' | 'settings' | 'task' | 'contest';
 export const FORMS: Record<Form, { text: string; to: string }> = { board: { text: 'Board', to: '#/' }, list: { text: 'List', to: '#/list' }, graph: { text: 'Order', to: '#/graph' } };
 
 type Tab = { name: string; to: string; Icon: LucideIcon; holds: Page[] };
 export const TABS: Tab[] = [
-  { name: 'Work', to: '#/', Icon: BriefcaseBusiness, holds: ['board', 'list', 'graph', 'task'] },
+  { name: 'Work', to: '#/', Icon: BriefcaseBusiness, holds: ['board', 'list', 'graph', 'task', 'contest'] },
   { name: 'Queue', to: '#/queue', Icon: ListOrdered, holds: ['queue'] },
   { name: 'Agents', to: '#/agents', Icon: Bot, holds: ['agents'] },
   { name: 'Teams', to: '#/teams', Icon: Users, holds: ['teams'] },
@@ -27,5 +27,5 @@ export function nameInAddress(page: 'teams' | 'settings'): string | null {
     return name;
   }
 }
-/** A task belongs to Work, but it is not that page. */
-export const currentOf = ({ holds }: Tab, page: Page) => (!holds.includes(page) ? undefined : page === 'task' ? 'true' : 'page');
+/** A task or contest belongs to Work, but it is not that page. */
+export const currentOf = ({ holds }: Tab, page: Page) => (!holds.includes(page) ? undefined : page === 'task' || page === 'contest' ? 'true' : 'page');

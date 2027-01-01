@@ -41,11 +41,11 @@ type Options = {
 /** Looks up what earlier work says about a task. lgtm only reads the wiki, and no agent runs for this. */
 export function createKnowledge({ store, wiki, projects, proofFolder }: Options) {
   /** The last result of this task, or else the last one in the project. It counts only for the command that the file has now. */
-  function fromProject({ id, project }: Pick<Task, 'id' | 'project'>): Pick<Known, 'scripts' | 'once'> {
+  function fromProject({ id, project, contest }: Pick<Task, 'id' | 'project' | 'contest'>): Pick<Known, 'scripts' | 'once'> {
     const file = projects()[project];
     const once = file?.checks.filter((check) => check.once) ?? [];
     const own = once.length ? store.evidence(id) : null;
-    const seen = own ? { ...own, task: id } : once.length ? store.lastEvidenceIn(project) : null;
+    const seen = own ? { ...own, task: id } : once.length ? store.lastEvidenceIn(project, contest?.id) : null;
     return {
       scripts: file?.scripts ?? [],
       once: once.map(({ name, run: command }) => {
@@ -60,14 +60,14 @@ export function createKnowledge({ store, wiki, projects, proofFolder }: Options)
   }
 
   return {
-    for({ id, title, decisions, project }: Pick<Task, 'id' | 'title' | 'decisions' | 'project'>): Known {
+    for({ id, title, decisions, project, contest }: Pick<Task, 'id' | 'title' | 'decisions' | 'project' | 'contest'>): Known {
       const about = [title, ...decisions.map(({ text }) => text)].join('\n');
       const lessons = store.lessons.all().filter((lesson) => lesson.state === 'in use' && lesson.task !== id);
       // Only its own words count. Those that lgtm puts around it, such as "Keep" and "task", say nothing about the work.
       const found = matches(about, lessons, ({ text, cause }) => `${text} ${cause ?? ''}`).map(({ item }) => item);
       const folder = wiki();
       const pages = folder ? matches(about, readIndex(folder), ({ file, about: text }) => `${file.slice(folder.length)} ${text}`) : [];
-      return { lessons: found.slice(0, MOST_LESSONS), pages: pages.slice(0, MOST_PAGES).map(({ item }) => item), ...fromProject({ id, project }) };
+      return { lessons: found.slice(0, MOST_LESSONS), pages: pages.slice(0, MOST_PAGES).map(({ item }) => item), ...fromProject({ id, project, ...(contest && { contest }) }) };
     },
   };
 }

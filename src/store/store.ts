@@ -1,9 +1,10 @@
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
+import { attemptIds, attemptsFrom, type Contest, entryOf, isUndecided } from '../core/contest.ts';
 import { circleProblem, type Link } from '../core/links.ts';
 import { heldByQueue, type Limits, nextInQueue, projectIsFull, queueOf, waitsFor } from '../core/schedule.ts';
 import {
-  apply, type ChatRef, createTask, describe, type HistoryLine, isOpen, type Message, type NewTask, NotAllowed, stepOf, type Task, type TaskEvent,
+  answerText, apply, type ChatRef, createTask, describe, type HistoryLine, isOpen, type Message, type NewTask, NotAllowed, stepOf, type Task, type TaskEvent,
 } from '../core/task.ts';
 import { MAIN } from '../core/loop.ts';
 import type { Words } from '../core/message.ts';
@@ -82,19 +83,22 @@ const SCHEMA = [
   'SELECT 1;',
   // Nothing changes in the tables. An older lgtm knows no loop on auto, and would let it go on without any limit, so it must not open this.
   'SELECT 1;',
+  // Nothing changes in the tables. An older lgtm knows no contest, and would merge every attempt that you say yes to, so it must not open this.
+  'SELECT 1;',
 ];
 
 // An open task, or one that an open task comes after.
 const IN_PLAY = "(open = 1 OR id IN (SELECT link.value FROM tasks waiting, json_each(waiting.body, '$.after') link WHERE waiting.open = 1))";
 
 // Only free text is blanked. A secret can equal a project name or a step id, and those must stay whole.
-function cleanTask(input: NewTask, clean: (text: string) => string): NewTask {
+function cleanTask(input: NewTask & Pick<Task, 'contest'>, clean: (text: string) => string): NewTask & Pick<Task, 'contest'> {
   return {
     ...input,
     title: clean(input.title),
     ...(input.handover !== undefined && { handover: clean(input.handover) }),
     decisions: input.decisions.map((decision) => ({ ...decision, text: clean(decision.text) })),
     parts: input.parts.map((part) => ({ ...part, name: clean(part.name) })),
+    ...(input.contest && { contest: { ...input.contest, way: clean(input.contest.way) } }),
   };
 }
 
@@ -165,6 +169,7 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
     case 'unlinked':
     case 'advice-asked':
     case 'advice-moved':
+    case 'left-alone':
       return event;
   }
 }
@@ -219,7 +224,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
   const lastEvidence = db.prepare('SELECT body FROM evidence WHERE task_id = ? ORDER BY run DESC LIMIT 1');
 
   const projectEvidence = db.prepare(
-    'SELECT e.task_id, e.body FROM evidence e JOIN tasks t ON t.id = e.task_id WHERE t.project = ? ORDER BY e.rowid DESC LIMIT 1',
+    "SELECT e.task_id, e.body FROM evidence e JOIN tasks t ON t.id = e.task_id WHERE t.project = ? AND coalesce(json_extract(t.body, '$.contest.id'), 0) <> ? ORDER BY e.rowid DESC LIMIT 1",
   );
   // The queue is there anyway. If it counted, a long one would push out work that ended just now and may still wait for you to merge it.
   const allTasks = db.prepare(
@@ -250,7 +255,46 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
   const openTasks = () => allOpen.all().map(parse);
   const tasksInPlay = () => allInPlay.all().map(parse);
 
+  const attemptsIn = (contest: Pick<Contest, 'id' | 'of'>): Task[] => attemptIds(contest).map(task);
+  /** The attempts that still run beside this one. */
+  const rivals = (one: Task): Task[] => (one.contest ? attemptsIn(one.contest).filter((other) => other.id !== one.id && isOpen(other)) : []);
+
+  /** An attempt that ended is never ready, so a task that waits for it waits for the one that you picked, or for one that is left. */
+  const heirOf = (one: Task): Task | undefined => (one.contest ? attemptsIn(one.contest).find(({ contest }) => contest!.alone) : undefined) ?? rivals(one)[0];
+  function standsFor(link: Link): Link {
+    const linked = task(link.task);
+    const heir = linked.state.kind === 'abandoned' ? heirOf(linked) : undefined;
+    return heir ? { ...link, task: heir.id } : link;
+  }
+
+  /** Why a task can't wait for these. A contest counts as one task here, because any of its attempts can be the one that the others wait for. */
+  function linkProblem({ id, contest }: Task, after: number[]): string | null {
+    if (contest && after.some((other) => attemptIds(contest).includes(other))) return `The attempts of one contest can't wait for each other`;
+    const afterOf = (other: number) => {
+      const seen = task(other);
+      return [...new Set((isUndecided(seen) ? attemptsIn(seen.contest!) : [seen]).flatMap((one) => one.after))];
+    };
+    return (contest && !contest.alone ? attemptIds(contest) : [id]).map((one) => circleProblem(one, after, afterOf)).find((problem) => problem !== null) ?? null;
+  }
+
+  /** What one attempt means for the others, in the same transaction. So there is never a second one that you picked. */
   function change(before: Task, event: TaskEvent, at: number): Task {
+    const after = changeOne(before, event, at);
+    if (after === before || !isUndecided(before)) return after;
+    if (after.contest!.alone) for (const rival of rivals(after)) change(task(rival.id), { kind: 'abandoned', why: `You picked attempt ${after.contest!.letter}` }, at);
+    if (event.kind !== 'abandoned' || event.all) return after;
+    const next = heirOf(after);
+    if (!next) return after;
+    for (const { id, after: first, afterWhy } of openTasks()) {
+      if (!first.includes(after.id)) continue;
+      change(task(id), { kind: 'linked', after: [{ task: next.id, why: afterWhy?.[after.id] ?? '' }] }, at);
+      change(task(id), { kind: 'unlinked', after: [after.id] }, at);
+    }
+    if (rivals(after).length === 1) change(task(next.id), { kind: 'left-alone' }, at);
+    return after;
+  }
+
+  function changeOne(before: Task, event: TaskEvent, at: number): Task {
     const { id } = before;
     const secrets = secretsOf(before.project);
     const clean = cleanEvent(event, (text) => blankOut(text, secrets));
@@ -259,7 +303,8 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
       if (wait) throw new NotAllowed(`Task ${id} waits for ${wait}`);
     }
     if (clean.kind === 'linked') {
-      const circle = circleProblem(id, clean.after.map((link) => link.task), (other) => task(other).after);
+      clean.after = clean.after.map(standsFor);
+      const circle = linkProblem(before, clean.after.map((link) => link.task));
       if (circle) throw new NotAllowed(`${circle}. Nothing changed.`);
     }
     const after = apply(before, clean, at);
@@ -294,25 +339,38 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     tasksInPlay,
     nextId: () => nextId.get()!.id as number,
 
-    /** In a full project the task goes into the queue, and so does one that waits for the queue, because it would take up no room. Then its place is not used, because another one can be free when its turn comes. */
-    create({ after = [], projectFolder, ...input }: NewTask & { after?: Link[]; projectFolder?: string }, at = Date.now()): Task {
+    /** All attempts of the contest of a task, also those that ended, or only the task itself. */
+    attemptsOf: (id: number): Task[] => {
+      const one = task(id);
+      return one.contest ? attemptsIn(one.contest) : [one];
+    },
+
+    /**
+     * In a full project the task goes into the queue, and so does one that waits for the queue, because it would take up no room. Then its place is not used, because another one can be free when its turn comes.
+     * With `attempts` it makes a contest with one task for each of them, all or none, and gives back the first.
+     */
+    create({ after = [], projectFolder, attempts, ...input }: NewTask & { after?: Link[]; projectFolder?: string; attempts?: { way: string; place: Place }[] }, at = Date.now()): Task {
       const secrets = secretsOf(input.project);
       const clean = cleanTask(input, (text) => blankOut(text, secrets));
       return inOneGo(() => {
         const { project, place } = clean;
         const all = tasksInPlay();
-        const first = nextInQueue(project, all, limits);
+        const queued = nextInQueue(project, all, limits);
         const held = heldByQueue(after.map((link) => link.task), all);
         const waits = projectIsFull(project, all, limits)
-          ?? (held !== undefined ? `It waits for task ${held}, which can not go on before the queue does` : first && `Task ${first.id} came before it and goes first`);
+          ?? (held !== undefined ? `It waits for task ${held}, which can not go on before the queue does` : queued && `Task ${queued.id} came before it and goes first`);
         for (const link of after) task(link.task);
         const id = nextId.get()!.id as number;
-        const created = waits
-          ? createTask(id, { ...clean, place: { kind: 'none', folder: projectFolder ?? place.folder } }, at, (queueOf(project, all).at(-1)?.state.turn ?? 0) + 1)
-          : createTask(id, clean, at);
-        save(created, at);
-        log(created.id, at, 'created', { step: created.step, what: `Task created${waits ? ' in the queue' : ''}: ${created.title}`, went: null, why: waits ?? '', proof: [] });
-        return change(created, { kind: 'linked', after }, at);
+        const turn = waits ? (queueOf(project, all).at(-1)?.state.turn ?? 0) + 1 : undefined;
+        const each: { id: number; place: Place; contest?: Contest }[] = attempts ? attemptsFrom(id, attempts.map(({ way }) => way)).map((one, i) => ({ id: id + i, contest: one, place: attempts[i]!.place })) : [{ id, place }];
+        const [first] = each.map(({ id, ...own }) => {
+          const wanted = cleanTask({ ...clean, ...own, ...(waits && { place: { kind: 'none', folder: projectFolder ?? place.folder } }) }, (text) => blankOut(text, secrets));
+          const created = createTask(id, wanted, at, turn);
+          save(created, at);
+          log(id, at, 'created', { step: created.step, what: `Task created${own.contest ? ` as attempt ${own.contest.letter} of ${own.contest.of}` : ''}${waits ? ' in the queue' : ''}: ${created.title}`, went: null, why: waits ?? '', proof: [] });
+          return change(created, { kind: 'linked', after }, at);
+        });
+        return first!;
       });
     },
 
@@ -325,19 +383,39 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     },
 
     /**
-     * `ids` is the whole queue as you put it. A task that left it meanwhile is not sorted, and one that came meanwhile stays behind the others.
+     * `ids` is the whole queue as you put it. The number of a contest stands for its attempts, also when the one with that number ended. A task that left it meanwhile is not sorted, and one that came meanwhile stays behind the others.
      * Nothing happened to the tasks themselves, so it changes neither their history nor when they changed last.
      */
     sortQueue(project: string, ids: number[], at = Date.now()): void {
       inOneGo(() => {
         const queue = queueOf(project, openTasks());
-        const sorted = [...new Set(ids)].flatMap((id) => queue.find((task) => task.id === id) ?? []);
+        const sorted = [...new Set(ids.flatMap((id) => queue.filter((one) => one.id === id || entryOf(one) === id).map(entryOf)))].flatMap((entry) => queue.filter((one) => entryOf(one) === entry));
         [...sorted, ...queue.filter((task) => !sorted.includes(task))].forEach((task, i) => saveBody.run(JSON.stringify(apply(task, { kind: 'sorted', turn: i + 1 }, at)), task.id));
       });
     },
 
     record(id: number, event: TaskEvent, at = Date.now()): Task {
       return inOneGo(() => change(task(id), event, at));
+    },
+
+    /** Ends every attempt of a contest that still runs, or only the task itself. */
+    abandonAll(id: number, why: string, at = Date.now()): void {
+      inOneGo(() => [task(id), ...rivals(task(id))].filter(isOpen).forEach((one) => change(one, { kind: 'abandoned', why, all: true }, at)));
+    },
+
+    /** Saves all of these or none, and gives back the first task. */
+    recordAll(events: { id: number; event: TaskEvent }[], at = Date.now()): Task {
+      return inOneGo(() => events.map(({ id, event }) => change(task(id), event, at))[0]!);
+    },
+
+    /** The commit that every attempt of a contest begins at. The first one that asks decides for all. */
+    beginAt(id: number, commit: string, at = Date.now()): string {
+      return inOneGo(() => {
+        const { contest } = task(id);
+        if (!contest || contest.from) return contest?.from ?? commit;
+        for (const one of attemptsIn(contest)) save({ ...one, contest: { ...one.contest!, from: commit } }, at);
+        return commit;
+      });
     },
 
     /** Saves both or neither, so your chat always hears of it, also when lgtm stops right after. */
@@ -394,9 +472,9 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     /** What was seen in each run of the checks, oldest first. */
     allEvidence: (id: number): Evidence[] => taskEvidence.all(id).map((row) => JSON.parse(row.body as string) as Evidence),
 
-    /** The last checks of any task in the project, with the number of that task. */
-    lastEvidenceIn(project: string): (Evidence & { task: number }) | null {
-      const row = projectEvidence.get(project);
+    /** The last checks of any task in the project, with the number of that task. `contest` is one to leave out, because its attempts hear nothing of each other. */
+    lastEvidenceIn(project: string, contest = -1): (Evidence & { task: number }) | null {
+      const row = projectEvidence.get(project, contest);
       return row ? { ...(JSON.parse(row.body as string) as Evidence), task: row.task_id as number } : null;
     },
 

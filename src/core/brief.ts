@@ -1,3 +1,4 @@
+import { isUndecided } from './contest.ts';
 import { fit, lengthInCommand, LONGEST_TEXT, type Piece, wholeOf } from './fit.ts';
 import { type Help, hasCome, saidBy } from './help.ts';
 import { branchOf } from './place.ts';
@@ -305,6 +306,16 @@ function lostTests(change: TestChange | null): string {
   return `\n${names('These tests ran before the task, and they are gone now or have another name', change.gone)}${names('These tests ran before the task, and they are skipped now', change.skipped)}A test that is gone or skipped is a fault, unless a decision of the user asks for it or the same thing is still tested under another name.\n`;
 }
 
+/** An attempt hears that there are others, and nothing about them. */
+function contestRule(task: Task): string {
+  const { contest, loop, step } = task;
+  if (!contest || !makesWork(loop, step)) return '';
+  const way = `The way of this work: ${contest.way} What the user decided comes first.`;
+  if (!isUndecided(task)) return `\n${way}\n`;
+  const plans = isPlanner(loop, step) ? ' Plan no change of the database when the decisions can be met without one. If it needs one, mark that part as usual. lgtm then stops and asks the user.' : '';
+  return `\nOther agents solve this same task too, each alone, and the user picks one result. Don't look for the others, in no folder, no branch and no task of lgtm, because the results should differ. ${way}${plans}\n`;
+}
+
 /** The words of your chat go to who plans or makes the work, and only there. */
 const fromChat = (task: Task, most: number): Piece[] =>
   task.handover !== undefined && makesWork(task.loop, task.step) ? ['\nFrom the chat that started this task. Use it, and copy it into no file and no commit:\n', ...flexible([cut(task.handover, most, cutNote(task))]), '\n'] : [];
@@ -327,7 +338,7 @@ ${numbered(decisionsText(task))}
 
 Parts:
 ${numbered(parts(task))}
-`, ...fromChat(task, longest), `
+${contestRule(task)}`, ...fromChat(task, longest), `
 What happened so far:
 `, ...flexible([historyText(history)], 'end'), '\n', ...flexible(handedOver(task, history, longest)), ...loopRule(task, rounds), ...reviewsText(earlierReviews(task, history)),
     judgesRound(task.loop, task.step) ? lostTests(tests) : '', ...flexible(knownPieces(known)), `${fromOrigin(task)}

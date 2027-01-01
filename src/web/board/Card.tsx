@@ -6,7 +6,8 @@ import { Steps } from '../shell/StepRow.tsx';
 import { steppedOf, WorkPicture } from '../shell/WorkPicture.tsx';
 import { Time } from '../SessionRow.tsx';
 import { ALERT_TEXT } from '../words.ts';
-import { lines } from '../work.ts';
+import { attemptsLine, contestIn, lines } from '../work.ts';
+import { Attempts } from './Attempts.tsx';
 import { Actions } from './Actions.tsx';
 import { AtLevel, useLevel } from './AtLevel.tsx';
 import { besideStatus, CARD, type Card, doingOf, intoOf, isPrivate, type Level, shortOf, sizeOf, whereOf, ZOOM } from './cards.ts';
@@ -72,8 +73,9 @@ function Live({ data, level }: { data: CardData; level: Level }) {
   const drawn = steps && !needs;
   const room = CARD.width * ZOOM[level] - (close ? 40 : 32);
   const doing = needs ? '' : doingOf(card);
+  const contest = card.item.kind === 'task' && card.item.task.open && !card.item.task.queue ? contestIn(card.item.task) : undefined;
   // Two lines of title, the reason and the steps only just fit.
-  const tight = !close && !!drawn && card.why !== undefined;
+  const tight = !close && ((!!drawn && card.why !== undefined) || !!contest);
   return (
     <div className={`flex h-full flex-col ${tight ? 'gap-1 px-4 py-3.5' : `gap-1.5 ${close ? 'p-5' : 'p-4'}`}`}>
       <div className="flex items-center justify-between gap-3">
@@ -82,13 +84,14 @@ function Live({ data, level }: { data: CardData; level: Level }) {
       </div>
       <div className="flex items-start gap-3">
         {needs && <WorkPicture card={card} size="small" />}
-        <div className="min-w-0 flex-1"><Title data={data} size={`${close ? 'text-[20px] leading-[26px]' : 'text-[17px] leading-[23px]'} ${newsOf(card)}`} cut="line-clamp-2" /></div>
+        <div className="min-w-0 flex-1"><Title data={data} size={`${close ? 'text-[20px] leading-[26px]' : 'text-[17px] leading-[23px]'} ${newsOf(card)}`} cut={contest && !close ? 'line-clamp-1' : 'line-clamp-2'} /></div>
       </div>
+      {contest && <Attempts contest={contest} />}
       {told
         ? <Said asked={session.asked} said={session.said} />
-        : (close || !drawn || tight) && <p data-about className={`break-words text-soft ${tight ? 'text-[13px] leading-[18px]' : 'text-[15px] leading-[21px]'} ${(needs && !close) || tight ? 'line-clamp-1' : 'line-clamp-2'}`}>{project && !drawn && `${project}. `}{besideStatus(card)}</p>}
+        : !(contest && card.about === attemptsLine(contest)) && (close || !drawn || tight) && <p data-about className={`break-words text-soft ${tight ? 'text-[13px] leading-[18px]' : 'text-[15px] leading-[21px]'} ${(needs && !close) || tight ? 'line-clamp-1' : 'line-clamp-2'}`}>{project && !drawn && `${project}. `}{besideStatus(card)}</p>}
       <div className="mt-auto space-y-2">
-        {(doing || (steps && (close || drawn))) && (
+        {!contest && (doing || (steps && (close || drawn))) && (
           <div className={close ? 'space-y-2' : 'flex items-center gap-2.5'}>
             {steps && (close || drawn) && <Steps task={steps} room={room} near={!close} />}
             {doing && <p className="min-w-0 flex-1 truncate text-[13px] leading-[18px] text-soft">{doing}</p>}

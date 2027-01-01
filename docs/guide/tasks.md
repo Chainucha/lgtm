@@ -134,6 +134,43 @@ Claude tells you the limit before you say yes, and `lgtm limit` prints it. lgtm 
 
 If nothing else stops it, a loop on auto stops after 30 rounds.
 
+## Let attempts compete
+
+In a contest two agents solve the same task without seeing each other, and you pick the one you like best. Type `/lgtm contest`, or `/lgtm contest 3` for three. It costs about as many tokens as that many tasks, so keep it for work where the first idea may not be the best one.
+
+| Option of `lgtm start` | What it does |
+|---|---|
+| `--contest` | Two attempts. `--contest 3` makes three, and that is the most |
+| `--way "text"` | How one attempt works. Use it once for each attempt, in the order A, B, C |
+
+Each attempt is a task with a number, a copy and a branch of its own. All begin at the same commit, with the same decisions and the same handover. Each one makes its own plan, and the agent `builder` does the work, also when your own chat does it in the team. If you don't have it, nothing starts and lgtm says how to [install it](agents.md#install-them). An attempt knows that there are others and that it may not look for them. lgtm can't stop an agent that looks all the same.
+
+Without `--way`, A makes the smallest change that meets every decision, B builds the design it would choose if it started fresh, and C questions the obvious way first.
+
+A contest does not go together with `--quick` or `--loop`. If the team has rounds of its own, a contest leaves them out.
+
+**Together they count as one task:** in the limit of open tasks, in the queue, and for a task that waits for them. Such a task goes on when the attempt that you picked is done. Each attempt still takes the place of an agent while it works.
+
+### Pick one
+
+lgtm comes to you when every attempt is ready or has stopped. Before that, the card says "1 of 2 attempts is ready". You can look and pick earlier.
+
+The page of the contest shows the attempts side by side: their checks, each decision with its proof, what changed, tests that are gone or skipped, and what the agent says it left out. On a phone they stand under each other, and you can show only one. lgtm never says which one is better. It only shows what is broken, such as a check that failed.
+
+- **Pick A** is your yes for attempt A and all its parts. Each high-risk part needs a tick of its own first. It goes on as any other task does after your yes, and the others end. Their copies stay until you [remove](#where-a-task-works) them, and so do their branches.
+- **Ask A for a change** sends only this attempt back. The contest waits for it again.
+- **Pick none** ends all attempts.
+
+If the code of an attempt changed after you opened the page, lgtm refuses the pick and asks you to look again. Only you end an attempt: lgtm refuses `lgtm abandon` from an agent that works on one.
+
+When an agent asks you something, the question names its attempt. Your answer also goes to the other attempts as a decision. Turn off **Also tell the other attempt** when it is only meant for this one. In a chat, `lgtm decide 3 "text"` tells all attempts, and `--only` keeps it to task 3. An attempt that is ready has no agent to hear it. lgtm then says so, and **Ask A for a change** brings it to attempt A.
+
+### A contest and the database
+
+Attempts can't change one database side by side. lgtm does not start a contest with a part that changes the database. If a plan names such a change later, that attempt stops before its work. It stops too when lgtm can't read the `PART` line that names the database, and when the contest began with parts of your own. You can let it go on alone, which ends the others, or try again with a new plan that leaves the database as it is.
+
+lgtm stops an attempt only for a change that its plan names. A change that one of your [risky changes](settings.md#risky-changes) finds in the code shows on the page of the contest, and you say yes to it on its own.
+
 ## The model of each step
 
 Each step that an agent does can have a model of its own, so simple work costs less. lgtm takes the first of these that exists:

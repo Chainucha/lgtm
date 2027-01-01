@@ -30,7 +30,7 @@ lgtm can tell your phone when a task is ready for you, has a question, or stoppe
 2. Tap the bell at the top right of **Work**. If you see no bell, your browser can't have messages.
 3. Turn on **Tell me on this device**.
 
-A message names only the number of the task. It travels through Apple, Google, Mozilla, or Microsoft, whichever made your browser. The text is encrypted, so they can see that a message was sent, but not what it says. lgtm forgets a device when you turn the messages off or take back its permission.
+A message names only the number of the task. A [contest](tasks.md#let-attempts-compete) sends one message for all its attempts. It travels through Apple, Google, Mozilla, or Microsoft, whichever made your browser. The text is encrypted, so they can see that a message was sent, but not what it says. lgtm forgets a device when you turn the messages off or take back its permission.
 
 ## What lgtm reads
 

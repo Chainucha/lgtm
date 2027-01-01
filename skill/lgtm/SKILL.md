@@ -21,6 +21,7 @@ What the user added: $ARGUMENTS
    - lgtm refuses to start when the folder has changes that are in no commit, because the task would not have them. It lists the files. Ask the user whether to commit them first or to start without them, and add `--leave` only when they choose that.
    - Add `--quick` when the user says quick. Quick has no plan, so add the parts yourself: `--part "low, for 1 | name"`, `--part "high, database, for 2 3 | name"`. The numbers after `for` are the decisions the part makes true, so the user sees their proof with the part. Add `after 1` when the part can only start after part 1: `--part "low, for 2, after 1 | name"`. A part that changes the database is always high.
    - Add `--loop 5` when the user says loop, and first agree on the goal as [In a loop](#in-a-loop) describes.
+   - Add `--contest` when the user says contest, as [In a contest](#in-a-contest) describes.
    - Add `--after "3 | what it needs from task 3"` only when this work can't start without the result of task 3. Write the reason in your own words, because the user reads it on the card. Being related, or touching the same files, is no reason. Tasks without a link run side by side.
    - Add `--team name` when the user names a team, and `--project folder` when the project is not the current folder.
    - When the project has no room for another task, the answer says that the task is in the queue, and at which place. That is no error. Don't run the command again and don't abandon another task. Tell the user the place, and that lgtm starts the task by itself when there is room. They change the order on the page Queue.
@@ -50,6 +51,19 @@ A loop on auto always has a limit of tokens. The user can raise it on the page o
 When the same thing keeps failing, lgtm asks the adviser, then a researcher, then three agents for new ideas, and stops only after that. You have nothing to do for it.
 
 When a loop stops before the goal is reached, `lgtm history 3` shows each round with what failed in it. Tell the user that in short, and let them choose how to go on.
+
+## In a contest
+
+The user says something like `/lgtm contest`: two agents solve the same task without seeing each other, and the user picks one of the results. Three attempts are the most.
+
+1. Collect the decisions as for any task. They count for every attempt, and each attempt makes its own plan. So don't name parts, unless the user did.
+2. An attempt costs as much as a task. Say that once when the user did not ask for a contest in clear words.
+3. Run `lgtm start ... --contest`, or `--contest 3`. Each attempt has a way to work of its own. Name one only when the user said how the attempts should differ: `--way "text"`, once for each attempt, in the order A, B, C.
+4. A contest does not go together with `--quick` or `--loop`. Work that changes the database does not fit, because the attempts can't try it side by side. Suggest a normal task for it. When a plan needs such a change all the same, that attempt stops, and the user can let it go on alone.
+
+The agent `builder` does the work, so this chat has no step until the user picked one. Never do the work of an attempt here, and never say which attempt is better unless the user asks you to compare them.
+
+When the user decides something more, `lgtm decide 3 "text"` tells every attempt. Add `--only` when it is meant for just this one. An answer to the question of one attempt works the same way: name the task of the attempt that asked. When lgtm says that an attempt is ready and can't hear it, tell the user. Only the user picks, on the page of the contest. After that, the picked attempt is an ordinary task, and the others have ended.
 
 ## When lgtm wakes you
 

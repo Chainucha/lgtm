@@ -136,3 +136,20 @@ test('the keys stay the same after a restart', () => {
   const home = mkdtempSync(join(tmpdir(), 'lgtm-keys-'));
   expect(loadSenderKeys(home)).toEqual(loadSenderKeys(home));
 });
+
+test('a contest sends one message for all its attempts, and a question names the attempt', async () => {
+  const contest = (letter: 'A' | 'B') => ({ contest: { id: 5, letter, way: '', alone: false, attempts: [] } });
+  messages.add(device, PAGE);
+  await after(0);
+  tasks = [{ ...line(5, 'running', 'amber', true), ...contest('B') }];
+  await after(0);
+  await after(30_000);
+  tasks = [{ ...line(5, 'your-turn', 'amber'), ...contest('A') }];
+  await after(0);
+  await after(30_000);
+  await after(30_000);
+  expect(sent.map(({ body }) => open(body)).map(({ body, navigate }) => [body, navigate])).toEqual([
+    ['Attempt B of contest 5 has a question for you', `${PAGE}/#/contest/5`],
+    ['Contest 5 is ready for you to pick one', `${PAGE}/#/contest/5`],
+  ]);
+});

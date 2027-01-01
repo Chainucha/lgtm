@@ -9,7 +9,7 @@ import { StatusMark } from './shell/StatusMark.tsx';
 import { WorkPicture } from './shell/WorkPicture.tsx';
 import { ShowSessionTerminal } from './ShowTerminal.tsx';
 import { ago, ALERT_TEXT } from './words.ts';
-import { canShow, PRIVATE, readable } from './work.ts';
+import { addressOf, canShow, PRIVATE, readable } from './work.ts';
 
 export const Told = ({ label, text }: { label: string; text: string }) =>
   text ? (
@@ -35,7 +35,7 @@ type OpensProps = { card: Card; className: string; label: string; children: Reac
 export function Opens({ card, className, label, children }: OpensProps) {
   const { item } = card;
   const [open, setOpen] = useState(false);
-  if (item.kind === 'task') return <a href={`#/task/${item.task.id}`} aria-label={label} className={className}>{children}</a>;
+  if (item.kind === 'task') return <a href={addressOf(item.task)} aria-label={label} className={className}>{children}</a>;
   return (
     <>
       <button type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={label} onClick={() => setOpen(true)} className={`cursor-pointer text-left ${className}`}>{children}</button>

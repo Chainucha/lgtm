@@ -6,7 +6,7 @@ import { type Loaded, Offline, type SessionLine, type TaskLine } from '../api.ts
 import { type Card, chatStatus, type Mark, waitsForHelpers } from '../board/cards.ts';
 import type { Tree } from '../shell/blocks.ts';
 import { ago, count, timeOf } from '../words.ts';
-import { chatsOf, type Groups, titleOf } from '../work.ts';
+import { chatsOf, contestIn, type Groups, titleOf } from '../work.ts';
 import { type HelperState, helperState, isBusy } from './helpers.ts';
 
 /** A helper, or the `agent` that lgtm started for a step. Of an agent lgtm may not know when it was last heard. */
@@ -65,8 +65,9 @@ const HELPS: Record<Rung, string> = { adviser: 'Gives advice', researcher: 'Look
 function agentLine(chat: SessionLine, task: TaskLine): HelperLine {
   const step = task.steps.find(({ name }) => name === chat.step);
   const rung = LADDER.find((one) => HELP[one].does === chat.step);
+  const letter = contestIn(task)?.attempts.find(({ id }) => id === chat.task)?.letter;
   const state = isBusy(chat) ? (chat.state === 'waiting' ? 'waiting' : 'working') : chat.state === 'stopped' ? 'stopped' : 'finished';
-  return { id: chat.id, parent: null, type: step?.who ?? (rung ? HELP[rung].agent : 'Chat'), about: step ? [`Does the step ${step.name}`, chat.doing].filter(Boolean).join('. ') : rung ? HELPS[rung] : titleOf(chat), model: null, startedAt: chat.since, heardAt: task.heardAt, state, agent: true };
+  return { id: chat.id, parent: null, type: step?.who ?? (rung ? HELP[rung].agent : 'Chat'), about: [letter && `Attempt ${letter}`, step ? [`Does the step ${step.name}`, chat.doing].filter(Boolean).join('. ') : rung ? HELPS[rung] : titleOf(chat)].filter(Boolean).join('. '), model: null, startedAt: chat.since, heardAt: task.heardAt, state, agent: true };
 }
 
 /** Null for a task without a chat. */

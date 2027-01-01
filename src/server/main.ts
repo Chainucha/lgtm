@@ -5,7 +5,7 @@ import { runChecks } from '../checks/checks.ts';
 import { HOME, PORT } from '../config.ts';
 import { makeCopy, mergeStateOf, removeCopy, sureMain, targetOf } from '../folders/copy.ts';
 import { landingOf } from '../core/loop.ts';
-import { branchOf } from '../core/place.ts';
+import { branchOf, type Place } from '../core/place.ts';
 import { choosePlace } from '../folders/place.ts';
 import { baseOf, goesAlong, mergeTrouble, putTogether, startOf, tipOf } from '../folders/merge.ts';
 import { changesBetween, changesSince, commitOf, versionOf, versionsUpTo } from '../folders/snapshot.ts';
@@ -131,7 +131,7 @@ function start(): Service {
     return answer;
   };
   const targetFor = (task: Task) => targetOf(projects.get(task.project).folder, task);
-  const placeFor = (task: { id: number; projectFolder: string }) => choosePlace(task, store.openTasks());
+  const placeFor = (task: { id: number; projectFolder: string }, also: { place: Place }[] = []) => choosePlace(task, [...store.openTasks(), ...also]);
   const queue = createQueue({ store, limits, folderOf: (project) => projects.get(project).folder, choosePlace: placeFor, oneAtATime });
   const driver = createDriver({
     store,
@@ -143,7 +143,7 @@ function start(): Service {
     letIn: queue.letIn,
     makePlace: async (task) => {
       const { folder, env_files } = projects.get(task.project);
-      if (task.place.kind === 'copy') await makeCopy(folder, task.place, env_files, async () => startOf(folder, await targetOf(folder, task), landingOf(task.loop)));
+      if (task.place.kind === 'copy') await makeCopy(folder, task.place, env_files, async () => store.beginAt(task.id, await startOf(folder, await targetOf(folder, task), landingOf(task.loop))));
     },
     versionOf,
     commitOf,
@@ -240,6 +240,7 @@ function start(): Service {
     newestCommit,
     leftOut,
     tokens,
+    stopWork: driver.stop,
     async mergeTrouble(task, landing) {
       const { folder } = projects.get(task.project);
       const commit = await newestCommit(task);
