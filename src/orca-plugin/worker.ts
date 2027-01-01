@@ -1,8 +1,6 @@
-import { execFile } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { promisify } from 'node:util';
-import { lgtmIsRunning, pageUrl } from '../address.ts';
+import { existsSync } from 'node:fs';
+import { lgtmIsRunning } from '../address.ts';
+import { openPage } from '../cli/browser.ts';
 import { HOME, PORT } from '../config.ts';
 import { startServer, takeAsk } from '../start-server.ts';
 
@@ -17,26 +15,6 @@ type Orca = {
   host: { call(method: 'statusBar.update', change: { id: string; visible: boolean }): Promise<unknown> };
   log(message: string): void;
 };
-type Place = { home: string; port: number; open: (url: string) => Promise<unknown> };
-
-const run = promisify(execFile);
-
-function openInBrowser(url: string): Promise<unknown> {
-  if (process.platform === 'win32') return run('rundll32', ['url.dll,FileProtocolHandler', url]);
-  return run(process.platform === 'darwin' ? 'open' : 'xdg-open', [url]);
-}
-
-/** Says whether the page was opened. */
-export async function openPage({ home, port, open }: Place): Promise<boolean> {
-  if (!(await lgtmIsRunning(port))) return false;
-  try {
-    await open(pageUrl(readFileSync(join(home, 'token'), 'utf8').trim(), port));
-    return true;
-  } catch {
-    // The error holds the address with the token, so it goes nowhere.
-    return false;
-  }
-}
 
 /** Says whether it started lgtm. Without its folder lgtm was never set up here. */
 export async function startLgtm({ home, port, start }: { home: string; port: number; start: (home: string) => void }): Promise<boolean> {
@@ -70,7 +48,7 @@ let listening: NodeJS.Timeout | undefined;
 export default function activate(orca: Orca): void {
   // Orca shows whatever a command gives back, so this one gives back nothing.
   orca.commands.register('open-in-browser', async () => {
-    if (!(await openPage({ home: HOME, port: PORT, open: openInBrowser }))) orca.log('The page of lgtm did not open.');
+    if (!(await openPage({ home: HOME, port: PORT }))) orca.log('The page of lgtm did not open.');
   });
   const start = () => void startLgtm({ home: HOME, port: PORT, start: startServer }).catch((error: Error) => orca.log(`lgtm did not start. ${error.message}`));
   // Once, and then only when `lgtm restart` asks, so that lgtm stays off after you stopped it.

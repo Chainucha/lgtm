@@ -6,7 +6,7 @@ import { delimiter, join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { APP_HEADER } from '../address.ts';
 import { askToStart, serverEnvironment, takeAsk } from '../start-server.ts';
-import { openPage, startLgtm, watchLgtm } from './worker.ts';
+import { startLgtm, watchLgtm } from './worker.ts';
 
 const undo: (() => unknown)[] = [];
 afterEach(async () => {
@@ -26,31 +26,6 @@ function homeWithToken(): string {
   writeFileSync(join(home, 'token'), 'secret\n');
   return home;
 }
-
-function browser() {
-  const opened: string[] = [];
-  return { opened, open: async (url: string) => void opened.push(url) };
-}
-
-test('the button opens the page of a running lgtm, signed in', async () => {
-  const port = await serverWith({ [APP_HEADER]: '1' });
-  const { opened, open } = browser();
-  expect(await openPage({ home: homeWithToken(), port, open })).toBe(true);
-  expect(opened).toEqual([`http://lgtm.localhost:${port}/?token=secret`]);
-});
-
-test('the button never gives the token to another program on the port', async () => {
-  const port = await serverWith({});
-  const { opened, open } = browser();
-  expect(await openPage({ home: homeWithToken(), port, open })).toBe(false);
-  expect(opened).toEqual([]);
-});
-
-test('a browser that fails throws nothing, because the error holds the token', async () => {
-  const port = await serverWith({ [APP_HEADER]: '1' });
-  const open = (url: string) => Promise.reject(new Error(`Command failed: ${url}`));
-  expect(await openPage({ home: homeWithToken(), port, open })).toBe(false);
-});
 
 test('the status follows lgtm, and says each change once', async () => {
   const seen: boolean[] = [];

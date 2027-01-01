@@ -138,10 +138,6 @@ export function orcaHost(run: RunOrca = runOrca, processes: Processes = realProc
   }
 
   return {
-    async openTab(url) {
-      await ask('tab create', [`--url=${url}`, '--focus'], anything);
-    },
-
     async sessions() {
       const { worktrees } = await ask('worktree ps', [], overview);
       return worktrees.filter(({ isArchived }) => !isArchived).flatMap((place) =>
