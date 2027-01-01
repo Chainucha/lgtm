@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { isAtOrigin, type Landing, NeedsYou } from '../core/landing.ts';
@@ -200,9 +200,12 @@ export async function joinWork(folder: string, branch: string, tip: string, mess
   rmSync(began, { force: true });
   if (await has(folder, 'HEAD', tip)) return { state: 'joined' };
   await clearWay(folder, [tip]);
+  // Here "--no-overwrite-ignore" does nothing. Git only heeds it when a branch moves on without a new commit. And when both sides clash, it writes the other files all the same.
+  const inTheWay = await filesInTheWay(folder, 'HEAD', (await mergedTree(folder, 'HEAD', tip)).tree);
+  if (inTheWay.length) return { state: 'clash', files: [], why: `These files in the folder of the task are in no commit, and the merge would overwrite them: ${namedFiles(inTheWay)}` };
   writeFileSync(began, tip);
   try {
-    await promisify(execFile)('git', ['-C', folder, 'merge', '--no-ff', '--no-overwrite-ignore', '-m', message, tip], { windowsHide: true, maxBuffer: 64 * 1024 * 1024, env: NO_ENGLISH });
+    await promisify(execFile)('git', ['-C', folder, 'merge', '--no-ff', '-m', message, tip], { windowsHide: true, maxBuffer: 64 * 1024 * 1024, env: NO_ENGLISH });
     return { state: 'joined' };
   } catch (error) {
     const files = namesIn(await git(folder, 'diff', '--name-only', '--diff-filter=U', '-z'));
@@ -315,8 +318,20 @@ async function filesInTheWay(folder: string, from: string, to: string): Promise<
   const unsaved = [...changed, ...added].filter((file) => moved.some((other) => within(file, other) || within(other, file)));
   // A file that Git ignores here has no copy anywhere. On Windows a file that only changes the case of its name is there already.
   const old = new Set(moved.filter((file) => !fresh.includes(file)).map((file) => file.toLowerCase()));
-  const ignored = fresh.filter((file) => !old.has(file.toLowerCase()) && existsSync(join(folder, file)));
+  const isInTheWay = (path: string, file: string) => !old.has(path.toLowerCase()) && existsSync(join(folder, path)) && (path === file || !statSync(join(folder, path)).isDirectory());
+  const ignored = fresh.flatMap((file) => pathsTo(file).find((path) => isInTheWay(path, file)) ?? []);
   return [...new Set([...unsaved, ...ignored])];
+}
+
+/** What a merge of these two would give, without changing anything. `clash` has the files that both changed in the same lines. */
+async function mergedTree(project: string, ours: string, theirs: string): Promise<{ tree: string; clash: string[] }> {
+  const merged = await git(project, 'merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', ours, theirs).catch((error: { code?: unknown; stdout?: string }) => {
+    // Git ends with 1 when the two clash, and lists the files after the result.
+    if (error.code === 1 && error.stdout) return error.stdout;
+    throw error;
+  });
+  const [tree, ...clash] = namesIn(merged);
+  return { tree: tree!, clash };
 }
 
 /**
@@ -433,15 +448,10 @@ export async function mergeTrouble(project: string, commit: string, target: stri
   const known = await knownTarget(project, target, landing);
   if (!known) return null;
   const { into, commit: tip } = known;
-  const merged = await git(project, 'merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', tip, commit).catch((error: { code?: unknown; stdout?: string }) => {
-    // Git ends with 1 when the two clash, and lists the files after the result.
-    if (error.code === 1 && error.stdout) return error.stdout;
-    throw error;
-  });
-  const [tree, ...clash] = merged.split('\0').filter(Boolean);
+  const { tree, clash } = await mergedTree(project, tip, commit);
   // A pull request merges at origin, so nothing on this computer can be in its way.
   const folder = isAtOrigin(landing) ? null : await folderOn(project, target);
-  const unsaved = folder ? await filesInTheWay(folder, (await branchHere(project, target)).commit, tree!) : [];
+  const unsaved = folder ? await filesInTheWay(folder, (await branchHere(project, target)).commit, tree) : [];
   return clash.length || unsaved.length ? { into, clash, unsaved, folder } : null;
 }
 

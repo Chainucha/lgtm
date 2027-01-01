@@ -1,11 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { beforeEach, expect, test } from 'vitest';
 import { NeedsYou } from '../core/landing.ts';
 import { mergeStateOf } from './copy.ts';
-import { backToTarget, baseOf, branchHere, mergeTrouble, moveTarget, newestTarget, picturesCopy, picturesFolder, putTogether, removeEnvFiles, startOf, type Together, togetherFolder } from './merge.ts';
+import { backToTarget, baseOf, branchHere, joinWork, mergeTrouble, moveTarget, newestTarget, picturesCopy, picturesFolder, putTogether, removeEnvFiles, startOf, type Together, togetherFolder } from './merge.ts';
 
 const HERE = { kind: 'here' } as const;
 let project: string;
@@ -120,6 +120,59 @@ test('a file that Git ignores in your folder is never replaced by one with the s
   expect(await moveTarget(project, 'main', ready(await together(at('lgtm/task-1'))).commit)).toMatchObject({ state: 'in the way', files: ['own.json'] });
   expect(read('own.json')).toBe('my own values');
   expect(work).not.toBe(at('main'));
+});
+
+/** Git ignores `own` and `*.local` in your folder, and a branch has this file all the same. */
+function ignoredHere(mine: string, theirs: string): string {
+  writeFileSync(join(project, '.gitignore'), 'own\n*.local\n');
+  git(project, 'add', '.');
+  git(project, 'commit', '-qm', 'ignore');
+  git(project, 'switch', '-qc', 'lgtm/task-1-2');
+  mkdirSync(dirname(join(project, theirs)), { recursive: true });
+  writeFileSync(join(project, theirs), 'theirs');
+  git(project, 'add', '-f', theirs);
+  git(project, 'commit', '-qm', 'theirs');
+  git(project, 'switch', '-q', 'main');
+  mkdirSync(dirname(join(project, mine)), { recursive: true });
+  writeFileSync(join(project, mine), 'the only copy');
+  return at('lgtm/task-1-2');
+}
+const SHAPES = [['the same file', 'seed.local', 'seed.local'], ['a file where the other one has a folder', 'own', 'own/a.txt'], ['a folder where the other one has a file', 'own/a.txt', 'own']];
+
+test.each(SHAPES)('ignored files survive when your folder moves on or goes back to the target: %s', async (_, mine, theirs) => {
+  const tip = ignoredHere(mine, theirs);
+  const { commit } = ready(await together(tip));
+  expect(await moveTarget(project, 'main', commit)).toMatchObject({ state: 'in the way', files: [theirs.startsWith(mine) ? mine : theirs] });
+  git(project, 'switch', '-qc', 'lgtm/task-1');
+  await backToTarget(project, 'lgtm/task-1', 'lgtm/task-1-2');
+  expect([git(project, 'branch', '--show-current'), read(mine)]).toEqual(['lgtm/task-1', 'the only copy']);
+});
+
+test.each(SHAPES)('ignored files survive when lgtm joins the work of another agent, also when both clash: %s', async (_, mine, theirs) => {
+  const tip = ignoredHere(mine, theirs);
+  const refused = { state: 'clash', files: [], why: expect.stringContaining(theirs.startsWith(mine) ? mine : theirs) };
+  expect(await joinWork(project, 'main', tip, 'm')).toMatchObject(refused);
+  expect(read(mine)).toBe('the only copy');
+
+  const clashing = commitOn('lgtm/task-1-2', 'page.txt', 'theirs\n');
+  writeFileSync(join(project, 'page.txt'), 'mine\n');
+  git(project, 'commit', '-qam', 'mine');
+  expect(await joinWork(project, 'main', clashing, 'm')).toMatchObject(refused);
+  expect([read(mine), git(project, 'status', '--porcelain')]).toEqual(['the only copy', '']);
+});
+
+test('a file that one agent took out of Git and kept is in the way of nobody', async () => {
+  git(project, 'switch', '-qc', 'lgtm/task-1-2');
+  writeFileSync(join(project, 'other.txt'), 'x');
+  git(project, 'add', '.');
+  git(project, 'commit', '-qm', 'other');
+  git(project, 'switch', '-q', 'main');
+  git(project, 'rm', '-q', '--cached', 'page.txt');
+  writeFileSync(join(project, '.gitignore'), 'page.txt\n');
+  git(project, 'add', '.');
+  git(project, 'commit', '-qm', 'page.txt is only mine');
+  expect(await joinWork(project, 'main', at('lgtm/task-1-2'), 'm')).toEqual({ state: 'joined' });
+  expect([read('page.txt'), read('other.txt')]).toEqual(['first\n', 'x']);
 });
 
 test('before the yes you can see which unsaved files a merge would overwrite', async () => {
