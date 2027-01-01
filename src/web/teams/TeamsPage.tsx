@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button.tsx';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select.tsx';
-import { MOST_ROUNDS, type Team } from '../../core/loop.ts';
+import { MOST_ROUNDS, type Rounds, type Team } from '../../core/loop.ts';
 import { READY_MADE } from '../../core/ready-made.ts';
 import type { TeamLine } from '../../server/teams.ts';
 import { useOffline } from '../api.ts';
@@ -24,6 +24,8 @@ import { isNew, type TeamsState, useTeams } from './useTeams.ts';
 
 const SAVED_FOR_MS = 6_000;
 const ROUNDS = Array.from({ length: MOST_ROUNDS }, (_, i) => i + 1);
+const roundsSaid = (rounds: Rounds | null) =>
+  rounds === null ? 'Tasks run in no loop.' : rounds === 'auto' ? 'Tasks run in a loop on auto.' : `Tasks run in a loop of up to ${rounds} ${rounds === 1 ? 'round' : 'rounds'}.`;
 const addressOf = (id: string) => `#/teams/${id}`;
 const inAddress = () => nameInAddress('teams');
 const andList = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? ''));
@@ -224,6 +226,10 @@ function Editor({ row: { id, line }, title, fresh, teams, taken, onGo, onCreate 
       onMove={(to) => move(at, to)} onAdd={() => add(at + 1)} onRemove={remove}
     />
   );
+  const chooseRounds = (value: string) => {
+    const rounds = value === 'auto' ? value : value ? Number(value) : null;
+    edit(withLoop(team, rounds), roundsSaid(rounds));
+  };
   const live = <p role="status" className="sr-only">{told}</p>;
 
   return (
@@ -253,7 +259,7 @@ function Editor({ row: { id, line }, title, fresh, teams, taken, onGo, onCreate 
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
-              <p className="text-small text-soft empty:hidden">{[line ? usedText(line) : 'Not saved yet', team.adviser && 'Asks the adviser after two failed tries'].filter(Boolean).join('. ')}</p>
+              <p className="text-small text-soft empty:hidden">{[line ? usedText(line) : 'Not saved yet', team.adviser && 'Asks the adviser after two failed tries', team.loop === 'auto' && 'On auto, each task has a limit of tokens'].filter(Boolean).join('. ')}</p>
               {doubled && <p className="text-small text-amber">Another team has this name. The board shows them as one.</p>}
               {line && !inUse && (
                 <details className="mt-1 text-small text-soft">
@@ -264,9 +270,10 @@ function Editor({ row: { id, line }, title, fresh, teams, taken, onGo, onCreate 
             </div>
             <label className="ml-auto flex items-center gap-2 max-sm:w-full max-sm:justify-between text-label text-soft">
               Rounds on its own
-              <NativeSelect value={team.loop ?? ''} onChange={({ target: { value } }) => edit(withLoop(team, value ? Number(value) : null), value ? `Tasks run in a loop of up to ${value} ${value === '1' ? 'round' : 'rounds'}.` : 'Tasks run in no loop.')}>
+              <NativeSelect value={team.loop ?? ''} onChange={({ target: { value } }) => chooseRounds(value)}>
                 <NativeSelectOption value="">Off</NativeSelectOption>
                 {ROUNDS.map((rounds) => <NativeSelectOption key={rounds} value={rounds}>Up to {rounds}</NativeSelectOption>)}
+                <NativeSelectOption value="auto">Auto</NativeSelectOption>
               </NativeSelect>
             </label>
             {mode && <div className="max-sm:w-full"><Choice label="Loop" value={mode} options={modes} onChange={(to) => to !== 'custom' && to !== mode && edit(withMode(id, team, to), `The loop is now ${to === 'quick' ? 'Quick' : 'Standard'}.`)} /></div>}

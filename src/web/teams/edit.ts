@@ -1,4 +1,4 @@
-import { isAgent, LGTM, type Loop, MAIN, quick, savingProblems, type Step, type Team, YOU } from '../../core/loop.ts';
+import { isAgent, LGTM, type Loop, MAIN, quick, type Rounds, savingProblems, type Step, type Team, YOU } from '../../core/loop.ts';
 import { READY_MADE } from '../../core/ready-made.ts';
 import type { Role } from '../../server/teams.ts';
 
@@ -20,7 +20,7 @@ export function modeOf(id: string, team: Team): Mode | null {
 export const withMode = (id: string, team: Team, mode: 'standard' | 'quick'): Team => ({ name: team.name, ...(team.loop !== undefined && { loop: team.loop }), ...(mode === 'quick' ? quick(READY_MADE[id]!) : { adviser: READY_MADE[id]!.adviser, steps: READY_MADE[id]!.steps }) });
 
 /** Null means that its tasks run in no loop. */
-export const withLoop = ({ loop: _, ...team }: Team, rounds: number | null): Team => (rounds === null ? team : { ...team, loop: rounds });
+export const withLoop = ({ loop: _, ...team }: Team, rounds: Rounds | null): Team => (rounds === null ? team : { ...team, loop: rounds });
 
 export function addStep(team: Team, at: number): { team: Team; id: string } {
   let n = 1;

@@ -26,6 +26,9 @@ test('rounds are an edit to save, and only a team with a check can have them', (
   expect([sameTeam(build, edited), sameTeam(build, withLoop(edited, null)), edited.loop, 'loop' in withLoop(edited, null)]).toEqual([false, true, 5, false]);
   expect([modeOf('build', edited), withMode('build', edited, 'quick').loop]).toEqual(['standard', 5]);
   expect(told(edited)).toEqual([]);
+  const auto = withLoop(build, 'auto');
+  expect([sameTeam(auto, edited), sameTeam(auto, build), auto.loop, told(auto)]).toEqual([false, false, 'auto', []]);
+  expect(told(withLoop(removeStep(build, 'check'), 'auto')).length).toBeGreaterThan(0);
   expect(told(withLoop(removeStep(build, 'check'), 5)).length).toBeGreaterThan(0);
 });
 
