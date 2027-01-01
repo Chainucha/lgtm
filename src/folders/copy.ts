@@ -1,8 +1,8 @@
 import { exec, execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { lstat, readdir, readFile, realpath, stat, unlink } from 'node:fs/promises';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { lstat, readdir, readFile, readlink, realpath, stat, symlink, unlink } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import type { Place } from '../core/place.ts';
 import { findEnvFiles } from './env-files.ts';
@@ -162,15 +162,15 @@ export async function mergeStateOf(project: string, branch: string, target: stri
 const isHere = async (folder: string, name: string) => samePath(await realpath(join(folder, name)), join(await realpath(folder), name));
 
 type Inside = { files: string[]; links: string[] };
-/** All files and links in a folder, apart from what is in a folder with one of these names. It goes through no link, and on Windows a junction is one too. */
-async function lookIn(folder: string, leaveOut: string[] = [], found: Inside = { files: [], links: [] }): Promise<Inside> {
+/** All files and links in a folder. Of a folder with one of these names it gives only the Git repositories in it. It goes through no link, and on Windows a junction is one too. */
+async function lookIn(folder: string, leaveOut: string[] = [], found: Inside = { files: [], links: [] }, isLeftOut = false): Promise<Inside> {
   for (const entry of await readdir(folder, { withFileTypes: true })) {
     const path = join(folder, entry.name);
     // Windows also calls a file a link that only waits in a cloud, so what it really is decides.
     const seen = entry.isSymbolicLink() ? await lstat(path) : entry;
     if (seen.isSymbolicLink() || (seen !== entry && seen.isDirectory() && !(await isHere(folder, entry.name)))) found.links.push(path);
-    else if (!seen.isDirectory()) found.files.push(path);
-    else if (!leaveOut.includes(entry.name)) await lookIn(path, leaveOut, found);
+    else if (seen.isDirectory()) await lookIn(path, leaveOut, found, entry.name !== '.git' && (isLeftOut || leaveOut.includes(entry.name)));
+    else if (!isLeftOut) found.files.push(path);
   }
   return found;
 }
@@ -190,19 +190,30 @@ const committedLinks = async (folder: string): Promise<string[]> =>
  * Git on Windows goes through a junction when it deletes a copy, and empties the folder behind it. So each link goes first, and never what it leads to.
  * A link that is in a commit stays for Git. Git knows that one, deletes only the link, and would not delete a copy where it is missing.
  */
-async function takeLinksAway(folder: string): Promise<number> {
+type Gone = { link: string; target: string; isFolder: boolean };
+async function takeLinksAway(folder: string): Promise<Gone[]> {
   if ((await lstat(folder)).isSymbolicLink()) throw new Error(`${folder} is a link to another place and was kept. lgtm deletes nothing through a link`);
   const committed = await committedLinks(folder);
   const links = (await linksIn(folder)).filter((link) => !committed.includes(nameIn(folder, link)));
-  for (const [gone, link] of links.entries()) {
+  const gone: Gone[] = [];
+  for (const link of links) {
     try {
+      const one = { link, target: await readlink(link), isFolder: (await stat(link).catch(() => null))?.isDirectory() ?? true };
       // Never deletes a real folder, also not an empty one.
       await unlink(link);
+      gone.push(one);
     } catch (error) {
-      throw new Error(`${folder} was kept, because the link ${nameIn(folder, link)} in it can't be taken away, and Git could delete what it leads to. ${(error as Error).message}${linksGone(gone)}`);
+      throw new Error(`${folder} was kept, because the link ${nameIn(folder, link)} in it can't be taken away, and Git could delete what it leads to. ${(error as Error).message}${await putBack(gone)}`);
     }
   }
-  return links.length;
+  return gone;
+}
+/** Says what could not be put back. */
+async function putBack(gone: Gone[]): Promise<string> {
+  let lost = 0;
+  // A junction needs no rights on Windows, but only a link with a whole path can be one.
+  for (const { link, target, isFolder } of gone) await symlink(target, link, !isFolder ? 'file' : isAbsolute(target) ? 'junction' : 'dir').catch(() => void lost++);
+  return linksGone(lost);
 }
 const linksGone = (many: number) => (many ? `. Nothing behind a link was deleted, but ${many === 1 ? 'one link' : `${many} links`} in the folder ${many === 1 ? 'is' : 'are'} gone, so install the packages again before you use it` : '');
 
@@ -250,7 +261,7 @@ async function isInProject(project: string, copy: string, name: string): Promise
 
 /**
  * A file that Git ignores and that only the copy has. With `files` it stands for that many of them in one folder, and its name ends with a slash.
- * `largest` names a few of them, and `mark` changes with each name and size.
+ * `largest` names a few of them. `mark` changes with each name, each size and each time of a change.
  */
 export type OwnFile = { name: string; bytes: number; files?: number; largest?: string[]; mark?: string };
 const LARGEST = 3;
@@ -265,7 +276,7 @@ function asOne(folder: string, all: OwnFile[]): OwnFile {
   return {
     name: folder, bytes: all.reduce((sum, { bytes }) => sum + bytes, 0), files: all.length,
     largest: sorted.slice(0, LARGEST).map(({ name }) => inside(name)),
-    mark: createHash('sha256').update(sorted.map(({ name, bytes }) => `${bytes} ${name}`).join('\0')).digest('hex'),
+    mark: createHash('sha256').update(sorted.map(({ name, bytes, mark }) => `${bytes} ${mark} ${name}`).join('\0')).digest('hex'),
   };
 }
 
@@ -306,7 +317,8 @@ async function filesAtRisk(project: string, { folder }: Copy): Promise<Pick<Foun
   for (const file of files) {
     const name = nameIn(folder, file);
     if (known.has(asKey(name)) || MADE_AGAIN.files.test(name) || (await isInProject(project, folder, name))) continue;
-    own.push({ name, bytes: (await stat(file)).size });
+    const { size, mtimeMs } = await stat(file);
+    own.push({ name, bytes: size, mark: String(mtimeMs) });
   }
   return { unsaved, own: inFolders(own, known, asKey) };
 }
@@ -344,6 +356,6 @@ export async function removeCopy(project: string, place: Copy, agreed: OwnFile[]
   try {
     await git(project, 'worktree', 'remove', place.folder);
   } catch (error) {
-    throw new Error(`${(error as Error).message.trim()}${linksGone(links)}`);
+    throw new Error(`${(error as Error).message.trim()}${await putBack(links)}`);
   }
 }

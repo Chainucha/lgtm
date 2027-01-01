@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -130,11 +130,15 @@ test('files that Git ignores and only the copy has keep it, unless the user agre
   put(copy.folder, 'page.txt.bak', 'newer');
   put(copy.folder, 'data/été.sqlite', 'rows');
   const own = [{ name: 'data/été.sqlite', bytes: 4 }, { name: 'page.txt.bak', bytes: 5 }];
-  expect(await findCopy(project, copy)).toMatchObject({ unsaved: [], own });
+  const seen = (await findCopy(project, copy))!;
+  expect(seen).toMatchObject({ unsaved: [], own });
   await expect(removeCopy(project, copy)).rejects.toThrow('was kept, because only this copy has data/été.sqlite, page.txt.bak. Git ignores them, so they are in no commit. Only the user can delete them, with "Remove this task" on the page of the task');
-  await expect(removeCopy(project, copy, [own[0]!, { ...own[1]!, bytes: 6 }])).rejects.toThrow('only this copy has page.txt.bak. Git ignores it, so it is in no commit');
+  await expect(removeCopy(project, copy, [seen.own[0]!, { ...seen.own[1]!, bytes: 6 }])).rejects.toThrow('only this copy has page.txt.bak. Git ignores it, so it is in no commit');
   expect(readFileSync(join(copy.folder, 'data/été.sqlite'), 'utf8')).toBe('rows');
-  await removeCopy(project, copy, own);
+  const { mtime } = statSync(join(copy.folder, 'data/été.sqlite'));
+  utimesSync(join(copy.folder, 'data/été.sqlite'), mtime, new Date(mtime.getTime() + 5000));
+  await expect(removeCopy(project, copy, seen.own)).rejects.toThrow('only this copy has data/été.sqlite. Git ignores it');
+  await removeCopy(project, copy, (await findCopy(project, copy))!.own);
   expect([existsSync(copy.folder), readFileSync(join(project, 'page.txt.bak'), 'utf8')]).toEqual([false, 'older']);
 });
 
@@ -151,11 +155,11 @@ test('a folder with many files that Git ignores is one line, and the packages of
   for (let i = 0; i < 21; i++) put(`api/${i}.tmp`);
   put('one.tmp');
   writeFileSync(join(copy.folder, 'rows/of/shop.sqlite'), 'many rows');
-  put('rows/tool/.git/HEAD');
+  for (const repository of ['rows/tool', '.venv/src/tool']) put(`${repository}/.git/HEAD`);
   const found = (await findCopy(project, copy))!;
   const own = found.own.toSorted((a, b) => a.name.localeCompare(b.name));
   expect(found.unsaved).toEqual([]);
-  expect(own).toMatchObject([{ name: 'api/', bytes: 84, files: 21 }, { name: 'one.tmp', bytes: 4 }, { name: 'rows/', bytes: 109, files: 26, largest: ['of/shop.sqlite', expect.any(String), expect.any(String)] }, { name: 'rows/tool/.git/', files: 1 }]);
+  expect(own).toMatchObject([{ name: '.venv/src/tool/.git/', files: 1 }, { name: 'api/', bytes: 84, files: 21 }, { name: 'one.tmp', bytes: 4 }, { name: 'rows/', bytes: 109, files: 26, largest: ['of/shop.sqlite', expect.any(String), expect.any(String)] }, { name: 'rows/tool/.git/', files: 1 }]);
   put('rows/new.bin');
   await expect(removeCopy(project, copy, own)).rejects.toThrow('only this copy has rows/. Git ignores it');
   unlinkSync(join(copy.folder, 'rows/new.bin'));
@@ -192,6 +196,20 @@ test('an install never empties what a link in a commit leads to outside the copy
   save(project, 'a workspace with a link');
   await makeCopy(project, copy, 'leave', () => startOf(project, 'main', null));
   expect(readFileSync(join(outside, 'mine.txt'), 'utf8')).toBe('mine');
+});
+
+test('links come back when Git keeps the copy after all', async () => {
+  const { project, copy, outside, isWhole } = await copyAndOutside();
+  mkdirSync(join(copy.folder, 'inner'));
+  git(copy.folder, 'init', '-q', 'inner');
+  writeFileSync(join(copy.folder, 'inner/a.txt'), 'a');
+  save(join(copy.folder, 'inner'), 'inner');
+  save(copy.folder, 'a repository in the copy');
+  symlinkSync(outside, join(copy.folder, 'linked'), 'junction');
+  await expect(removeCopy(project, copy, (await findCopy(project, copy))!.own)).rejects.toThrow('submodules');
+  expect(readFileSync(join(copy.folder, 'linked/mine.txt'), 'utf8')).toBe('mine');
+  isWhole();
+  unlinkSync(join(copy.folder, 'linked'));
 });
 
 test('a copy with a submodule keeps its links, because Git keeps such a copy', async () => {
