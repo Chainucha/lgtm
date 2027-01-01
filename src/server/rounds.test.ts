@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { NOTHING_KNOWN } from '../core/brief.ts';
+import type { ErrorLines } from '../core/error-lines.ts';
 import { FIRST_MODELS } from '../core/models.ts';
 import type { Evidence } from '../core/proof.ts';
 import { ADVICE_LATE_MS, RETRY_AFTER_MS, type Task } from '../core/task.ts';
@@ -33,6 +34,8 @@ let driverOnly: () => Promise<void>;
 let countTokens: () => Promise<{ used: number; limit: number } | null>;
 /** The tests that fail from now on. */
 let failing: string[];
+/** What the type check finds from now on, or null when it is no check of the project. */
+let typeErrors: ErrorLines | null;
 let version: string;
 let steady: boolean;
 let hasBuilder: boolean;
@@ -43,7 +46,8 @@ let testTogether: (run: number) => Promise<TestedTogether>;
 
 const seen = (run: number, { shows }: Pick<Task, 'shows'>): Evidence => ({
   run, at: Date.now(), version, steady,
-  checks: [{ name: 'Tests', command: 'npm test', ok: !failing.length, seconds: 1, log: '', end: failing.length ? 'expected 1, got 2' : '', tests: { passed: 3, failed: failing.length, ...(failing.length && { names: failing }) } }],
+  checks: [{ name: 'Tests', command: 'npm test', ok: !failing.length, seconds: 1, log: '', end: failing.length ? 'expected 1, got 2' : '', tests: { passed: 3, failed: failing.length, ...(failing.length && { names: failing }) } },
+    ...(typeErrors ? [{ name: 'Types', command: 'tsc', ok: false, seconds: 1, log: '', end: 'see the log\n'.repeat(60), errors: typeErrors }] : [])],
   shows: shows.map((one) => ({ ...one, result: 'passed', note: '', pictures: [] })),
 });
 
@@ -80,6 +84,7 @@ beforeEach(() => {
   orca.opens('main-1');
   [failing, version, steady, hasBuilder, testChange, over, agentsAtOnce] = [[], 'v1', true, true, null, null, 2];
   countTokens = async () => over;
+  typeErrors = null;
   testTogether = async (run) => ({ state: 'tested', into: 'main', commit: 'm1', evidence: seen(run, { shows: [] }) });
   connect();
 });
@@ -202,6 +207,22 @@ test('the same test fails twice, so the next worker gets advice, and then it is 
   await reviewed(CLEAN);
   expect(task().state.kind).toBe('your-turn');
   expect(task().rounds!.map(({ advice }) => advice)).toEqual([undefined, `${ADVICE} The key is [hidden].`]);
+});
+
+test('fewer type errors in each round are progress, and need no advice', async () => {
+  await start();
+  const end = 'see the log\n'.repeat(60);
+  for (const count of [36, 26, 7]) {
+    await until('builder');
+    typeErrors = { count, kinds: Array.from({ length: count }, (_, i) => `k${i + 10}`) };
+    orca.says(WORKED);
+    await round();
+    await round();
+    expect(store.evidence(1)!.checks[1]).toMatchObject({ ok: false, end });
+  }
+  expect(task()).toMatchObject({ step: 'do', rounds: [{}, {}, {}] });
+  expect(task().advice).toBeUndefined();
+  expect(roundsSeen()).toEqual(['1 check: Types', '2 check: Types', '3 check: Types']);
 });
 
 test('the same again after the advice stops the task', async () => {

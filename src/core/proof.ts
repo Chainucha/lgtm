@@ -1,3 +1,4 @@
+import type { ErrorLines } from './error-lines.ts';
 import type { Decision } from './task.ts';
 
 /** What the worker says is different now, and where to look. It is a claim and never proof. */
@@ -28,9 +29,9 @@ export type Against = { label: 'Before' | 'Last try'; pictures: (string | null)[
 
 /**
  * `kept` means that lgtm did not run the check this time. The rest is the result of an earlier run, at `at`.
- * `names` are those of the tests that failed. Older evidence has only their number.
+ * `names` are those of the tests that failed. Older evidence has only their number. `errors` is there when the check failed and names no test.
  */
-export type CheckResult = { name: string; command: string; ok: boolean; seconds: number; log: string; end: string; isNew?: boolean; tests?: { passed: number; failed: number; names?: string[] }; kept?: { at: number } };
+export type CheckResult = { name: string; command: string; ok: boolean; seconds: number; log: string; end: string; isNew?: boolean; tests?: { passed: number; failed: number; names?: string[] }; errors?: ErrorLines; kept?: { at: number } };
 /**
  * `misnamed` means the checks listed their tests and none has this name, so the worker can correct it.
  * `cutOff` means that a part of the page scrolls on its own, so a picture does not show all of it.

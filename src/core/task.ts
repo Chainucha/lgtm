@@ -1,3 +1,4 @@
+import { errorLinesOf } from './error-lines.ts';
 import { isAtOrigin, wordsFor } from './landing.ts';
 import type { Link } from './links.ts';
 import { changeStep, isAgent, isBeforeYou, isMaker, judgesRound, landingOf, LGTM, type Loop, MAIN, ofStep, planned, type Step, usesTokens, workStep, YOU } from './loop.ts';
@@ -400,7 +401,7 @@ const STOPPED: Record<Exclude<Next, 'go on' | 'ask'>, (rounds: number) => string
 function failRound(task: Task, { why, failures, commit }: Extract<TaskEvent, { kind: 'failed' }>, at: number): Task {
   const step = stepOf(task);
   const { did = '', ...rest } = task;
-  const failed = failures?.length ? failures : [{ kind: step.who === LGTM ? 'check' : 'review', name: step.name, says: why } as const];
+  const failed: Failure[] = failures?.length ? failures : [step.who === LGTM ? { kind: 'check', name: step.name, errors: errorLinesOf(why) } : { kind: 'review', name: step.name, says: why }];
   const round: Round = { number: roundsNow(task).length + 1, at, step: step.id, failed, did, ...(commit && { commit }) };
   const next = afterRound([...roundsNow(task), round], task.loop.rounds!, task.loop.adviser);
   const after: Task = { ...rest, rounds: [...(task.rounds ?? []), next === 'ask' ? { ...round, advice: null } : round] };

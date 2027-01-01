@@ -1,12 +1,13 @@
 import { expect, test } from 'vitest';
 import type { CheckResult, Evidence, ShowsResult } from './proof.ts';
-import { afterRound, type Failure, failedWords, missing, type Next, plainMessage, type Round } from './rounds.ts';
+import { errorLinesOf } from './error-lines.ts';
+import { afterRound, type Failure, failedWords, missing, type Next, type Round } from './rounds.ts';
 import type { Decision } from './task.ts';
 
 const named = (kind: Failure['kind']) => (name: string): Failure => ({ kind, name });
 const [t, decision] = [named('test'), named('decision')];
 const [A, B, C] = [t('a'), t('b'), t('c')];
-const types = (says: string): Failure => ({ kind: 'check', name: 'Types', says });
+const types = (output: string): Failure => ({ kind: 'check', name: 'Types', errors: errorLinesOf(output) });
 const review: Failure = { kind: 'review', name: 'Code review', says: 'the filter drops a row' };
 /** The adviser was asked after a round that ends with `asked`. */
 const asked = 'asked';
@@ -37,6 +38,10 @@ test.each<[string, Rounds, Next, number?]>([
   ['the checks break after a failed review', [[review], [A]], 'ask'],
   ['the same message of a check without tests', [[types('x')], [types('x'), asked], [types('x')]], 'same again'],
   ['another message of a check without tests', [[types('x')], [types('x'), asked], [types('y')]], 'ask'],
+  ['fewer errors in a check without tests', [[types('error a\nerror b\nerror c')], [types('error b\nerror c')]], 'go on'],
+  ['fewer errors after the advice', [[types('error a\nerror b')], [types('error a\nerror b'), asked], [types('error b')]], 'go on'],
+  ['fewer errors, and one of a new kind', [[types('error a\nerror b\nerror c')], [types('error b\nerror d')]], 'ask'],
+  ['fewer errors, and a test that fails now', [[types('error a\nerror b')], [types('error a'), A]], 'ask'],
   ['fewer checks fail, with another message', [[types('x'), A], [types('y')]], 'go on'],
   ['the same decision without proof', [[decision('1. calm')], [decision('1. calm')]], 'ask'],
 ])('%s', (_name, all, next, most = 9) => {
@@ -49,21 +54,6 @@ test('an adviser that gave nothing may be asked again', () => {
   const rounds = roundsOf([[A], [A], [A]]);
   rounds[1]!.advice = null;
   expect(afterRound(rounds, 9, true)).toBe('ask');
-});
-
-test.each([
-  ['numbers and durations', 'src/a.ts(12,3): error TS2322 after 1.25 s', 'src/a.ts(14,9): error TS2322 after 980 ms'],
-  ['ports and times', '2026-12-31T10:00:01Z http://localhost:4310 refused', '2027-01-01T23:59:59Z http://localhost:4320 refused'],
-  ['temporary folders', String.raw`open C:\Users\me\AppData\Local\Temp\lgtm-aB3x\out.txt failed`, String.raw`open C:\Users\me\AppData\Local\Temp\lgtm-Zz9q\out.txt failed`],
-  ['temporary folders on other systems', 'open /tmp/x-1a/out failed', 'open /var/folders/zz/T/x-9/out failed'],
-  ['ids and colours', '\u001B[31mcommit 1a2b3c4d5e\u001B[39m broke', 'commit 9f8e7d6c5b broke'],
-])('two messages are the same without their %s', (_name, one, other) => {
-  expect(plainMessage(one)).toBe(plainMessage(other));
-});
-
-test('two messages with other words or another error code stay different', () => {
-  expect(plainMessage('error TS2322 in a.ts')).not.toBe(plainMessage('error TS2345 in a.ts'));
-  expect(plainMessage('list is empty')).not.toBe(plainMessage('link is empty'));
 });
 
 const check = (more: Partial<CheckResult> = {}): CheckResult => ({ name: 'Tests', command: 'npm test', ok: true, seconds: 1, log: '', end: '', ...more });
@@ -80,7 +70,7 @@ test.each<[string, Evidence, Failure[], string?, Decision[]?]>([
   ['an answer whose own test failed', seen([check()], [proven, shown('d3', 'test', 'failed')]), [decision('3. Yes')], undefined, [...decisions, { id: 'd3', text: 'Yes', answers: 'May I?' }]],
   ['a decision whose test did not run', seen([check()], [shown('d1', 'test', 'missing')]), [decision('1. Keep the filter')]],
   ['the names of the failed tests, and not the check they are in', seen([check({ ok: false, tests: { passed: 1, failed: 2, names: ['a', 'b'] } })], [proven]), [A, B]],
-  ['a check without tests, and no decision that only its tests could show', seen([check({ ok: false, end: 'broke in 3 s' })], [shown('d1', 'test', 'missing')]), [{ kind: 'check', name: 'Tests', says: 'broke in <n>' }]],
+  ['a check without tests, and no decision that only its tests could show', seen([check({ ok: false, end: 'broke in 3 s' })], [shown('d1', 'test', 'missing')]), [{ kind: 'check', name: 'Tests', errors: errorLinesOf('broke in 9 s') }]],
   ['a page that did not open', seen([check()], [proven, shown('d2', 'page', 'failed', '/list')]), [{ kind: 'picture', name: 'page /list' }]],
   ['a test that failed in a check that passed', seen([check()], [shown('d1', 'test', 'failed')]), [decision('1. Keep the filter')]],
   ['files that changed while the checks ran', seen([check()], [proven], { steady: false }), [{ kind: 'folder', name: 'Files changed while the checks ran' }]],
