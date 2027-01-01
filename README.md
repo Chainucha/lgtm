@@ -123,7 +123,9 @@ Claude runs the other commands for you.
 
 You can use them together. When lgtm runs already, another start changes nothing, and only `lgtm restart` starts it anew. After `lgtm stop` it stays off until you start it, or until the next sign-in if it starts with the computer.
 
-**With the computer.** This works on Windows only for now. Setup puts one file, `lgtm.wsf`, into your Startup folder, and shows you what is in it. Run the same command again when you move the `lgtm` folder. To take the file away, run `npm run setup -- --not-with-computer`.
+Only `npm start` gives lgtm the variables of your terminal. Started in another way on Windows, it gets the variables of your Windows account, so set a proxy or a key there.
+
+**With the computer.** This works on Windows only for now. Setup puts one file, `lgtm.wsf`, into your Startup folder, and shows you what is in it. Run the same command again when you move the `lgtm` folder or change how Node is installed, because otherwise lgtm does not start and nothing tells you. To take the file away, run `npm run setup -- --not-with-computer`.
 
 **When lgtm does not start,** `lgtm restart` says why. What lgtm prints without a terminal is in `.lgtm/server.log` in your user folder, and the run before that in `server.log.1`.
 
@@ -148,6 +150,8 @@ npm install
 npm run setup
 lgtm restart
 ```
+
+If you use the Orca plugin, update it too, after `git pull`. An older plugin empties `server.log` when it starts lgtm. `orca plugin list` shows its key, and `orca plugin update <key>` updates it.
 
 A new version can change the database, and then an older version can't open it. [Make a backup](docs/guide/database.md#make-a-backup) first if you may want to go back.
 
