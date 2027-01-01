@@ -1,5 +1,5 @@
 import type { Alert } from './alert.ts';
-import { asksOf, decisionText, isOpen, type Task, type TaskEvent } from './task.ts';
+import { decisionText, isOpen, questionOf, stepOf, type Task, type TaskEvent, waitsForAnswer } from './task.ts';
 
 export const MOST_ATTEMPTS = 3;
 const LETTERS = ['A', 'B', 'C'] as const;
@@ -59,10 +59,31 @@ export function stateOfContest(attempts: Task[], alertOf: (task: Task) => Alert)
       : { words: open.length === 2 ? 'Both attempts stopped' : 'All attempts stopped', alert: 'red', leads: open[0]! };
   }
   const urgent = busy.find((task) => alertOf(task) === 'red') ?? busy.find((task) => alertOf(task) === 'amber');
-  return { words: countWords(ready.length, open.length), alert: urgent ? alertOf(urgent) : 'grey', leads: busy.find((task) => asksOf(task)?.open.length) ?? urgent ?? busy[0]! };
+  return { words: countWords(ready.length, open.length), alert: urgent ? alertOf(urgent) : 'grey', leads: busy.find(waitsForAnswer) ?? urgent ?? busy[0]! };
 }
 
 const countWords = (ready: number, all: number) => `${ready} of ${all} attempts ${ready === 1 ? 'is' : 'are'} ready`;
+
+/** What one attempt does, in a word or two beside the others. */
+export function attemptWord(task: Task): string {
+  const { name } = stepOf(task);
+  switch (task.state.kind) {
+    case 'queued':
+      return 'In the queue';
+    case 'your-turn':
+      return 'Ready';
+    case 'needs-you':
+      return `Stopped at ${name}`;
+    case 'running':
+      return questionOf(task) ? 'Asks you' : name;
+    case 'done':
+      return 'Done';
+    case 'abandoned':
+      return 'Ended';
+    default:
+      return `${name}, waits`;
+  }
+}
 
 type Decided = Extract<TaskEvent, { kind: 'decided' | 'answered' }>;
 /** What you decided in one attempt, for another one. There it answers no question, and the decision it follows from can have another number or be missing. */

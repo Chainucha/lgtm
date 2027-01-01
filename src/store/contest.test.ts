@@ -144,8 +144,11 @@ test('the last attempt that is left goes on as an ordinary task', () => {
 
 test('you can pick none', () => {
   contest(2);
-  store.recordAll([1, 2].map((id) => ({ id, event: { kind: 'abandoned', why: 'You picked none of the attempts' } })));
-  expect(kinds(1, 2)).toEqual(['abandoned', 'abandoned']);
+  const { id } = store.create({ ...plain, title: 'After it', after: [{ task: 2, why: 'uses it' }] });
+  store.abandonAll(2, 'You picked none of the attempts');
+  expect(kinds(1, 2, id)).toEqual(['abandoned', 'abandoned', 'ready']);
+  expect([1, 2].some((one) => store.task(one).contest!.alone)).toBe(false);
+  expect(waits(id)).toContain('task 2, which was abandoned');
 });
 
 test('a plan that changes the database stops, and goes on only alone', () => {

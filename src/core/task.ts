@@ -298,7 +298,8 @@ export type TaskEvent =
   | { kind: 'no-advice'; ask: number; helper?: number; why: string; unasked?: true }
   /** The other attempts of its contest ended, so nothing holds it any more. */
   | { kind: 'left-alone' }
-  | { kind: 'abandoned'; why: string };
+  /** `all` means that its whole contest ends, so no other attempt takes its place. */
+  | { kind: 'abandoned'; why: string; all?: true };
 
 export class NotAllowed extends Error {}
 

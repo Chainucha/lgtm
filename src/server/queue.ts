@@ -49,7 +49,7 @@ export function createQueue({ store, limits, folderOf, choosePlace, oneAtATime }
     remove(id: number): void {
       const entry = store.attemptsOf(id).filter((one) => one.id === id || isOpen(one));
       if (entry.some(({ state }) => state.kind !== 'queued')) throw new NotAllowed(`Task ${id} left the queue already, so nothing changed`);
-      store.recordAll(entry.map((one) => ({ id: one.id, event: { kind: 'abandoned', why: 'Removed from the queue' } })));
+      store.abandonAll(id, 'Removed from the queue');
     },
   };
 }

@@ -15,6 +15,8 @@ import { createDriver } from './driver.ts';
 import { createModels } from './models.ts';
 import { createPost } from './post.ts';
 import { createQueue } from './queue.ts';
+import { createReviews, type Reviews } from './review.ts';
+import { createTokens } from './tokens.ts';
 
 const WORKED = 'LGTM: passed - it filters\nSHOWS: 1 | test | keeps the filter\nNOT DONE: nothing';
 
@@ -25,6 +27,7 @@ let orca: ReturnType<typeof fakeHost>;
 let lgtm: (args: string[], claude?: number | null) => Promise<string>;
 let round: () => Promise<void>;
 let queue: ReturnType<typeof createQueue>;
+let reviews: Reviews;
 let versions: Record<string, string>;
 let hasBuilder: boolean;
 let most: number;
@@ -54,6 +57,13 @@ function connect() {
     startFrom: async () => ({ into: 'main', main: 'main', leaves: [] }), targetOf: async () => 'main',
     findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: 'lgtm' as const, pull_request: { then: 'you' as const, how: 'merge' as const }, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
     choosePlace: place, knownFor: () => NOTHING_KNOWN, askAdviser: store.task, readTasks: () => '', models, tokens, isInstalled: (agent) => agent !== 'builder' || hasBuilder,
+  });
+  reviews = createReviews({
+    proofFolder: join(home, 'proof'), store, limits, silentAfterMs: () => 600_000, teamOf: () => 'Build', stopWork: driver.stop,
+    projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave', merge: 'lgtm', pull_request: { then: 'you', how: 'merge' }, open_tasks_per_project: most, silent_minutes: 10 }),
+    versionOf, changesSince: async (folder) => ({ version: await versionOf(folder), files: [] }), changesBetween: async () => [], testsOf: async () => null,
+    targetOf: async () => 'main', mainOf: async () => 'main', mergeStateOf: async () => ({ state: 'merged', into: 'main' }), newestCommit: async ({ id }) => `tip-${id}`,
+    leftOut: async () => [], mergeTrouble: async () => null, goesAlong: async () => [], models, tokens: createTokens({ store, folders: () => [], limit: () => undefined }),
   });
   lgtm = (args, claude = orca.pidIn('main-1')) => command({ args, cwd: 'C:/shop', terminal: 'main-1', claude });
   round = driver.round;
@@ -256,4 +266,135 @@ test('the lesson reader hears that an attempt ended because you picked another o
   const request = lessonRequest([store.lessons.withLines(store.task(1))], []);
   expect(request).toContain('It was one of 2 attempts at the same work, and it ended with: "You picked attempt B". That the user picked another one is no lesson.');
   expect(request).not.toContain('The user abandoned it.');
+});
+
+/** Both attempts of a contest wait for your check. */
+async function bothReady() {
+  await start('--contest');
+  await round();
+  await toCheck(1);
+  await toCheck(2);
+}
+/** What the page of a contest showed of this attempt. */
+const seenOf = async (id: number) => {
+  const { version, commit, goesAlong } = (await reviews.readContest(1)).attempts.find((one) => one.id === id)!;
+  return { version, commit, goesAlong };
+};
+
+test('the list has one line for a contest, which waits until all attempts are ready', async () => {
+  await start('--contest');
+  await round();
+  await toCheck(1);
+  const [line, ...others] = await reviews.list();
+  expect(others).toEqual([]);
+  expect(line).toMatchObject({
+    id: 1, title: 'Filter the list', now: '1 of 2 attempts is ready', alert: 'grey',
+    contest: { id: 1, alone: false, attempts: [{ id: 1, letter: 'A', says: 'Ready', alert: 'amber' }, { id: 2, letter: 'B', says: 'Plan', alert: 'grey' }] },
+  });
+  await toCheck(2);
+  expect((await reviews.list())[0]).toMatchObject({ now: 'Ready for you to pick one', alert: 'amber', state: 'your-turn' });
+});
+
+test('an attempt that stops waits for the other one too, and when all stopped the contest needs you', async () => {
+  await start('--contest');
+  await round();
+  for (const id of [1, 2]) {
+    for (let i = 0; i < 2; i++) {
+      says(id, 'LGTM: failed - no plan fits');
+      await round();
+      await round();
+    }
+    expect((await reviews.list())[0]).toMatchObject(id === 1 ? { now: '0 of 2 attempts are ready', alert: 'grey' } : { now: 'Both attempts stopped', alert: 'red' });
+  }
+});
+
+test('you pick one while the other still works, and its agent ends', async () => {
+  await start('--contest');
+  await round();
+  await toCheck(1);
+  const other = agentOf(2);
+  await reviews.approve(1, [], await seenOf(1));
+  expect(kinds()).toEqual(['review ready', 'plan abandoned']);
+  expect(other.closed).toBe(true);
+  await round();
+  says(1, 'LGTM: passed - no faults');
+  for (let i = 0; i < 4; i++) await round();
+  expect(store.task(1).state.kind).toBe('done');
+  expect(await reviews.list()).toMatchObject([{ id: 1, now: 'Done and merged into main', contest: { alone: true, attempts: [{ says: 'Done' }, { says: 'Ended' }] } }]);
+});
+
+test('two picks at once give one picked attempt', async () => {
+  await bothReady();
+  const [a, b] = [await seenOf(1), await seenOf(2)];
+  const went = await Promise.allSettled([reviews.approve(1, [], a), reviews.approve(2, [], b)]);
+  expect(went.map(({ status }) => status)).toEqual(['fulfilled', 'rejected']);
+  expect((went[1] as PromiseRejectedResult).reason.message).toBe('Attempt A goes on already, so this one ended. Load the page again');
+  expect(kinds()).toEqual(['review ready', 'you abandoned']);
+});
+
+test('a version that came after you looked is not picked, and nothing ends', async () => {
+  await bothReady();
+  const before = await seenOf(2);
+  versions['C:/shop-2'] = 'v2';
+  await expect(reviews.approve(2, [], before)).rejects.toThrow('The code changed after this page was loaded');
+  expect(kinds()).toEqual(['you your-turn', 'you your-turn']);
+  // What changed in one attempt says nothing about the other one.
+  await reviews.approve(1, [], await seenOf(1));
+  expect(kinds()).toEqual(['review ready', 'you abandoned']);
+});
+
+test('you ask one attempt for a change, and the contest waits for it again', async () => {
+  await bothReady();
+  reviews.comment(2, null, 'Larger letters');
+  reviews.askForChanges(2);
+  expect(kinds()).toEqual(['you your-turn', 'do ready']);
+  expect((await reviews.list())[0]).toMatchObject({ now: '1 of 2 attempts is ready', alert: 'grey' });
+  await round();
+  expect(agentOf(2).told[0]).toContain('Larger letters');
+});
+
+test('you can pick none, once', async () => {
+  await bothReady();
+  await reviews.pickNone(2);
+  expect(kinds()).toEqual(['you abandoned', 'you abandoned']);
+  expect(await reviews.list()).toMatchObject([{ id: 1, now: 'You picked none of the attempts', open: false }]);
+  await expect(reviews.pickNone(1)).rejects.toThrow('over already');
+});
+
+test('an attempt with a change of the database goes on alone when you say so, and you check it later', async () => {
+  await start('--contest');
+  await round();
+  const other = agentOf(1);
+  says(2, 'LGTM: passed - a plan\nPART: high, database, for 1 | Add a column');
+  await round();
+  expect((await reviews.readContest(1)).attempts.map(({ heldForDatabase }) => heldForDatabase)).toEqual([false, true]);
+  await expect(reviews.goOnAlone(1)).rejects.toThrow('does not wait for that');
+  await reviews.goOnAlone(2);
+  expect(other.closed).toBe(true);
+  expect(kinds()).toEqual(['plan abandoned', 'do ready']);
+  expect(store.task(1).state).toEqual({ kind: 'abandoned', why: 'You let attempt B go on alone' });
+  expect(store.task(2).approvedCommit).toBeUndefined();
+});
+
+test.each([[true, 2], [false, 1]])('an answer on the page with forAll %s reaches that many attempts', async (forAll, count) => {
+  await start('--contest');
+  await round();
+  for (const id of [1, 2]) says(id, 'LGTM: passed - a plan');
+  await round();
+  await round();
+  says(2, 'LGTM: asks - Newest first?\nOPTION: Yes');
+  await round();
+  expect((await reviews.list())[0]).toMatchObject({ now: 'Attempt B: builder asks you: Newest first?', alert: 'amber', asks: true, questionNumber: 1, contest: { letter: 'B' } });
+  reviews.answer(2, { question: 'Newest first?', number: 1, text: 'Yes', forAll });
+  expect([1, 2].filter((id) => store.task(id).decisions.some(({ text }) => text.startsWith('Yes')))).toHaveLength(count);
+});
+
+test('a task that waits for a contest names it by one number, and the page can end a wait for one that you gave up', async () => {
+  await start('--contest');
+  await lgtm(['start', 'After it', '--handover', 'x', '--after', '2 | uses the filter']);
+  const after = async () => (await reviews.list()).find(({ id }) => id === 3)!;
+  expect(await after()).toMatchObject({ after: [1], afterWhy: { 1: 'uses the filter' } });
+  await reviews.pickNone(1);
+  reviews.stopWaiting(3, 1);
+  expect(store.task(3).after).toEqual([]);
 });

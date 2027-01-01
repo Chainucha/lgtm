@@ -5,6 +5,7 @@ import { type Alert, alertOf, showsUntold } from '../core/alert.ts';
 import { type FileChange, sameLines } from '../core/changes.ts';
 import { branchOf } from '../core/place.ts';
 import { leftOutWords, type Rung, type Said, saidBy } from '../core/help.ts';
+import { attemptWord, entryOf, alsoDecided, isHeldForDatabase, isUndecided, oneEach, stateOfContest, type Letter } from '../core/contest.ts';
 import { circleProblem } from '../core/links.ts';
 import { isAtOrigin, type Landing } from '../core/landing.ts';
 import { isBeforeYou, landingOf, type Rounds, type Step, workStep, YOU } from '../core/loop.ts';
@@ -31,7 +32,12 @@ import type { Project } from '../store/files.ts';
 import type { Comment, Store } from '../store/store.ts';
 
 export type StepLine = Pick<Step, 'name' | 'who' | 'does'> & { state: 'past' | 'now' | 'next' };
+/** One attempt beside the others. `says` is what it does, in a word or two. */
+export type AttemptLine = { id: number; letter: Letter; says: string; alert: Alert; state: Task['state']['kind']; changedAt: number };
+/** `alone` means that the others ended. `letter` and `way` are of the attempt that the line is about. */
+export type ContestLine = { id: number; letter: Letter; way: string; alone: boolean; attempts: AttemptLine[] };
 export type TaskLine = {
+  /** For a contest without a pick this is the number of its first attempt, and the line stands for all of them. It has the steps and the question of the one that matters most now. */
   id: number;
   title: string;
   project: string;
@@ -55,6 +61,7 @@ export type TaskLine = {
   waitsForChat?: true;
   changedAt: number;
   state: Task['state']['kind'];
+  contest?: ContestLine;
   /** Only for a task in the queue: its place there from 1, and when it came. `open` tasks take up room in the project. `limit` is null when lgtm can't read how many may. */
   queue?: { place: number; since: number; open: number; limit: number | null };
   steps: StepLine[];
@@ -86,6 +93,15 @@ export type Shown = Omit<ShowsResult, 'pictures' | 'against'> & { pictures: Pict
  * and `leftOut` says what it could not ask.
  */
 export type RoundLine = Pick<Round, 'number' | 'at' | 'did'> & { step: string; failed: string[]; isOld: boolean; help?: { rung: Rung; said: Said[] }; leftOut?: string };
+
+/** A contest with everything about each of its attempts. */
+export type ContestReview = {
+  line: TaskLine;
+  attempts: (Review & {
+    /** What you left open for it: its plan changes the database, so it may go on only alone. */
+    heldForDatabase: boolean;
+  })[];
+};
 
 export type Review = Omit<TaskLine, 'decisions'> & {
   /** Only for a task in a loop: how many rounds it may have, and those that failed, the oldest first. `reached` is the round that reached the goal, while nothing came after it. */
@@ -199,6 +215,8 @@ type Options = {
   testsOf: (task: Task) => Promise<TestChange | null>;
   models: StepModels;
   tokens: Pick<TokenCounter, 'of'>;
+  /** Ends the agent or the checks of a task that no longer goes on. */
+  stopWork: (task: Task) => Promise<void>;
 };
 
 /** The page asks for the list every few seconds. Git doesn't have to answer each time. */
@@ -212,7 +230,7 @@ export type Reviews = ReturnType<typeof createReviews>;
 /** Two requests of one window can arrive in the wrong order when it closes. The numbers of a window only go up. */
 type Order = { window: string; number: number };
 
-export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, changesBetween, testsOf, targetOf, mainOf, mergeStateOf, newestCommit, leftOut, mergeTrouble, goesAlong, models, tokens }: Options) {
+export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, changesBetween, testsOf, targetOf, mainOf, mergeStateOf, newestCommit, leftOut, mergeTrouble, goesAlong, models, tokens, stopWork }: Options) {
   /** The newest choice of a model for each step of a task. */
   const newest = new Map<string, Order>();
   const foundIn = createFoundIn({ projectOf, changesSince, changesBetween });
@@ -309,7 +327,42 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     return { picture: read(files.find(isPhone) ?? files[0]), wide: read(files.find((name) => !isPhone(name))) };
   }
 
-  async function lineOf(task: Task, changedAt: number): Promise<TaskLine> {
+  const needOf = (task: Task): Alert => alertOf(task, silentAfterMs(task.project), Date.now(), store.tasksInPlay());
+
+  function contestOf(task: Task, changes: ReadonlyMap<number, number>): Pick<TaskLine, 'contest'> {
+    const { contest } = task;
+    if (!contest) return {};
+    const attempts = store.attemptsOf(task.id).map((one): AttemptLine => ({
+      id: one.id, letter: one.contest!.letter, says: attemptWord(one), alert: needOf(one), state: one.state.kind, changedAt: changes.get(one.id) ?? 0,
+    }));
+    return { contest: { id: contest.id, letter: contest.letter, way: contest.way, alone: !!contest.alone, attempts } };
+  }
+
+  /** The number that stands for a task in the lists. */
+  const shownAs = (id: number): number => (isUndecided(store.task(id)) ? entryOf(store.task(id)) : id);
+  function linksOf({ after, afterWhy }: Task): Pick<TaskLine, 'after' | 'afterWhy'> {
+    return {
+      after: [...new Set(after.map(shownAs))],
+      ...(afterWhy && { afterWhy: Object.fromEntries(Object.entries(afterWhy).map(([id, why]) => [shownAs(Number(id)), why])) }),
+    };
+  }
+
+  /** One line for all attempts, until you picked one. Then it is the line of that one. */
+  async function entryLine(task: Task, changes: ReadonlyMap<number, number>): Promise<TaskLine> {
+    const attempts = store.attemptsOf(task.id);
+    const alone = attempts.find(({ contest }) => contest?.alone);
+    if (alone || !task.contest) return lineOf(alone ?? task, changes);
+    const { words, alert, leads } = stateOfContest(attempts, needOf);
+    const line = await lineOf(leads, changes);
+    return {
+      ...line, id: task.contest.id, alert, changedAt: Math.max(...line.contest!.attempts.map(({ changedAt }) => changedAt)),
+      now: line.asks ? `Attempt ${leads.contest!.letter}: ${line.now}` : line.queue ? line.now : words,
+    };
+  }
+
+  const changesAt = (rows: { task: Task; changedAt: number }[]) => new Map(rows.map(({ task, changedAt }) => [task.id, changedAt]));
+
+  async function lineOf(task: Task, changes: ReadonlyMap<number, number>): Promise<TaskLine> {
     const [merge, target] = await Promise.all([mergeOf(task), otherTarget(task)]);
     const at = task.loop.steps.findIndex((step) => step.id === task.step);
     const evidence = store.evidence(task.id);
@@ -328,11 +381,11 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       heardAt: task.state.kind === 'running' ? (task.state.heardAt ?? null) : null,
       proven: evidence && judge(task.decisions, evidence, evidence.version).filter(({ verdict }) => verdict === 'proven').length,
       decisions: task.decisions.length,
-      after: task.after,
-      ...(task.afterWhy && { afterWhy: task.afterWhy }),
+      ...linksOf(task),
+      ...contestOf(task, changes),
       ...picturesOf(task.id, evidence),
       now: asked ? `${asked.asker ? `${asked.asker} asks you` : 'Question for you'}: ${asked.question}` : now(task, merge),
-      alert: merge?.state === 'waiting' || (merge?.state === 'no-target' && !merge.wasMerged) ? 'amber' : alertOf(task, silentAfterMs(task.project), Date.now(), store.tasksInPlay()),
+      alert: merge?.state === 'waiting' || (merge?.state === 'no-target' && !merge.wasMerged) ? 'amber' : needOf(task),
       open: isOpen(task),
       asks: isOpen(task) && asked !== null,
       ...(asked?.asker && { asker: asked.asker }),
@@ -340,7 +393,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       ...(asksOf(task) && !waitsForAnswer(task) && { answered: true }),
       untold: isUntold(task),
       ...(waitsForChat(task) && { waitsForChat: true }),
-      changedAt,
+      changedAt: changes.get(task.id) ?? 0,
     };
   }
 
@@ -351,7 +404,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
   async function overlapsOf(task: Task, code: Promise<{ files: FileChange[] }>): Promise<Review['overlaps']> {
     const goesTo = (one: Task) => targetOf(one).catch(() => null);
     const mine = await goesTo(task);
-    const others = store.openTasks().filter((other) => other.id !== task.id && other.project === task.project);
+    const others = store.openTasks().filter((other) => entryOf(other) !== entryOf(task) && other.project === task.project);
     const all = await Promise.all(
       others.map(async (other) => {
         if ((await goesTo(other)) !== mine) return { task: other.id, title: other.title, files: [] };
@@ -385,7 +438,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
   /** The newest one, because work that waits for other work is often started right after it. */
   const couldWaitFor = (task: Task): number | null =>
     isOpen(task)
-      ? (store.openTasks().findLast((other) => !task.after.includes(other.id) && !circleProblem(task.id, [other.id], (id) => store.task(id).after))?.id ?? null)
+      ? (store.openTasks().findLast((other) => entryOf(other) !== entryOf(task) && !task.after.includes(other.id) && !circleProblem(task.id, [other.id], (id) => store.task(id).after))?.id ?? null)
       : null;
 
   function roundsOf(task: Task): Review['rounds'] {
@@ -407,8 +460,20 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     };
   }
 
+  /** The attempts that still run beside this one, before you pick. */
+  const rivalsOf = (task: Task): Task[] => (isUndecided(task) ? store.attemptsOf(task.id).filter((one) => one.id !== task.id && isOpen(one)) : []);
+
+  /** What changes several attempts ends the work of those that it ended. */
+  async function withRivals(id: number, save: () => void): Promise<void> {
+    const before = store.attemptsOf(id).filter(isOpen);
+    save();
+    await Promise.all(before.filter((one) => !isOpen(store.task(one.id))).map(stopWork));
+  }
+
   const yourTurn = (id: number) => {
     const task = store.task(id);
+    const picked = task.state.kind === 'abandoned' && task.contest && store.attemptsOf(id).find(({ contest }) => contest!.alone);
+    if (picked) throw new NotAllowed(`Attempt ${picked.contest!.letter} goes on already, so this one ended. Load the page again`);
     if (task.state.kind !== 'your-turn') throw new NotAllowed('This task no longer waits for your check. Load the page again');
     return { task, approved: task.state.approved };
   };
@@ -447,8 +512,34 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     return createHash('sha256').update(JSON.stringify([decision.text, verdict, seen, said, code, ...(ruling ? [ruling.says] : [])])).digest('hex');
   }
 
-  return {
-    list: (): Promise<TaskLine[]> => Promise.all(store.recentTasks().map(({ task, changedAt }) => lineOf(task, changedAt))),
+  const reviews = {
+    /** A contest is one of them. */
+    list(): Promise<TaskLine[]> {
+      const rows = store.recentTasks();
+      return Promise.all(oneEach(rows.map(({ task }) => task)).map((task) => entryLine(task, changesAt(rows))));
+    },
+
+    /** Any attempt names its contest. One after the other, because each asks Git many things. */
+    async readContest(id: number): Promise<ContestReview> {
+      const all = store.attemptsOf(id);
+      if (!all[0]!.contest) throw new NotAllowed(`Task ${id} is no contest`);
+      const attempts: ContestReview['attempts'] = [];
+      for (const task of all) attempts.push({ ...(await reviews.read(task.id)), heldForDatabase: isHeldForDatabase(task) });
+      return { line: await entryLine(store.task(id), changesAt(store.recentTasks())), attempts };
+    },
+
+    async pickNone(id: number): Promise<void> {
+      const open = store.attemptsOf(id).filter(isOpen);
+      if (!open.length || !open.every(isUndecided)) throw new NotAllowed('This contest is over already. Load the page again');
+      await withRivals(id, () => store.abandonAll(id, 'You picked none of the attempts'));
+    },
+
+    /** For an attempt that only waits until it is the only one. It is no yes, and you check its work later. */
+    async goOnAlone(id: number): Promise<void> {
+      const task = store.task(id);
+      if (!isHeldForDatabase(task)) throw new NotAllowed('This attempt does not wait for that any more. Load the page again');
+      await withRivals(id, () => void store.recordAll(rivalsOf(task).map((one) => ({ id: one.id, event: { kind: 'abandoned', why: `You let attempt ${task.contest!.letter} go on alone` } }))));
+    },
 
     async read(id: number): Promise<Review> {
       const task = store.task(id);
@@ -461,7 +552,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const work = workStep(task.loop);
       const said = history.findLast((line) => line.step === work?.id && line.went === 'well');
       const approved = task.state.kind === 'your-turn' && (task.state.commit ?? null) === commit ? task.state.approved : [];
-      const line = await lineOf(task, store.recentTasks().find((row) => row.task.id === id)?.changedAt ?? 0);
+      const line = await lineOf(task, changesAt(store.recentTasks()));
       const isYours = task.state.kind === 'your-turn';
       const path = pathOf(task, history, line.now);
       const answers = answersOf(task, path);
@@ -554,13 +645,16 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       store.looks.save(id, decision, look);
     },
 
-    /** Saves your answer, and the message about it when your chat asked. The page then shows how far that message got. */
-    answer(id: number, { question, number, text }: { question: string; number?: number; text: string }): void {
-      const asked = questionOf(store.task(id));
+    /** Saves your answer, with `forAll` also as a decision of the other attempts of its contest, and the message about it when your chat asked. The page then shows how far that message got. */
+    answer(id: number, { question, number, text, forAll = false }: { question: string; number?: number; text: string; forAll?: boolean }): void {
+      const task = store.task(id);
+      const asked = questionOf(task);
       if (asked?.question !== question || asked.number !== number) throw new NotAllowed('This question was answered already, or there is a newer one. Load the page again');
       // The agent that asked gets it from the driver, and your chat has nothing to do with it.
-      if (number !== undefined) store.record(id, { kind: 'answered', question: number, text });
-      else store.recordAndTell(id, { kind: 'decided', text: answerText(text, question), answers: true }, answerWords);
+      if (number !== undefined) {
+        const event = { kind: 'answered' as const, question: number, text };
+        store.recordAll([{ id, event }, ...(forAll ? rivalsOf(task) : []).map((one) => ({ id: one.id, event: alsoDecided(task, event, one) }))]);
+      } else store.recordAndTell(id, { kind: 'decided', text: answerText(text, question), answers: true }, answerWords);
     },
 
     comment(id: number, decision: string | null, text: string): void {
@@ -571,6 +665,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
 
     dropComment: store.dropComment,
 
+    /** The last yes for an attempt of a contest picks it, and that ends the others. */
     async approve(id: number, parts: string[], seen: Pick<Review, 'version' | 'commit' | 'goesAlong'>): Promise<void> {
       const { task } = yourTurn(id);
       // A yes sends the work on, and a change you wrote on another device would never be sent.
@@ -584,7 +679,10 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const unproven = judge(task.decisions, store.evidence(id), version, task.judged)
         .filter(({ verdict, outOfDate }) => outOfDate || isUnproven(verdict))
         .map(({ decision }) => decision.text);
-      store.record(id, { kind: 'approved', parts, unproven, found: await foundIn(task, commit), ...(along.length && { along }), ...(commit && { commit }) });
+      const found = await foundIn(task, commit);
+      // You can have picked another attempt on another page meanwhile.
+      yourTurn(id);
+      await withRivals(id, () => void store.record(id, { kind: 'approved', parts, unproven, found, ...(along.length && { along }), ...(commit && { commit }) }));
     },
 
     /** Sends every comment that was not sent yet, as one request. */
@@ -622,15 +720,18 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
 
     /** The page ends a wait only when it would never end by itself. Every other order is decided in the terminal. */
     stopWaiting(id: number, other: number): void {
-      if (!store.task(id).after.includes(other)) throw new NotAllowed(`Task ${id} doesn't wait for task ${other}`);
-      if (store.task(other).state.kind !== 'abandoned') {
+      const task = store.task(id);
+      const first = task.after.find((one) => one === other || shownAs(one) === other);
+      if (first === undefined) throw new NotAllowed(`Task ${id} doesn't wait for task ${other}`);
+      if (store.task(first).state.kind !== 'abandoned') {
         throw new NotAllowed(`Task ${other} was not abandoned, so the page keeps this link. To remove it anyway, run lgtm unlink ${id} --after ${other}`);
       }
-      store.record(id, { kind: 'unlinked', after: [other] });
+      store.recordAll([task, ...rivalsOf(task)].map((one) => ({ id: one.id, event: { kind: 'unlinked', after: [first] } })));
     },
 
     retry(id: number, why: string): void {
       store.record(id, tryAgain(store.task(id), why));
     },
   };
+  return reviews;
 }

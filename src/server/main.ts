@@ -240,6 +240,7 @@ function start(): Service {
     newestCommit,
     leftOut,
     tokens,
+    stopWork: driver.stop,
     async mergeTrouble(task, landing) {
       const { folder } = projects.get(task.project);
       const commit = await newestCommit(task);

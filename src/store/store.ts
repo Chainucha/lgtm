@@ -282,7 +282,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     const after = changeOne(before, event, at);
     if (after === before || !isUndecided(before)) return after;
     if (after.contest!.alone) for (const rival of rivals(after)) change(task(rival.id), { kind: 'abandoned', why: `You picked attempt ${after.contest!.letter}` }, at);
-    if (after.state.kind !== 'abandoned') return after;
+    if (event.kind !== 'abandoned' || event.all) return after;
     const next = heirOf(after);
     if (!next) return after;
     for (const { id, after: first, afterWhy } of openTasks()) {
@@ -396,6 +396,11 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
 
     record(id: number, event: TaskEvent, at = Date.now()): Task {
       return inOneGo(() => change(task(id), event, at));
+    },
+
+    /** Ends every attempt of a contest that still runs, or only the task itself. */
+    abandonAll(id: number, why: string, at = Date.now()): void {
+      inOneGo(() => [task(id), ...rivals(task(id))].filter(isOpen).forEach((one) => change(one, { kind: 'abandoned', why, all: true }, at)));
     },
 
     /** Saves all of these or none, and gives back the first task. */
