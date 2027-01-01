@@ -10,6 +10,7 @@ import { isBeforeYou, landingOf, type Rounds, type Step, workStep, YOU } from '.
 import { type HistoryRow, type PathLine, pathOf } from '../core/path.ts';
 import { isModelName } from '../core/models.ts';
 import type { Found } from '../core/risky.ts';
+import type { OverLimit } from '../core/weigh.ts';
 import { type Against, type CheckResult, type Difference, type Evidence, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { goesOnWords, isWaiting, type Limits, neverReady, placeInQueue, queueWords, takingRoom, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { type Summary, summaryOf } from '../core/summary.ts';
@@ -126,7 +127,7 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   /** Null while it used nothing yet. */
   tokens: TokensView | null;
   /** The task used more weighted tokens than it may, and stopped before its next step. */
-  overLimit: { used: number; limit: number } | null;
+  overLimit: OverLimit | null;
   overlaps: { task: number; title: string; files: string[] }[];
   site: { address: string; running: boolean; start: string } | null;
   folder: string;

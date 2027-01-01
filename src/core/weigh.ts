@@ -32,4 +32,7 @@ export function amount(tokens: number): string {
 /** The limit that Settings suggests, and the one of a loop on auto when nobody set another. In weighted tokens. */
 export const SUGGESTED_LIMIT = 15_000_000;
 
-export const overWords = (used: number, limit: number) => `The task used ${amount(used)} weighted tokens, and its limit is ${amount(limit)}`;
+/** What a task used when its limit stopped it. `uncounted` means that lgtm found no tokens of its last agents, so it does not know how many there were. */
+export type OverLimit = { used: number; limit: number; uncounted?: true };
+export const overWords = ({ used, limit, uncounted }: OverLimit) =>
+  uncounted ? `lgtm can't count the tokens of this task any more, so its limit of ${amount(limit)} can't stop it` : `The task used ${amount(used)} weighted tokens, and its limit is ${amount(limit)}`;

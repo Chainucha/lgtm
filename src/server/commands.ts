@@ -352,6 +352,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       const bare = args.findIndex((arg, i) => arg === '--answer' && !/^\d+$/.test(args[i + 1] ?? ''));
       const { words: rest, number: under } = takeNumber(bare < 0 ? args : args.toSpliced(bare, 1), '--under', 'an earlier decision');
       const { words: [id, ...words], number: question } = takeNumber(rest, '--answer', "the agent's question");
+      if (bare >= 0 && /^(?:#|no\.?|question)\s*\d+$/i.test(args[bare + 1] ?? '')) throw new NotAllowed(`Nothing was saved. Give the number of the agent's question alone: --answer ${/\d+/.exec(args[bare + 1]!)![0]}`);
       const decision = words.join(' ').trim();
       if (!decision) throw new NotAllowed('Say what was decided: lgtm decide 3 "text"');
       const said = { ...readMarks(decision), ...(under !== undefined && { under }) };

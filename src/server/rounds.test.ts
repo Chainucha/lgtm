@@ -79,6 +79,7 @@ function connect() {
   lgtm = (...args) => command({ args: args[0] === 'start' && !args.includes('--handover') ? [...args, '--handover', 'Nothing was rejected'] : args, cwd: 'C:/shop', terminal: 'main-1', claude: orca.pidIn('main-1') });
   driverOnly = driver.round;
   round = async () => {
+    if (writes) leavesTranscripts();
     await driver.round();
     await adviser.round();
   };
@@ -92,6 +93,7 @@ beforeEach(() => {
   [failing, version, steady, hasBuilder, testChange, over, agentsAtOnce] = [[], 'v1', true, true, null, null, 2];
   countTokens = async (id) => over ?? tokens.over(id);
   inSettings = undefined;
+  writes = true;
   typeErrors = null;
   testTogether = async (run) => ({ state: 'tested', into: 'main', commit: 'm1', evidence: seen(run, { shows: [] }) });
   connect();
@@ -100,6 +102,19 @@ afterEach(() => {
   store.close();
   vi.useRealTimers();
 });
+
+/** Whether Claude writes transcripts that lgtm can read. */
+let writes = true;
+/** Each agent said something, which weighs nothing here. */
+function leavesTranscripts(): void {
+  for (let i = 1; i <= orca.agents().length; i++) saysIn(`chat of agent-${i}`, 'hello', 0);
+}
+function saysIn(chat: string, message: string, weighted: number): void {
+  const folder = join(home, 'projects', 'shop');
+  mkdirSync(folder, { recursive: true });
+  const said = { id: `${message} of ${chat}`, model: 'claude-opus-5-6', usage: { input_tokens: 0, output_tokens: weighted / 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } };
+  appendFileSync(join(folder, `${chat}.jsonl`), `${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: said })}\n`);
+}
 
 const later = (ms: number) => vi.useFakeTimers({ now: Date.now() + ms, toFake: ['Date'] });
 const task = () => store.task(1);
@@ -678,11 +693,7 @@ test('a team with rounds of its own starts nothing before the user agreed on the
 const MILLION = 1_000_000;
 /** The newest agent used this many weighted tokens. Output counts five times. */
 function uses(weighted: number): void {
-  const folder = join(home, 'projects', 'shop');
-  mkdirSync(folder, { recursive: true });
-  const chat = `chat of agent-${orca.agents().length}`;
-  const message = { id: `m of ${chat}`, model: 'claude-opus-5-6', usage: { input_tokens: 0, output_tokens: weighted / 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } };
-  appendFileSync(join(folder, `${chat}.jsonl`), `${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message })}\n`);
+  saysIn(`chat of agent-${orca.agents().length}`, 'm', weighted);
 }
 const startAuto = (...more: string[]) => start('--loop', 'auto', ...more);
 /** The worker of a round uses tokens and finishes, and these tests fail after it. */
@@ -734,6 +745,37 @@ test('on auto the same again after the advice stops the loop, and so does a work
   orca.says('LGTM: failed - the list has no dates');
   await round();
   expect(why()).toBe("builder says that it can't be done. the list has no dates");
+});
+
+test('a loop on auto stops when lgtm can not count its tokens any more, and asks before each step', async () => {
+  writes = false;
+  await startAuto();
+  await tries(...fewer(9));
+  await round();
+  const over = { used: 0, limit: 15 * MILLION, uncounted: true };
+  expect(task()).toMatchObject({ step: 'do', state: { kind: 'needs-you', over } });
+  expect(why()).toBe("lgtm can't count the tokens of this task any more, so its limit of 15 million can't stop it");
+  expect(working()).toEqual([]);
+  await lgtm('retry', '1');
+  await tries(...fewer(8));
+  await round();
+  expect(task()).toMatchObject({ step: 'do', state: { over } });
+  // Another limit changes nothing about that.
+  store.record(1, { kind: 'limit-set', limit: 20 * MILLION });
+  await round();
+  expect(task()).toMatchObject({ state: { over: { limit: 20 * MILLION, uncounted: true } } });
+  writes = true;
+  await lgtm('retry', '1');
+  await tries(...fewer(7));
+  expect(await until('builder')).toContain('this is round 4.');
+});
+
+test('a loop with a number goes on without a count', async () => {
+  writes = false;
+  await start();
+  await tries(...fewer(3));
+  await tries(...fewer(2));
+  expect(await until('builder')).toContain('this is round 3 of 5');
 });
 
 test('without any limit a loop on auto stops at the one that Settings suggests, in the middle of a round, and a yes to one more step lasts one step', async () => {

@@ -209,7 +209,7 @@ You can also change the limit in Settings. When the task is within the new one, 
 
 A task over its limit can also stop because its work failed. lgtm then does not ask the adviser by itself, but you still can.
 
-If lgtm can't count all tokens of a task, the task goes on, and the limit works with what lgtm could count.
+If lgtm can't count all tokens of a task, the task goes on, and the limit works with what lgtm could count. A loop on auto stops when lgtm finds no tokens of its last two agents, because its limit could not end it. lgtm then asks you before each step.
 
 ### Claude does not trust the folder
 

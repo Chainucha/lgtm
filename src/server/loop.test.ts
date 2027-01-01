@@ -3028,6 +3028,12 @@ test('an agent at Do knows the rules for commits, says which part it is at, and 
   await lgtm('ask', '1', 'Also at night?');
   await lgtm('decide', '1', 'Yes', '--answer');
   expect(store.task(1).decisions.slice(-2).map(({ answers }) => answers)).toEqual(['Which colour?', 'Also at night?']);
+  for (const word of ['No', 'Yes']) {
+    await lgtm('ask', '1', 'Also at night?');
+    await expect(lgtm('decide', '1', word, '--answer', '#1')).rejects.toThrow("the agent's question alone: --answer 1");
+    await lgtm('decide', '1', word, '--answer');
+  }
+  expect(store.task(1).decisions.at(-1)!.text).toMatch(/^Yes/);
   await expect(fromChat(agent, 'done', '1', '--run', '1', '--why', 'ok', '--not-done', 'nothing')).rejects.toThrow('Do is the work of builder');
   await fromChat(agent, 'history', '1');
   expect(store.task(1)).toMatchObject({ chat: { id: 'chat of main-1' } });

@@ -1,6 +1,6 @@
 import { isOpen } from '../core/task.ts';
 import { limitFor } from '../core/tokens.ts';
-import { weigh } from '../core/weigh.ts';
+import { type OverLimit, weigh } from '../core/weigh.ts';
 import { filesOfChat, readSaid } from '../host/usage.ts';
 import type { Store } from '../store/store.ts';
 import type { TokenRow } from '../store/tokens.ts';
@@ -77,14 +77,15 @@ export function createTokens({ store, folders, limit }: Options) {
       }
     },
 
-    /** Looks at the newest numbers before a step starts. Null when it may start, also when a transcript can't be read. */
-    async over(id: number): Promise<{ used: number; limit: number } | null> {
+    /** Looks at the newest numbers before a step starts. Null when it may start, also when a transcript can't be read. Only a loop on auto stops then, because there nobody looks and the limit is what ends it. */
+    async over(id: number): Promise<OverLimit | null> {
       const task = store.task(id);
       const most = limitOf(task);
       if (most === null || task.oneMoreStep) return null;
       for (const chat of new Set(store.tokens.open().filter((span) => span.task === id).map((span) => span.chat))) await read(chat);
       const used = of(id)?.used ?? 0;
-      return used > most ? { used, limit: most } : null;
+      if (used > most) return { used, limit: most };
+      return task.loop.rounds === 'auto' && store.tokens.isBlind(id) ? { used, limit: most, uncounted: true } : null;
     },
   };
 }
