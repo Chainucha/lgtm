@@ -6,6 +6,7 @@ import { NOTHING_KNOWN } from '../core/brief.ts';
 import { lessonRequest } from '../core/lesson.ts';
 import { FIRST_MODELS } from '../core/models.ts';
 import type { Evidence } from '../core/proof.ts';
+import { claudeAgents } from '../host/agents.ts';
 import { fakeHost } from '../host/fake.ts';
 import { addReadyMadeTeams } from '../store/files.ts';
 import { openStore, type Store } from '../store/store.ts';
@@ -18,6 +19,7 @@ import { createModels } from './models.ts';
 import { createPost } from './post.ts';
 import { createQueue } from './queue.ts';
 import { type ContestReview, createReviews, type Reviews } from './review.ts';
+import { agentsInUse } from './sessions.ts';
 import { createTokens } from './tokens.ts';
 
 const WORKED = 'LGTM: passed - it filters\nSHOWS: 1 | test | keeps the filter\nNOT DONE: nothing';
@@ -403,6 +405,33 @@ test('one press picks an attempt with several parts, each high-risk one ticked, 
   expect(store.task(1).state).toEqual({ kind: 'your-turn', approved: [] });
   expect((await pick(['p2', 'p3'])).status).toBe(204);
   expect(kinds()).toEqual(['review ready', 'you abandoned']);
+});
+
+test('after a stop right behind the pick, only the agent of the attempt that ended goes away', async () => {
+  const name = (id: string) => ({ name: `lgtm ${id}`, at: 0, id, chat: `chat of ${id}` });
+  await start('--contest');
+  await lgtm(['start', 'Another one', '--handover', 'x']);
+  await round();
+  await toCheck(1);
+  // Task 2 and task 3 still have their agents, and this writes them down as the real host does.
+  const [ended, working] = [2, 3].map((id) => store.task(id).state).map((state) => (state.kind === 'running' ? state.agent!.id : ''));
+  for (const id of [ended!, working!]) store.agents.add(name(id));
+  // The pick is saved, and lgtm stops before it tells the other agent.
+  store.record(1, { kind: 'approved', parts: [] });
+  store.close();
+  connect();
+
+  const removed: string[] = [];
+  // Your own chat is on the list of Claude too, and its name says nothing.
+  const listed = [ended, working, 'yours'].map((id) => ({ id, sessionId: `chat of ${id}`, cwd: 'C:/shop', name: 'lgtm 2 Plan', status: 'busy' }));
+  const agents = claudeAgents({
+    started: store.agents, inUse: () => agentsInUse(store), projects: home,
+    run: async ([what, id]) => (what === 'rm' && removed.push(id!), { ok: true, out: JSON.stringify(listed), err: '' }),
+  });
+  await agents.removeLeftovers();
+  expect(removed).toEqual([ended]);
+  await agents.removeLeftovers();
+  expect(removed).toEqual([ended]);
 });
 
 test('two picks at once give one picked attempt', async () => {
