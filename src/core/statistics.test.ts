@@ -1,0 +1,222 @@
+import { describe, expect, it } from 'vitest';
+import type { Landing } from './landing.ts';
+import { looped, type Loop, quick, withJudge, withMerge, withoutJudge } from './loop.ts';
+import type { HistoryRow, LineKind } from './path.ts';
+import { READY_MADE } from './ready-made.ts';
+import { doneBy, type Ended, kindOf, type Period, statisticsOf, type UsedRow, usualOf } from './statistics.ts';
+import { apply, createTask, describe as say, type MateEvent, type TaskEvent } from './task.ts';
+import { NO_TOKENS } from './weigh.ts';
+
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+const build = withMerge(READY_MADE.build!);
+const start: TaskEvent = { kind: 'started' };
+const yes: TaskEvent = { kind: 'approved', parts: [] };
+const again: TaskEvent = { kind: 'changes-requested', why: 'more room' };
+const place = (name: string) => ({ kind: 'copy' as const, folder: `C:/${name}`, branch: `lgtm/${name}`, address: `${name}.localhost`, firstPort: 4600 });
+
+type Events = [minute: number, TaskEvent | 'passed' | 'failed' | 'broke'][];
+type More = { id?: number; loop?: Loop; from?: number; project?: string; parts?: string[]; turn?: number; used?: UsedRow[] | null };
+
+/** Plays a task, each event at its minute. */
+function play(events: Events, { id = 1, loop = build, from = 0, project = 'shop', parts = [], turn, used }: More = {}): Ended {
+  const at = (minute: number) => from + minute * MINUTE;
+  let task = createTask(id, { project, title: `Task ${id}`, decisions: [], parts: parts.map((one) => ({ id: one, name: one, risk: 'low', changesDatabase: false })), loop, chat: { id: 'mine', pid: 7 }, place: turn === undefined ? { kind: 'normal', folder: 'C:/shop' } : { kind: 'none', folder: 'C:/shop' } }, at(0), turn);
+  const history: HistoryRow[] = [{ at: at(0), kind: 'created', step: task.step, what: 'Task created', went: null, why: '', proof: [] }];
+  for (const [minute, one] of events) {
+    const event: TaskEvent = typeof one === 'string' ? { kind: one, run: task.runs, why: '', proof: [] } : one;
+    const after = apply(task, event, at(minute));
+    const line = say(task, event, after);
+    if (line) history.push({ ...line, at: at(minute), kind: event.kind });
+    task = after;
+  }
+  return { ...task, history, used };
+}
+const did = (task: Ended) => doneBy(task, task.history);
+/** Each row in minutes. */
+function worksOf(task: Ended) {
+  return Object.fromEntries(Object.entries(did(task).works).map(([kind, { ms, ...work }]) => [kind, { ...work, ...(ms !== undefined && { ms: ms / MINUTE }) }]));
+}
+const waitsOf = (task: Ended) => Object.fromEntries(Object.entries(did(task).waits).flatMap(([what, ms]) => (ms ? [[what, ms / MINUTE]] : [])));
+const good = (ms: number) => ({ tries: 1, fixes: 0, cut: 0, first: true, ms });
+
+/** Plan 5, Do 20, Check 2, your check 30, review 6, Test together 2, merge 1. */
+const whole: Events = [[0, start], [5, 'passed'], [5, start], [25, 'passed'], [25, start], [27, 'passed'], [57, yes], [57, start], [63, 'passed'], [63, start], [65, { kind: 'passed', run: 5, why: '', proof: [], testedCommit: 't' }], [65, start], [66, 'passed']];
+const quickly: Events = [[0, start], [10, 'passed'], [10, start], [12, 'passed'], [42, yes]];
+
+const answer = (ended: Ended[], { project = null, days = null, now = DAY, ...more }: { project?: string | null; days?: Period; now?: number; open?: Parameters<typeof statisticsOf>[0]['open']; gone?: number } = {}) =>
+  statisticsOf({ ended, open: [], gone: 0, ...more }, { project, days }, now);
+
+describe('the kind of work of a step', () => {
+  const kinds = (loop: Loop) => loop.steps.map(({ id }) => kindOf(loop, id)).join(' ');
+
+  it('comes from who does it and where it stands, so the names and ids of a team do not matter', () => {
+    const named = (loop: Loop): Loop => ({ ...loop, steps: loop.steps.map((step, i) => ({ ...step, id: step.does ? step.id : `step-${i}`, name: `My own step ${i}` })) });
+    for (const loop of [build, named(build), withMerge(READY_MADE.design!), withMerge(READY_MADE.research!)]) expect(kinds(loop)).toBe('plan do check you review together merge');
+    expect(kinds(quick(READY_MADE.build!))).toBe('do check you');
+    expect(kinds(withJudge(looped(READY_MADE.build!, 5)))).toBe('plan do check judge review you');
+  });
+
+  it('is the work for every step that makes something, also one between the plan and the last one', () => {
+    const [plan, work, ...rest] = READY_MADE.build!.steps;
+    expect(kinds({ adviser: false, steps: [plan!, { ...work!, id: 'design', who: 'ux-ui-designer' }, work!, ...rest, { ...work!, id: 'notes' }] })).toBe('plan do do check you review other');
+  });
+
+  it('is known for a judge that the loop lost, and for nothing else that is gone', () => {
+    const loop = withoutJudge(withJudge(looped(READY_MADE.build!, 5)), 'you');
+    expect([kindOf(loop, 'lgtm:judge'), kindOf(loop, 'constructor')]).toEqual(['judge', 'other']);
+  });
+});
+
+describe('the time', () => {
+  it('goes to the steps and to the waits, and none of it to both', () => {
+    const task = play(whole);
+    expect(worksOf(task)).toEqual({ plan: good(5), do: good(20), check: good(2), you: good(30), review: good(6), together: good(2), merge: good(1) });
+    expect(waitsOf(task)).toEqual({ check: 30 });
+    expect(did(task).all).toBe(66 * MINUTE);
+  });
+
+  it('of a step is that of all its tries together', () => {
+    const task = play([[0, start], [5, 'passed'], [5, start], [25, 'passed'], [25, start], [27, 'failed'], [27, start], [37, 'passed'], [37, start], [40, 'passed'], [41, yes]], { loop: { ...build, steps: build.steps.slice(0, 4) } });
+    expect(worksOf(task)).toMatchObject({ do: { ms: 30, tries: 2, fixes: 0, first: true }, check: { ms: 5, tries: 2, fixes: 1, first: false } });
+  });
+
+  it('with a question or a stop is yours, and not that of the step', () => {
+    const task = play([[0, start], [5, { kind: 'asked', question: 'Which date?' }], [45, { kind: 'decided', text: 'Today' }], [50, 'passed'], [50, start], [51, 'broke'], [52, start], [53, 'broke'], [73, { kind: 'retried', why: '' }], [73, start], [75, 'passed'], [80, yes]], { loop: quick(READY_MADE.build!) });
+    expect(worksOf(task)).toMatchObject({ do: { ms: 10 }, check: { ms: 2, tries: 1, cut: 2, first: true } });
+    expect(waitsOf(task)).toEqual({ answer: 60, check: 5, other: 1 });
+  });
+
+  it('in the queue stands apart from other waits', () => {
+    const task = play([[30, { kind: 'let-in', place: { kind: 'normal', folder: 'C:/shop' } }], [37, start], [47, 'passed'], [47, start], [49, 'passed'], [50, yes]], { loop: quick(READY_MADE.build!), turn: 1 });
+    expect(waitsOf(task)).toEqual({ queue: 30, other: 7, check: 1 });
+  });
+
+  it('of a pause for the usage limit is a wait, and the work before it counts', () => {
+    const task = play([[0, start], [8, { kind: 'limit-hit', run: 1, until: 60 * MINUTE }], [60, start], [70, 'passed'], [70, start], [71, 'passed'], [72, yes]], { loop: quick(READY_MADE.build!) });
+    expect(worksOf(task).do).toEqual({ ms: 18, tries: 1, fixes: 0, cut: 1, first: true });
+    expect(waitsOf(task)).toMatchObject({ other: 52 });
+  });
+
+  it('of a try without an end is left out, and the next try counts', () => {
+    const lines = (...all: [minute: number, kind: LineKind][]): HistoryRow[] => all.map(([minute, kind]) => ({ at: minute * MINUTE, kind, step: 'plan', what: '', went: null, why: '', proof: [] }));
+    const task = play([]);
+    const night = { ...task, state: { kind: 'abandoned' as const, why: '' }, history: lines([0, 'created'], [0, 'started'], [700, 'started'], [710, 'passed']) };
+    expect(worksOf(night).plan).toEqual({ ms: 10, tries: 1, fixes: 0, cut: 1, first: true });
+    // Nobody knows a time here, so there is none, and no 0.
+    expect(worksOf({ ...night, history: lines([0, 'created'], [0, 'started']) }).plan).toEqual({ tries: 0, fixes: 0, cut: 1 });
+    expect(worksOf({ ...night, history: lines([0, 'created'], [0, 'started'], [700, 'broke'], [700, 'started'], [705, 'passed']) }).plan).toMatchObject({ ms: 5, tries: 1, cut: 1 });
+  });
+
+  it('of agents who share the work counts once, as one try', () => {
+    const mate = (event: MateEvent): TaskEvent => ({ kind: 'mate', mate: 2, event });
+    const done = { why: '', proof: [], notDone: [], shows: [], outside: [] };
+    const task = play([
+      [0, { kind: 'swarm-set', most: 3 }], [0, start], [5, 'passed'],
+      [5, { kind: 'split', from: 'c', first: { parts: ['p1'], files: ['a/'] }, mates: [{ parts: ['p2'], files: ['b/'], place: place('b') }] }],
+      [5, start], [5, { kind: 'launched', run: 2, agent: { id: 'a1', chat: 'c1' } }], [5, mate({ kind: 'place-ready' })], [5, mate({ kind: 'started' })], [5, mate({ kind: 'launched', run: 3, agent: { id: 'a2', chat: 'c2' } })],
+      [15, { kind: 'own-done', run: 2, done }], [25, { kind: 'mate-done', mate: 2, run: 3, tip: 't', done }],
+      [26, { kind: 'mate-joined', mate: 2 }], [26, { kind: 'passed', run: 2, why: '', proof: [] }], [26, { kind: 'abandoned', why: '' }],
+    ], { parts: ['p1', 'p2'] });
+    expect(worksOf(task).do).toEqual(good(21));
+  });
+});
+
+describe('the tries', () => {
+  it('say what had to be fixed first, and not what came after your changes', () => {
+    const task = play([...whole.slice(0, 6), [57, again], [57, start], [67, 'passed'], [67, start], [68, 'passed'], [70, yes], [70, start], [75, 'failed']]);
+    expect(worksOf(task)).toMatchObject({ do: { tries: 2, fixes: 0, first: true }, you: { tries: 2, fixes: 1, first: false }, review: { tries: 1, fixes: 1, first: false } });
+  });
+
+  it('count a review with remarks as one to fix only when you let them be fixed', () => {
+    const remarked: TaskEvent = { kind: 'remarked', run: 4, why: '', proof: [], list: ['a name'] };
+    const until: Events = [...whole.slice(0, 8), [60, remarked]];
+    expect(worksOf(play([...until, [61, { kind: 'went-on' }]])).review).toMatchObject({ tries: 1, fixes: 0, first: true });
+    expect(worksOf(play([...until, [61, { kind: 'changes-requested', why: 'yes' }]])).review).toMatchObject({ tries: 1, fixes: 1, first: false });
+  });
+
+  it('count your check once, also when you approve its parts one by one', () => {
+    const task = play([...whole.slice(0, 6), [30, { kind: 'approved', parts: ['p1'] }], [57, { kind: 'approved', parts: ['p2'] }]], { parts: ['p1', 'p2'] });
+    expect(worksOf(task).you).toEqual(good(30));
+  });
+
+  it('are the same in old lines without a kind', () => {
+    const task = play([[0, start], [5, 'passed'], [5, start], [25, 'passed'], [25, start], [27, 'failed'], [27, start], [30, 'passed'], [30, start], [31, 'passed'], [40, again], [40, start], [41, 'passed'], [41, start], [42, 'passed'], [43, yes]], { loop: { ...build, steps: build.steps.slice(0, 4) } });
+    expect(did({ ...task, history: task.history.map((line) => ({ ...line, kind: null })) })).toEqual(did(task));
+  });
+
+  it('of every round of a loop count', () => {
+    const loop = withMerge(looped(READY_MADE.build!, 3));
+    const task = play([[0, start], [5, 'passed'], [5, start], [15, 'passed'], [15, start], [16, 'failed'], [16, start], [26, 'passed'], [26, start], [27, 'passed'], [27, start], [30, 'passed'], [40, yes]], { loop });
+    expect(worksOf(task)).toMatchObject({ do: { tries: 2, ms: 20 }, check: { tries: 2, fixes: 1, first: false }, review: { tries: 1, fixes: 0, first: true } });
+  });
+});
+
+describe('the page', () => {
+  it('has the middle one and the longest from five on, and each one below that', () => {
+    expect(usualOf([9, 1, 5, 3])).toEqual({ of: 4, each: [1, 3, 5, 9] });
+    expect(usualOf([9, 1, 5, 3, 100])).toEqual({ of: 5, usual: 5, most: 100 });
+    expect(usualOf([9, 1, 5, 3, 100, 7])).toEqual({ of: 6, usual: 6, most: 100 });
+    expect(usualOf([])).toEqual({ of: 0, each: [] });
+  });
+
+  it('takes the time only from tasks that are done, and the tries from all that ended', () => {
+    const givenUp = play([[0, start], [2, 'failed'], [3, start], [4, { kind: 'abandoned', why: '' }]], { id: 2 });
+    const { ended, time, tries, tasks } = answer([play(whole), givenUp, play(quickly, { id: 3, loop: quick(READY_MADE.build!) })]);
+    expect(ended).toEqual({ all: 3, done: 2, merged: 1, notPicked: 0 });
+    expect(time.all).toEqual({ of: 2, each: [42 * MINUTE, 66 * MINUTE] });
+    expect(time.works.find(({ kind }) => kind === 'plan')?.ms).toEqual({ of: 1, each: [5 * MINUTE] });
+    expect(time.works.some(({ kind }) => kind === 'you')).toBe(false);
+    expect(tries.find(({ kind }) => kind === 'plan')).toEqual({ kind: 'plan', tasks: 2, tries: 2, fixes: 1, cut: 1, first: 1 });
+    expect(tasks.map(({ id, tries, reviews, fixes }) => [id, tries, reviews, fixes])).toEqual([[1, 6, 1, 0], [3, 2, 0, 0], [2, 1, 0, 0]]);
+  });
+
+  it('says 1 of a wait only for a task that had it', () => {
+    const waits = answer([play(whole), play([[0.5, start], [10, 'passed'], [20, start], [22, 'passed'], [42, yes]], { id: 2, loop: quick(READY_MADE.build!) })]).time.waits;
+    expect(waits).toEqual([{ what: 'check', ms: { of: 2, each: [20 * MINUTE, 30 * MINUTE] } }, { what: 'other', ms: { of: 1, each: [10.5 * MINUTE] } }]);
+  });
+
+  it('keeps to the project and to the day on which a task ended', () => {
+    const now = 100 * DAY;
+    const ended = [play(quickly, { id: 1, loop: quick(READY_MADE.build!), from: 9 * DAY }), play(quickly, { id: 2, loop: quick(READY_MADE.build!), from: 70 * DAY - 42 * MINUTE }), play(quickly, { id: 3, loop: quick(READY_MADE.build!), from: 99 * DAY, project: 'menu' })];
+    const ids = (chosen: { project?: string; days?: Period }) => answer(ended, { now, ...chosen }).tasks.map(({ id }) => id);
+    expect([ids({}), ids({ days: 90 }), ids({ days: 30 }), ids({ days: 30, project: 'shop' }), ids({ project: 'gone' })]).toEqual([[3, 2, 1], [3, 2], [3, 2], [2], []]);
+    expect(answer(ended, { now, days: 30, project: 'shop', open: [{ project: 'shop' }, { project: 'menu' }], gone: 4 })).toMatchObject({ projects: ['menu', 'shop'], open: 1, gone: 4 });
+  });
+
+  it('tells an attempt that you did not pick from a task that you gave up', () => {
+    const contest = { id: 1, of: 2, way: '' };
+    const left: Events = [[0, start], [1, { kind: 'abandoned', why: '' }]];
+    const lost: Ended = { ...play(left, { id: 2 }), contest: { ...contest, letter: 'B' } };
+    const won = { ...contest, letter: 'A' as const, alone: true as const };
+    expect(answer([{ ...play(whole), contest: won }, lost, play(left, { id: 3 })]).ended).toEqual({ all: 3, done: 1, merged: 1, notPicked: 1 });
+    // The one you picked can still be on its way, or you picked none.
+    expect(answer([lost], { open: [{ project: 'shop', contest: won }] }).ended.notPicked).toBe(1);
+    expect(answer([lost, { ...lost, id: 1, contest: { ...contest, letter: 'A' } }]).ended.notPicked).toBe(0);
+  });
+
+  it('knows that work which waits at origin for your merge was merged when the task is done', () => {
+    const landing: Landing = { kind: 'branch' };
+    expect(answer([play(whole, { loop: withMerge(READY_MADE.build!, landing) })]).ended.merged).toBe(1);
+  });
+
+  it('counts the tokens of tasks with a whole count, by kind of work and by model', () => {
+    const row = (step: string, model: string, input: number, who: UsedRow['who'] = 'agent'): UsedRow => ({ ...NO_TOKENS, step, model, input, who });
+    const { tokens, tasks } = answer([
+      play(whole, { id: 1, used: [row('plan', 'opus', 10), row('plan', 'haiku', 1), row('do', 'opus', 30, 'you'), row('do', 'opus', 5, 'adviser'), row('help:researcher', 'opus', 2, 'adviser')] }),
+      play(whole, { id: 2, used: null }),
+      play(whole, { id: 3 }),
+      play(whole, { id: 4, used: [row('do', 'opus', 7)] }),
+    ]);
+    expect(tokens).toEqual({
+      all: { of: 2, each: [7, 48] },
+      kinds: [{ kind: 'plan', used: { of: 1, each: [11] } }, { kind: 'do', used: { of: 2, each: [7, 30] } }, { kind: 'help', used: { of: 1, each: [7] } }],
+      models: [{ model: 'haiku', used: { of: 1, each: [1] } }, { model: 'opus', used: { of: 2, each: [7, 47] } }],
+    });
+    expect(tasks.map(({ id, used }) => [id, used])).toEqual([[4, 7], [3, 0], [2, null], [1, 48]]);
+  });
+
+  it('says nothing when no task ended', () => {
+    expect(answer([])).toMatchObject({ projects: [], ended: { all: 0 }, time: { works: [], waits: [] }, tries: [], tokens: { kinds: [], models: [] }, tasks: [] });
+  });
+});

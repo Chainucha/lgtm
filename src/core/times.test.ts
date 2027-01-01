@@ -70,6 +70,10 @@ test('a question counts until its answer, also when two were asked', () => {
   expect(timesAt([[0, start], [5, ask], [8, { ...ask, question: 'And which place?' }], [15, answer]], 20)).toMatchObject({ you: 10 });
 });
 
+test('a question that nobody answered ends when your chat went on without the answer', () => {
+  expect(timesAt([[0, start], [5, ask], [20, 'passed'], [20, start], [90, 'passed'], [100, yes]], 100).steps).toEqual({ do: { agent: 5, you: 15 }, check: { checks: 70 }, you: { you: 10 } });
+});
+
 test('a question of an agent counts until you answer it, and other words of yours do not end that', () => {
   const asks: Events = [[0, start], [1, { kind: 'launched', run: 1, agent: { id: 'a1', chat: 'c1' } }], [5, { kind: 'agent-asked', run: 1, questions: [{ question: 'Which date?' }] }], [8, answer]];
   expect(timesAt([...asks, [15, { kind: 'answered', question: 1, text: 'Today' }]], 20, { team: READY_MADE.research! })).toMatchObject({ you: 10 });
@@ -130,6 +134,11 @@ test('old lines without a kind give the same times', () => {
   expect(timesAt(done, 999, { old: true })).toEqual(timesAt(done, 999));
   const stopped: Events = [[0, start], [1, 'passed'], [1, start], [2, 'failed'], [2, start], [3, 'passed'], [5, start], [6, 'failed'], [26, retry], [26, start]];
   expect(timesAt(stopped, 30, { old: true })).toEqual(timesAt(stopped, 30));
+});
+
+test('what lgtm writes down after the end took no time of the task', () => {
+  const history: HistoryRow[] = [[0, 'created'], [1, 'started'], [5, 'abandoned'], [700, 'mate-cleaned']].map(([at, kind]) => ({ at: Number(at) * MINUTE, kind: kind as HistoryRow['kind'], step: 'do', what: '', went: null, why: '', proof: [] }));
+  expect(inMinutes(timesOf(READY_MADE.build!, history, [], { open: false, stopped: false }, 999 * MINUTE)).all).toBe(5);
 });
 
 test('waiting for your merge on GitHub is your time, and waiting for its checks is nobody\'s', () => {
