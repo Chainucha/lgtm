@@ -2,13 +2,14 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { readQuestions, readResult } from '../core/answer.ts';
 import { brief, judgeBrief, type Known, minuteOf } from '../core/brief.ts';
+import { isUndecided } from '../core/contest.ts';
 import { HELP, LADDER } from '../core/help.ts';
 import { NeedsWork, NeedsYou } from '../core/landing.ts';
 import { isBeforeYou, isCheckedNext, isMaker, isPlanner, judgesRound, landingOf, LGTM, looksAfterYou, MAIN, workStep, YOU } from '../core/loop.ts';
 import { answersFor, reminderWords, stepWords } from '../core/message.ts';
 import { givenModel, readModels, riskOfPlan } from '../core/models.ts';
 import { readNotDone } from '../core/not-done.ts';
-import { leftOutOf } from '../core/parts.ts';
+import { databaseParts, leftOutOf } from '../core/parts.ts';
 import { type Evidence, whatFailed } from '../core/proof.ts';
 import { failedWords, missing } from '../core/rounds.ts';
 import { criteriaIn, notMet, readRulings, RULING_FORMS } from '../core/rulings.ts';
@@ -393,8 +394,13 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
     else if (!result) store.record(task.id, { kind: 'broke', run, why: tooFull ? `${stepOf(task).who}: ${TOO_FULL}` : `${stepOf(task).who} gave no result`, proof: [text] });
     else {
       const { parts, unread, unclear } = result;
-      const setsParts = result.passed && (parts.length > 0 || unread.length > 0) && !task.parts.length && isBeforeYou(task.loop, task.step);
+      const mayAdd = result.passed && isBeforeYou(task.loop, task.step);
+      const setsParts = mayAdd && (parts.length > 0 || unread.length > 0) && !task.parts.length;
       if (setsParts) store.record(task.id, { kind: 'parts-set', parts, leftOut: leftOutOf({ unread, unclear }) });
+      // The parts that you gave stay, and these stop the attempt.
+      const known = store.task(task.id);
+      const added = mayAdd && isUndecided(known) && known.databaseSince === undefined ? databaseParts(result) : [];
+      if (added.length) store.record(task.id, { kind: 'parts-set', parts: [...known.parts, ...added.map((part, i) => ({ ...part, id: `p${known.parts.length + i + 1}`, ...(!setsParts && { later: true as const }) }))] });
       if (result.passed && isPlanner(task.loop, task.step)) {
         const read = readModels(result.models, task.loop, models.list());
         // The parts of a later plan count only for the models, and so do its lines that lgtm can't read.

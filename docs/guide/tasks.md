@@ -167,7 +167,7 @@ When an agent asks you something, the question names its attempt. Your answer al
 
 ### A contest and the database
 
-Attempts can't change one database side by side. lgtm does not start a contest with a part that changes the database. If a plan names such a change later, that attempt stops before its work. You can let it go on alone, which ends the others, or try again with a new plan that leaves the database as it is.
+Attempts can't change one database side by side. lgtm does not start a contest with a part that changes the database. If a plan names such a change later, that attempt stops before its work. It stops too when lgtm can't read the `PART` line that names the database, and when the contest began with parts of your own. You can let it go on alone, which ends the others, or try again with a new plan that leaves the database as it is.
 
 lgtm stops an attempt only for a change that its plan names. A change that one of your [risky changes](settings.md#risky-changes) finds in the code shows on the page of the contest, and you say yes to it on its own.
 

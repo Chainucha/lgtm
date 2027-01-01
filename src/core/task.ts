@@ -11,8 +11,11 @@ import { type After, afterRound, type Failure, failedWords, isRung, MOST_ON_AUTO
 import { amount, type OverLimit, overWords } from './weigh.ts';
 
 export type Risk = 'low' | 'medium' | 'high';
-/** `decisions` are the ids of the ones it makes true, and `after` those of the earlier parts it waits for. An older part has neither. */
-export type Part = { id: string; name: string; risk: Risk; changesDatabase: boolean; decisions?: string[]; after?: string[] };
+/**
+ * `decisions` are the ids of the ones it makes true, and `after` those of the earlier parts it waits for. An older part has neither.
+ * `later` means that the plan of an attempt named it although the task had parts already. lgtm adds only those that change the database.
+ */
+export type Part = { id: string; name: string; risk: Risk; changesDatabase: boolean; decisions?: string[]; after?: string[]; later?: true };
 /** What the worker says it did not do. `part` is the id of the part it is about, if any. */
 export type NotDone = { text: string; part?: string };
 /** A part that is worked on again has no `doneAt`. */
@@ -368,7 +371,8 @@ export function createTask(id: number, input: NewTask & Pick<Task, 'contest'>, a
   return withParts(task, input.parts, at);
 }
 
-const withoutParts = ({ databaseSince: _, ...task }: Task): Task => ({ ...withoutPartWork(task), parts: [] });
+/** The parts that the task had before its plan stay. */
+const withoutParts = ({ databaseSince: _, ...task }: Task): Task => ({ ...withoutPartWork(task), parts: task.parts.some(({ later }) => later) ? task.parts.filter(({ later }) => !later) : [] });
 /** The ids of new parts are the same as before, but they name other work. */
 const withoutPartWork = ({ partWork: _, ...task }: Task): Task => task;
 /** Without a list the worker did not say. With one, a part it began counts as finished, unless the list names it. */

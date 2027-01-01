@@ -196,6 +196,33 @@ test('a plan that changes the database stops its attempt, and the other one goes
   expect(agentOf(1).told[0]).toContain('Parts:\n- none');
 });
 
+test('a plan that changes the database stops its attempt also when the contest began with parts, and those stay', async () => {
+  await start('--contest', '--part', 'low | Colours');
+  await round();
+  const plan = 'LGTM: passed - a plan\nPART: low | Other colours\nPART: high, database, for 1, after 1 | Add a column';
+  says(1, plan);
+  says(2, 'LGTM: passed - a plan\nPART: low | Show the size of the database');
+  await round();
+  expect(kinds()).toEqual(['plan needs-you', 'do ready']);
+  expect(store.task(1).parts).toMatchObject([{ id: 'p1', name: 'Colours' }, { id: 'p2', name: 'Add a column', risk: 'high', changesDatabase: true, decisions: ['d1'] }]);
+  await lgtm(['retry', '1', '--why', 'Keep it in the link']);
+  expect(store.task(1).parts.map(({ name }) => name)).toEqual(['Colours']);
+  await round();
+  says(1, plan);
+  await round();
+  await reviews.goOnAlone(1);
+  expect(store.task(1)).toMatchObject({ step: 'do', parts: [{ name: 'Colours' }, { name: 'Add a column', risk: 'high' }] });
+});
+
+test.each([[[]], [['--part', 'low | Colours']]])('a PART line that lgtm can not read stops the attempt when it names the database, with %j', async (parts) => {
+  await start('--contest', ...parts);
+  await round();
+  says(1, 'LGTM: passed - a plan\nPART 1: high, database, add a column');
+  await round();
+  expect(kinds()).toEqual(['plan needs-you', 'plan running']);
+  expect((await reviews.readContest(1)).attempts[0]!.heldForDatabase).toBe(true);
+});
+
 test('a question names its attempt, and your answer goes to the other one as a decision', async () => {
   await start('--contest');
   await round();
