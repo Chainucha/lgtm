@@ -1,0 +1,259 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { NOTHING_KNOWN } from '../core/brief.ts';
+import { lessonRequest } from '../core/lesson.ts';
+import { FIRST_MODELS } from '../core/models.ts';
+import type { Evidence } from '../core/proof.ts';
+import { fakeHost } from '../host/fake.ts';
+import { addReadyMadeTeams } from '../store/files.ts';
+import { openStore, type Store } from '../store/store.ts';
+import { readTeamFiles, saveTeam } from '../store/teams.ts';
+import { createCommands } from './commands.ts';
+import { createDriver } from './driver.ts';
+import { createModels } from './models.ts';
+import { createPost } from './post.ts';
+import { createQueue } from './queue.ts';
+
+const WORKED = 'LGTM: passed - it filters\nSHOWS: 1 | test | keeps the filter\nNOT DONE: nothing';
+
+let home: string;
+let store: Store;
+let orca: ReturnType<typeof fakeHost>;
+/** A command of the chat in `main-1`, or of another process. */
+let lgtm: (args: string[], claude?: number | null) => Promise<string>;
+let round: () => Promise<void>;
+let queue: ReturnType<typeof createQueue>;
+let versions: Record<string, string>;
+let hasBuilder: boolean;
+let most: number;
+
+const seen = (run: number, version: string): Evidence => ({
+  run, at: Date.now(), version, steady: true, checks: [{ name: 'Tests', command: 'npm test', ok: true, seconds: 1, log: '', end: '', tests: { passed: 3, failed: 0 } }],
+  shows: [{ decision: 'd1', kind: 'test', what: 'keeps the filter', result: 'passed', note: '', pictures: [] }],
+});
+
+function connect() {
+  const limits = { agentsAtOnce: 4, openTasksPerProject: () => most };
+  const place = async ({ id }: { id: number }) => ({ kind: 'normal' as const, folder: `C:/shop-${id}` });
+  const versionOf = async (folder: string) => versions[folder] ?? 'v1';
+  store = openStore(join(home, 'lgtm.db'), { limits, secretsOf: () => [] });
+  const post = createPost({ store, runs: orca.runs });
+  const models = createModels({ task: store.task, list: () => FIRST_MODELS, inFile: () => null, newestCommit: async () => null, foundIn: async () => [] });
+  const tokens = { over: async () => null, limitOf: () => null };
+  queue = createQueue({ store, limits, folderOf: () => 'C:/shop', choosePlace: place, oneAtATime: (work) => work() });
+  const driver = createDriver({
+    store, host: orca.host, post, chats: orca.chats, limits, letIn: queue.letIn, makePlace: async () => {}, check: async (task, run) => seen(run, await versionOf(task.place.folder)), versionOf, commitOf: async () => 'c1',
+    baseOf: async (_, base) => base, origin: { look: async () => ({ state: 'merged' }), mergeThere: async () => ({ state: 'merged' }), follow: async () => '', leave: async () => {} },
+    testTogether: async (_task, _commit, run) => ({ state: 'tested', into: 'main', commit: 'm1', evidence: seen(run, 'v1') }), merge: async () => ({ state: 'merged', into: 'main' }), proofOf: () => 'C:/proof', factsOf: () => ({ failure: '', versions: [] }),
+    isInstalled: () => true, knownFor: () => NOTHING_KNOWN, leftOut: async () => [], testsOf: async () => null, models, tokens,
+  });
+  const command = createCommands({
+    home, store, post, limits, stopWork: driver.stop, versionOf, leftOut: async () => [], removeCopy: async () => {},
+    startFrom: async () => ({ into: 'main', main: 'main', leaves: [] }), targetOf: async () => 'main',
+    findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: 'lgtm' as const, pull_request: { then: 'you' as const, how: 'merge' as const }, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
+    choosePlace: place, knownFor: () => NOTHING_KNOWN, askAdviser: store.task, readTasks: () => '', models, tokens, isInstalled: (agent) => agent !== 'builder' || hasBuilder,
+  });
+  lgtm = (args, claude = orca.pidIn('main-1')) => command({ args, cwd: 'C:/shop', terminal: 'main-1', claude });
+  round = driver.round;
+}
+
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), 'lgtm-contest-'));
+  addReadyMadeTeams(home);
+  orca = fakeHost();
+  orca.opens('main-1');
+  [versions, hasBuilder, most] = [{}, true, 3];
+  connect();
+});
+afterEach(() => store.close());
+
+const start = (...more: string[]) => lgtm(['start', 'Filter the list', '--decision', 'Keep the filter', '--handover', 'A cookie was rejected', ...more]);
+const kinds = () => store.attemptsOf(1).map(({ step, state }) => `${step} ${state.kind}`);
+/** The agent of this task that works now. */
+const agentOf = (id: number) => orca.agents().find(({ title, closed }) => !closed && new RegExp(`\\b${id}\\b`).test(title))!;
+const says = (id: number, answer: string) => void Object.assign(agentOf(id), { state: 'idle', answer });
+/** Brings an attempt from its plan to your check. */
+async function toCheck(id: number, plan = 'LGTM: passed - a plan') {
+  says(id, plan);
+  await round();
+  await round();
+  says(id, WORKED);
+  await round();
+  await round();
+}
+
+test.each([[['--contest'], 2], [['--contest', '3'], 3], [['--contest=3'], 3]])('%j starts that many attempts, and each gets its own way in its brief', async (option, count) => {
+  const said = await start(...option, '--way', 'Use only CSS');
+  expect(said).toContain(`It is a contest of ${count} attempts that don't see each other. Together they count as one task:`);
+  expect(said).toContain('- Attempt A is task 1. Its way: Use only CSS');
+  expect(said).toContain('- Attempt B is task 2. Its way: Build the design you would choose if you started fresh.');
+  expect(said).toContain('this chat does none of it');
+  expect(said).toContain('changes the database stops');
+  await round();
+  await round();
+  expect(orca.agents().map(({ role }) => role)).toEqual(Array(count).fill('tech-lead'));
+  const [a, b] = [agentOf(1).told[0]!, agentOf(2).told[0]!];
+  expect(a).toContain('The way of this work: Use only CSS');
+  expect(b).toContain('started fresh');
+  for (const told of [a, b]) {
+    expect(told).toContain("Other agents solve this same task too, each alone, and the user picks one result. Don't look for the others");
+    expect(told).toContain('A cookie was rejected');
+    expect(told).toContain('1. Keep the filter');
+    expect(told).toContain('Plan no change of the database');
+  }
+  expect(a).not.toMatch(/task 2|started fresh/);
+  expect(b).not.toMatch(/task 1\b|Use only CSS/);
+});
+
+test('the builder does the work of every attempt, and your chat is told nothing', async () => {
+  await start('--contest');
+  await round();
+  await toCheck(1);
+  expect(kinds()).toEqual(['you your-turn', 'plan running']);
+  await toCheck(2);
+  expect(kinds()).toEqual(['you your-turn', 'you your-turn']);
+  const builders = orca.agents().filter(({ role }) => role === 'builder');
+  expect(builders.map(({ folder }) => folder)).toEqual(['C:/shop-1', 'C:/shop-2']);
+  expect(builders[0]!.told[0]).toContain('The way of this work');
+  expect(orca.wakes).toEqual([]);
+  expect(store.openTasks().every(({ message }) => message === undefined)).toBe(true);
+});
+
+test.each<[string[], string]>([
+  [['--contest', '--quick'], 'Use --contest or --quick, not both'],
+  [['--contest', '--loop', '5'], 'Use --contest or --loop, not both'],
+  [['--contest', '1'], 'A contest has 2 or 3 attempts'],
+  [['--contest', '4'], 'A contest has 2 or 3 attempts'],
+  [['--contest='], 'A contest has 2 or 3 attempts'],
+  [['--way', 'Use CSS'], 'use it together with --contest'],
+  [['--contest', '--way', 'a', '--way', 'b', '--way', 'c'], 'There are 3 ways for 2 attempts'],
+  [['--contest', '--part', 'high, database | Add a column'], 'A part changes the database'],
+  [['--contest', '--decision', 'judge | It reads well'], 'Only a loop has an agent that judges'],
+])('%j starts nothing', async (more, why) => {
+  await expect(start(...more)).rejects.toThrow(why);
+  expect(store.openTasks()).toEqual([]);
+});
+
+test('nothing starts without the builder', async () => {
+  hasBuilder = false;
+  await expect(start('--contest')).rejects.toThrow('In a contest the agent builder does the work of this chat');
+  expect(store.openTasks()).toEqual([]);
+});
+
+test('a team that works in rounds can have a contest, and then it has none', async () => {
+  const { team, version } = readTeamFiles(home).find(({ id }) => id === 'build')!;
+  saveTeam(home, 'build', version, { ...team!, loop: 5 });
+  await start('--contest');
+  expect(store.task(1).loop.rounds).toBeUndefined();
+});
+
+test('in a full project the whole contest waits at one place, and comes in together', async () => {
+  most = 1;
+  await lgtm(['start', 'First', '--handover', 'x']);
+  const said = await start('--contest', '3');
+  expect(said).toContain('Task 2 did not start yet. It is in the queue, place 1');
+  await lgtm(['start', 'Last', '--handover', 'x']);
+  expect(await lgtm(['history', '5'])).toContain('in the queue, place 2');
+  await round();
+  expect(store.openTasks().filter(({ state }) => state.kind === 'queued')).toHaveLength(4);
+  await lgtm(['abandon', '1', '--why', 'no']);
+  await round();
+  expect(store.openTasks().filter(({ state }) => state.kind === 'queued').map(({ id }) => id)).toEqual([5]);
+});
+
+test('the page takes a whole contest out of the queue, and none of it when an attempt has begun', async () => {
+  most = 1;
+  await lgtm(['start', 'First', '--handover', 'x']);
+  await start('--contest');
+  queue.remove(3);
+  expect([2, 3].map((id) => store.task(id).state.kind)).toEqual(['abandoned', 'abandoned']);
+});
+
+test('a plan that changes the database stops its attempt, and the other one goes on', async () => {
+  await start('--contest');
+  await round();
+  says(1, 'LGTM: passed - a plan\nPART: high, database, for 1 | Add a column');
+  await round();
+  expect(kinds()).toEqual(['plan needs-you', 'plan running']);
+  expect(await lgtm(['history', '1'])).toContain('This plan changes the database. Two attempts can not do that side by side');
+  await lgtm(['retry', '1', '--why', 'Keep it in the link']);
+  await round();
+  expect(agentOf(1).told[0]).toContain('Keep it in the link');
+  expect(agentOf(1).told[0]).toContain('Parts:\n- none');
+});
+
+test('a question names its attempt, and your answer goes to the other one as a decision', async () => {
+  await start('--contest');
+  await round();
+  for (const id of [1, 2]) says(id, 'LGTM: passed - a plan');
+  await round();
+  await round();
+  says(2, 'LGTM: asks - Newest first?');
+  await round();
+  const said = await lgtm(['decide', '2', 'Yes', '--answer', '1']);
+  expect(said).toContain('Saved. Also for attempt A.');
+  expect(store.task(1).decisions.map(({ text }) => text)).toEqual(['Keep the filter', 'Yes\nYour answer to: Newest first?']);
+  await round();
+  expect(agentOf(2).told.at(-1)).toContain('Yes');
+  await lgtm(['decide', '2', 'Only in B', '--only', '--under', '1']);
+  expect(store.task(2).decisions).toHaveLength(3);
+  expect(store.task(1).decisions).toHaveLength(2);
+});
+
+test('the number of an earlier decision fits each attempt', async () => {
+  await start('--contest');
+  await lgtm(['decide', '2', 'Only in B', '--only']);
+  await lgtm(['decide', '2', 'Blue', '--under', '1']);
+  await lgtm(['decide', '2', 'Dark blue', '--under', '2']);
+  expect(store.task(1).decisions.map(({ text, after }) => [text, after])).toEqual([['Keep the filter', undefined], ['Blue', 'd1'], ['Dark blue', undefined]]);
+  expect(store.task(2).decisions.map(({ after }) => after)).toEqual([undefined, undefined, 'd1', 'd2']);
+});
+
+test('an attempt at work hears nothing of the others, also when it asks lgtm', async () => {
+  await start('--contest');
+  await round();
+  expect(await lgtm(['history', '1'])).toContain('Attempt A of 2 in a contest. The others: task 2 (attempt B). The user picks one of them.');
+  const own = orca.opens(null, 'chat of agent-1');
+  expect(await lgtm(['history', '1'], own)).not.toContain('task 2');
+  await lgtm(['decide', '1', 'I use a map'], own);
+  expect(store.task(2).decisions).toHaveLength(1);
+});
+
+test('your chat can not do the work or ask in the place of an attempt', async () => {
+  await start('--contest');
+  await round();
+  await expect(lgtm(['done', '1', '--run', '1', '--why', 'x', '--not-done', 'nothing'])).rejects.toThrow('not of this terminal');
+  await expect(lgtm(['ask', '1', 'Which?'])).rejects.toThrow('its agent asks the user itself');
+});
+
+test('a link goes to all attempts, and comes off all of them', async () => {
+  const { id: first } = (await lgtm(['start', 'First', '--handover', 'x']), store.task(1));
+  await start('--contest');
+  await lgtm(['link', '3', '--after', `${first} | needs its table`]);
+  expect([2, 3].map((id) => store.task(id).after)).toEqual([[1], [1]]);
+  await lgtm(['unlink', '2', '--after', '1']);
+  expect([2, 3].map((id) => store.task(id).after)).toEqual([[], []]);
+});
+
+test('an attempt that you abandon leaves the other one alone, which then is a task like any other', async () => {
+  await start('--contest');
+  await round();
+  await lgtm(['abandon', '1', '--why', 'Too big']);
+  expect(orca.agents()[0]!.closed).toBe(true);
+  expect(await lgtm(['history', '2'])).toContain('This one goes on alone.');
+  says(2, 'LGTM: passed - a plan\nPART: high, database, for 1 | Add a column');
+  await round();
+  await round();
+  expect(kinds()).toEqual(['plan abandoned', 'do running']);
+  expect(agentOf(2).told[0]).not.toContain('Other agents solve');
+});
+
+test('the lesson reader hears that an attempt ended because you picked another one', () => {
+  store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], loop: readTeamFiles(home).find(({ id }) => id === 'build')!.team!, chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: 'x' }, attempts: ['', ''].map((way) => ({ way, place: { kind: 'normal', folder: 'x' } })) });
+  store.record(1, { kind: 'abandoned', why: 'You picked attempt B' });
+  const request = lessonRequest([store.lessons.withLines(store.task(1))], []);
+  expect(request).toContain('It was one of 2 attempts at the same work, and it ended with: "You picked attempt B". That the user picked another one is no lesson.');
+  expect(request).not.toContain('The user abandoned it.');
+});

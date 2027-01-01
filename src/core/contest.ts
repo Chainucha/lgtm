@@ -1,5 +1,5 @@
 import type { Alert } from './alert.ts';
-import { asksOf, isOpen, type Task } from './task.ts';
+import { asksOf, decisionText, isOpen, type Task, type TaskEvent } from './task.ts';
 
 export const MOST_ATTEMPTS = 3;
 const LETTERS = ['A', 'B', 'C'] as const;
@@ -63,3 +63,18 @@ export function stateOfContest(attempts: Task[], alertOf: (task: Task) => Alert)
 }
 
 const countWords = (ready: number, all: number) => `${ready} of ${all} attempts ${ready === 1 ? 'is' : 'are'} ready`;
+
+type Decided = Extract<TaskEvent, { kind: 'decided' | 'answered' }>;
+/** What you decided in one attempt, for another one. There it answers no question, and the decision it follows from can have another number or be missing. */
+export function alsoDecided(from: Task, event: Decided, to: Task): Decided {
+  const { under, mine, judge } = event;
+  const parent = under === undefined ? undefined : from.decisions[under - 1]?.text;
+  const at = to.decisions.findIndex(({ text }) => text === parent) + 1;
+  return { kind: 'decided', text: decisionText(from, event), ...(at > 0 && { under: at }), ...(mine && { mine }), ...(judge && { judge }) };
+}
+
+/** For your chat. An agent at work never gets it. */
+export function contestWords({ id, contest }: { id: number; contest: Contest }): string {
+  const others = attemptIds(contest).flatMap((other, i) => (other === id ? [] : [`task ${other} (attempt ${LETTERS[i]})`]));
+  return `Attempt ${contest.letter} of ${contest.of} in a contest. The others: ${others.join(', ')}. ${contest.alone ? 'This one goes on alone.' : 'The user picks one of them.'} Its way: ${contest.way}`;
+}

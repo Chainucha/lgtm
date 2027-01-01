@@ -20,6 +20,12 @@ const LONGEST_WHY = 300;
 const MOST_LINES = 20;
 const LONGEST_REQUEST = 24_000;
 const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}…` : text);
+function endOf({ state, contest }: Task): string {
+  const end = state.kind === 'abandoned' ? 'The user abandoned it.' : 'It was finished.';
+  if (!contest) return end;
+  if (contest.alone || state.kind !== 'abandoned') return `${end} It was one of ${contest.of} attempts at the same work, and the one that went on.`;
+  return `It was one of ${contest.of} attempts at the same work, and it ended with: "${state.why}". That the user picked another one is no lesson.`;
+}
 /** Only what went well or badly, and what you said. The adviser can open a full line itself. */
 export const teaches = (line: HistoryLine) => line.went !== null || saidByYou(line);
 
@@ -40,7 +46,7 @@ export function lessonRequest(ended: EndedTask[], lessons: Lesson[]): string {
   const share = Math.floor(LONGEST_REQUEST / ended.length);
   const tasks = ended.map(({ task, lines }) => {
     const useful = lines.filter(teaches).slice(-MOST_LINES);
-    const text = `Task ${task.id} in ${task.project}: ${task.title}. ${task.state.kind === 'abandoned' ? 'The user abandoned it.' : 'It was finished.'}
+    const text = `Task ${task.id} in ${task.project}: ${task.title}. ${endOf(task)}
 Decided: ${task.decisions.map((decision) => decision.text.split('\n')[0]).join('; ') || 'nothing written down'}
 ${useful.map(({ id, what, why, proof }) => `${id}. ${what}${why ? `. ${cut(why.replaceAll('\n', ' '), LONGEST_WHY)}` : ''}${proof.length ? ' [has proof]' : ''}`).join('\n')}`;
     return cut(text, share);

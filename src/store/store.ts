@@ -398,9 +398,9 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
       return inOneGo(() => change(task(id), event, at));
     },
 
-    /** Saves an event for several tasks or for none. One that it changes no longer is left out. */
-    recordAll(events: { id: number; event: TaskEvent }[], at = Date.now()): void {
-      inOneGo(() => events.forEach(({ id, event }) => void change(task(id), event, at)));
+    /** Saves all of these or none, and gives back the first task. */
+    recordAll(events: { id: number; event: TaskEvent }[], at = Date.now()): Task {
+      return inOneGo(() => events.map(({ id, event }) => change(task(id), event, at))[0]!);
     },
 
     /** The commit that every attempt of a contest begins at. The first one that asks decides for all. */
@@ -468,7 +468,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     allEvidence: (id: number): Evidence[] => taskEvidence.all(id).map((row) => JSON.parse(row.body as string) as Evidence),
 
     /** The last checks of any task in the project, with the number of that task. `contest` is one to leave out, because its attempts hear nothing of each other. */
-    lastEvidenceIn(project: string, contest = 0): (Evidence & { task: number }) | null {
+    lastEvidenceIn(project: string, contest = -1): (Evidence & { task: number }) | null {
       const row = projectEvidence.get(project, contest);
       return row ? { ...(JSON.parse(row.body as string) as Evidence), task: row.task_id as number } : null;
     },

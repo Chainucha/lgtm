@@ -563,7 +563,7 @@ export function parentProblem(number: number, under: number): string | null {
 const withQuestion = (text: string, question: string) => (text.includes(question) ? text : answerText(text, question));
 
 /** An answer is saved with its question. A fresh agent finds only the decisions, and "No" says nothing there. */
-function decisionText(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answered' }>): string {
+export function decisionText(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answered' }>): string {
   const asked = event.kind === 'answered' ? asksOf(task)?.open.find(({ number }) => number === event.question)?.question : event.answers && task.question;
   return asked ? withQuestion(event.text, asked) : event.text;
 }

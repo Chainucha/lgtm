@@ -1,9 +1,10 @@
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { brief, decisionsText, judgeBrief, historyText, type Known, knownText, roundLines } from '../core/brief.ts';
+import { alsoDecided, contestWords, isUndecided, MOST_ATTEMPTS } from '../core/contest.ts';
 import { landingFor } from '../core/landing.ts';
 import { type Link, linkCommand, readLink } from '../core/links.ts';
-import { BUILDER, isCheckedNext, isMaker, landingOf, looped, loopedProblem, MAIN, MOST_ROUNDS, quick, REVIEWER, type Rounds, type Team, withJudge, withMerge } from '../core/loop.ts';
+import { BUILDER, contested, isCheckedNext, isMaker, landingOf, looped, loopedProblem, MAIN, MOST_ROUNDS, quick, REVIEWER, type Rounds, type Team, withJudge, withMerge } from '../core/loop.ts';
 import { modelWords } from '../core/models.ts';
 import { readNotDone, wrongPart } from '../core/not-done.ts';
 import { isClear, PART, partFrom } from '../core/parts.ts';
@@ -43,17 +44,18 @@ type Options = {
   knownFor: (task: Pick<Task, 'id' | 'title' | 'decisions' | 'project'>) => Known;
   askAdviser: (id: number) => Task;
   readTasks: () => string;
-  choosePlace: (task: { id: number; projectFolder: string }) => Promise<Place>;
+  /** `also` are places that are chosen already and belong to no task yet. */
+  choosePlace: (task: { id: number; projectFolder: string }, also?: { place: Place }[]) => Promise<Place>;
   models: Pick<StepModels, 'all'>;
   tokens: Pick<TokenCounter, 'limitOf'>;
   /** Whether Claude finds this agent when it starts in the folder of the project. */
   isInstalled: (agent: string, projectFolder: string) => boolean;
 };
 
-const USAGE = `lgtm start "title" --handover "what was rejected and why, which files matter, what the user cares about" [--decision "text"]... [--decision "under 1 | text"]... [--decision "mine | text"]... [--decision "judge | text"]... [--part "low|medium|high[, database][, for 1 2][, after 1] | name"]... [--after "3 | what it needs from task 3"]... [--quick | --loop 5 | --loop auto | --loop off] [--team name] [--project folder] [--into branch] [--leave]
+const USAGE = `lgtm start "title" --handover "what was rejected and why, which files matter, what the user cares about" [--decision "text"]... [--decision "under 1 | text"]... [--decision "mine | text"]... [--decision "judge | text"]... [--part "low|medium|high[, database][, for 1 2][, after 1] | name"]... [--after "3 | what it needs from task 3"]... [--quick | --loop 5 | --loop auto | --loop off | --contest [2|3] [--way "how this attempt works"]...] [--team name] [--project folder] [--into branch] [--leave]
 lgtm link <task> --after "3 | what it needs from task 3"...
 lgtm unlink <task> --after <task>...
-lgtm decide <task> "what the user decided"|"mine | what only the user can judge"|"judge | what an agent judges in a loop" [--under <number of an earlier decision>] [--answer [<number of the agent's question>]]
+lgtm decide <task> "what the user decided"|"mine | what only the user can judge"|"judge | what an agent judges in a loop" [--under <number of an earlier decision>] [--answer [<number of the agent's question>]] [--only]
 lgtm ask <task> "question for the user" [--option "answer to choose"]...
 lgtm done <task> --run <number> --why "text" --not-done "what you left out and why"|"3 | why"|nothing... [--proof "text"]... [--shows "one of the lines below"]... [--leave] [--failed]
 ${SHOWS_FORMS.map((form) => `     --shows "${form}"`).join('\n')}
@@ -128,6 +130,16 @@ function readRounds(input: string | undefined, isQuick: boolean, team: Team): Ro
   return rounds;
 }
 
+/** Takes `--contest` or `--contest 3` out of the words, and says how many attempts there are. */
+function takeContest(args: string[]): { rest: string[]; attempts: number | null } {
+  const at = args.findIndex((arg) => arg === '--contest' || arg.startsWith('--contest='));
+  if (at < 0) return { rest: args, attempts: null };
+  const given = args[at] === '--contest' ? (/^-?\d+$/.test(args[at + 1] ?? '') ? args[at + 1]! : undefined) : args[at]!.slice('--contest='.length);
+  const attempts = given === undefined ? 2 : Number(given);
+  if (!(attempts >= 2 && attempts <= MOST_ATTEMPTS)) throw new NotAllowed(`Nothing started. A contest has 2 or ${MOST_ATTEMPTS} attempts: --contest, or --contest ${MOST_ATTEMPTS}. Not "${given}"`);
+  return { rest: args.toSpliced(at, args[at] === '--contest' && given !== undefined ? 2 : 1), attempts };
+}
+
 /** Takes an option such as `--under 2` out of the words. Everything else belongs to the decision, also words that look like an option. */
 function takeNumber(args: string[], option: '--under' | '--answer', what: string): { words: string[]; number?: number } {
   const at = args.findIndex((arg) => arg === option || arg.startsWith(`${option}=`));
@@ -170,12 +182,23 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
   async function movesTo(task: Task, call: Call): Promise<Task> {
     const chat = await post.callerOf(call, task.chat);
     if (chat && !isOurs(chat.id)) store.setChat(task.id, chat);
+    // A contest began in one chat, and it ends in one.
+    if (chat && !isOurs(chat.id)) for (const { id } of rivalsOf(task)) store.setChat(id, chat);
     return store.task(task.id);
   }
+
+  /** The other attempts of a contest, while you did not pick one. */
+  const rivalsOf = (task: Task): Task[] => (isUndecided(task) ? store.attemptsOf(task.id).filter((one) => one.id !== task.id && isOpen(one)) : []);
 
   /** An agent that lgtm started for one step can use these commands too, but it ends after that step. */
   const isOurs = (chat: string) => store.agents.all().some((agent) => agent.chat === chat) || store.openTasks().some((task) =>
     (task.state.kind === 'running' && task.state.agent?.chat === chat) || helpersAtWork(task).some(({ agent }) => agent.chat === chat));
+
+  /** Whether an agent of lgtm runs this command. */
+  async function isOurAgent(call: Call): Promise<boolean> {
+    const caller = await post.callerOf(call);
+    return !!caller && isOurs(caller.id);
+  }
 
   /**
    * What it prints holds everything a message is about. It counts once the chat took the message, or once the page asked you to do something about it.
@@ -235,9 +258,10 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
     }
   }
 
-  async function change(task: Task, event: TaskEvent, said: string): Promise<string> {
+  /** `forRivals` is the same for the other attempts of its contest. */
+  async function change(task: Task, event: TaskEvent, said: string, forRivals: { id: number; event: TaskEvent }[] = []): Promise<string> {
     const changes = apply(task, event, Date.now()) !== task;
-    const after = store.record(task.id, event);
+    const after = store.recordAll([{ id: task.id, event }, ...forRivals]);
     if (task.state.kind === 'running' && after.state.kind !== 'running') await stopWork(task);
     return `${changes ? said : 'Nothing changed.'} Task ${task.id}: ${where(after)}.`;
   }
@@ -245,7 +269,9 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
   function changeLinks(args: string[], example: string, eventOf: (after: string[]) => TaskEvent): Promise<string> {
     const { values: { after }, positionals } = parseArgs({ args, allowPositionals: true, options: { after: texts } });
     if (!after) throw new NotAllowed(`Say which task comes first: ${example}`);
-    return change(taskFrom(positionals[0]), eventOf(after), 'Saved.');
+    const task = taskFrom(positionals[0]);
+    const event = eventOf(after);
+    return change(task, event, 'Saved.', rivalsOf(task).map(({ id }) => ({ id, event })));
   }
 
   /** A task can wait for one that merges into another branch, but it does not get that work. */
@@ -265,6 +291,16 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
     return `It works in a loop on auto, round after round. The user looks when the goal is reached, or when it needs them. Its limit is ${autoLimit()}. Over it, the task stops before its next step and asks the user.`;
   }
 
+  function startedContest(task: Task): string[] {
+    const all = store.attemptsOf(task.id);
+    return [
+      `It is a contest of ${all.length} attempts that don't see each other. Together they count as one task:`,
+      ...all.map(({ id, contest, place }) => `- Attempt ${contest!.letter} is task ${id}${place.kind === 'copy' ? ` in ${place.folder}` : ''}. Its way: ${contest!.way}`),
+      `The agents do all the work, and this chat does none of it. The user looks at all of them side by side and picks one. The others end then, and their folders and branches stay.`,
+      'An attempt whose plan changes the database stops, because only one may do that, alone. The page then says so.',
+    ];
+  }
+
   /** People say the name on the page, or the name of the file. */
   function teamId(wanted: string): string {
     const teams = readTeamFiles(home);
@@ -275,11 +311,18 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
 
   const commands: Record<string, (args: string[], call: Call) => Promise<string> | string> = {
     async start(args, call) {
+      const { rest, attempts } = takeContest(args);
       const { values, positionals } = parseArgs({
-        args, allowPositionals: true, options: { decision: texts, part: texts, after: texts, quick: flag, loop: text, team: text, project: text, into: text, handover: text, leave: flag },
+        args: rest, allowPositionals: true, options: { way: texts, decision: texts, part: texts, after: texts, quick: flag, loop: text, team: text, project: text, into: text, handover: text, leave: flag },
       });
       const title = positionals.join(' ').trim();
       if (!title) throw new NotAllowed('Give the task a title: lgtm start "title"');
+      const ways = values.way?.map((way) => way.trim()) ?? [];
+      if (attempts === null && ways.length) throw new NotAllowed('Nothing started. --way says how one attempt of a contest works, so use it together with --contest');
+      if (attempts !== null && (values.quick || (values.loop !== undefined && values.loop.trim().toLowerCase() !== 'off'))) {
+        throw new NotAllowed(`Nothing started. Use --contest or ${values.quick ? '--quick' : '--loop'}, not both. ${values.quick ? 'In a contest each attempt plans for itself, and quick has no plan' : 'A contest with rounds would cost the tokens of several loops'}`);
+      }
+      if (attempts !== null && ways.length > attempts) throw new NotAllowed(`Nothing started. There are ${ways.length} ways for ${attempts} attempts. Give --way once for each attempt, and leave out what should stay as usual`);
       const handover = values.handover?.trim();
       if (!handover) throw new NotAllowed(`Nothing started. Add --handover "text" with what this chat knows and the decisions don't say: ${WHAT_BELONGS_IN}. Plan and Do get it. It stays in the database of lgtm, in no file and no commit`);
       const chat = await post.callerOf(call);
@@ -295,12 +338,14 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
 
       const decisions = (values.decision ?? []).map(readDecision);
       const team = readTeam(home, values.team ? teamId(values.team) : project.team);
-      const rounds = readRounds(values.loop, !!values.quick, team);
+      const rounds = readRounds(values.loop, !!values.quick || attempts !== null, team);
+      const parts = (values.part ?? []).map((part, i) => readPart(part, i, decisions.length));
+      if (attempts !== null && parts.some(({ changesDatabase }) => changesDatabase)) throw new NotAllowed('Nothing started. A part changes the database, and attempts can not do that side by side. Start it without --contest');
       const problem = rounds === null ? null : loopedProblem(team);
       if (problem) throw new NotAllowed(`Nothing started. The team ${team.name} can't work in a loop: ${problem}`);
-      const loop = values.quick ? quick(team) : rounds === null ? { adviser: team.adviser, steps: team.steps } : looped(team, rounds);
-      if (rounds !== null && loop.steps.some(({ who }) => who === BUILDER) && !isInstalled(BUILDER, project.folder)) {
-        throw new NotAllowed(`Nothing started. In a loop the agent ${BUILDER} does the work of this chat, and Claude does not find it. Copy ${templateOf(BUILDER)} to .claude/agents in your user folder, and then start the task again`);
+      const loop = values.quick ? quick(team) : attempts !== null ? contested(team) : rounds === null ? { adviser: team.adviser, steps: team.steps } : looped(team, rounds);
+      if ((rounds !== null || attempts !== null) && loop.steps.some(({ who }) => who === BUILDER) && !isInstalled(BUILDER, project.folder)) {
+        throw new NotAllowed(`Nothing started. In a ${attempts === null ? 'loop' : 'contest'} the agent ${BUILDER} does the work of this chat, and Claude does not find it. Copy ${templateOf(BUILDER)} to .claude/agents in your user folder, and then start the task again`);
       }
       const isJudged = decisions.some(({ judge }) => judge);
       if (isJudged && rounds === null) throw new NotAllowed('Nothing started. Only a loop has an agent that judges. Without a loop the user looks at every decision anyway, so leave out "judge |"');
@@ -309,6 +354,8 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       const { into, main, leaves } = from;
       const usual = landingFor(project);
       const landing = landingFor(project, into === main);
+      const places: { place: Place }[] = [];
+      for (let i = 0; i < (attempts ?? 1); i++) places.push({ place: await choosePlace({ id: id + i, projectFolder: project.folder }, places) });
       const task = store.create({
         project: projectId,
         team: team.name,
@@ -316,11 +363,12 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
         handover,
         target: into,
         decisions,
-        parts: (values.part ?? []).map((part, i) => readPart(part, i, decisions.length)),
+        parts,
         after,
         loop: withMerge(isJudged ? withJudge(loop) : loop, landing),
         chat,
-        place: await choosePlace({ id, projectFolder: project.folder }),
+        place: places[0]!.place,
+        ...(attempts !== null && { attempts: places.map(({ place }, i) => ({ place, way: ways[i] ?? '' })) }),
         projectFolder: project.folder,
       });
       const isQueued = task.state.kind === 'queued';
@@ -342,11 +390,12 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
         ...(await workLeftOut(task, after)),
         leaves.length ? `Not in this task, because it is in no commit: ${namedFiles(leaves)}.` : '',
         rounds === null ? '' : loopWords(rounds),
+        ...(task.contest ? startedContest(task) : []),
         `Steps: ${task.loop.steps.map((step) => `${step.name}${modelOf(step.id)}`).join(', ')}.`,
         isNew ? `Checks: ${project.checks.map((check) => check.name).join(', ') || 'none found'}. They are in ${join(home, 'projects', `${projectId}.yaml`)}.` : '',
         isNew ? MERGES[project.merge] : '',
         isNew && findEnvFiles(project.folder).length ? ENV_FILES[project.env_files] : '',
-        task.place.kind === 'copy' ? `It works in a copy of its own: ${task.place.folder}` : '',
+        task.place.kind === 'copy' && !task.contest ? `It works in a copy of its own: ${task.place.folder}` : '',
         'lgtm wakes this chat when there is something to do here.',
         knownText(knownFor(task)),
       ].filter(Boolean).join('\n');
@@ -359,7 +408,9 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
     },
     unlink: (args) => changeLinks(args, 'lgtm unlink 5 --after 3', (after) => ({ kind: 'unlinked', after: after.map((id) => readId(id, '--after 3')) })),
 
-    async decide(args, call) {
+    async decide(input, call) {
+      const isOnly = input.includes('--only');
+      const args = input.filter((arg) => arg !== '--only');
       // Without a number it answers the question that the chat itself asked with lgtm ask.
       const bare = args.findIndex((arg, i) => arg === '--answer' && !/^\d+$/.test(args[i + 1] ?? ''));
       const { words: rest, number: under } = takeNumber(bare < 0 ? args : args.toSpliced(bare, 1), '--under', 'an earlier decision');
@@ -371,17 +422,19 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       // A goal would count as reached without proof when the agent that works on it could say what needs none.
       const isQuestionOpen = taskFrom(id).question !== undefined;
       if (said.mine || said.judge || bare >= 0 || isQuestionOpen) {
-        const caller = await post.callerOf(call);
-        if (caller && isOurs(caller.id)) {
+        if (await isOurAgent(call)) {
           const why = isQuestionOpen ? "the user's chat waits for an answer, which a decision would close" : 'only the user can say what needs no proof or who judges it';
           throw new NotAllowed(`Nothing was saved. lgtm started you for one step, and ${why}. To ask the user, end your turn with the line that the brief names`);
         }
       }
       if (said.judge && taskFrom(id).loop.rounds !== undefined) checkJudge(taskFrom(id).place.folder, 'Nothing was saved.');
       const task = await movesTo(taskFrom(id), call);
-      if (question !== undefined) return change(task, { kind: 'answered', question, ...said }, 'Saved.');
-      const isNoAnswer = waitsForAnswer(task) && task.question === undefined;
-      return change(task, { kind: 'decided', ...said, ...(bare >= 0 && { answers: true as const }) }, isNoAnswer ? 'Saved as a decision, and not as an answer to the agent.' : 'Saved.');
+      const event = question !== undefined ? { kind: 'answered' as const, question, ...said } : { kind: 'decided' as const, ...said, ...(bare >= 0 && { answers: true as const }) };
+      // All attempts need the same facts, but what one of their agents writes down is its own.
+      const rivals = isOnly || (isUndecided(task) && (await isOurAgent(call))) ? [] : rivalsOf(task);
+      const isNoAnswer = question === undefined && waitsForAnswer(task) && task.question === undefined;
+      const also = rivals.length ? ` Also for ${rivals.map((one) => `attempt ${one.contest!.letter}`).join(' and ')}.` : '';
+      return change(task, event, `${isNoAnswer ? 'Saved as a decision, and not as an answer to the agent.' : 'Saved.'}${also}`, rivals.map((one) => ({ id: one.id, event: alsoDecided(task, event, one) })));
     },
 
     async ask(args, call) {
@@ -389,6 +442,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       const question = words.join(' ').trim();
       if (!question) throw new NotAllowed('Write the question: lgtm ask 3 "question"');
       const { loop, step, state } = taskFrom(id);
+      if (isUndecided(taskFrom(id))) throw new NotAllowed(`Nothing was saved. Task ${Number(id)} is an attempt of a contest, and its agent asks the user itself. Ask here, and save the answer with lgtm decide ${Number(id)} "text"`);
       // Else the answer would go to the chat of the user.
       if (isMaker(loop, step) && state.kind === 'running' && state.agent && (await post.callerOf(call))?.id === state.agent.chat) {
         throw new NotAllowed('Nothing was saved. lgtm started you for one step, so end your turn with the line that the brief names: LGTM: asks - the question');
@@ -479,7 +533,8 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
         return `${i + 1}. ${decided[i]}: ${verdict}${outOfDate ? ', out of date' : ''}${by ? ` (${by})` : ''}`;
       });
       const advice = task.advice?.kind === 'given' ? [`The adviser says:\n${task.advice.text}`] : [];
-      return [`Task ${task.id}: ${task.title}`, `Now: ${where(task)}`, ...(round ? [roundTitle(round)] : []), ...roundLines(task), ...(evidence ? proof : decided.map((text, i) => `${i + 1}. ${text}`)), historyText(history), ...advice].join('\n');
+      const inContest = task.contest && !(isUndecided(task) && (await isOurAgent(call))) ? [contestWords({ id: task.id, contest: task.contest })] : [];
+      return [`Task ${task.id}: ${task.title}`, ...inContest, `Now: ${where(task)}`, ...(round ? [roundTitle(round)] : []), ...roundLines(task), ...(evidence ? proof : decided.map((text, i) => `${i + 1}. ${text}`)), historyText(history), ...advice].join('\n');
     },
 
     async retry(args, call) {

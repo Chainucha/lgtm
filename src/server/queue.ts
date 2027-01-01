@@ -1,6 +1,6 @@
 import type { Place } from '../core/place.ts';
 import { type Limits, nextInQueue } from '../core/schedule.ts';
-import { NotAllowed } from '../core/task.ts';
+import { isOpen, NotAllowed } from '../core/task.ts';
 import type { Store } from '../store/store.ts';
 
 type Options = {
@@ -47,8 +47,9 @@ export function createQueue({ store, limits, folderOf, choosePlace, oneAtATime }
 
     /** Only from the queue. A task that started meanwhile has work, and this must not end it. */
     remove(id: number): void {
-      if (store.task(id).state.kind !== 'queued') throw new NotAllowed(`Task ${id} left the queue already, so nothing changed`);
-      store.record(id, { kind: 'abandoned', why: 'Removed from the queue' });
+      const entry = store.attemptsOf(id).filter((one) => one.id === id || isOpen(one));
+      if (entry.some(({ state }) => state.kind !== 'queued')) throw new NotAllowed(`Task ${id} left the queue already, so nothing changed`);
+      store.recordAll(entry.map((one) => ({ id: one.id, event: { kind: 'abandoned', why: 'Removed from the queue' } })));
     },
   };
 }

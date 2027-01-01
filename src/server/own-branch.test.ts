@@ -10,6 +10,7 @@ import type { Evidence } from '../core/proof.ts';
 import { READY_MADE } from '../core/ready-made.ts';
 import { makeCopy, samePath, targetOf } from '../folders/copy.ts';
 import { baseOf, putTogether, startOf } from '../folders/merge.ts';
+import type { Place } from '../core/place.ts';
 import { choosePlace } from '../folders/place.ts';
 import { commitOf, versionOf } from '../folders/snapshot.ts';
 import { fakeHost } from '../host/fake.ts';
@@ -82,13 +83,13 @@ beforeEach(() => {
   const landings = createLandings({ folderOf, repositoryIn: () => null, checksOf: () => [], github: {} as Github });
   const models = createModels({ task: store.task, list: () => FIRST_MODELS, inFile: () => null, newestCommit: async () => null, foundIn: async () => [] });
   const passes = (run: number): Evidence => ({ run, at: 0, version: 'v1', steady: true, checks: [], shows: [] });
-  const place = (task: { id: number; projectFolder: string }) => choosePlace(task, store.openTasks(), async () => true);
+  const place = (task: { id: number; projectFolder: string }, also: { place: Place }[] = []) => choosePlace(task, [...store.openTasks(), ...also], async () => true);
   const queue = createQueue({ store, limits, folderOf, choosePlace: place, oneAtATime: (work) => work() });
   const driver = createDriver({
     store, host: orca.host, chats: orca.chats, post, limits, letIn: queue.letIn, proofOf: () => 'C:/proof', factsOf: createFacts(() => ({ name: 'Shop', folder: 'C:/shop' })), isInstalled: () => true, knownFor: () => NOTHING_KNOWN, testsOf: async () => null, leftOut: async () => [], models,
     async makePlace(task) {
       const folder = folderOf(task.project);
-      if (task.place.kind === 'copy') await makeCopy(folder, task.place, 'leave', async () => startOf(folder, await targetOf(folder, task), landingOf(task.loop)));
+      if (task.place.kind === 'copy') await makeCopy(folder, task.place, 'leave', async () => store.beginAt(task.id, await startOf(folder, await targetOf(folder, task), landingOf(task.loop))));
     },
     versionOf, commitOf, baseOf: async (folder, base, task) => baseOf(folder, base, await targetOf(folder, task)), check: async (_, run) => passes(run),
     async testTogether(task, approved, run) {
@@ -106,6 +107,23 @@ beforeEach(() => {
   lgtmIn = (cwd, ...args) => command({ args, cwd, terminal: 't', claude: orca.pidIn('t') });
 });
 afterEach(() => store.close());
+
+test('the attempts of a contest get copies and ports of their own, and begin at one commit, also when main moves in between', async () => {
+  atOnce = 1;
+  await start('First');
+  const begun = at('feature');
+  await lgtmIn(project, 'start', 'Filter', '--contest', '--handover', HANDOVER);
+  // The first attempt asked already where to begin, and the second one comes only now.
+  store.beginAt(2, begun);
+  commit(project, 'newer.txt');
+  await lgtmIn(project, 'abandon', '1', '--why', 'no');
+  await round();
+  await round();
+  const places = [2, 3].map((id) => store.task(id).place);
+  expect(places.map((one) => one.kind === 'copy' && one.firstPort)).toEqual([4600, 4610]);
+  for (const { folder } of places) expect(git(folder, 'rev-parse', 'HEAD')).toBe(begun);
+  expect(at('feature')).not.toBe(begun);
+});
 
 test('a task from a feature branch begins with its code and ends in it. Main and the unsaved work in your folder stay as they are', async () => {
   const [main, feature, remote] = [at('main'), at('feature'), git(server, 'for-each-ref')];
