@@ -2,7 +2,7 @@ import { useId } from 'react';
 import { Switch } from '@/components/ui/switch.tsx';
 import { MOST_AGENTS } from '../../core/split.ts';
 import type { AgentLine } from '../../core/swarm-view.ts';
-import { type Review, send, useOffline } from '../api.ts';
+import { type Review, send, type SessionLine, useOffline } from '../api.ts';
 import type { Mark } from '../board/cards.ts';
 import { ICON } from '../shell/StatusMark.tsx';
 import { count, timeOf } from '../words.ts';
@@ -35,21 +35,23 @@ export function SwarmSwitch({ review: { id, swarm }, reload }: Props) {
   );
 }
 
-/** One line for each agent that shares the step, or why only one does it. */
-export function SwarmAgents({ review: { swarm } }: { review: Review }) {
+/** One line for each agent that shares the step, or why only one does it. With `sessions` a line says what its agent does right now. */
+export function SwarmAgents({ review: { id, loop, swarm }, sessions = null }: { review: Review; sessions?: SessionLine[] | null }) {
   if (!swarm || (!swarm.agents.length && swarm.one === undefined)) return null;
   const { agents, one, kept } = swarm;
+  const step = loop.find((one) => one.id === swarm.step)?.name;
+  const doingOf = ({ number, state }: AgentLine) => (state === 'works' && sessions?.find((chat) => chat.task === id && chat.step === (number === 1 ? step : `${step} ${number}`))?.doing) || null;
   return (
     <section aria-label="Agents" className="space-y-2">
       <h3 className="text-label font-bold">{agents.length ? `${count(agents.length, 'agent')} at the same time` : 'One agent does the work'}</h3>
       {one !== undefined && <p className="break-words text-soft">{one.replace(/\.?$/, '.')}</p>}
-      {agents.length > 0 && <ol className="divide-y divide-faint border-y border-faint">{agents.map((agent) => <Line key={agent.number} agent={agent} />)}</ol>}
+      {agents.length > 0 && <ol className="divide-y divide-faint border-y border-faint">{agents.map((agent) => <Line key={agent.number} agent={agent} doing={doingOf(agent)} />)}</ol>}
       {kept.map((text) => <p key={text} className="text-label font-normal break-words text-soft">{text.replace(/\.?$/, '.')}</p>)}
     </section>
   );
 }
 
-function Line({ agent: { number, parts, says, state, at } }: { agent: AgentLine }) {
+function Line({ agent: { number, parts, says, state, at }, doing }: { agent: AgentLine; doing: string | null }) {
   const Icon = ICON[MARK[state]]!;
   return (
     <li data-agent={number} className="py-2.5">
@@ -57,7 +59,7 @@ function Line({ agent: { number, parts, says, state, at } }: { agent: AgentLine 
         <p className="min-w-0 break-words"><span className="font-medium">Agent {number}</span>, {LIST.format(parts)}</p>
         {at !== undefined && <time className="shrink-0 text-label font-normal text-soft tabular-nums">{timeOf(at)}</time>}
       </div>
-      <p className={`mt-0.5 flex gap-1.5 text-label font-normal ${TONE[state]}`}><Icon aria-hidden className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 break-words">{says}</span></p>
+      <p className={`mt-0.5 flex gap-1.5 text-label font-normal ${TONE[state]}`}><Icon aria-hidden className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 break-words">{doing ?? says}</span></p>
     </li>
   );
 }

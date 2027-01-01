@@ -155,7 +155,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
       {!review.yourTurn && !review.question && <Stands review={review} standing={standingOf(review, !!asker, Date.now())} tasks={tasks} asker={asker} hasTerminal={hasTerminal} />}
       {/* Right after what you said the bar says it, when it can. A message that arrived needs no line. */}
       {review.message && review.message.state !== 'read' && !review.question && !(said && showsSaid && saysMessage(review, said)) && <p role="status" className="break-words text-soft"><MessageWords message={review.message} /></p>}
-      {isAtSwarm && <SwarmAgents review={review} />}
+      {isAtSwarm && <SwarmAgents review={review} sessions={sessions} />}
       {showsWork && <AtWork review={review} tasks={tasks} sessions={sessions} missing={missing} asks={!!asker} />}
       {!review.question && <SwarmSwitch review={review} reload={reload} />}
       {review.remarks && <Remarks remarks={review.remarks} />}

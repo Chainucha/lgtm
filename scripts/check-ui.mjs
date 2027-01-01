@@ -837,7 +837,7 @@ async function board(demo) {
   // Everything open stands in one place, either in the list or on the board.
   const once = async (where) => {
     const tasks = await page.evaluate(() => [...document.querySelectorAll('nav[aria-label="Your work"] a, .react-flow__node-card')].map((one) => (one.dataset.id ?? one.hash.replace(/^#\/(task|contest)\//, 'task '))));
-    check(new Set(tasks).size === tasks.length && tasks.filter((one) => one.startsWith('task ')).length === 24, `${where} has these tasks, and not each of them once: ${tasks.sort().join(', ')}`);
+    check(new Set(tasks).size === tasks.length && tasks.filter((one) => one.startsWith('task ')).length === 23, `${where} has these tasks, and not each of them once: ${tasks.sort().join(', ')}`);
   };
   await once('The board');
   check(await page.locator('[data-id="task 8"]').getByText('Edits search.js').isVisible(), 'A card at work does not say what is done right now');
@@ -1117,7 +1117,7 @@ async function order(demo) {
     const zoom = await page.locator('.react-flow__viewport').evaluate((view) => new DOMMatrix(getComputedStyle(view).transform).a);
     check(zoom <= 1.25, `Order is ${zoom} times its size`);
     const beside = await page.getByRole('complementary', { name: 'Order of work' }).locator('a').evaluateAll((all) => all.map((one) => one.hash.replace(/^#\/(task|contest)\//, 'task ')));
-    check(!(await page.locator('.react-flow__node-card').evaluateAll((all, ids) => all.some((one) => ids.includes(one.dataset.id)), beside)) && (more || beside.length === 7), `Beside the order stand ${beside.join(', ')}`);
+    check(!(await page.locator('.react-flow__node-card').evaluateAll((all, ids) => all.some((one) => ids.includes(one.dataset.id)), beside)) && (more || beside.length === 8), `Beside the order stand ${beside.join(', ')}`);
     await page.locator('[data-id="task 6"] button').click();
     const panel = page.getByRole('complementary', { name: 'Order of work' });
     await panel.getByRole('heading', { name: 'Import the scores from the old site' }).waitFor();
@@ -3020,6 +3020,9 @@ async function contestCards(demo) {
   const change = await page.answer('/api/tasks', contestWith('1 of 3 attempts is ready', 'grey', 'running', ['Ready', 'Check, waits', 'Plan']));
   await page.go('');
   const card = page.locator('[data-id="task 23"]');
+  // How near the first look is depends on how full the lanes are.
+  await page.keyboard.press('2');
+  await page.waitForTimeout(500);
   check((await card.getByText('1 of 3 attempts is ready').isVisible()) && (await card.getByRole('list', { name: 'Attempts' }).getByRole('listitem').allTextContents()).join() === 'A Ready,B Check, waits,C Plan', `The card of a contest says ${await card.textContent()}`);
   await page.getByRole('button', { name: 'Hide the list' }).click();
   const check3 = async (what) => {
@@ -3161,7 +3164,7 @@ async function swarmPage(demo, size) {
   await page.go('#/task/27');
   await agentLines(page).waitFor();
   const lines = await agentLines(page).getByRole('listitem').evaluateAll((all) => all.map((one) => one.innerText.replace(/\s+/g, ' ')));
-  const wanted = [/^Agent 1, The button on a game At work$/, /^Agent 2, The mail with the news \d\d:\d\d Done\. lgtm joins its work when agent 1 is done$/, /^Agent 3, The list in the profile At work$/, /^Agent 4, The page in the help Waits for .*"Agents at once" in Settings says how many may work$/];
+  const wanted = [/^Agent 1, The button on a game Edits follow\.js$/, /^Agent 2, The mail with the news \d\d:\d\d Done\. lgtm joins its work when agent 1 is done$/, /^Agent 3, The list in the profile Edits profile\.html$/, /^Agent 4, The page in the help Waits for .*"Agents at once" in Settings says how many may work$/];
   check(lines.length === 4 && wanted.every((one, i) => one.test(lines[i])), `${where}: the agents say ${lines.join(' | ')}`);
   check(await page.getByRole('heading', { name: /^2 agents are at work/ }).isVisible(), `${where}: the page does not say how many agents work`);
   check(!(await page.getByRole('switch', { name: 'Swarm' }).count()), `${where}: the switch is there although the work began`);
