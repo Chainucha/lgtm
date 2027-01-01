@@ -42,6 +42,8 @@ When the user decides something more while the loop runs, save it with `lgtm dec
 
 A loop on auto always has a limit of tokens. The user can raise it on the page of the task when the task stops there, and can't turn it off. No command changes it.
 
+When the same thing keeps failing, lgtm asks the adviser, then a researcher, then three agents for new ideas, and stops only after that. You have nothing to do for it.
+
 When a loop stops before the goal is reached, `lgtm history 3` shows each round with what failed in it. Tell the user that in short, and let them choose how to go on.
 
 ## When lgtm wakes you

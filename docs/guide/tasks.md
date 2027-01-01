@@ -79,18 +79,36 @@ The plan comes first, once. Then each round has these steps:
 
 **The goal is reached** when all of this passes for the same files. Then the task is ready for you, as any other. Decisions that only you can judge wait for you and never cost a round. What you answer to a question needs no proof either. Anything else that you decide while the loop runs does, and `lgtm decide 3 "mine | text"` marks one that only you can judge.
 
-**When a round fails,** the next worker gets what failed, and one line for each earlier round. Fewer failed tests, or fewer errors of a check, are progress. If two rounds in a row bring it no further, or the same thing fails again, lgtm asks the adviser and gives the next worker the advice. Two code reviews can't be compared, so after each two that fail in a row lgtm asks the adviser and goes on. A team without the adviser goes on without advice. It gives the adviser 2 minutes from the moment that it begins. When all places for agents are taken, the adviser gets the next free one.
+**When a round fails,** the next worker gets what failed, and one line for each earlier round. Fewer failed tests, or fewer errors of a check, are progress. If two rounds in a row bring it no further, or the same thing fails again, the loop is stuck, and lgtm [asks for help](#when-a-loop-is-stuck) before the next round.
 
 The task stops and needs you when:
 
 - all rounds are used, or the task is [over its limit of tokens](#a-task-is-over-its-limit-of-tokens)
-- the same thing fails again after the adviser helped. When no advice came, lgtm asks again instead
-- lgtm would ask the adviser about a failed check, but the team has none
+- the same thing fails again after all the help that there is
+- lgtm would ask for help about a failed check, but the team has no adviser
 - the worker says that it can't be done
 
 The page then says why, and shows each round with what failed in it and what it tried. You can try again, with a hint or with new advice, or abandon the task. A new try counts from round 1, and the earlier rounds stay on the page. The same happens when you ask for changes.
 
 A program that fails, the usage limit, the [limit of tokens](#a-task-is-over-its-limit-of-tokens) and a question of the agent cost no round. A loop can use many tokens, so keep a limit.
+
+### When a loop is stuck
+
+Each time the same thing fails again, lgtm asks the next of these, and the next worker gets what came:
+
+| Who | What comes | Time |
+|---|---|---|
+| `adviser` | Advice | 2 minutes |
+| `researcher` | Facts about the failure from the documentation, the source and the known problems of the tools, with links | 10 minutes |
+| Three agents of the role `tech-lead`, which don't see each other | A proposal from each: the smallest fix, a different design, and a wrong assumption. The worker chooses one and says why | 5 minutes each |
+
+Something new that fails begins with the adviser again. Help that is late or fails is not asked again for the same failure, and the next one gets its turn. The time begins when the agent starts. When all places for agents are taken, these agents get the next free ones.
+
+The researcher hears about the failure, and not about your goal or decisions. lgtm tells it to put nothing of you or the project into a search.
+
+An agent that is not [installed](agents.md#install-them) is left out. The page of the task shows with each round who was asked, what came, or why nothing did. A team without the adviser gets none of this help.
+
+Two code reviews can't be compared. So after each two that fail in a row lgtm asks only the adviser, and goes on.
 
 ### A loop on auto
 
@@ -100,7 +118,7 @@ A program that fails, the usage limit, the [limit of tokens](#a-task-is-over-its
 2. the [limit in Settings](settings.md#limit-the-tokens-of-a-task)
 3. 15 million weighted tokens
 
-Claude tells you the limit before you say yes, and `lgtm limit` prints it. lgtm looks at it before each step that uses tokens and before it asks the adviser. Over the limit the task stops. You can raise the limit on the page of the task, or let one more step run. You can't remove it. When you turn the limit off in Settings, the loop goes on with 15 million.
+Claude tells you the limit before you say yes, and `lgtm limit` prints it. lgtm looks at it before each step that uses tokens and before each agent that it asks for help. Over the limit the task stops. You can raise the limit on the page of the task, or let one more step run. You can't remove it. When you turn the limit off in Settings, the loop goes on with 15 million.
 
 If nothing else stops it, a loop on auto stops after 30 rounds.
 
@@ -157,7 +175,7 @@ By default lgtm merges on this computer only. It does not push, and it does not 
 
 The adviser is your `adviser` agent.
 
-**When a task fails twice,** lgtm asks the adviser once what to do differently. [In a loop](#let-a-task-work-in-a-loop) it asks when the rounds bring it no further, and goes on with the advice by itself. It does not ask by itself when the task is [over its limit of tokens](#a-task-is-over-its-limit-of-tokens). The answer appears beside the task. It never starts the task again, because that is your choice. An agent that stopped early or an error of Claude does not count as a failed try. You can also press **Ask the adviser** on any task that waits for you. To switch this off for a team, open its **Team actions** menu. Quick tasks have no adviser.
+**When a task fails twice,** lgtm asks the adviser once what to do differently. [In a loop](#let-a-task-work-in-a-loop) it asks when the rounds bring it no further, and [other agents](#when-a-loop-is-stuck) after it, and goes on by itself. It does not ask by itself when the task is [over its limit of tokens](#a-task-is-over-its-limit-of-tokens). The answer appears beside the task. It never starts the task again, because that is your choice. An agent that stopped early or an error of Claude does not count as a failed try. You can also press **Ask the adviser** on any task that waits for you. To switch this off for a team, open its **Team actions** menu. Quick tasks have no adviser.
 
 **After a task had trouble,** the adviser can learn from it. Press **Read them now** on the Lessons page, or run `lgtm learn`. One reading covers up to five tasks. lgtm checks that each lesson points to a real line in the history. If nothing proves the cause, the lesson gives none.
 
@@ -178,7 +196,7 @@ Some tokens cost more than others, so lgtm weighs them by price. It counts each 
 
 It is no amount of money. It also does not know that one model costs more than another. A million on Opus costs more than a million on Haiku.
 
-The number counts the agents of the task, with their helpers and the adviser. Your own chat counts only for what it wrote while it did a step of this task. If it did steps of two tasks at the same time, each gets half. lgtm looks for new tokens every 30 seconds.
+The number counts the agents of the task, with their helpers, the adviser, and the others that help a loop. Your own chat counts only for what it wrote while it did a step of this task. If it did steps of two tasks at the same time, each gets half. lgtm looks for new tokens every 30 seconds.
 
 lgtm counts from the files that Claude writes. They leave out a little, such as what Claude uses to compact a conversation. So the real number is usually a little higher.
 
