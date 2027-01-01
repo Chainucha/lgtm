@@ -37,8 +37,8 @@ function Open({ data: { card, stop, opened, onOpen }, cut }: { data: CardData; c
 /** Other cards say "Waiting for task 39", so a task's number stands beside its time. Both are always there, and the names before them get shorter. */
 const Place = ({ card: { item }, now, project }: { card: Card; now: number; project: string }) => (
   <p className="flex min-w-0 text-small text-soft">
-    {project && <><span className={`truncate ${intoOf(item) ? 'max-w-2/5 shrink-0' : ''}`} title={project}>{project}</span><span className="shrink-0 whitespace-pre">, </span></>}
-    {intoOf(item) && <><span className="truncate" title={intoOf(item)}>{intoOf(item)}</span><span className="shrink-0 whitespace-pre">, </span></>}
+    {project && <><span className={`truncate ${intoOf(item) ? 'max-w-3/10 shrink-0' : ''}`}>{project}</span><span className="shrink-0 whitespace-pre">, </span></>}
+    {intoOf(item) && <><span className="truncate">{intoOf(item)}</span><span className="shrink-0 whitespace-pre">, </span></>}
     <span className="shrink-0">{item.kind === 'task' && `task ${item.task.id}, `}<Time at={item.at} now={now} /></span>
   </p>
 );
@@ -73,7 +73,7 @@ function Live({ data, level }: { data: CardData; level: Level }) {
   const about = told || (contest && card.about === attemptsLine(contest)) ? '' : room ? besideStatus(card) : ((!contest && card.why) || '');
   return (
     <>
-      {(steps || needs) && <div className={`shrink-0 ${close ? 'w-32' : 'w-20'}`}><WorkPicture card={card} size={close || contest ? 'side' : 'steps'} flow={!needs} /></div>}
+      {(steps || needs) && <div className={`shrink-0 ${close ? 'w-32' : 'w-22'}`}><WorkPicture card={card} size={close || contest ? 'side' : 'steps'} flow={!needs} /></div>}
       <Words
         card={card}
         title={<Open data={data} cut={contest && !close ? 'line-clamp-1' : 'line-clamp-2'} />}

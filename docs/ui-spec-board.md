@@ -174,7 +174,7 @@ Close, `p-4`, with an edge of 128 px:
     |:::::::::::::| [eye Open review] [>_ Show terminal]       |
     +-------------+--------------------------------------------+
 - **The edge.** What needs you shows its page. A task without one, and all work that goes on without you, shows its steps. So a page on the board always means that something waits for you.
-- **The steps.** At Middle they stand in the edge: the step before, the step of now with its name on up to 2 lines, and the next one. At Close all steps stand in a row above the buttons, and the edge only has the block of now. The steps are read aloud once, as `Step 2 of 7, Do`.
+- **The steps.** At Middle they stand in the edge: the step before, the step of now with its name on up to 2 lines, and the next one. At Close the steps stand in a row above the buttons, with finished ones as a number when there is no room for all, and the edge only has the block of now. The steps are read aloud once, as `Step 2 of 7, Do`.
 - **The place.** The project only in Team, because the lane of Project says it. Then `into <branch>` when that is not the main branch, the number, and the time. Long names are cut off, the number and the time never.
 - **The text.** At Middle one or two lines: the reason why it waits, what it does now, or what it needs from you. Work that goes on without a reason and without news has no text there, because status and steps say it. Close always has the text, and what it does now below the steps.
 - **A contest** has a line for each attempt in place of the steps. At Middle its title then has one line, and next to three attempts there is no room for a text.

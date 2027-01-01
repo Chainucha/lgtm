@@ -83,7 +83,7 @@ const Column = ({ task }: { task: Stepped }) => (
         <span key={i} data-step-block className="flex max-w-full flex-col items-center">
           {i > 0 && <span className="my-px flex h-3.5 rotate-90 items-center"><Arrow width={14} /></span>}
           <span className={`flex size-6 items-center justify-center rounded-md ${lookAt(task, step.state)}`}><Icon aria-hidden className="size-3.5" /></span>
-          {step.state === 'now' && <span className="my-0.5 line-clamp-2 max-w-full text-center text-label break-words">{step.name}</span>}
+          {step.state === 'now' && <span className="my-0.5 line-clamp-2 max-w-full px-1 text-center text-label break-words">{step.name}</span>}
         </span>
       );
     })}
