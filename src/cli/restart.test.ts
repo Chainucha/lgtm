@@ -236,7 +236,8 @@ test('many starts at once give one lgtm, and the others end quietly', async () =
   const ended: { code: number | null; said: string }[] = [];
   for (const start of starts) void start.then((one) => ended.push(one));
   await expect.poll(() => ended.length, { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
-  for (const { code, said } of ended) expect([code, said]).toEqual([0, expect.stringContaining('lgtm is already running.')]);
+  // On a slow computer one of the three can run before the restart comes, which then stops it.
+  for (const { code, said } of ended) expect([code, said]).toEqual([0, expect.stringMatching(/lgtm is already running\.|lgtm is running on/)]);
   expect(await lgtmAt(port)).toBe('live');
 }, 60_000);
 
