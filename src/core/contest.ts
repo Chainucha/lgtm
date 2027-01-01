@@ -1,0 +1,65 @@
+import type { Alert } from './alert.ts';
+import { asksOf, isOpen, type Task } from './task.ts';
+
+export const MOST_ATTEMPTS = 3;
+const LETTERS = ['A', 'B', 'C'] as const;
+export type Letter = (typeof LETTERS)[number];
+
+/** What an attempt is told when you say nothing, so that the attempts differ. */
+const WAYS: Record<Letter, string> = {
+  A: 'Make the smallest change that meets every decision.',
+  B: 'Build the design you would choose if you started fresh.',
+  C: 'Question the obvious way first, and then build the best one.',
+};
+
+/**
+ * Several ordinary tasks that solve the same thing without seeing each other. `id` is the number of the first one, and the others follow it without a gap.
+ * `from` is the commit that all of them begin at. `alone` means that the others ended, so this one is a task like any other from then on.
+ */
+export type Contest = { id: number; letter: Letter; of: number; way: string; from?: string; alone?: true };
+
+/** One for each attempt. An empty way gets the usual one. */
+export const attemptsFrom = (id: number, ways: string[]): Contest[] =>
+  ways.map((way, i) => ({ id, letter: LETTERS[i]!, of: ways.length, way: way || WAYS[LETTERS[i]!] }));
+
+export const attemptIds = ({ id, of }: Pick<Contest, 'id' | 'of'>): number[] => Array.from({ length: of }, (_, i) => id + i);
+
+/** You did not pick yet, and another attempt can still be the one. */
+export const isUndecided = ({ contest }: Pick<Task, 'contest'>): boolean => !!contest && !contest.alone;
+
+/** All attempts of a contest count as one of the open tasks and as one in the queue. */
+export const entryOf = ({ id, contest }: Pick<Task, 'id' | 'contest'>): number => contest?.id ?? id;
+
+/** One task for each entry. */
+export const oneEach = <T extends Pick<Task, 'id' | 'contest'>>(tasks: T[]): T[] =>
+  tasks.filter((task, i) => tasks.findIndex((other) => entryOf(other) === entryOf(task)) === i);
+
+export const DATABASE_IN_CONTEST = 'This plan changes the database. Two attempts can not do that side by side, so only one may go on, alone. Or ask for another plan that leaves the database as it is';
+
+/** Its plan changes the database, so it waits until it is the only one. */
+export const isHeldForDatabase = (task: Task): boolean =>
+  isUndecided(task) && task.parts.some(({ changesDatabase }) => changesDatabase) && task.state.kind === 'needs-you';
+
+const isReady = ({ state }: Task) => state.kind === 'your-turn';
+/** Nothing happens in it until you do something, and that can wait for the other attempts. */
+const isSettled = (task: Task) => isReady(task) || task.state.kind === 'needs-you';
+
+/** What a contest says as a whole. `leads` is the attempt that it speaks for. */
+export type ContestState = { words: string; alert: Alert; leads: Task };
+
+/** An attempt that is ready or has stopped waits for the others, but a question can't. `alertOf` says what one attempt needs on its own. */
+export function stateOfContest(attempts: Task[], alertOf: (task: Task) => Alert): ContestState {
+  const open = attempts.filter(isOpen);
+  const ready = open.filter(isReady);
+  if (!open.length) return { words: 'You picked none of the attempts', alert: 'grey', leads: attempts[0]! };
+  const busy = open.filter((task) => !isSettled(task));
+  if (!busy.length) {
+    return ready.length
+      ? { words: ready.length === open.length ? 'Ready for you to pick one' : `Ready for you to pick one. ${countWords(ready.length, open.length)}`, alert: 'amber', leads: ready[0]! }
+      : { words: open.length === 2 ? 'Both attempts stopped' : 'All attempts stopped', alert: 'red', leads: open[0]! };
+  }
+  const urgent = busy.find((task) => alertOf(task) === 'red') ?? busy.find((task) => alertOf(task) === 'amber');
+  return { words: countWords(ready.length, open.length), alert: urgent ? alertOf(urgent) : 'grey', leads: busy.find((task) => asksOf(task)?.open.length) ?? urgent ?? busy[0]! };
+}
+
+const countWords = (ready: number, all: number) => `${ready} of ${all} attempts ${ready === 1 ? 'is' : 'are'} ready`;

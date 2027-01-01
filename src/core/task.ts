@@ -1,3 +1,4 @@
+import { type Contest, DATABASE_IN_CONTEST, isHeldForDatabase, isUndecided } from './contest.ts';
 import { errorLinesOf } from './error-lines.ts';
 import { type Answer, type Help, HELP, helperName, helpersOf, leftOutWords, namesOfRungs, type Rung } from './help.ts';
 import { isAtOrigin, wordsFor } from './landing.ts';
@@ -197,6 +198,8 @@ export type Task = {
   after: number[];
   /** Why it waits for each of them. A link from before 30 December 2026 has no reason until it gets one. */
   afterWhy?: Record<number, string>;
+  /** Only an attempt of a contest has it. */
+  contest?: Contest;
   /** Belongs to the stop the task is at, so it goes away when the task moves on. */
   advice?: Advice;
   asks?: number;
@@ -293,6 +296,8 @@ export type TaskEvent =
   | { kind: 'advised'; ask: number; helper?: number; text: string }
   /** `unasked` means that the agent never began. */
   | { kind: 'no-advice'; ask: number; helper?: number; why: string; unasked?: true }
+  /** The other attempts of its contest ended, so nothing holds it any more. */
+  | { kind: 'left-alone' }
   | { kind: 'abandoned'; why: string };
 
 export class NotAllowed extends Error {}
@@ -341,7 +346,7 @@ function withParts(task: Task, parts: Part[], at: number): Task {
 }
 
 /** With a `turn` the task waits in the queue of its project. */
-export function createTask(id: number, input: NewTask, at: number, turn?: number): Task {
+export function createTask(id: number, input: NewTask & Pick<Task, 'contest'>, at: number, turn?: number): Task {
   const first = input.loop.steps[0]!;
   const task: Task = {
     ...input,
@@ -359,6 +364,7 @@ export function createTask(id: number, input: NewTask, at: number, turn?: number
   return withParts(task, input.parts, at);
 }
 
+const withoutParts = ({ databaseSince: _, ...task }: Task): Task => ({ ...withoutPartWork(task), parts: [] });
 /** The ids of new parts are the same as before, but they name other work. */
 const withoutPartWork = ({ partWork: _, ...task }: Task): Task => task;
 /** Without a list the worker did not say. With one, a part it began counts as finished, unless the list names it. */
@@ -438,6 +444,7 @@ function enter(task: Task, id: string): Task {
 }
 
 function finishStep(task: Task): Task {
+  if (isUndecided(task) && task.databaseSince !== undefined) return { ...withoutAdvice(task), state: { kind: 'needs-you', why: DATABASE_IN_CONTEST, unjudged: true } };
   const steps = task.loop.steps;
   const next = steps[steps.findIndex((step) => step.id === task.step) + 1];
   const { [task.step]: _, ...fails } = task.fails;
@@ -517,6 +524,9 @@ export function fixStep(task: Task): Step {
 /** What you approved at another commit no longer counts, because you have not seen what will be merged. */
 const stillApproved = (state: Extract<TaskState, { kind: 'your-turn' }>, commit: string | undefined) => (state.commit === commit ? state.approved : []);
 
+/** From now on it is a task like any other. */
+const withoutRivals = ({ contest }: Task): Pick<Task, 'contest'> => (contest ? { contest: { ...contest, alone: true } } : {});
+
 function approve(task: Task, already: string[], { parts: ids, commit, found = [], along = [] }: Extract<TaskEvent, { kind: 'approved' }>): Task {
   const parts = [...task.parts, ...found];
   const chosen = ids.map((id) => {
@@ -532,7 +542,7 @@ function approve(task: Task, already: string[], { parts: ids, commit, found = []
   // Nothing may be left to choose, when a risky change went away after you approved the rest.
   if (!all && chosen.length === 0) throw new NotAllowed('Say which parts you approve');
   const { approvedCommit: _, alongSeen: __, ...rest } = task;
-  return all ? finishStep({ ...rest, ...(commit && { approvedCommit: commit }), ...(along.length && { alongSeen: along }) }) : { ...task, state: { kind: 'your-turn', approved, ...(commit && { commit }) } };
+  return all ? finishStep({ ...rest, ...withoutRivals(task), ...(commit && { approvedCommit: commit }), ...(along.length && { alongSeen: along }) }) : { ...task, state: { kind: 'your-turn', approved, ...(commit && { commit }) } };
 }
 
 /** An agent without an open question that heard all of your words simply goes on. */
@@ -643,7 +653,7 @@ function chooseModel(task: Task, { step: id, model }: Extract<TaskEvent, { kind:
 }
 
 /** What can happen to a task in the queue. Everything else belongs to a step, and none of its steps has started. */
-const IN_QUEUE: TaskEvent['kind'][] = ['let-in', 'sorted', 'asked', 'decided', 'answered', 'model-chosen', 'linked', 'unlinked', 'abandoned'];
+const IN_QUEUE: TaskEvent['kind'][] = ['let-in', 'sorted', 'asked', 'decided', 'answered', 'model-chosen', 'linked', 'unlinked', 'left-alone', 'abandoned'];
 
 /** Returns the same task object when the event changes nothing. */
 export function apply(task: Task, event: TaskEvent, at: number): Task {
@@ -846,7 +856,8 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       // From origin the work comes back only for a change. Everything else goes on there by itself.
       if (state.kind !== 'needs-you' && !(state.kind === 'away' && event.change)) return refuse();
       if (state.kind === 'needs-you' && state.over) return event.change ? enter({ ...triesFromZero(task), oneMoreStep: true }, retryStep(task, true).id) : refuse();
-      return enter(triesFromZero(task), retryStep(task, event.change).id);
+      // The new plan brings parts of its own.
+      return enter(triesFromZero(isHeldForDatabase(task) ? withoutParts(task) : task), retryStep(task, event.change).id);
     case 'advice-asked':
       if (state.kind !== 'needs-you' && state.kind !== 'your-turn') return refuse();
       return task.advice?.kind === 'asked' ? task : askAdviser(task, at);
@@ -858,6 +869,11 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       if (advice?.kind !== 'asked' || advice.ask !== ask || !errandsOf(advice).some((one) => one.helper === helper)) return task;
       if (event.kind !== 'advice-moved') return answered(task, advice, event, at);
       return { ...task, advice: advice.rung === 'brainstorm' ? { ...advice, helpers: advice.helpers.with(helper, event.errand) } : { ...advice, ...event.errand } };
+    }
+    case 'left-alone': {
+      if (!isOpen(task) || !isUndecided(task)) return task;
+      const alone = { ...task, ...withoutRivals(task) };
+      return isHeldForDatabase(task) ? finishStep(alone) : alone;
     }
     case 'abandoned':
       return isOpen(task) ? { ...withoutAdvice(task), state: { kind: 'abandoned', why: event.why } } : refuse();
@@ -999,6 +1015,8 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
       return line('You went on without fixing it', null, before.state.kind === 'remarks' ? before.state.list.join('\n') : '');
     case 'retried':
       return line(after.step === before.step ? `${NEW_TRY} of ${step.name}` : `${NEW_TRY}, back to ${stepOf(after).name}`, null, event.why);
+    case 'left-alone':
+      return line(`The other attempts ended, so attempt ${after.contest!.letter} goes on alone`);
     case 'abandoned':
       return line('You abandoned the task', null, event.why);
     case 'advice-asked':
