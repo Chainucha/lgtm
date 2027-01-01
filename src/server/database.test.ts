@@ -8,6 +8,7 @@ import type { NewTask } from '../core/task.ts';
 import { openStore, type Store } from '../store/store.ts';
 import { FileChanged } from '../store/whole-file.ts';
 import { type Chosen, createDatabase, type Database } from './database.ts';
+import type { Copies, CopyOfTask, Removal } from './removal.ts';
 
 const input: NewTask = { project: 'shop', title: 'Filter', decisions: [], parts: [], loop: READY_MADE.build!, chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: 'C:/shop' } };
 
@@ -18,10 +19,20 @@ let home: string;
 let store: Store;
 let database: Database;
 let wiki: string | null;
+let works: number[];
+let copy: CopyOfTask;
+let removedCopies: number[];
+let noBranch: boolean;
+
+const copies: Copies = {
+  of: async () => copy,
+  remove: async ({ id }) => void (copy && removedCopies.push(id), copy = null),
+  hasBranch: async () => !noBranch,
+};
 
 function open(): void {
   store = openStore(join(home, 'lgtm.db'), { limits: { agentsAtOnce: 9, openTasksPerProject: () => 99 }, secretsOf: () => [] });
-  database = createDatabase({ home, store, wiki: () => wiki, isChecking: () => false });
+  database = createDatabase({ home, store, wiki: () => wiki, isChecking: () => false, worksOn: (task) => works.includes(task), copies });
 }
 /** Puts files into the proof folder of a task, such as `1/now-1-phone.png`. */
 function proof(task: number, ...names: string[]): void {
@@ -56,7 +67,7 @@ const backups = () => (existsSync(join(home, 'backup')) ? readdirSync(join(home,
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'lgtm-database-'));
-  wiki = null;
+  [wiki, works, copy, removedCopies, noBranch] = [null, [], null, [], false];
   open();
 });
 afterEach(() => store.close());
@@ -289,4 +300,198 @@ test('the database gets smaller after much was deleted, and the order of what lg
   database.prune(seen());
   expect(size()).toBeLessThan(before / 4);
   expect(store.lastEvidenceIn('shop')?.task).toBe(one);
+});
+
+/** What the question named, as the page sends it back. */
+async function askedFor(id: number): Promise<Removal> {
+  const { lines, comments, pictures, files, copy, after } = await database.removal(id);
+  return { lines, comments, pictures, files, copy, after };
+}
+/** How many rows name this task, in every table that can. */
+function rowsOf(id: number): Record<string, number> {
+  const db = new DatabaseSync(join(home, 'lgtm.db'), { readOnly: true });
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(({ name }) => name as string);
+  const counts = tables.flatMap((table) => {
+    const columns = db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all().map(({ name }) => name as string);
+    const column = table === 'tasks' ? 'id' : columns.find((name) => name === 'task_id');
+    return column ? [[table, db.prepare(`SELECT count(*) AS n FROM ${table} WHERE ${column} = ?`).get(id)!.n as number] as const] : [];
+  });
+  db.close();
+  return Object.fromEntries(counts.filter(([, n]) => n > 0));
+}
+
+test('the question names what goes and what stays, and your yes removes everything about the task but its lessons', async () => {
+  const [id, other] = [ended(3), ended(2)];
+  const lesson = learn('Worth keeping', id);
+  store.lessons.given({ task: id, run: 1, step: 'plan' }, store.lessons.all());
+  for (const task of [id, other]) {
+    proof(task, '1/now-1-phone.png', '1/1-tests.log', 'notes.txt');
+    store.comment(task, null, 'Larger letters');
+    store.looks.save(task, 'd1', 'p');
+    store.saveEvidence(task, { run: 1, at: 1, version: 'v', steady: true, checks: [], shows: [] });
+  }
+  store.board.move({ view: 'team', card: `task ${id}`, x: 1, y: 2 });
+  copy = { folder: 'C:/shop.worktrees/task-1', unsaved: [] };
+  const before = rowsOf(other);
+  expect(await database.removal(id)).toEqual({ title: 'Filter', lines: store.history(id).length, comments: 1, pictures: 1, files: 2, bytes: 15, copy: 'C:/shop.worktrees/task-1', after: [], lessons: 1, branch: `lgtm/task-${id}` });
+
+  expect(await database.remove(id, await askedFor(id))).toEqual({ backup: backups()[0], left: false });
+  // A lesson names its task, and no other row does.
+  expect(rowsOf(id)).toEqual({ lessons: 1 });
+  expect([removedCopies, existsSync(join(home, 'proof', String(id)))]).toEqual([[id], false]);
+  expect(rowsOf(other)).toEqual(before);
+  expect([picturesOf(other), store.board.read().places]).toEqual([1, []]);
+  expect(store.lessons.uses().get(lesson)).toEqual({ tasks: 1, reworked: 0 });
+  expect(store.create(input).id).toBe(other + 1);
+  await expect(database.removal(id)).rejects.toThrow(`There is no task ${id}`);
+});
+
+test('the tokens of a chat that worked for another task too stay for that one', async () => {
+  const chats = { alone: { id: 'alone', pid: 1 }, shared: { id: 'shared', pid: 2 } };
+  const [id, other, lone] = (['shared', 'shared', 'alone'] as const).map((chat) => ended(3, { chat: chats[chat] })) as [number, number, number];
+  const db = new DatabaseSync(join(home, 'lgtm.db'));
+  for (const [task, chat] of [[id, 'shared'], [other, 'shared'], [lone, 'alone']] as const) db.prepare("INSERT INTO token_spans (task_id, run, step, who, chat, from_at, to_at) VALUES (?, 1, 'plan', 'you', ?, 1, 9)").run(task, chat);
+  for (const chat of ['shared', 'alone']) {
+    db.prepare("INSERT INTO token_messages (chat, message, at, model, input, write_5m, write_1h, read, output) VALUES (?, ?, 5, 'opus', 1, 1, 1, 1, 1)").run(chat, `m-${chat}`);
+    db.prepare('INSERT INTO token_files (file, chat, read_to) VALUES (?, ?, 7)').run(`${chat}.jsonl`, chat);
+  }
+  const left = () => [db.prepare('SELECT DISTINCT chat FROM token_messages ORDER BY chat').all(), db.prepare('SELECT chat FROM token_files ORDER BY chat').all()].map((rows) => rows.map(({ chat }) => chat));
+  await database.remove(id, await askedFor(id));
+  expect(left()).toEqual([['alone', 'shared'], ['alone', 'shared']]);
+  await database.remove(lone, await askedFor(lone));
+  expect(left()).toEqual([['shared'], ['shared']]);
+  db.close();
+});
+
+test('a task that others come after is named first, and then none of them names it any more', async () => {
+  const [id, keeps] = [ended(3), ended(3)];
+  const waits = store.create({ ...input, after: [{ task: id, why: 'needs the filter' }, { task: keeps, why: 'and this' }] }).id;
+  const over = store.create({ ...input, after: [{ task: id, why: 'the same' }] }).id;
+  store.record(over, { kind: 'abandoned', why: 'no' });
+  const asked = await askedFor(id);
+  expect(asked.after).toEqual([waits]);
+  await database.remove(id, asked);
+  expect(store.task(waits)).toMatchObject({ after: [keeps], afterWhy: { [keeps]: 'and this' } });
+  expect(store.history(waits).at(-1)!.what).toContain(`No longer waits for task ${id}`);
+  expect(store.task(over).after).toEqual([]);
+  expect(JSON.stringify([store.task(waits), store.task(over)])).not.toContain('needs the filter');
+});
+
+/** Tries it without the question and then from what the page would have sent. Everything must be there after that. */
+async function refused(id: number, why: string | RegExp, asked?: Removal): Promise<void> {
+  const before = rowsOf(id);
+  const files = picturesOf(id);
+  if (!asked) await expect(database.removal(id)).rejects.toThrow(why);
+  await expect(database.remove(id, asked ?? { lines: store.history(id).length, comments: 0, pictures: files, files: 0, copy: null, after: [] })).rejects.toThrow(why);
+  expect([rowsOf(id), picturesOf(id), removedCopies]).toEqual([before, files, []]);
+}
+
+test('a task that is open is never removed', async () => {
+  const { id } = store.create(input);
+  proof(id, '1/now-1-phone.png');
+  await refused(id, `Task ${id} is still open`);
+  expect(backups()).toEqual([]);
+});
+
+test('a task whose copy has unsaved work, or whose copy nobody can look at, is not removed', async () => {
+  const id = ended(3);
+  copy = { folder: 'C:/copy', unsaved: ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts', '.env'] };
+  await refused(id, 'C:/copy has unsaved work: a.ts, b.ts, c.ts, d.ts, e.ts and 2 more. Commit it or throw it away first');
+  copies.of = async () => { throw new Error('There is no project "shop"'); };
+  await refused(id, `lgtm can't tell whether the copy of task ${id} has unsaved work. There is no project "shop"`);
+  copies.of = async () => copy;
+});
+
+test('a task that the adviser reads, or writes about in the wiki, is not removed, and another one is', async () => {
+  const [id, other] = [ended(3), ended(3)];
+  for (const [stage, says] of [['lessons', 'reads'], ['wiki', 'writes about']] as const) {
+    store.lessons.setLearning({ kind: 'running', stage, tasks: [id], ...(stage === 'wiki' && { telling: [] }), at: 1, given: true } as never);
+    await refused(id, `The adviser ${says} task ${id} now`);
+  }
+  await database.remove(other, await askedFor(other));
+  store.lessons.setLearning(null);
+  await database.remove(id, await askedFor(id));
+  expect([store.hasTask(id), store.hasTask(other)]).toEqual([false, false]);
+});
+
+test('a task whose checks still stop is not removed', async () => {
+  const id = ended(0);
+  works = [id];
+  await refused(id, `lgtm still ends its work on task ${id}`);
+});
+
+test('a task with a link in its proof folder is not removed, and nothing behind the link goes', async () => {
+  const id = ended(3);
+  const outside = mkdtempSync(join(tmpdir(), 'lgtm-outside-'));
+  writeFileSync(join(outside, 'mine.txt'), 'mine');
+  proof(id, '1/now-1-phone.png');
+  symlinkSync(outside, join(home, 'proof', String(id), 'elsewhere'), 'junction');
+  await refused(id, 'is a link to another place');
+  expect(readdirSync(outside)).toEqual(['mine.txt']);
+});
+
+test('an attempt of a contest is removed only after the contest is decided', async () => {
+  const place = { kind: 'none', folder: 'C:/shop' } as const;
+  const { id } = store.create({ ...input, attempts: [{ way: '', place }, { way: '', place }, { way: '', place }] });
+  store.record(id, { kind: 'abandoned', why: 'no good' });
+  await refused(id, 'You did not decide this contest yet');
+  // The last one goes on alone.
+  store.record(id + 1, { kind: 'abandoned', why: 'no good either' });
+  await database.remove(id, await askedFor(id));
+  await refused(id + 2, 'is still open');
+  expect(store.attemptsOf(id).map((one) => one.id)).toEqual([id + 1, id + 2]);
+});
+
+test('when something changed after the question, or the copy did, the task stays', async () => {
+  const id = ended(3);
+  const asked = await askedFor(id);
+  for (const change of [() => proof(id, '1/now-1-phone.png'), () => store.comment(id, null, 'One more'), () => store.create({ ...input, after: [{ task: id, why: 'x' }] })]) {
+    change();
+    await refused(id, 'Something changed in task', asked);
+  }
+  const again = await askedFor(id);
+  copy = { folder: 'C:/copy', unsaved: [] };
+  await refused(id, 'The copy of task', again);
+  expect(backups()).toEqual([]);
+});
+
+test('without a backup the task and its copy stay', async () => {
+  const id = ended(3);
+  copy = { folder: 'C:/copy', unsaved: [] };
+  const asked = await askedFor(id);
+  writeFileSync(join(home, 'backup'), 'a file');
+  await refused(id, 'Nothing was deleted, because lgtm could not make a backup first', asked);
+});
+
+test('a copy that could not be deleted keeps the task', async () => {
+  const id = ended(3);
+  copy = { folder: 'C:/copy', unsaved: [] };
+  const { remove } = copies;
+  copies.remove = async () => { throw new Error('a file is busy'); };
+  await refused(id, `Task ${id} stays, because its copy could not be deleted. a file is busy`, await askedFor(id));
+  copies.remove = remove;
+});
+
+test('the files of a removed task go at the next start when lgtm stopped before that, and never those of a task that is there', async () => {
+  const [id, other] = [ended(3), ended(3)];
+  for (const task of [id, other]) proof(task, '1/now-1-phone.png', '1/1-tests.log');
+  store.inOneGo(() => store.cleaning.remove(id, now));
+  store.close();
+  // A row about a task that is there, for example after somebody put an older database back.
+  const db = new DatabaseSync(join(home, 'lgtm.db'));
+  db.prepare("INSERT INTO cleared (task_id, what, at) VALUES (?, 'task', 1)").run(other);
+  db.close();
+  open();
+  expect(database.deleteFiles()).toBe(0);
+  expect([existsSync(join(home, 'proof', String(id))), picturesOf(other), store.cleaning.waiting()]).toEqual([false, 1, []]);
+});
+
+test('no row can lead out of the proof folder', () => {
+  mkdirSync(join(home, 'keep'));
+  const db = new DatabaseSync(join(home, 'lgtm.db'));
+  db.exec("INSERT INTO cleared (task_id, what, at) VALUES (-1, 'task', 1), (0, 'task', 1)");
+  expect(() => db.exec("INSERT INTO cleared (task_id, what, at) VALUES ('../keep', 'task', 1)")).toThrow();
+  db.close();
+  database.deleteFiles();
+  expect(existsSync(join(home, 'keep'))).toBe(true);
 });

@@ -1,7 +1,7 @@
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
-import { attemptIds, attemptsFrom, type Contest, entryOf, isUndecided } from '../core/contest.ts';
+import { attemptIds, attemptsFrom, type Contest, entryOf, isUndecided, MOST_ATTEMPTS } from '../core/contest.ts';
 import { circleProblem, type Link } from '../core/links.ts';
 import { heldByQueue, type Limits, nextInQueue, projectIsFull, queueOf, waitsFor } from '../core/schedule.ts';
 import {
@@ -265,7 +265,14 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
   const openTasks = () => allOpen.all().map(parse);
   const tasksInPlay = () => allInPlay.all().map(parse);
 
-  const attemptsIn = (contest: Pick<Contest, 'id' | 'of'>): Task[] => attemptIds(contest).map(task);
+  const taskIfThere = (id: number): Task | undefined => {
+    const row = oneTask.get(id);
+    return row && parse(row);
+  };
+  /** Without those that you removed. */
+  const attemptsIn = (contest: Pick<Contest, 'id' | 'of'>): Task[] => attemptIds(contest).flatMap((id) => taskIfThere(id) ?? []);
+  /** A contest has the number of its first attempt, also when you removed that one. */
+  const contestNamed = (id: number): Contest | undefined => attemptIds({ id, of: MOST_ATTEMPTS }).map((one) => taskIfThere(one)?.contest).find((contest) => contest?.id === id);
   /** The attempts that still run beside this one. */
   const rivals = (one: Task): Task[] => (one.contest ? attemptsIn(one.contest).filter((other) => other.id !== one.id && isOpen(other)) : []);
 
@@ -368,8 +375,8 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
 
     /** All attempts of the contest of a task, also those that ended, or only the task itself. */
     attemptsOf: (id: number): Task[] => {
-      const one = task(id);
-      return one.contest ? attemptsIn(one.contest) : [one];
+      const contest = taskIfThere(id)?.contest ?? contestNamed(id);
+      return contest ? attemptsIn(contest) : [task(id)];
     },
 
     /**

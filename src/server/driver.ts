@@ -679,6 +679,9 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
       }));
     },
 
+    /** Also when you ended the task a moment ago, and its checks still stop. */
+    worksOn: (task: number) => busy.has(task) || checking.has(task),
+
     /** lgtm runs checks or a merge now. */
     isChecking: () => checking.size > 0,
 

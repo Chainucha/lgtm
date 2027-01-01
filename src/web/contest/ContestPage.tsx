@@ -90,7 +90,7 @@ function Contest({ contest: { line, attempts }, problem, reload, next, desk }: {
           <header>
             {!desk && <Button asChild variant="ghost" className="-ml-3 h-11 gap-1 pr-3 pl-2 text-label text-soft"><a href="#/"><ChevronLeft aria-hidden className="size-5" />Work</a></Button>}
             <h1 className="pt-1 text-title break-words">{line.title}</h1>
-            <p className="text-small text-soft">{line.project}, contest of {attempts.length} attempts</p>
+            <p className="text-small text-soft">{line.project}, contest of {line.contest!.of} attempts{attempts.length < line.contest!.of && `, ${line.contest!.of - attempts.length} removed`}</p>
             <p role="status" className={`mt-2 break-words ${ALERT_TEXT[line.alert]}`}>{heir ? `${heirWords(line)}. ${heir.now}` : line.now}</p>
             {problem && <p role="alert" className="mt-2 text-red">{problem}</p>}
           </header>

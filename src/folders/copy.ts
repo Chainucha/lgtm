@@ -150,6 +150,10 @@ export async function unsavedWork(project: string, place: Copy): Promise<string[
   return [...new Set([...files, ...settings.map((file) => relative(place.folder, file).replaceAll('\\', '/'))])];
 }
 
+/** The copy with what would be lost, or null when `removeCopy` would delete nothing. */
+export const findCopy = async (project: string, place: Copy): Promise<{ folder: string; unsaved: string[] } | null> =>
+  ((await isCopy(project, place.folder)) ? { folder: place.folder, unsaved: await unsavedWork(project, place) } : null);
+
 export async function removeCopy(project: string, place: Copy): Promise<void> {
   if (!(await isCopy(project, place.folder))) return;
   const unsaved = await unsavedWork(project, place);

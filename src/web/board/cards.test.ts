@@ -221,7 +221,7 @@ test('work at origin says that it waits there, and for you only when it does', (
 });
 
 test('the card of a contest says how many attempts are ready, and what each does', () => {
-  const contest = (says: string[]): TaskLine['contest'] => ({ id: 1, letter: 'A', way: '', alone: false, attempts: says.map((one, i) => ({ id: i + 1, letter: (['A', 'B', 'C'] as const)[i]!, says: one, alert: 'grey', state: 'running', changedAt: 0 })) });
+  const contest = (says: string[]): TaskLine['contest'] => ({ id: 1, letter: 'A', of: says.length, way: '', alone: false, attempts: says.map((one, i) => ({ id: i + 1, letter: (['A', 'B', 'C'] as const)[i]!, says: one, alert: 'grey', state: 'running', changedAt: 0 })) });
   const cardOf = (more: Partial<TaskLine>) => cardsOf(groupWork([task(1, more)], [], NOW))[0]!;
   expect(cardOf({ now: '1 of 2 attempts is ready', contest: contest(['Ready', 'Do'])! })).toMatchObject({ mark: 'working', status: '1 of 2 attempts is ready', short: '1 of 2 ready', about: 'A: Ready. B: Do' });
   expect(cardOf({ now: 'Ready for you to pick one', alert: 'amber', state: 'your-turn', contest: contest(['Ready', 'Ready'])! })).toMatchObject({ group: 'needsYou', mark: 'ready', status: 'Ready for you to pick one', short: 'Pick one' });

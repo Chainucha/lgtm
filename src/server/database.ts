@@ -1,5 +1,3 @@
-import { existsSync } from 'node:fs';
-import { isDeepStrictEqual } from 'node:util';
 import type { Lesson } from '../core/lesson.ts';
 import { isLongOver, pruneReason } from '../core/prune.ts';
 import { isOpen, NotAllowed, type Task } from '../core/task.ts';
@@ -8,6 +6,7 @@ import type { Backup } from '../store/backups.ts';
 import type { Uses } from '../store/lessons.ts';
 import type { Store } from '../store/store.ts';
 import { FileChanged } from '../store/whole-file.ts';
+import { type Copies, createRemoval } from './removal.ts';
 
 const BACKUPS_SHOWN = 5;
 
@@ -38,11 +37,13 @@ type Options = {
   wiki: () => string | null;
   /** Something runs its checks now, so the disk has enough to do. */
   isChecking: () => boolean;
+  worksOn: (task: number) => boolean;
+  copies: Copies;
 };
 export type Database = ReturnType<typeof createDatabase>;
 
 /** The page Database. Only you delete, and only there, so no command of lgtm leads here. */
-export function createDatabase({ home, store, wiki, isChecking }: Options) {
+export function createDatabase({ home, store, wiki, isChecking, worksOn, copies }: Options) {
   const files = createProofFiles(home);
 
   function backUp(failed: string): Backup {
@@ -54,10 +55,10 @@ export function createDatabase({ home, store, wiki, isChecking }: Options) {
   }
 
   /** An attempt that ended long ago can still be looked at beside the ones that go on. */
-  const isDecided = (task: Task): boolean => !store.attemptsOf(task.id).some(isOpen);
+  const isOver = (task: Task): boolean => !store.attemptsOf(task.id).some(isOpen);
 
   function oldPictures(now: number): OldPictures[] {
-    return store.cleaning.ended().filter(({ task, at }) => isLongOver(at, now) && isDecided(task)).flatMap(({ task: { id, title, project }, at }) => {
+    return store.cleaning.ended().filter(({ task, at }) => isLongOver(at, now) && isOver(task)).flatMap(({ task: { id, title, project }, at }) => {
       try {
         const { pictures } = files.of(id);
         return pictures.files ? [{ task: id, title, project, endedAt: at, pictures: pictures.files, bytes: pictures.bytes }] : [];
@@ -101,13 +102,17 @@ export function createDatabase({ home, store, wiki, isChecking }: Options) {
   }
 
   /** What was deleted is gone already, so a problem here must not say that it failed. */
-  function shrink(): void {
+  function cleanUp(): number {
+    const left = deleteFiles();
     try {
       store.space.shrink(!isChecking());
     } catch (error) {
       console.error(`The database stays as large as it is: ${(error as Error).message}`);
     }
+    return left;
   }
+
+  const { removal, remove } = createRemoval({ store, files, copies, worksOn, backUp, cleanUp });
 
   return {
     read(): DatabaseAnswer {
@@ -120,6 +125,8 @@ export function createDatabase({ home, store, wiki, isChecking }: Options) {
     backup: (): Backup => backUp('lgtm could not make a backup.'),
 
     deleteFiles,
+    removal,
+    remove,
 
     /** Deletes what you chose from the list, for good. Nothing else can happen in between, because nothing here waits. */
     prune(chosen: Chosen): Pruned {
@@ -132,8 +139,7 @@ export function createDatabase({ home, store, wiki, isChecking }: Options) {
         for (const { task } of chosen.pictures) store.cleaning.clearPictures(task, at);
         for (const { id } of chosen.lessons) store.lessons.drop(id);
       });
-      const left = deleteFiles();
-      shrink();
+      const left = cleanUp();
       return { pictures: chosen.pictures.reduce((sum, one) => sum + one.pictures, 0), lessons: chosen.lessons.length, left, backup: name };
     },
   };

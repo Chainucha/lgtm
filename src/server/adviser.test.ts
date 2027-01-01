@@ -436,6 +436,17 @@ test('the Lessons page gets the counts of each lesson, and nothing for a lesson 
   expect(counts()).toEqual([{ id: 2, given: { tasks: 2, reworked: 1 } }, { id: 1, given: null }]);
 });
 
+test('a lesson of a removed task stays with its words, and the page has no line of that task to show', async () => {
+  await teach();
+  const id = store.lessons.all()[0]!.task;
+  store.record(id, { kind: 'abandoned', why: 'no' });
+  const before = adviser.lessons().lessons;
+  const ids = before.filter(({ task }) => task === id).map((lesson) => lesson.id);
+  store.inOneGo(() => store.cleaning.remove(id, Date.now()));
+  const after = adviser.lessons().lessons;
+  expect(after).toEqual(before.map((lesson) => (ids.includes(lesson.id) ? { ...lesson, isAlone: true, shownBy: null } : lesson)));
+});
+
 test('your terminal can read its step many times, and its lessons are kept once', async () => {
   await teach();
   await lgtm('start', 'Count the rows on the page', '--quick');

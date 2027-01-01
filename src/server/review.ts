@@ -35,7 +35,8 @@ export type StepLine = Pick<Step, 'name' | 'who' | 'does'> & { state: 'past' | '
 /** One attempt beside the others. `says` is what it does, in a word or two. */
 export type AttemptLine = { id: number; letter: Letter; says: string; alert: Alert; state: Task['state']['kind']; changedAt: number };
 /** `alone` means that the others ended. `letter` and `way` are of the attempt that the line is about. */
-export type ContestLine = { id: number; letter: Letter; way: string; alone: boolean; picked?: true; attempts: AttemptLine[] };
+/** `of` counts the attempts that you removed too, and `attempts` does not have them. */
+export type ContestLine = { id: number; letter: Letter; of: number; way: string; alone: boolean; picked?: true; attempts: AttemptLine[] };
 export type TaskLine = {
   /** For a contest without a pick this is the number of its first attempt, and the line stands for all of them. It has the steps and the question of the one that matters most now. */
   id: number;
@@ -335,7 +336,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     const attempts = store.attemptsOf(task.id).map((one): AttemptLine => ({
       id: one.id, letter: one.contest!.letter, says: attemptWord(one), alert: needOf(one), state: one.state.kind, changedAt: changes.get(one.id) ?? 0,
     }));
-    return { contest: { id: contest.id, letter: contest.letter, way: contest.way, alone: !!contest.alone, ...(contest.picked && { picked: true }), attempts } };
+    return { contest: { id: contest.id, letter: contest.letter, of: contest.of, way: contest.way, alone: !!contest.alone, ...(contest.picked && { picked: true }), attempts } };
   }
 
   /** The number that stands for a task in the lists. */
@@ -528,7 +529,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       if (!all[0]!.contest) throw new NotAllowed(`Task ${id} is no contest`);
       const attempts: ContestReview['attempts'] = [];
       for (const task of all) attempts.push({ ...(await reviews.read(task.id)), heldForDatabase: isHeldForDatabase(task) });
-      return { line: await entryLine(store.task(id), changesAt(store.recentTasks())), attempts };
+      return { line: await entryLine(all[0]!, changesAt(store.recentTasks())), attempts };
     },
 
     async pickNone(id: number): Promise<void> {

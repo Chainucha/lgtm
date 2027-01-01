@@ -46,6 +46,8 @@ const pruneBody = z.object({
   pictures: z.array(z.object({ task: z.int().positive(), pictures: z.int().positive() })).max(10_000),
   lessons: z.array(z.object({ id: z.int().positive(), state: z.enum(['in use', 'out of date', 'rejected']) })).max(10_000),
 });
+const howMany = z.int().nonnegative();
+const removalBody = z.object({ lines: howMany, comments: howMany, pictures: howMany, files: howMany, copy: z.string().nullable(), after: z.array(z.int().positive()) });
 const tokenLimitBody = z.object({ limit: tokenLimit.nullable() });
 const retryBody = z.object({ why: z.string().trim().max(10_000) });
 
@@ -160,6 +162,8 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
   app.use('/api/database/*', onlyFromPage());
   app.get('/api/database', (c) => c.json(service().database.read()));
   app.post('/api/database/backup', (c) => c.json(service().database.backup()));
+  app.get('/api/database/tasks/:id{[0-9]+}', async (c) => c.json(await service().database.removal(idOf(c))));
+  app.post('/api/database/tasks/:id{[0-9]+}/remove', async (c) => c.json(await service().database.remove(idOf(c), await readBody(c, removalBody))));
   app.post('/api/database/prune', async (c) => c.json(service().database.prune(await readBody(c, pruneBody))));
 
   app.use('/api/lessons/*', onlyFromPage());

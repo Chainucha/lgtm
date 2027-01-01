@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { makeCopy, mergeStateOf, removeCopy } from './copy.ts';
+import { findCopy, makeCopy, mergeStateOf, removeCopy } from './copy.ts';
 import { startOf } from './merge.ts';
 import type { Place } from '../core/place.ts';
 import { choosePlace, portIsFree } from './place.ts';
@@ -99,6 +99,7 @@ test.each([
   writeFileSync(join(copy.folder, file), 'KEY=work');
   then(copy);
   await expect(removeCopy(project, copy)).rejects.toThrow(file);
+  expect(await findCopy(project, copy)).toEqual({ folder: copy.folder, unsaved: [file] });
   expect(readFileSync(join(copy.folder, file), 'utf8')).toBe('KEY=work');
 });
 
@@ -137,7 +138,9 @@ test('a clean copy is deleted, its commits stay on the branch', async () => {
   await makeCopy(project, copy, 'copy', () => startOf(project, 'main', null));
   writeFileSync(join(copy.folder, 'page.txt'), 'finished');
   save(copy.folder, 'finished');
+  expect(await findCopy(project, copy)).toEqual({ folder: copy.folder, unsaved: [] });
   await removeCopy(project, copy);
+  expect(await findCopy(project, copy)).toBeNull();
   expect(existsSync(copy.folder)).toBe(false);
   expect(git(project, 'show', 'lgtm/task-2:page.txt')).toBe('finished');
   await removeCopy(project, copy);

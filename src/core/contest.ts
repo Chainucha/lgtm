@@ -27,6 +27,9 @@ export const attemptIds = ({ id, of }: Pick<Contest, 'id' | 'of'>): number[] => 
 /** You did not pick yet, and another attempt can still be the one. */
 export const isUndecided = ({ contest }: Pick<Task, 'contest'>): boolean => !!contest && !contest.alone;
 
+/** You picked one, or only one is left, or all of them ended. A task without a contest ends by itself. */
+export const isDecided = (attempts: Task[]): boolean => attempts.some(({ contest }) => contest?.alone) || !attempts.some(isOpen);
+
 /** All attempts of a contest count as one of the open tasks and as one in the queue. */
 export const entryOf = ({ id, contest }: Pick<Task, 'id' | 'contest'>): number => contest?.id ?? id;
 
@@ -51,7 +54,8 @@ export type ContestState = { words: string; alert: Alert; leads: Task };
 export function stateOfContest(attempts: Task[], alertOf: (task: Task) => Alert): ContestState {
   const open = attempts.filter(isOpen);
   const ready = open.filter(isReady);
-  if (!open.length) return { words: 'You picked none of the attempts', alert: 'grey', leads: attempts[0]! };
+  // The one that you picked can be among the removed ones, and then nobody knows any more.
+  if (!open.length) return { words: attempts.length < attempts[0]!.contest!.of ? 'This contest is over' : 'You picked none of the attempts', alert: 'grey', leads: attempts[0]! };
   const busy = open.filter((task) => !isSettled(task));
   if (!busy.length) {
     return ready.length
