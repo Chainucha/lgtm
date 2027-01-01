@@ -9,7 +9,7 @@ import { ALERT_TEXT } from '../words.ts';
 import { lines } from '../work.ts';
 import { Actions } from './Actions.tsx';
 import { AtLevel, useLevel } from './AtLevel.tsx';
-import { besideStatus, CARD, type Card, doingOf, isPrivate, type Level, shortOf, sizeOf, ZOOM } from './cards.ts';
+import { besideStatus, CARD, type Card, doingOf, intoOf, isPrivate, type Level, shortOf, sizeOf, whereOf, ZOOM } from './cards.ts';
 
 export type CardData = { card: Card; now: number; opened: boolean; stop: boolean; inProject: boolean; onOpen: (key: string) => void };
 export type CardNode = Node<CardData, 'card'>;
@@ -25,7 +25,7 @@ function Title({ data, size, cut }: { data: CardData; size: string; cut: string 
         tabIndex={stop ? 0 : -1}
         aria-haspopup="dialog"
         aria-expanded={data.opened}
-        aria-label={`${card.title}. ${card.status}. ${card.item.project}.`}
+        aria-label={`${card.title}. ${card.status}. ${whereOf(card.item)}.`}
         onClick={() => onOpen(card.key)}
         className="block w-full cursor-pointer text-left outline-none after:absolute after:inset-0"
       >
@@ -43,7 +43,7 @@ export const newsOf = (card: Card) => (card.alert !== 'grey' || card.mark === 'f
 /** Other cards say "Waiting for task 39", so a task's number stands beside its time. */
 const When = ({ card: { item }, now, project = '' }: { card: Card; now: number; project?: string }) => (
   <span className="shrink-0 text-[13px] leading-[18px] text-soft">
-    {project && `${project}, `}{item.kind === 'task' && `task ${item.task.id}, `}<Time at={item.at} now={now} className="text-soft" />
+    {project && `${project}, `}{intoOf(item) && <><span className="inline-block max-w-28 truncate align-bottom" title={intoOf(item)}>{intoOf(item)}</span>, </>}{item.kind === 'task' && `task ${item.task.id}, `}<Time at={item.at} now={now} className="text-soft" />
   </span>
 );
 

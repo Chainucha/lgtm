@@ -24,7 +24,7 @@ import type { Post } from './post.ts';
 import { onceEach } from './same-chat.ts';
 import type { TokenCounter } from './tokens.ts';
 
-/** The approved work on top of the newest main branch, with what the checks said about both together. */
+/** The approved work on top of the newest target, with what the checks said about both together. */
 export type TestedTogether = Exclude<Together, { state: 'ready' }> | { state: 'tested'; into: string; commit: string; evidence: Evidence };
 
 type Options = {
@@ -39,14 +39,14 @@ type Options = {
   makePlace: (task: Task) => Promise<void>;
   check: (task: Task, run: number, signal: AbortSignal) => Promise<Evidence>;
   testTogether: (task: Task, commit: string, run: number, signal: AbortSignal) => Promise<TestedTogether>;
-  /** Brings the tested work to the main branch, or on its way there. */
+  /** Brings the tested work to its target, or on its way there. */
   merge: (task: Task, tested: string, isWanted: () => boolean, tell: Tell) => Promise<Landed>;
   /** For work that waits at origin. */
   origin: Pick<Landings, 'look' | 'mergeThere' | 'follow' | 'leave'>;
   versionOf: (folder: string) => Promise<string>;
   commitOf: (folder: string) => Promise<string>;
   /** Where the task's own changes start by now. */
-  baseOf: (folder: string, base: string) => Promise<string>;
+  baseOf: (folder: string, base: string, task: Task) => Promise<string>;
   knownFor: (task: Task) => Known;
   models: Pick<StepModels, 'of' | 'list'>;
   /** Says when a task used more tokens than it may. */
@@ -126,7 +126,7 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
 
   async function runChecks(task: Task, run: number, signal: AbortSignal): Promise<Ended> {
     if (task.base) {
-      const base = await baseOf(task.place.folder, task.base);
+      const base = await baseOf(task.place.folder, task.base, task);
       if (base !== task.base) store.setBase(task.id, base);
     }
     const before = store.lastEvidenceIn(task.project)?.checks.map(({ command }) => command);
@@ -230,7 +230,7 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
     } finally {
       checking.delete(id);
     }
-    // Still in the same turn. Another merge in between would make this test one about an older main branch.
+    // Still in the same turn. Another merge in between would make this test one about an older target.
     const now = store.task(id);
     if (now.state.kind === 'ready' && stepOf(now).does === 'merge') await doOwnStep(id);
   }

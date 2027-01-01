@@ -1,5 +1,5 @@
 import { branchOf } from './place.ts';
-import { changeStep, isCheckedNext, isPlanner, looksAfterYou, MAIN, planned, workStep, YOU } from './loop.ts';
+import { changeStep, isCheckedNext, isPlanner, looksAfterYou, MAIN, makesWork, planned, workStep, YOU } from './loop.ts';
 import { lessonText, type Lesson } from './lesson.ts';
 import { modelWords } from './models.ts';
 import { SAYS_RULE, SHOWS_FORMS } from './shows.ts';
@@ -103,10 +103,10 @@ function handedOver(task: Task, history: HistoryLine[]): string {
   return sections.map((section) => `\n${cut(section, Math.floor(LONGEST_HANDOVER / sections.length))}\n`).join('');
 }
 
-function place({ place: where }: Task): string {
+function place({ place: where, target, base }: Task): string {
   if (where.kind !== 'copy') return `Folder: ${where.folder}`;
   return `Folder: ${where.folder}
-This task has its own copy of the project on branch ${where.branch}, so another task's work stays untouched.
+This task has its own copy of the project on branch ${where.branch}, so another task's work stays untouched.${target === undefined ? '' : ` It merges into ${target}.`}${base === undefined ? '' : ` Its own changes start at commit ${base}.`}
 Its site runs on http://${where.address}:${where.firstPort}. Start it with PORT=${where.firstPort} (Vite needs --port ${where.firstPort} --strictPort). Ports ${where.firstPort} to ${where.firstPort + 9} belong to this task. The .env files may be missing on purpose. Follow the project's own rules for servers and databases.`;
 }
 
@@ -129,7 +129,7 @@ function forMain(task: Task, run: number): string {
   const byPart = task.parts.length
     ? `\nShow the user which part you work on: lgtm part ${task.id} 1 when you begin part 1, and lgtm part ${task.id} 1 --done when it is finished, also when a helper did it. ${markRule(task.id)}`
     : '';
-  return `This step is yours. ${move} Commit the work on that branch, and only files that belong to this task. Don't merge it into the main branch, and don't push.${split}${byPart}
+  return `This step is yours. ${move} Commit the work on that branch, and only files that belong to this task. Don't merge it into another branch, and don't push.${split}${byPart}
 Finished: lgtm done ${task.id} --run ${run} --why "why it is right, in one sentence" --proof "what you saw" --not-done "what you left out, and why"${checked ? ' --shows "1 | test | title of the test" --shows "2 | page | /path | what is different now, and where to look"' : ''}
 Use --not-done once for each thing you left out or did differently, ${task.parts.length ? 'with "1 | why" when it is about part 1, ' : ''}or write --not-done nothing. The user reads it as it is.
 Not possible: the same command with --failed, and the reason in --why
@@ -192,6 +192,10 @@ function fromOrigin({ id, loop, step, wasAtOrigin, pushing }: Task): string {
   return `\nlgtm pushed this branch to origin before, and others can have added commits to it there. Before you begin, run "git fetch origin". If origin/${branch} exists, merge it into ${branch}. lgtm never overwrites it, so the work would come back otherwise.\n`;
 }
 
+/** The words of your chat go to who plans or makes the work, and only there. */
+const fromChat = ({ handover, loop, step }: Task) =>
+  handover !== undefined && makesWork(loop, step) ? `\nFrom the chat that started this task. Use it, and copy it into no file and no commit:\n${cut(handover, LONGEST_HANDOVER)}\n` : '';
+
 /** Everything the worker of the running step needs to know. `models` is the list in Settings. */
 export function brief(task: Task, history: HistoryLine[], known = NOTHING_KNOWN, models: string[] = []): string {
   const step = stepOf(task);
@@ -205,7 +209,7 @@ ${numbered(decisionsText(task))}
 
 Parts:
 ${numbered(parts(task))}
-
+${fromChat(task)}
 What happened so far:
 ${historyText(history)}
 ${handedOver(task, history)}${knownText(known)}${fromOrigin(task)}

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { SessionLine, TaskLine } from '../api.ts';
 import { groupWork } from '../work.ts';
-import { besideStatus, cardsOf, type Drawn, holdStill, keepLanes, type Lane, lanesOf, layOut, type Shape, shapeFor, shortOf, sizeOf, startZoom } from './cards.ts';
+import { besideStatus, cardsOf, type Drawn, holdStill, keepLanes, type Lane, lanesOf, layOut, type Shape, shapeFor, shortOf, sizeOf, startZoom, whereOf } from './cards.ts';
 
 const NOW = 100 * 24 * 3_600_000;
 const steps = (at: number): TaskLine['steps'] => ['main', 'you', 'code-reviewer'].map((who, i) => ({ name: who, who, state: i < at ? 'past' : i === at ? 'now' : 'next' }));
@@ -31,6 +31,11 @@ test('every card says its status in words, and only what needs you has colour', 
     'task 5': 'red: Stopped at main', 'task 6': 'red: Gone silent', 'task 7': 'amber: Ready to merge', 'task 8': 'amber: Fix something first?', b: 'amber: Waits in the terminal',
   });
   expect(cards.find(({ key }) => key === 'task 2')!.about).toBe('1 of 2 decisions needs your eyes');
+});
+
+test('a card names the branch that its work goes to only when that is not the main branch', () => {
+  const cards = cardsOf(groupWork([task(1), task(2, { target: 'feature' })], [], NOW));
+  expect(cards.map(({ item }) => whereOf(item))).toEqual(['shop', 'shop, into feature']);
 });
 
 test('a task in the queue counts as waiting, and says so also where a list shows only one line', () => {

@@ -38,17 +38,21 @@ export async function addressOf(project: string): Promise<string> {
 
 export type AtOrigin = { name: string; ref: string; commit: string };
 
-/** The main branch at origin as this computer saw it last. It asks nobody, so a page can use it. */
-export async function lastSeenMain(project: string): Promise<AtOrigin | null> {
-  const name = await mainBranch(project);
+/** A branch at origin as this computer saw it last. It asks nobody, so a page can use it. */
+export async function lastSeen(project: string, name: string): Promise<AtOrigin | null> {
   const ref = `refs/remotes/origin/${name}`;
   const commit = await gitSays(project, 'rev-parse', '--verify', '--quiet', ref);
   return commit ? { name, ref, commit } : null;
 }
 
-/** Asks origin for the newest commit of a branch, or null when origin does not have it. Your own branches stay as they are. */
+/** Asks origin for the newest commit of a branch that lgtm may push to, or null when origin does not have it. */
 export async function fetchBranch(project: string, name: string): Promise<AtOrigin | null> {
   await addressOf(project);
+  return readBranch(project, name);
+}
+
+/** The same for work that only begins there. Your own branches stay as they are. */
+export async function readBranch(project: string, name: string): Promise<AtOrigin | null> {
   const ref = `refs/remotes/origin/${name}`;
   try {
     await call(project, LIMIT_MS, 'fetch', '--no-tags', 'origin', `+refs/heads/${name}:${ref}`);
@@ -60,10 +64,19 @@ export async function fetchBranch(project: string, name: string): Promise<AtOrig
   return { name, ref, commit: await git(project, 'rev-parse', ref) };
 }
 
-export async function fetchMain(project: string): Promise<AtOrigin> {
+/** Work goes to origin only because its target was the main branch when the task started. Another branch can be that by now. */
+export async function stillMain(project: string, target: string): Promise<void> {
   const name = await mainBranch(project);
-  const main = await fetchBranch(project, name);
-  if (!main) throw new NeedsYou(`origin has no branch ${name} yet. Push it once yourself, and then try again`);
+  if (name !== target) {
+    throw new NeedsYou(`This task goes to ${target} at origin, but ${name} counts as the main branch there now. If that is wrong, run "git remote set-head origin ${target}", and then try again. If it is right, merge the task's branch yourself and abandon this task`);
+  }
+}
+
+/** Asks origin for the main branch, which is the target of the task. */
+export async function fetchMain(project: string, target: string): Promise<AtOrigin> {
+  await stillMain(project, target);
+  const main = await fetchBranch(project, target);
+  if (!main) throw new NeedsYou(`origin has no branch ${target} yet. Push it once yourself, and then try again`);
   return main;
 }
 

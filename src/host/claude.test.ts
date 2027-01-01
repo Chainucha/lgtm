@@ -151,13 +151,46 @@ test('a process that started after the file was written is not that Claude, and 
   expect(await pc.now.isClaude(10)).toBe(true);
 });
 
-test('when the processes can not be listed it is an error, and the next question asks again', async () => {
+test('when the processes can not be listed it is an error, and lgtm asks for the list again after half a minute', async () => {
   const pc = computer();
   pc.chat(10);
   pc.breaks(true);
   await expect(pc.now.isClaude(10)).rejects.toThrow('no list');
   pc.breaks(false);
+  await expect(pc.now.isClaude(10)).rejects.toThrow('no list');
+  expect(pc.lists()).toBe(1);
+  pc.wait(MINUTE / 2);
   expect(await pc.now.isClaude(10)).toBe(true);
+});
+
+/** Two folders of Claude, as with a profile of Orca. `at` is when a chat wrote its file there. */
+function twoFolders(...more: string[]) {
+  const folders = [0, 1].map(() => mkdtempSync(join(tmpdir(), 'lgtm-claude-')));
+  const running = new Map<number, Process>([[10, { parent: 1, name: 'claude.exe', startedAt: START }]]);
+  for (const folder of folders) mkdirSync(join(folder, 'sessions'));
+  return {
+    writes: (folder: 0 | 1, chat: string, at: number) =>
+      writeFileSync(join(folders[folder]!, 'sessions', '10.json'), JSON.stringify({ pid: 10, sessionId: chat, cwd: CWD, startedAt: at, kind: 'interactive', entrypoint: 'cli', name: chat, nameSource: 'auto', status: 'idle', statusUpdatedAt: at })),
+    now: claudeRuns({ folders: () => [...more, ...folders], processes: { isAlive: (pid) => running.has(pid), list: async () => running } }),
+  };
+}
+
+test('when two folders have a file with the number of a process, the newest one counts', async () => {
+  for (const newest of [0, 1] as const) {
+    const pc = twoFolders();
+    pc.writes(newest, 'new', START + MINUTE);
+    pc.writes(newest === 0 ? 1 : 0, 'old', START);
+    expect(await pc.now.chatOf(10)).toBe('new');
+  }
+});
+
+test('a folder that can not be looked at does not hide the file in another one, and alone it does not mean that there is none', async () => {
+  // Every system refuses this name with another error than "there is no such file".
+  const pc = twoFolders('not\0a folder');
+  expect(await pc.now.chatOf(10)).toBeUndefined();
+  expect(await pc.now.isClaude(10)).toBe(true);
+  pc.writes(1, 'mine', START);
+  expect(await pc.now.chatOf(10)).toBe('mine');
 });
 
 test('a chat that is open twice is there once for each process', async () => {

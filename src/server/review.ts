@@ -33,6 +33,8 @@ export type TaskLine = {
   title: string;
   project: string;
   team: string;
+  /** The branch it merges into, only when that is not the main branch. */
+  target?: string;
   now: string;
   alert: Alert;
   open: boolean;
@@ -119,6 +121,8 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   advice: AdviceView | null;
   /** What an agent would fix before the task goes on, after your yes. `run` names the look that found it, and `back` the step that would fix it. */
   remarks: { run: number; list: string[]; back: string } | null;
+  /** The branch that the work goes to, or null when Git can't tell. */
+  mergesInto: string | null;
   /** What happens with the work after your yes. Null means that you merge it by hand. */
   landing: Landing | null;
   /** False when there was nothing to merge. */
@@ -147,7 +151,7 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   couldWaitFor: number | null;
 };
 
-type MergeState = { state: 'merged' | 'waiting'; into: string } | { state: 'no-branch' };
+type MergeState = { state: 'merged' | 'waiting'; into: string } | { state: 'no-target'; into: string; wasMerged?: boolean } | { state: 'no-branch' };
 
 type Options = {
   proofFolder: string;
@@ -158,8 +162,12 @@ type Options = {
   /** The name of the team a project uses now, for a task that did not keep its own. */
   teamOf: (project: string) => string;
   versionOf: (folder: string) => Promise<string>;
+  /** The branch that a task merges into. */
+  targetOf: (task: Task) => Promise<string>;
+  /** The main branch of a project, or null when nothing says which one it is. */
+  mainOf: (project: string) => Promise<string | null>;
   /** Asked only for a task that is done. */
-  mergeStateOf: (project: string, branch: string) => Promise<MergeState>;
+  mergeStateOf: (project: string, branch: string, task: Task) => Promise<MergeState>;
   /** The newest commit on the task's branch, or null without a branch. */
   newestCommit: (task: Task) => Promise<string | null>;
   leftOut: (task: Task) => Promise<string[]>;
@@ -174,7 +182,7 @@ type Options = {
 };
 
 /** The page asks for the list every few seconds. Git doesn't have to answer each time. */
-const MERGE_KEPT_MS = 15_000;
+const GIT_KEPT_MS = 15_000;
 const LONGEST_PATCH = 100_000;
 const shorten = (file: FileChange): FileChange =>
   file.patch.length > LONGEST_PATCH ? { ...file, patch: `${file.patch.slice(0, LONGEST_PATCH)}\n… (cut, see the file in your editor)` } : file;
@@ -184,7 +192,7 @@ export type Reviews = ReturnType<typeof createReviews>;
 /** Two requests of one window can arrive in the wrong order when it closes. The numbers of a window only go up. */
 type Order = { window: string; number: number };
 
-export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, changesBetween, versionsUpTo, testsIn, mergeStateOf, newestCommit, leftOut, mergeTrouble, goesAlong, models, tokens }: Options) {
+export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, changesBetween, versionsUpTo, testsIn, targetOf, mainOf, mergeStateOf, newestCommit, leftOut, mergeTrouble, goesAlong, models, tokens }: Options) {
   /** The newest choice of a model for each step of a task. */
   const newest = new Map<string, Order>();
   const foundIn = createFoundIn({ projectOf, changesSince, changesBetween });
@@ -195,10 +203,24 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     // Git here can't tell what became of work at origin, and the task ended only after lgtm saw it there.
     if (task.state.kind !== 'done' || landing?.kind === 'push' || isAtOrigin(landing)) return Promise.resolve(null);
     const known = merges.get(task.id);
-    if (known && Date.now() - known.at < MERGE_KEPT_MS) return known.state;
-    const state = (async () => mergeStateOf(projectOf(task.project).folder, branchOf(task.id)))().catch(() => null);
+    if (known && Date.now() - known.at < GIT_KEPT_MS) return known.state;
+    const state = (async (): Promise<MergeState> => {
+      const found = await mergeStateOf(projectOf(task.project).folder, branchOf(task.id), task);
+      // lgtm merged it there itself, so the target was yours to delete. Commits after your yes are still nowhere else.
+      const wasMerged = found.state === 'no-target' && landing?.kind === 'here' && (await newestCommit(task)) === task.approvedCommit;
+      return wasMerged ? { ...found, wasMerged } : found;
+    })().catch(() => null);
     merges.set(task.id, { at: Date.now(), state });
     return state;
+  }
+
+  const mains = new Map<string, { at: number; name: Promise<string | null> }>();
+  /** Where the work goes, only when that is not the main branch. */
+  async function otherTarget({ project, target }: Task): Promise<string | undefined> {
+    if (target === undefined) return undefined;
+    let known = mains.get(project);
+    if (!known || Date.now() - known.at >= GIT_KEPT_MS) mains.set(project, (known = { at: Date.now(), name: (async () => mainOf(project))().catch(() => null) }));
+    return target === (await known.name) ? undefined : target;
   }
 
   const isUntold = (task: Task) => showsUntold(task, silentAfterMs(task.project), Date.now(), store.tasksInPlay());
@@ -232,6 +254,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       case 'done':
         if (merge?.state === 'waiting') return `Done. Merge ${branchOf(task.id)} into ${merge.into} when you want it`;
         if (merge?.state === 'merged') return `Done and merged into ${merge.into}`;
+        if (merge?.state === 'no-target') return `Done, but the branch ${merge.into} is gone, and the work is only on ${branchOf(task.id)}`;
         // Without a branch there was nothing to merge.
         return merge || landingOf(task.loop)?.kind === 'here' ? 'Done' : doneWords(task);
       case 'away':
@@ -266,7 +289,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
   }
 
   async function lineOf(task: Task, changedAt: number): Promise<TaskLine> {
-    const merge = await mergeOf(task);
+    const [merge, target] = await Promise.all([mergeOf(task), otherTarget(task)]);
     const at = task.loop.steps.findIndex((step) => step.id === task.step);
     const evidence = store.evidence(task.id);
     return {
@@ -274,6 +297,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       title: task.title,
       project: task.project,
       team: task.team ?? teamOf(task.project),
+      ...(target !== undefined && { target }),
       state: task.state.kind,
       ...queueIn(task),
       steps: task.loop.steps.map(({ name, who, does }, i) => ({ name, who, ...(does && { does }), state: task.state.kind === 'done' || i < at ? 'past' : i === at ? 'now' : 'next' })),
@@ -284,7 +308,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       ...(task.afterWhy && { afterWhy: task.afterWhy }),
       ...picturesOf(task.id, evidence),
       now: task.question ? `Question for you: ${task.question}` : now(task, merge),
-      alert: merge?.state === 'waiting' ? 'amber' : alertOf(task, silentAfterMs(task.project), Date.now(), store.tasksInPlay()),
+      alert: merge?.state === 'waiting' || (merge?.state === 'no-target' && !merge.wasMerged) ? 'amber' : alertOf(task, silentAfterMs(task.project), Date.now(), store.tasksInPlay()),
       open: isOpen(task),
       asks: isOpen(task) && task.question !== undefined,
       untold: isUntold(task),
@@ -297,10 +321,14 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     task.base && task.placeReady ? changesSince(task.place.folder, task.base) : { version: '', files: [] };
 
 
+  /** Only tasks that meet in the same branch. */
   async function overlapsOf(task: Task, code: Promise<{ files: FileChange[] }>): Promise<Review['overlaps']> {
+    const goesTo = (one: Task) => targetOf(one).catch(() => null);
+    const mine = await goesTo(task);
     const others = store.openTasks().filter((other) => other.id !== task.id && other.project === task.project);
     const all = await Promise.all(
       others.map(async (other) => {
+        if ((await goesTo(other)) !== mine) return { task: other.id, title: other.title, files: [] };
         const changes = await changesOf(other).catch(() => ({ files: [] }));
         return { task: other.id, title: other.title, files: sameLines((await code).files, changes.files) };
       }),
@@ -408,8 +436,9 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const lands = isYours ? landing : null;
       // Each of these asks Git several things, which is slow on Windows. So none waits for another.
       const code = changesOf(task);
-      const [{ version, files }, overlaps, site, left, trouble, along, since, tests, found, chosen] = await Promise.all([
+      const [{ version, files }, mergesInto, overlaps, site, left, trouble, along, since, tests, found, chosen] = await Promise.all([
         code,
+        targetOf(task).catch(() => null),
         overlapsOf(task, code),
         siteOf(task),
         lands ? leftOut(task) : [],
@@ -463,6 +492,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         inShort: summaryOf({ task, said: summary, evidence, version, alert: line.alert, now: line.now }),
         advice: viewAdvice(task),
         remarks: task.state.kind === 'remarks' ? { run: task.state.run, list: task.state.list, back: fixStep(task).name } : null,
+        mergesInto,
         landing,
         landed: !!task.testedCommit,
         pullRequest: task.pullRequest ?? null,

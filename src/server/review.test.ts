@@ -33,7 +33,7 @@ let commit: string | null;
 let along: string[];
 let leftOut: string[];
 let trouble: MergeTrouble | null;
-let merge: 'merged' | 'waiting';
+let merge: 'merged' | 'waiting' | 'no-target';
 let files: Record<string, ReturnType<typeof patch>>;
 /** The changes since a commit, where they differ from the ones of the whole task. */
 let sinceCommit: Record<string, ReturnType<typeof patch>>;
@@ -60,6 +60,8 @@ beforeEach(() => {
     proofFolder, store, limits, silentAfterMs: (project) => (project === 'patient' ? 3_600_000 : 60_000),
     projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave', merge: 'hand', pull_request: { then: 'you' as const, how: 'merge' as const }, risky, open_tasks_per_project: 3, silent_minutes: 10 }),
     teamOf: () => 'Build',
+    targetOf: async ({ target = 'main' }) => target,
+    mainOf: async () => 'main',
     mergeStateOf: async () => ({ state: merge, into: 'main' }),
     newestCommit: async () => commit,
     leftOut: async () => leftOut,
@@ -329,6 +331,33 @@ test('a done task asks for you until its branch is merged', async () => {
   merge = 'merged';
   const two = await finish();
   expect((await reviews.list()).find(({ id }) => id === two)).toMatchObject({ alert: 'grey', now: 'Done and merged into main' });
+  merge = 'no-target';
+  const three = await finish();
+  expect((await reviews.list()).find(({ id }) => id === three)).toMatchObject({ alert: 'amber', now: `Done, but the branch main is gone, and the work is only on lgtm/task-${three}` });
+});
+
+test('a task that lgtm merged itself does not ask for you when its branch is gone later', async () => {
+  merge = 'no-target';
+  const id = toYourTurn([], true, 'C:/shop', withMerge(READY_MADE.build!));
+  await reviews.approve(id, [], { version: 'v1', commit, goesAlong: [] });
+  for (let run = 4; store.task(id).state.kind !== 'done'; run++) {
+    store.record(id, { kind: 'started' });
+    store.record(id, { kind: 'passed', run, why: 'ok', proof: [] });
+  }
+  const now = `Done, but the branch main is gone, and the work is only on lgtm/task-${id}`;
+  expect(await reviews.list()).toMatchObject([{ id, alert: 'grey', now }]);
+});
+
+test('commits after your yes are only on the branch of the task, so it asks for you when the target is gone', async () => {
+  merge = 'no-target';
+  const id = toYourTurn([], true, 'C:/shop', withMerge(READY_MADE.build!));
+  await reviews.approve(id, [], { version: 'v1', commit, goesAlong: [] });
+  for (let run = 4; store.task(id).state.kind !== 'done'; run++) {
+    store.record(id, { kind: 'started' });
+    store.record(id, { kind: 'passed', run, why: 'ok', proof: [] });
+  }
+  commit = 'later';
+  expect(await reviews.list()).toMatchObject([{ id, alert: 'amber' }]);
 });
 
 test('the list says what a task waits for, and asks for you when that was abandoned', async () => {
@@ -390,6 +419,26 @@ test('warns when two tasks change the same lines of a file', async () => {
   const two = toYourTurn([], true, 'C:/b');
   files = { 'C:/a': [...patch('list.ts', 10), ...patch('far.ts', 1)], 'C:/b': [...patch('list.ts', 10), ...patch('far.ts', 90)] };
   expect((await reviews.read(one)).overlaps).toEqual([{ task: two, title: 'Filter', files: ['list.ts'] }]);
+});
+
+test('a task says where its work goes, and is not compared with tasks that go to another branch', async () => {
+  const one = toYourTurn([], true, 'C:/a');
+  const { id: two } = store.create({ project: 'shop', title: 'Filter', target: 'feature', decisions: [], parts: [], chat: { id: 'mine', pid: 7 }, loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/b' } });
+  store.setBase(two, 'c0');
+  files = { 'C:/a': patch('list.ts', 10), 'C:/b': patch('list.ts', 10) };
+  expect(await reviews.read(one)).toMatchObject({ mergesInto: 'main', overlaps: [] });
+  expect(await reviews.read(two)).toMatchObject({ mergesInto: 'feature', target: 'feature', overlaps: [] });
+  expect(await reviews.read(one)).not.toHaveProperty('target');
+});
+
+test('a task that names main shows no target, and is compared with one from before tasks had a target', async () => {
+  const old = toYourTurn([], true, 'C:/a');
+  const { id } = store.create({ project: 'shop', title: 'Filter', target: 'main', decisions: [], parts: [], chat: { id: 'mine', pid: 7 }, loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/b' } });
+  store.setBase(id, 'c0');
+  files = { 'C:/a': patch('list.ts', 10), 'C:/b': patch('list.ts', 10) };
+  const review = await reviews.read(id);
+  expect(review).toMatchObject({ mergesInto: 'main', overlaps: [{ task: old }] });
+  expect(review).not.toHaveProperty('target');
 });
 
 test('reads new, changed and binary files from a patch', () => {

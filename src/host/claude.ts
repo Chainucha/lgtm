@@ -57,6 +57,8 @@ const FINISH_MS = 5_000;
 const START_MS = 5_000;
 // Without a look for this long, a process could have ended and another one could have got its number.
 const TRUSTED_MS = 60_000;
+/** A list of processes that failed fails for the next questions too, because asking for it is slow. */
+const FAILED_MS = 30_000;
 // Of 99 real chats, 98 had their last question to Claude within this much of the end. Some files are over 50 MB.
 const TAIL = 4 * 1024 * 1024;
 
@@ -210,11 +212,11 @@ async function readSessions(configs: string[], { isAlive }: Processes): Promise<
 
 type Options = { folders?: () => string[]; processes?: Processes; now?: () => number };
 
-/** Unlike the list of chats it is right at the moment you ask. Only `isClaude` remembers its answers, for a minute. It throws when it can't tell which chats run. */
+/** Unlike the list of chats it is right at the moment you ask. Only `isClaude` remembers its answers, for a minute, and a list that failed for half of that. It throws when it can't tell which chats run. */
 export function claudeRuns({ folders = configFolders, processes = realProcesses, now = Date.now }: Options = {}): Runs {
-  const known = new Map<number, { startedAt: number; at: number; isClaude: Promise<boolean> }>();
+  const known = new Map<number, { startedAt: number; until: number; isClaude: Promise<boolean> }>();
 
-  /** The newest file with this number, because an ended chat can have left one in another folder. Claude writes it in place, so `file` is null while only a part of it is there. Then `startedAt` is its last change. */
+  /** The newest file with this number, because an ended chat can have left one in another folder. One that this computer can't even look at counts only when there is no other. Claude writes it in place, so `file` is null while only a part of it is there. Then `startedAt` is its last change. */
   async function sessionOf(pid: number): Promise<{ file: SessionFile | null; startedAt: number } | undefined> {
     const found = await Promise.all(folders().map(async (config) => {
       const path = join(config, 'sessions', `${pid}.json`);
@@ -223,7 +225,8 @@ export function claudeRuns({ folders = configFolders, processes = realProcesses,
       const file = await readJson(path, sessionFile);
       return [{ file, startedAt: file?.startedAt ?? changedAt }];
     }));
-    return found.flat().sort((a, b) => b.startedAt - a.startedAt)[0];
+    const all = found.flat();
+    return all.filter(({ startedAt }) => startedAt !== Infinity).sort((a, b) => b.startedAt - a.startedAt)[0] ?? all[0];
   }
 
   return {
@@ -248,13 +251,14 @@ export function claudeRuns({ folders = configFolders, processes = realProcesses,
       if (!file) return false;
       const { startedAt } = file;
       const last = known.get(pid);
-      if (last?.startedAt === startedAt && now() - last.at < TRUSTED_MS) return last.isClaude;
+      if (last?.startedAt === startedAt && now() < last.until) return last.isClaude;
       const isClaude = processes.list().then((all) => {
         const process = all.get(pid);
         return process !== undefined && isChat(process, file);
       });
-      known.set(pid, { startedAt, at: now(), isClaude });
-      isClaude.catch(() => known.delete(pid));
+      const answer = { startedAt, until: now() + TRUSTED_MS, isClaude };
+      known.set(pid, answer);
+      isClaude.catch(() => void (answer.until = now() + FAILED_MS));
       return isClaude;
     },
   };

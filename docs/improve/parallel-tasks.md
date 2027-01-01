@@ -1,6 +1,6 @@
 # Plan: tasks that really run side by side
 
-Written on 30 December 2026, from the code at `9913571` and the history of eight tasks. Nothing is built yet.
+Written on 30 December 2026, from the code at `9913571` and the history of eight tasks. Part 3 is built.
 
 **Goal:** tasks that don't need each other run at the same time, and approved work lands without going around again.
 
@@ -52,6 +52,8 @@ It covers every failed check, not only time limits, because a time limit inside 
 **Done when:** a check that fails once and then passes doesn't send the task back, and one that fails twice does.
 
 ### 3. Start from your branch, merge back into it
+
+**Built** on 31 December 2026. [Where a task works](../guide/tasks.md#where-a-task-works) describes it.
 
 **Why:** a new copy always starts from the main branch at origin, and the first task works in your own folder on whatever branch that has. One task was thrown away because of that.
 

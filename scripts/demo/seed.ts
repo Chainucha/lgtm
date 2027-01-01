@@ -115,6 +115,8 @@ type NewTask = {
   team?: 'build' | 'design';
   quickly?: boolean;
   ago: number;
+  /** Another branch than main. The demo makes it. */
+  target?: string;
   after?: Link[];
   files?: Record<string, string>;
   tests?: string[];
@@ -312,14 +314,15 @@ export async function seed(demo: string) {
   // Each task has its number at once, and what happens to it goes on beside the others.
   const running: (Promise<void> | void)[] = [];
   function task(one: NewTask): number {
-    const { project, title, decisions, parts = [], team = 'build', quickly = false, ago, after = [], then } = one;
+    const { project, title, decisions, parts = [], team = 'build', quickly = false, ago, target, after = [], then } = one;
     const id = store.nextId();
     const root = folders[project]!;
     const folder = `${root}.worktrees/task-${id}`;
-    git(root, 'worktree', 'add', '-q', '-b', `lgtm/task-${id}`, folder, 'main');
+    if (target) git(root, 'branch', target, 'main');
+    git(root, 'worktree', 'add', '-q', '-b', `lgtm/task-${id}`, folder, target ?? 'main');
     const { name, adviser, steps } = READY_MADE[team]!;
     store.create({
-      project, title, after, team: name, chat: chatOf(id),
+      project, title, after, team: name, chat: chatOf(id), target: target ?? 'main',
       decisions: decisions.map((text, i): Decision => (typeof text === 'string' ? { id: `d${i + 1}`, text } : { id: `d${i + 1}`, text: text[1], after: `d${text[0]}` })),
       parts: parts.map(([risk, name, more], i): Part => ({ id: `p${i + 1}`, name, risk, changesDatabase: false, ...more })),
       loop: withMerge(quickly ? quick({ adviser, steps }) : { adviser, steps }),
@@ -477,7 +480,7 @@ export async function seed(demo: string) {
     },
   });
   task({
-    project: 'gamerank', title: 'Weekly mail to game makers', ago: 12 * MINUTE,
+    project: 'gamerank', title: 'Weekly mail to game makers', ago: 12 * MINUTE, target: 'newsletter',
     decisions: ['One mail each Monday, with the place of each game', 'A maker can stop the mail with one click'],
     then: (go) => go.agentWorks(),
   });

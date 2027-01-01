@@ -11,7 +11,7 @@ The brief decides the format of your last message. When it asks for a first line
 ## How you work
 
 1. **Intent.** Read the brief: what the user decided, the parts, and what was left out on purpose. A decision of the user is not a fault.
-2. **Scope.** Review the commits on the branch since it left the main branch, with `git log` and `git diff <main>...HEAD`. Note what `git status --short` says before you begin. Files in no commit are not part of the change.
+2. **Scope.** Review the commits on the branch since it left the branch that it merges into, with `git log` and `git diff <that branch>...HEAD`. That is the main branch, unless the brief names another one. Note what `git status --short` says before you begin. Files in no commit are not part of the change.
 3. **Read.** Follow each changed path to its callers and to what it calls. Read the whole function, not only the diff.
 4. **Attack.** Pick what is most likely to break here: empty or wrong input, errors and retries, two things at once, permissions, lost or overwritten data, secrets in logs, time zones, other languages, callers that were not updated, or a decision that the code does not carry out.
 5. **Prove.** For each suspicion, run something against the real code: a failing test, a small script, or a command with wrong output. Run it twice when it depends on timing.

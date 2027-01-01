@@ -6,7 +6,8 @@ import { chromium } from 'playwright-core';
 import { beforeEach, expect, test } from 'vitest';
 import type { Shows } from '../core/proof.ts';
 import type { TestList } from '../core/test-list.ts';
-import { putTogether } from '../folders/merge.ts';
+import { mainBranch } from '../folders/copy.ts';
+import { branchHere, putTogether } from '../folders/merge.ts';
 import { versionOf, versionsUpTo } from '../folders/snapshot.ts';
 import { runChecks } from './checks.ts';
 import { runCommand } from './run-command.ts';
@@ -177,7 +178,7 @@ test('Test together keeps a once check when the merged files are the same, and r
   kept.length = 0;
 
   const together = async () => {
-    const made = await putTogether(project, approvedCommit, 'merge', 'leave');
+    const made = await putTogether(project, approvedCommit, 'merge', 'leave', await branchHere(project, await mainBranch(project)));
     if (made.state !== 'ready') throw new Error(made.state);
     return made.folder;
   };

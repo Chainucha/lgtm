@@ -23,6 +23,7 @@ import { createDriver, type TestedTogether } from './driver.ts';
 import type { Landed, Landings, Tell } from './landings.ts';
 import { createModels } from './models.ts';
 import { createPost } from './post.ts';
+import type { From } from './start-from.ts';
 import { createQueue, type Queue } from './queue.ts';
 import { createTokens, SETTLED_MS, type TokenCounter } from './tokens.ts';
 
@@ -60,6 +61,8 @@ let tokens: TokenCounter;
 let tokenLimit: number | undefined;
 /** Asking for a project that lgtm doesn't know saves it. */
 let projectsAsked: number;
+/** What lgtm finds in the folder where a task is started. */
+let startsFrom: From;
 let round: () => Promise<void>;
 let lgtm: (...args: string[]) => Promise<string>;
 let from: (terminal: string, ...args: string[]) => Promise<string>;
@@ -88,12 +91,15 @@ function connect() {
   };
   const command = createCommands({
     home, store, post, limits, stopWork: driver.stop, versionOf: async () => version, leftOut: async () => leftOut, removeCopy: async () => removeCopy(),
+    startFrom: async () => startsFrom, targetOf: async ({ target = 'main' }) => target,
     findProject: async () => (projectsAsked++, { id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: mergeBy, pull_request: pullRequest, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
     choosePlace: async () => place,
     knownFor: () => NOTHING_KNOWN, askAdviser: (id) => store.record(id, { kind: 'advice-asked' }), readTasks: () => '', models,
   });
-  from = (terminal, ...args) => command({ args, cwd: 'C:/shop', terminal, claude: orca.pidIn(terminal) });
-  fromChat = (claude, ...args) => command({ args, cwd: 'C:/shop', terminal: null, claude });
+  // Every start needs a handover, and only its own tests are about that.
+  const told = (args: string[]) => (args[0] === 'start' && !args.includes('--handover') ? [...args, '--handover', 'Nothing was rejected'] : args);
+  from = (terminal, ...args) => command({ args: told(args), cwd: 'C:/shop', terminal, claude: orca.pidIn(terminal) });
+  fromChat = (claude, ...args) => command({ args: told(args), cwd: 'C:/shop', terminal: null, claude });
   lgtm = (...args) => from('main-1', ...args);
 }
 
@@ -112,6 +118,7 @@ beforeEach(() => {
   mergeThere = async () => ({ state: 'merged' });
   leftOut = [];
   projectsAsked = 0;
+  startsFrom = { into: 'main', main: 'main', leaves: [] };
   testTogether = async (task, commit, run) => ({ state: 'tested', into: 'main', commit: `${commit} on main ${task.id}`, evidence: seen(run) });
   merge = async () => MERGED;
   removeCopy = () => {};

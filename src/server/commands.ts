@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { brief, decisionsText, historyText, type Known, knownText } from '../core/brief.ts';
 import { landingFor } from '../core/landing.ts';
-import { linkCommand, readLink } from '../core/links.ts';
+import { type Link, linkCommand, readLink } from '../core/links.ts';
 import { isCheckedNext, landingOf, MAIN, quick, withMerge } from '../core/loop.ts';
 import { modelWords } from '../core/models.ts';
 import { readNotDone, wrongPart } from '../core/not-done.ts';
@@ -19,6 +19,7 @@ import { readTeamFiles } from '../store/teams.ts';
 import type { Store } from '../store/store.ts';
 import type { StepModels } from './models.ts';
 import type { Caller, Post } from './post.ts';
+import { namedFiles, type StartFrom } from './start-from.ts';
 
 export type Call = { args: string[]; cwd: string } & Caller;
 
@@ -32,15 +33,18 @@ type Options = {
   /** The files that a merge of the task's branch would leave out. */
   leftOut: (task: Task) => Promise<string[]>;
   removeCopy: (task: Task) => Promise<void>;
+  startFrom: StartFrom;
+  /** The branch that a task merges into. */
+  targetOf: (task: Task) => Promise<string>;
   findProject: (cwd: string) => Promise<{ id: string; project: Project; isNew: boolean }>;
   knownFor: (task: Pick<Task, 'id' | 'title' | 'decisions' | 'project'>) => Known;
   askAdviser: (id: number) => Task;
   readTasks: () => string;
-  choosePlace: (task: { id: number; project: string; projectFolder: string }) => Promise<Place>;
+  choosePlace: (task: { id: number; projectFolder: string }) => Promise<Place>;
   models: Pick<StepModels, 'all'>;
 };
 
-const USAGE = `lgtm start "title" [--decision "text"]... [--decision "under 1 | text"]... [--part "low|medium|high[, database][, for 1 2][, after 1] | name"]... [--after "3 | what it needs from task 3"]... [--quick] [--team name] [--project folder]
+const USAGE = `lgtm start "title" --handover "what was rejected and why, which files matter, what the user cares about" [--decision "text"]... [--decision "under 1 | text"]... [--part "low|medium|high[, database][, for 1 2][, after 1] | name"]... [--after "3 | what it needs from task 3"]... [--quick] [--team name] [--project folder] [--into branch] [--leave]
 lgtm link <task> --after "3 | what it needs from task 3"...
 lgtm unlink <task> --after <task>...
 lgtm decide <task> "what the user decided" [--under <number of an earlier decision>]
@@ -57,9 +61,10 @@ lgtm advice <task>
 lgtm learn
 lgtm ports`;
 
+const WHAT_BELONGS_IN = 'what was rejected and why, which files matter, and what the user cares about';
+
 const lower = (words: string) => `${words.charAt(0).toLowerCase()}${words.slice(1)}`;
 
-const FILES_NAMED = 8;
 const text = { type: 'string' } as const;
 const texts = { type: 'string', multiple: true } as const;
 const flag = { type: 'boolean' } as const;
@@ -107,7 +112,7 @@ function readId(input: string | undefined, example: string): number {
 
 /** What a new project does after the user's yes, by its merge strategy. */
 const MERGES: Record<Project['merge'], string> = {
-  lgtm: "After the user's yes, lgtm tests the work together with the main branch and merges it on this computer. It does not push. The user can choose another merge strategy in Settings.",
+  lgtm: "After the user's yes, lgtm tests the work together with the branch it merges into, and merges it there on this computer. It does not push. The user can choose another merge strategy in Settings.",
   push: "After the user's yes, lgtm tests the work together with the main branch, merges it on this computer and pushes main to origin, because General in Settings says so. The user can choose another merge strategy there.",
   'pull-request': "After the user's yes, lgtm tests the work together with the main branch and opens a pull request on GitHub, because General in Settings says so. The user can choose another merge strategy there.",
   branch: "After the user's yes, lgtm tests the work together with the main branch and pushes its branch, because General in Settings says so. The user can choose another merge strategy there.",
@@ -119,7 +124,7 @@ const ENV_FILES: Record<Project['env_files'], string> = {
   copy: 'This project has .env files. A copy of the project gets them too, because General in Settings says so. lgtm does not start the site by itself, because they may belong to the real site. The settings of the project can change that.',
 };
 
-export function createCommands({ home, store, post, limits, stopWork, versionOf, leftOut, removeCopy, findProject, choosePlace, knownFor, askAdviser, readTasks, models }: Options) {
+export function createCommands({ home, store, post, limits, stopWork, versionOf, leftOut, removeCopy, startFrom, targetOf, findProject, choosePlace, knownFor, askAdviser, readTasks, models }: Options) {
   const taskFrom = (input: string | undefined) => store.task(readId(input, 'lgtm history 3'));
 
   /** For a command that does the task's work: lgtm tells this chat from then on. Outside a chat nobody can hear anything, so it changes nothing. */
@@ -194,6 +199,15 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
     return change(taskFrom(positionals[0]), eventOf(after), 'Saved.');
   }
 
+  /** A task can wait for one that merges into another branch, but it does not get that work. */
+  async function workLeftOut(task: Task, links: Link[]): Promise<string[]> {
+    const others = links.map((link) => store.task(link.task)).filter((other) => other.project === task.project);
+    if (!others.length) return [];
+    const [mine, ...theirs] = await Promise.all([task, ...others].map(targetOf));
+    return others.flatMap(({ id }, i) => (theirs[i] === mine ? []
+      : `Task ${id} merges into ${theirs[i]} and task ${task.id} into ${mine}. So the work of task ${id} will not be in task ${task.id}, unless somebody brings it to ${mine}.`));
+  }
+
   /** People say the name on the page, or the name of the file. */
   function teamId(wanted: string): string {
     const teams = readTeamFiles(home);
@@ -205,16 +219,20 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
   const commands: Record<string, (args: string[], call: Call) => Promise<string> | string> = {
     async start(args, call) {
       const { values, positionals } = parseArgs({
-        args, allowPositionals: true, options: { decision: texts, part: texts, after: texts, quick: flag, team: text, project: text },
+        args, allowPositionals: true, options: { decision: texts, part: texts, after: texts, quick: flag, team: text, project: text, into: text, handover: text, leave: flag },
       });
       const title = positionals.join(' ').trim();
       if (!title) throw new NotAllowed('Give the task a title: lgtm start "title"');
+      const handover = values.handover?.trim();
+      if (!handover) throw new NotAllowed(`Nothing started. Add --handover "text" with what this chat knows and the decisions don't say: ${WHAT_BELONGS_IN}. Plan and Do get it. It stays in the database of lgtm, in no file and no commit`);
       const chat = await post.callerOf(call);
       if (!chat || isOurs(chat.id)) throw new NotAllowed('Start a task from a Claude chat of yours, so lgtm can wake it');
       // Before findProject, which can save a new project.
       const after = (values.after ?? []).map(readLink);
+      const folder = values.project ?? call.cwd;
+      const from = await startFrom(folder, { leave: !!values.leave, ...(values.into !== undefined && { into: values.into }) });
 
-      const { id: projectId, project, isNew } = await findProject(values.project ?? call.cwd);
+      const { id: projectId, project, isNew } = await findProject(folder);
       const known = store.openTasks().find((task) => task.project === projectId && task.title === title);
       if (known) return `Nothing changed. Task ${known.id} has this title already: ${where(known)}.`;
 
@@ -222,16 +240,21 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       const team = readTeam(home, values.team ? teamId(values.team) : project.team);
       const id = store.nextId();
       const loop = values.quick ? quick(team) : { adviser: team.adviser, steps: team.steps };
+      const { into, main, leaves } = from;
+      const usual = landingFor(project);
+      const landing = landingFor(project, into === main);
       const task = store.create({
         project: projectId,
         team: team.name,
         title,
+        handover,
+        target: into,
         decisions,
         parts: (values.part ?? []).map((part, i) => readPart(part, i, decisions.length)),
         after,
-        loop: withMerge(loop, landingFor(project)),
+        loop: withMerge(loop, landing),
         chat,
-        place: await choosePlace({ id, project: projectId, projectFolder: project.folder }),
+        place: await choosePlace({ id, projectFolder: project.folder }),
         projectFolder: project.folder,
       });
       const isQueued = task.state.kind === 'queued';
@@ -246,17 +269,27 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
           ? `Task ${task.id} did not start yet. It is ${where(task)}.`
           : `Task ${task.id} started in ${project.name}${isNew ? ', a new project for lgtm' : ''}: ${where(task)}.`,
         full ? `${full}. You can put the queue in another order on the page Queue.` : '',
+        `Merges into ${into}.`,
+        landing?.kind !== usual?.kind
+          ? `${into} is not the main branch, so lgtm merges this task on this computer and pushes nothing, whatever the project's merge strategy says.${main ? '' : ` If it is the main branch, run "git remote set-head origin ${into}" before you start the next task.`}`
+          : '',
+        ...(await workLeftOut(task, after)),
+        leaves.length ? `Not in this task, because it is in no commit: ${namedFiles(leaves)}.` : '',
         `Steps: ${task.loop.steps.map((step) => `${step.name}${modelOf(step.id)}`).join(', ')}.`,
         isNew ? `Checks: ${project.checks.map((check) => check.name).join(', ') || 'none found'}. They are in ${join(home, 'projects', `${projectId}.yaml`)}.` : '',
         isNew ? MERGES[project.merge] : '',
         isNew && findEnvFiles(project.folder).length ? ENV_FILES[project.env_files] : '',
-        task.place.kind === 'copy' ? `Another task uses the normal folder, so this one gets its own copy: ${task.place.folder}` : '',
+        task.place.kind === 'copy' ? `It works in a copy of its own: ${task.place.folder}` : '',
         'lgtm wakes this chat when there is something to do here.',
         knownText(knownFor(task)),
       ].filter(Boolean).join('\n');
     },
 
-    link: (args) => changeLinks(args, linkCommand(5, 3), (after) => ({ kind: 'linked', after: after.map(readLink) })),
+    async link(args) {
+      let links: Link[] = [];
+      const said = await changeLinks(args, linkCommand(5, 3), (after) => ({ kind: 'linked', after: (links = after.map(readLink)) }));
+      return [said, ...(await workLeftOut(taskFrom(args.find((arg) => /^\d+$/.test(arg))), links))].join('\n');
+    },
     unlink: (args) => changeLinks(args, 'lgtm unlink 5 --after 3', (after) => ({ kind: 'unlinked', after: after.map((id) => readId(id, '--after 3')) })),
 
     async decide(args, call) {
@@ -304,7 +337,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
 --not-done "what you left out, and why"${task.parts.length ? '\n--not-done "1 | why", when it is about part 1' : ''}`);
       }
       const files = isNow && !values.failed && landingOf(task.loop) ? await leftOut(task).catch(() => []) : [];
-      const named = `${files.slice(0, FILES_NAMED).join(', ')}${files.length > FILES_NAMED ? ` and ${files.length - FILES_NAMED} more` : ''}`;
+      const named = namedFiles(files);
       if (files.length && !values.leave) {
         throw new NotAllowed(`Nothing was saved. These files are in no commit on ${branchOf(task.id)}, so they would not be merged: ${named}. Commit what belongs to this task and run the command again, or add --leave to leave them out`);
       }

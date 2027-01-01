@@ -23,7 +23,7 @@ export type Option = { name: string; text: string; danger?: string };
 const LIVE = 'This can put your site live.';
 /** What happens after your yes. A new way needs only its line here. */
 export const MERGE: Record<Settings['merge'], Option> = {
-  lgtm: { name: 'Merge on this computer', text: "After your yes, lgtm tests the work with main and merges it here. It doesn't push." },
+  lgtm: { name: 'Merge on this computer', text: "After your yes, lgtm tests the work with the branch it started from, and merges it there on this computer. It doesn't push." },
   push: { name: 'Merge here and push to origin', text: 'After your yes, lgtm tests the work with the newest main, merges it here and pushes main to origin. Commits on your main that origin does not have go along.', danger: LIVE },
   'pull-request': { name: 'Pull request on GitHub', text: 'After your yes, lgtm tests the work with main at origin, pushes the branch and opens a pull request. It needs the program gh, signed in to GitHub.' },
   branch: { name: 'Push the branch only', text: 'After your yes, lgtm tests the work with main at origin and pushes the branch. You merge it there, on any host. The task stays under Needs you until the work is in main at origin.' },

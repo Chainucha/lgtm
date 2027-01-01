@@ -409,6 +409,31 @@ test('a message and its task stay where they are while the file of their window 
   await expect.poll(async () => (await round(), other.got)).toContain('lgtm task 1');
 });
 
+test('a window whose file can not be read counts as unsure, and not as closed', async () => {
+  const pc = openTwice();
+  pc.savesHalf(10);
+  await longAfter(100);
+  await longAfter(100);
+  expect(message().problem).toBe('unsure');
+});
+
+test('while the processes can not be listed, the old window counts as still there', async () => {
+  const known = orca.opens('t1', 'c1');
+  const other = orca.opens('t2', 'c1');
+  asks({ id: 'c1', pid: known });
+  answer();
+  const { isClaude } = orca.runs;
+  orca.runs.isClaude = async () => {
+    throw new Error('no list');
+  };
+  const one = listens(other);
+  await round();
+  expect([one.got, store.task(1).chat!.pid]).toEqual([undefined, known]);
+  orca.runs.isClaude = async (pid) => pid !== known && isClaude(pid);
+  await round();
+  expect([one.got !== undefined, store.task(1).chat!.pid]).toEqual([true, other]);
+});
+
 test('a listener waits on while the file of its own process can not be read', async () => {
   const pc = openTwice();
   pc.savesHalf(10);

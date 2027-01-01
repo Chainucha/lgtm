@@ -44,7 +44,7 @@ function settingsIn(file: string): { before: Buffer | null; text: string } {
   return { before, text };
 }
 
-/** Puts the new text in the place of the old one in one move, because an open Claude can read the file at any moment. `notes` is what you should know about it. */
+/** Puts the new text in the place of the old one in one move, because an open Claude can read the file at any moment. Each try begins with reading, because you can save a setting meanwhile. `notes` is what you should know about it. */
 function changeSettings(file: string): { text: string; changes: string[]; notes: string[] } {
   const { before, text: old } = settingsIn(file);
   const { text, changes } = withLgtm(old);
@@ -77,11 +77,11 @@ function changeSettings(file: string): { text: string; changes: string[]; notes:
   };
 }
 
-/** Windows refuses the move while another program reads the file. Each try begins with reading, because you can save a setting meanwhile. */
-async function changeSettingsPatiently(file: string): Promise<ReturnType<typeof changeSettings>> {
+/** Windows refuses to change a file while another program has it open. */
+async function patiently<T>(change: () => T): Promise<T> {
   for (let tries = 1; ; tries++) {
     try {
-      return changeSettings(file);
+      return change();
     } catch (error) {
       if (tries === 20) throw error;
       await sleep(100);
@@ -120,9 +120,9 @@ for (const folder of folders) {
     const isNew = read(own) !== read(skill);
     if (isNew) {
       mkdirSync(join(folder, 'skills/lgtm'), { recursive: true });
-      copyFileSync(skill, own);
+      await patiently(() => copyFileSync(skill, own));
     }
-    const { text, changes, notes } = await changeSettingsPatiently(settings);
+    const { text, changes, notes } = await patiently(() => changeSettings(settings));
     const all = [...(isNew ? ['added the newest /lgtm'] : []), ...changes];
     console.log(`  ${folder}: ${all.join(', ') || 'nothing to change'}`);
     for (const note of notes) console.log(`    ${note}`);
@@ -132,7 +132,7 @@ for (const folder of folders) {
     console.log(`  ${folder}: not done. ${(error as Error).message}`);
   }
 }
-console.log('Open your chats again, so that they get the hooks.');
+console.log('Close your chats and open them again, so that they get the hooks.');
 console.log('To undo: remove the rules Bash(lgtm:*) and PowerShell(lgtm:*) and each hook with "lgtm listen" in it from those settings, delete skills/lgtm there, and run "npm unlink -g lgtm".');
 if (failed.length) {
   console.error(`lgtm could not set up ${failed.join(' and ')}. The reason stands above. Run this again when it is solved.`);

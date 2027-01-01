@@ -1,7 +1,7 @@
 export type Then = 'you' | 'checks' | 'open';
 export type How = 'merge' | 'squash' | 'rebase';
 
-/** How approved work reaches the main branch. A task keeps the one it started with. Without one, you merge by hand. */
+/** How approved work reaches its target. Every way but `here` is only for the main branch. A task keeps the one it started with. Without one, you merge by hand. */
 export type Landing =
   | { kind: 'here' }
   | { kind: 'push' }
@@ -11,7 +11,15 @@ export type Landing =
 
 export type Strategy = 'lgtm' | 'hand' | 'push' | 'pull-request' | 'branch';
 
-export function landingFor({ merge, pull_request }: { merge: Strategy; pull_request: { then: Then; how: How } }): Landing | null {
+type Chosen = { merge: Strategy; pull_request: { then: Then; how: How } };
+
+/** Nothing of a feature branch goes to origin, so when the target is not the main branch the work is merged here whatever the project says. */
+export function landingFor(project: Chosen, isMain = true): Landing | null {
+  const landing = strategyOf(project);
+  return landing && !isMain ? { kind: 'here' } : landing;
+}
+
+function strategyOf({ merge, pull_request }: Chosen): Landing | null {
   switch (merge) {
     case 'hand':
       return null;
@@ -50,7 +58,7 @@ const HAND: Words = {
   step: '', handsOver: '', yes: 'Approve', anyway: 'Go on anyway', means: 'You merge it yourself.', after: 'Approved. Ready for you to merge.', done: 'Done',
 };
 const HERE: Words = {
-  step: 'Merge', handsOver: 'The work in the main branch on this computer', yes: 'Approve and merge', anyway: 'Merge anyway',
+  step: 'Merge', handsOver: 'The work in the branch that it merges into, on this computer', yes: 'Approve and merge', anyway: 'Merge anyway',
   means: 'lgtm merges on this computer when all of it passes. It does not push.', after: 'Approved. Everything passed, and it is merged.', done: 'Done and merged by lgtm',
 };
 const PUSH: Words = {

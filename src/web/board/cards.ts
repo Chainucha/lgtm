@@ -84,6 +84,10 @@ export const shortOf = ({ status, short }: Card) => short ?? ({ 'Waits in the te
 /** What it is about, where its status stands already. */
 export const besideStatus = ({ why, about }: Card) => why ?? about;
 
+/** Where the work goes, said only when that is not the main branch. */
+export const intoOf = (item: Item): string => (item.kind === 'task' && item.task.target ? `into ${item.task.target}` : '');
+export const whereOf = (item: Item): string => [item.project, intoOf(item)].filter(Boolean).join(', ');
+
 /** What it does right now, as far as Orca says so. */
 export const doingOf = ({ item }: Card): string => chatsOf(item).find(({ doing }) => doing)?.doing ?? '';
 

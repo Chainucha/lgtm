@@ -7,7 +7,7 @@ type Options = {
   store: Store;
   limits: Limits;
   folderOf: (project: string) => string;
-  choosePlace: (task: { id: number; project: string; projectFolder: string }) => Promise<Place>;
+  choosePlace: (task: { id: number; projectFolder: string }) => Promise<Place>;
   /** Waits for the commands before it, because "lgtm start" chooses a folder and ports too. */
   oneAtATime: <T>(work: () => Promise<T>) => Promise<T>;
 };
@@ -22,7 +22,7 @@ export function createQueue({ store, limits, folderOf, choosePlace, oneAtATime }
   /** The store looks once more whether there is room, so nothing here can pass the limit. */
   async function fill(project: string): Promise<void> {
     for (let next = nextOf(project); next; next = nextOf(project)) {
-      store.letIn(next.id, await choosePlace({ id: next.id, project, projectFolder: folderOf(project) }));
+      store.letIn(next.id, await choosePlace({ id: next.id, projectFolder: folderOf(project) }));
     }
   }
 
