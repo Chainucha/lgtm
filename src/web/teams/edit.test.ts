@@ -24,7 +24,7 @@ test('Custom appears with an edit and leaves when the loop is the same again', (
 test('rounds are an edit to save, and only a team with a check can have them', () => {
   const edited = withLoop(build, 5);
   expect([sameTeam(build, edited), sameTeam(build, withLoop(edited, null)), edited.loop, 'loop' in withLoop(edited, null)]).toEqual([false, true, 5, false]);
-  expect(modeOf('build', edited)).toBe('custom');
+  expect([modeOf('build', edited), withMode('build', edited, 'quick').loop]).toEqual(['standard', 5]);
   expect(told(edited)).toEqual([]);
   expect(told(withLoop(removeStep(build, 'check'), 5)).length).toBeGreaterThan(0);
 });

@@ -262,7 +262,7 @@ function Editor({ row: { id, line }, title, fresh, teams, taken, onGo, onCreate 
                 </details>
               )}
             </div>
-            <label className="ml-auto flex items-center gap-2 text-label text-soft">
+            <label className="ml-auto flex items-center gap-2 max-sm:w-full max-sm:justify-between text-label text-soft">
               Rounds on its own
               <NativeSelect value={team.loop ?? ''} onChange={({ target: { value } }) => edit(withLoop(team, value ? Number(value) : null), value ? `Tasks run in a loop of up to ${value} ${value === '1' ? 'round' : 'rounds'}.` : 'Tasks run in no loop.')}>
                 <NativeSelectOption value="">Off</NativeSelectOption>
