@@ -81,6 +81,10 @@ export const heardFrom = (at: number, now: number) => (now - at < MINUTE ? 'hear
 /** Who does a step, as a person would say it. */
 export const whoIs = (who: string) => ({ main: 'Your terminal', you: 'You' })[who] ?? who;
 
+/** "5 February", with the year when that is not this one. */
+export const dayOf = (at: number, now = Date.now()): string =>
+  new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(new Date(at).getFullYear() !== new Date(now).getFullYear() && { year: 'numeric' }) });
+
 const clock = { hour: '2-digit', minute: '2-digit' } as const;
 export function timeOf(at: number, now = Date.now()): string {
   const date = new Date(at);

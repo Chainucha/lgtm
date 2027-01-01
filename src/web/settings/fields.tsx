@@ -105,11 +105,16 @@ const COVER = 'absolute inset-0 size-full cursor-pointer appearance-none rounded
 /** A box to tick. All of its words are the target. */
 export function Tick({ at, label, on, onChange }: { at: string; label: string; on: boolean; onChange: (on: boolean) => void }) {
   const { locked } = useField(at);
+  return <TickBox on={on} locked={locked} onChange={onChange} className="w-fit items-center">{label}</TickBox>;
+}
+
+/** The same box outside of a form. */
+export function TickBox({ on, locked = false, onChange, className, children }: { on: boolean; locked?: boolean; onChange: (on: boolean) => void; className: string; children: ReactNode }) {
   return (
-    <label className={`relative flex min-h-8 w-fit items-center gap-2 pointer-coarse:min-h-11 ${locked ? 'text-soft' : 'cursor-pointer'}`}>
+    <label className={`relative flex min-h-8 gap-2 pointer-coarse:min-h-11 ${className} ${locked ? 'text-soft' : 'cursor-pointer'}`}>
       <input type="checkbox" checked={on} disabled={locked} onChange={(event) => onChange(event.target.checked)} className={COVER} />
       <span aria-hidden className={`flex size-4.5 shrink-0 items-center justify-center rounded-sm border ${on ? 'border-primary bg-primary text-primary-foreground' : 'border-input'}`}>{on && <Check className="size-3.5" />}</span>
-      <span className="min-w-0">{label}</span>
+      <span className="min-w-0">{children}</span>
     </label>
   );
 }

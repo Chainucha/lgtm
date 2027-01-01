@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeAll, expect, test } from 'vitest';
@@ -83,6 +83,20 @@ test('after your answer a page also comes with the last try, and keeps its own c
   expect(against!.map(({ label }) => label)).toEqual(['Before', 'Last try']);
   expect(against!.flatMap(({ differences }) => differences.map((one) => one!.kind))).toEqual(['areas', 'areas', 'areas', 'areas']);
   expect(readdirSync(join(root, 'proof-2'))).toEqual(expect.arrayContaining(against![1]!.pictures as string[]));
+}, 60_000);
+
+test('pictures of the last try that you deleted break no check, and one that is left is still compared', async () => {
+  const folder = join(root, 'proof-pruned');
+  cpSync(join(root, 'proof-1'), folder, { recursive: true });
+  const [phone, desktop] = shown(answered, '/').pictures as [string, string];
+  rmSync(join(folder, phone));
+  const now = git('rev-parse', 'HEAD');
+  const some = shown(await look(6, now, [home], { lastTry: { folder, shows: answered.shows } }), '/');
+  expect(some.result).toBe('passed');
+  expect(some.against).toMatchObject([{ label: 'Last try', pictures: [null, `last-${desktop}`] }]);
+  expect(some.against![0]!.differences[0]).toBeNull();
+  rmSync(join(folder, desktop));
+  expect(shown(await look(7, now, [home], { lastTry: { folder, shows: answered.shows } }), '/')).toMatchObject({ result: 'passed', against: [] });
 }, 60_000);
 
 test('when the older site does not start, the page still passes and the reason has no secret in it', async () => {

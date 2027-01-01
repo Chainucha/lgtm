@@ -1,10 +1,10 @@
 import type { Box, Difference, Says } from '../../core/proof.ts';
 import { isTime, isWorkersFile } from '../../core/shows.ts';
 import type { Picture, Shown } from '../api.ts';
-import { count } from '../words.ts';
+import { count, dayOf } from '../words.ts';
 
 /** One look of a thing: a version of a design, a step of a flow, or a page at one time. */
-export type Look = { key: string; name: string; note: string; pictures: Picture[]; says: Says | null; /** The worker made this picture, so lgtm did not see the real page. */ byWorker: boolean; failed: boolean };
+export type Look = { key: string; name: string; note: string; pictures: Picture[]; says: Says | null; /** The worker made this picture, so lgtm did not see the real page. */ byWorker: boolean; failed: boolean; /** When you deleted its pictures. */ deletedAt?: number };
 
 /** `page` holds the older looks that have a picture first, and "Now" as the last. Only `versions` are for choosing. `steps` stand in the order they happen. */
 export type Comparison = { id: string; title: string; looks: Look[] } & ({ kind: 'versions' } | { kind: 'steps' } | { kind: 'page'; shown: Shown });
@@ -15,7 +15,9 @@ const PICK = /^Use version \S+, "/;
 export const BEFORE = 'Before';
 export const NOW = 'Now';
 
-const lookOf = (key: string, name: string, shown: Shown): Look => ({ key, name, note: shown.note, pictures: shown.pictures, says: shown.says ?? null, byWorker: isWorkersFile(shown), failed: shown.result === 'failed' });
+const lookOf = (key: string, name: string, shown: Shown): Look => ({ key, name, note: shown.note, pictures: shown.pictures, says: shown.says ?? null, byWorker: isWorkersFile(shown), failed: shown.result === 'failed',
+  ...(shown.deletedAt !== undefined && { deletedAt: shown.deletedAt }) });
+export const deletedText = (at: number) => `The pictures were deleted on ${dayOf(at)}.`;
 
 /** What can be compared for one decision. Older evidence named a single picture, or one from before, a design too. Those are steps. */
 export function comparisons(shows: Shown[]): Comparison[] {

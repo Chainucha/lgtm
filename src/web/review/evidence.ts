@@ -22,6 +22,8 @@ type Judged = Review['decisions'][number];
 
 const NO_PROOF = 'No proof.';
 const isTheirs = ({ looks }: Comparison) => looks.some(({ byWorker }) => byWorker);
+/** You can delete a picture, and lgtm saw the page all the same. */
+const hadPicture = ({ pictures, deletedAt }: Look) => pictures.length > 0 || deletedAt !== undefined;
 /** An older look of a page is only there to compare with. */
 export const looksOfNow = ({ kind, looks }: Comparison) => (kind === 'page' ? looks.slice(-1) : looks);
 
@@ -43,7 +45,7 @@ function whyNone(theirs: Comparison[]): string {
   const what = theirs.length > 1 ? 'picture' : first.kind === 'versions' ? 'version' : 'step';
   const onSite = looks.filter(({ byWorker }) => !byWorker);
   // The site can fail to start, and then lgtm has no picture of a page it should open.
-  const opened = onSite.filter(({ pictures }) => pictures.length > 0).length;
+  const opened = onSite.filter(hadPicture).length;
   if (opened) return `${NO_PROOF} lgtm opened only ${opened} of ${count(looks.length, what)} itself.`;
   if (onSite.length) return `${NO_PROOF} lgtm opened none of these ${count(looks.length, what)} itself.`;
   return `${NO_PROOF} ${looks.length > 1 ? `These ${what}s are files` : `This ${what} is a file`} the worker made.`;
@@ -82,7 +84,7 @@ export function boardOf(review: Facts, judged: Judged, known: Known[]): Evidence
   if (!all.length) return null;
   const tests = judged.shows.filter(({ kind }) => kind === 'test');
   const [own, theirs] = [all.filter((one) => !isTheirs(one)), all.filter(isTheirs)];
-  const hasProof = tests.some(({ result }) => result !== 'missing') || own.some((one) => looksOfNow(one).some(({ pictures }) => pictures.length > 0));
+  const hasProof = tests.some(({ result }) => result !== 'missing') || own.some((one) => looksOfNow(one).some(hadPicture));
   const claims = all.flatMap((one) => looksOfNow(one).map((look): Claim => ({ key: all.length === 1 && one.kind === 'page' ? '' : placeOf(one, look), name: look.name, says: look.says })));
   return {
     kind: all.some(({ kind }) => kind === 'versions') ? 'design comparison' : 'ui change',

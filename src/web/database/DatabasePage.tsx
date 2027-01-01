@@ -7,6 +7,8 @@ import type { Backup } from '../../store/backups.ts';
 import { ask, messageOf, post, useRepeated } from '../api.ts';
 import { EmptyState, GhostCards } from '../shell/EmptyState.tsx';
 import { useToast } from '../shell/Toasts.tsx';
+import { Part } from './Part.tsx';
+import { PruneList } from './PruneList.tsx';
 import { bytesText, count, timeOf } from '../words.ts';
 
 /** lgtm counts the files each time, and nothing here changes fast. */
@@ -25,16 +27,10 @@ export function DatabasePage() {
       </header>
       <Space size={value.size} />
       <Backups value={value} load={load} />
+      <PruneList first={value.prune} wiki={value.wiki} load={load} />
     </main>
   );
 }
-
-export const Part = ({ title, children }: { title: string; children: ReactNode }) => (
-  <section aria-label={title} className="space-y-3">
-    <h2 className="text-label font-bold">{title}</h2>
-    {children}
-  </section>
-);
 
 function Space({ size: { tasks, database, pictures, proof, backups } }: Pick<DatabaseAnswer, 'size'>) {
   const rows: [name: string, bytes: number, about: string][] = [

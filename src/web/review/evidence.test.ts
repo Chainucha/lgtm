@@ -40,6 +40,13 @@ test('A page without a picture is no proof', () => {
   expect(titles(board.saw.comparisons)).toEqual(['/cart']);
 });
 
+test('A page whose pictures you deleted is still proven', () => {
+  const gone = { pictures: [], deletedAt: 5 };
+  expect(boardFor([page('/cart', gone)])!.saw.none).toBe(null);
+  const files = [step('1: Pay', '/pay'), step('2: Code', 'flow/code.html')].map((one) => ({ ...one, ...gone }));
+  expect(boardFor(files)!.saw.none).toBe('No proof. lgtm opened only 1 of 2 steps itself.');
+});
+
 test('Steps on the site stand under "lgtm saw" by number, and the names the worker gave them stand only in its claims', () => {
   const board = boardFor([step('1: Proven by lgtm', '/pay'), step('2: Paid', 'http://localhost:4610/paid')])!;
   expect(board.saw.comparisons[0]!.looks.map(({ key }) => key)).toEqual(['1', '2']);

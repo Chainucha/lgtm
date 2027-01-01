@@ -7,7 +7,7 @@ import type { Box } from '../../core/proof.ts';
 import { type Picture, useKept } from '../api.ts';
 import { useLetterKeys } from '../shell/letterKeys.ts';
 import { useMedia } from '../shell/useMedia.ts';
-import { BEFORE, boxesIn, type Comparison, differenceFrom, type Look, NOW, pickFor, pickText, pictureAt, pictureOf, step, UNDO } from './look.ts';
+import { BEFORE, boxesIn, type Comparison, deletedText, differenceFrom, type Look, NOW, pickFor, pickText, pictureAt, pictureOf, step, UNDO } from './look.ts';
 import { Marks, MarksButton, useMarks } from './Marks.tsx';
 import { useFlip } from './useFlip.ts';
 
@@ -38,7 +38,7 @@ const ABOVE_AREA = 88;
 type ShotProps = { look: Look; size: Size; fill?: boolean; boxes?: Box[]; current?: number | undefined };
 function Shot({ look, size, fill = false, boxes = [], current }: ShotProps) {
   const picture = pictureAt(look, size);
-  if (!picture) return <p className="p-6 text-soft">No picture of {look.key}. {look.note}</p>;
+  if (!picture) return <p className="p-6 text-soft">{look.deletedAt === undefined ? `No picture of ${look.key}. ${look.note}` : deletedText(look.deletedAt)}</p>;
   return (
     <span className="relative mx-auto block bg-panel" style={fill ? undefined : { maxWidth: picture.width }}>
       <img src={picture.src} width={picture.width} height={picture.height} alt={`${nameOf(look)}, at ${picture.size} width`} className="h-auto w-full" />
