@@ -10,12 +10,14 @@ import { fakeHost } from '../host/fake.ts';
 import { addReadyMadeTeams } from '../store/files.ts';
 import { openStore, type Store } from '../store/store.ts';
 import { readTeamFiles, saveTeam } from '../store/teams.ts';
+import { pickRequest } from '../web/contest/rows.ts';
+import { createApp, type Service } from './app.ts';
 import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
 import { createModels } from './models.ts';
 import { createPost } from './post.ts';
 import { createQueue } from './queue.ts';
-import { createReviews, type Reviews } from './review.ts';
+import { type ContestReview, createReviews, type Reviews } from './review.ts';
 import { createTokens } from './tokens.ts';
 
 const WORKED = 'LGTM: passed - it filters\nSHOWS: 1 | test | keeps the filter\nNOT DONE: nothing';
@@ -321,6 +323,32 @@ test('you pick one while the other still works, and its agent ends', async () =>
   for (let i = 0; i < 4; i++) await round();
   expect(store.task(1).state.kind).toBe('done');
   expect(await reviews.list()).toMatchObject([{ id: 1, now: 'Done and merged into main', contest: { alone: true, attempts: [{ says: 'Done' }, { says: 'Ended' }] } }]);
+});
+
+/** What the page does, with the real server behind its requests. */
+async function onPage(path: string, body?: unknown) {
+  const app = createApp({ token: 'x', port: 4517, tailscale: async () => null, webDir: home, proofDir: home, service: () => ({ reviews }) as unknown as Service });
+  return app.request(`http://lgtm.localhost:4517${path}`, {
+    headers: { host: 'lgtm.localhost:4517', cookie: 'lgtm=x', origin: 'http://lgtm.localhost:4517', 'content-type': 'application/json' },
+    ...(body !== undefined && { method: 'POST', body: JSON.stringify(body) }),
+  });
+}
+
+test('one press picks an attempt with several parts, each high-risk one ticked, or it changes nothing', async () => {
+  await start('--contest', '--part', 'low | Colours', '--part', 'high | Sign in', '--part', 'high | Payment');
+  await round();
+  await toCheck(1);
+  await toCheck(2);
+  const { attempts } = (await (await onPage('/api/contests/1')).json()) as ContestReview;
+  const pick = async (looked: string[]) => {
+    const { path, body } = pickRequest(attempts[0]!, looked);
+    return onPage(path, body);
+  };
+  const half = await pick(['p2']);
+  expect([half.status, await half.text()]).toEqual([400, 'Approve each high-risk part on its own']);
+  expect(store.task(1).state).toEqual({ kind: 'your-turn', approved: [] });
+  expect((await pick(['p2', 'p3'])).status).toBe(204);
+  expect(kinds()).toEqual(['review ready', 'you abandoned']);
 });
 
 test('two picks at once give one picked attempt', async () => {

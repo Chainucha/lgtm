@@ -666,7 +666,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     dropComment: store.dropComment,
 
     /** The last yes for an attempt of a contest picks it, and that ends the others. */
-    async approve(id: number, parts: string[], seen: Pick<Review, 'version' | 'commit' | 'goesAlong'>): Promise<void> {
+    async approve(id: number, parts: string[], seen: Pick<Review, 'version' | 'commit' | 'goesAlong'>, looked?: string[]): Promise<void> {
       const { task } = yourTurn(id);
       // A yes sends the work on, and a change you wrote on another device would never be sent.
       if (store.comments(id).some(({ sent }) => !sent)) throw new NotAllowed('You wrote a change that is not sent yet. Load the page again');
@@ -682,7 +682,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const found = await foundIn(task, commit);
       // You can have picked another attempt on another page meanwhile.
       yourTurn(id);
-      await withRivals(id, () => void store.record(id, { kind: 'approved', parts, unproven, found, ...(along.length && { along }), ...(commit && { commit }) }));
+      await withRivals(id, () => void store.record(id, { kind: 'approved', parts, ...(looked && { looked }), unproven, found, ...(along.length && { along }), ...(commit && { commit }) }));
     },
 
     /** Sends every comment that was not sent yet, as one request. */

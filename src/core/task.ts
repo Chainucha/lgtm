@@ -282,8 +282,11 @@ export type TaskEvent =
   /** A link that is there already gets the new reason. */
   | { kind: 'linked'; after: Link[] }
   | { kind: 'unlinked'; after: number[] }
-  /** `unproven` holds the decisions that nothing showed when you approved. `found` are the risky changes that lgtm saw itself, and each needs a yes like a part. */
-  | { kind: 'approved'; parts: string[]; unproven?: string[]; commit?: string; found?: Part[]; along?: string[] }
+  /**
+   * `unproven` holds the decisions that nothing showed when you approved. `found` are the risky changes that lgtm saw itself, and each needs a yes like a part.
+   * `looked` has the high-risk parts that you ticked one by one. With it the yes is for everything at once or for nothing.
+   */
+  | { kind: 'approved'; parts: string[]; looked?: string[]; unproven?: string[]; commit?: string; found?: Part[]; along?: string[] }
   /** From your check, or from what an agent found after your yes. */
   | { kind: 'changes-requested'; why: string; to?: string }
   /** You leave what an agent found as it is. */
@@ -528,18 +531,19 @@ const stillApproved = (state: Extract<TaskState, { kind: 'your-turn' }>, commit:
 /** From now on it is a task like any other. */
 const withoutRivals = ({ contest }: Task): Pick<Task, 'contest'> => (contest ? { contest: { ...contest, alone: true } } : {});
 
-function approve(task: Task, already: string[], { parts: ids, commit, found = [], along = [] }: Extract<TaskEvent, { kind: 'approved' }>): Task {
+function approve(task: Task, already: string[], { parts: ids, looked, commit, found = [], along = [] }: Extract<TaskEvent, { kind: 'approved' }>): Task {
   const parts = [...task.parts, ...found];
   const chosen = ids.map((id) => {
     const part = parts.find((p) => p.id === id);
     if (!part) throw new NotAllowed(`Task ${task.id} has no part "${id}"`);
     return part;
   });
-  if (chosen.length > 1 && chosen.some((part) => part.risk === 'high')) {
+  if ((looked || chosen.length > 1) && chosen.some((part) => part.risk === 'high' && !looked?.includes(part.id))) {
     throw new NotAllowed('Approve each high-risk part on its own');
   }
   const approved = [...new Set([...already, ...ids])];
   const all = parts.every((part) => approved.includes(part.id));
+  if (looked && !all) throw new NotAllowed('Something else needs your yes too, so nothing was approved. Load the page again to see it');
   // Nothing may be left to choose, when a risky change went away after you approved the rest.
   if (!all && chosen.length === 0) throw new NotAllowed('Say which parts you approve');
   const { approvedCommit: _, alongSeen: __, ...rest } = task;

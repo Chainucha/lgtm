@@ -2947,14 +2947,22 @@ async function contestPage(demo, size) {
   check(sent.join() === '/api/contests/23/none {}', `${where}: to pick none sent ${sent.join(' | ')}`);
 
   // Each risky part needs a look of its own.
-  const risky = { id: 'p1', name: 'Sign in', risk: 'high', changesDatabase: false, approved: false, files: [] };
-  change((all) => ({ ...all, attempts: all.attempts.map((one) => ({ ...one, found: [risky] })) }));
+  const risky = ['Sign in', 'Payment'].map((name, i) => ({ id: `r${i}`, name, risk: 'high', changesDatabase: false, approved: false, files: [] }));
+  const low = { id: 'low', name: 'Colours', risk: 'low', changesDatabase: false, approved: false };
+  sent.length = 0;
+  change((all) => ({ ...all, attempts: all.attempts.map((one) => ({ ...one, parts: [low], found: risky })) }));
   await page.go('#/contest/23');
   await bar(page).getByRole('button', { name: 'Pick A' }).click();
   const pick = page.getByRole('dialog').getByRole('button', { name: 'Pick A' });
   check((await pick.getAttribute('aria-disabled')) === 'true', `${where}: you can pick without a look at what is high risk`);
   await page.getByRole('checkbox', { name: 'I looked at: Sign in' }).check();
+  check((await pick.getAttribute('aria-disabled')) === 'true', `${where}: one look is enough for two high-risk parts`);
+  await page.getByRole('checkbox', { name: 'I looked at: Payment' }).check();
   check((await pick.getAttribute('aria-disabled')) === null, `${where}: you can't pick after you looked at what is high risk`);
+  await pick.click();
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+  const yes = sent.length === 1 ? JSON.parse(sent[0].split(' ').slice(1).join(' ')) : {};
+  check(yes.parts?.join() === 'low,r0,r1' && yes.looked?.join() === 'r0,r1', `${where}: a pick with two high-risk parts sent ${sent.join(' | ')}`);
   check(!page.errors.length, `${where} errors: ${page.errors.join(' | ')}`);
   await page.context().close();
 }

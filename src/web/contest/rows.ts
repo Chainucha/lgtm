@@ -36,6 +36,12 @@ export function yesesLeft(review: Pick<Review, 'parts' | 'found'>) {
   return { all: open.map(({ id }) => id), risky: open.filter(({ risk }) => risk === 'high') };
 }
 
+/** What the button of a pick sends. One request has every yes, so that nothing is approved when the pick is refused. `looked` has the risky parts that you ticked. */
+export const pickRequest = (attempt: Attempt, looked: string[]) => ({
+  path: `/api/tasks/${attempt.id}/approve`,
+  body: { parts: yesesLeft(attempt).all, looked, version: attempt.version, commit: attempt.commit, goesAlong: attempt.goesAlong },
+});
+
 /** Every model that used tokens for it. Before that, the ones it gets. */
 export const modelsOf = ({ tokens, models }: Pick<Review, 'tokens' | 'models'>): string[] =>
   [...new Set(tokens?.rows.length ? tokens.rows.map(({ model }) => model) : models.flatMap(({ yours, auto }) => yours ?? ('name' in auto ? auto.name : [])))];

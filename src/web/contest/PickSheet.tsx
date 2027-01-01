@@ -8,15 +8,15 @@ import { useSending } from '../review/useSending.ts';
 import { Tick } from '../settings/fields.tsx';
 import { Sheet } from '../shell/Sheet.tsx';
 import { count, lacksProof } from '../words.ts';
-import { type Attempt, yesesLeft } from './rows.ts';
+import { type Attempt, pickRequest, yesesLeft } from './rows.ts';
 
 type Props = { attempt: Attempt; others: string[]; reload: () => Promise<void>; onClose: () => void };
 
 /** The pick is your yes, so it says the same as the yes on a task page. Everything risky needs a tick of its own. */
 export function PickSheet({ attempt, others, reload, onClose }: Props) {
-  const { id, landing, version, commit, goesAlong, decisions } = attempt;
+  const { id, landing, decisions } = attempt;
   const { letter } = attempt.contest!;
-  const { all, risky } = yesesLeft(attempt);
+  const { risky } = yesesLeft(attempt);
   const [ticked, setTicked] = useState<string[]>([]);
   const { busy, problem, run } = useSending(reload);
   const known = thingsToKnow(attempt);
@@ -24,7 +24,8 @@ export function PickSheet({ attempt, others, reload, onClose }: Props) {
   const pick = () => void run(async () => {
     // Your yes counts for what stood on the page, so these count as seen too.
     await Promise.allSettled(decisions.filter(({ looked }) => !looked).map(({ decision, look }) => send('POST', `/api/tasks/${id}/looks`, { decision: decision.id, look })));
-    await send('POST', `/api/tasks/${id}/approve`, { parts: all, version, commit, goesAlong });
+    const { path, body } = pickRequest(attempt, ticked);
+    await send('POST', path, body);
   }).then((went) => went && onClose());
   return (
     <Sheet title={`Pick attempt ${letter}?`} onClose={onClose}>
