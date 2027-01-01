@@ -45,10 +45,10 @@ test.each<[string, Rounds, Next, number?]>([
   expect(afterRound(rounds, most, false)).toBe(next === 'ask' || next === 'same again' ? 'no adviser' : next);
 });
 
-test('an adviser that gave nothing was asked all the same', () => {
+test('an adviser that gave nothing may be asked again', () => {
   const rounds = roundsOf([[A], [A], [A]]);
   rounds[1]!.advice = null;
-  expect(afterRound(rounds, 9, true)).toBe('same again');
+  expect(afterRound(rounds, 9, true)).toBe('ask');
 });
 
 test.each([

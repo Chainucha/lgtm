@@ -36,11 +36,12 @@ export async function answerOf(host: Host, agent: Agent, state: AgentState, isWh
 export async function moveErrand(host: Host, errand: Errand, { role, folder, title, text, model, isWhole }: ErrandWork): Promise<ErrandNews | null> {
   const moved = (change: Partial<Errand>): ErrandNews => ({ kind: 'moved', errand: { ...errand, ...change } });
   const waits = (waiting: boolean) => (waiting === !!errand.waiting ? null : moved({ waiting }));
-  const isLate = Date.now() - errand.at > ERRAND_MOST_MS;
+  // Waiting for a free place is no work, so the time counts only with an agent.
+  const isLate = !!errand.agent && Date.now() - errand.at > ERRAND_MOST_MS;
   const tooLate: ErrandNews = { kind: 'failed', why: `No answer in ${ERRAND_MOST_MS / 60_000} minutes` };
   try {
-    if (isLate && !(errand.agent && errand.given)) return tooLate;
-    if (!errand.agent) return moved({ agent: await host.startAgent({ role, folder, title, text: text(), ...(model && { model }) }), given: true });
+    if (isLate && !errand.given) return tooLate;
+    if (!errand.agent) return moved({ agent: await host.startAgent({ role, folder, title, text: text(), ...(model && { model }) }), given: true, at: Date.now() });
     // The same agent goes on with its next piece of work.
     if (!errand.given) {
       await host.tellAgent(errand.agent, text());

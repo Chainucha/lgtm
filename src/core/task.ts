@@ -50,7 +50,7 @@ export type Message = {
   problem?: MessageProblem;
 };
 
-/** You don't wait longer than this for advice. A later answer still shows, marked as late. */
+/** You don't wait longer than this for advice, from the moment that the adviser begins. A later answer still shows, marked as late. */
 export const ADVICE_LATE_MS = 2 * 60_000;
 /** The adviser is asked by itself only after this many failed tries of the work. */
 export const FAILS_BEFORE_ADVICE = 2;
@@ -58,7 +58,7 @@ export const FAILS_BEFORE_ADVICE = 2;
 /** The wait between two tries when a program failed. A closed Orca would otherwise use up both within seconds. */
 export const RETRY_AFTER_MS = 30_000;
 
-/** One piece of work for the adviser, as far as it got. */
+/** One piece of work for the adviser, as far as it got. `at` is when its agent started, or when it was asked while there is none. */
 export type Errand = { at: number; given: boolean; agent?: AgentRef; waiting?: boolean };
 
 /** Advice helps you choose. It never moves a task. */

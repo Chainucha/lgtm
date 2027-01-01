@@ -10,11 +10,11 @@ export type Failure = { kind: 'check' | 'test' | 'picture' | 'decision' | 'revie
 
 /**
  * A round that failed. `number` counts from 1, and again from 1 after you looked. `step` is the one that failed, and `did` is what the worker said it did.
- * `advice` is there when lgtm asked the adviser after this round. Null means that none came.
+ * `advice` is there when lgtm asked the adviser after this round. Null means that none came, and then lgtm may ask again.
  */
 export type Round = { number: number; at: number; step: string; failed: Failure[]; did: string; commit?: string; advice?: string | null };
 
-/** `same again` means that the adviser was asked about it before. `no adviser` means that the team does not ask it. */
+/** `same again` means that the adviser helped with it before. `no adviser` means that the team does not ask it. */
 export type Next = 'go on' | 'ask' | 'used up' | 'same again' | 'no adviser';
 
 const LONGEST_MESSAGE = 600;
@@ -72,7 +72,7 @@ export function afterRound(rounds: Round[], most: number, adviser: boolean): Nex
   const isStuck = before.length > 0 && !isProgress(before.at(-1)!, now);
   if (!isStuck && !before.some((one) => isEqual(one, now))) return 'go on';
   if (!adviser) return 'no adviser';
-  return before.some((one) => one.advice !== undefined && shares(one, now)) ? 'same again' : 'ask';
+  return before.some((one) => typeof one.advice === 'string' && shares(one, now)) ? 'same again' : 'ask';
 }
 
 const NAMED = 8;

@@ -13,6 +13,8 @@ const agentAtWork = (task: Task) => task.state.kind === 'running' && isAgent(ste
 const goesOn = (task: Task) => !!asksOf(task) && !waitsForAnswer(task);
 
 const adviserAtWork = ({ advice }: Task) => advice?.kind === 'asked' && !!advice.agent;
+/** Only a loop goes on by itself after advice. Its adviser gets the next place for an agent, because other tasks could take every one before it. */
+const adviserIsNext = ({ state, advice }: Task) => state.kind === 'ready' && advice?.kind === 'asked' && !advice.agent;
 export const agentsAtWork = (all: Task[], { otherAgents }: Limits) =>
   all.filter(agentAtWork).length + all.filter(adviserAtWork).length + (otherAgents?.() ?? 0);
 
@@ -59,7 +61,10 @@ export function waitsFor(task: Task, all: Task[], limits: Limits, at: number): s
     return `the usage limit, until ${new Date(task.state.until).toISOString()}`;
   }
 
-  // Only a loop goes on by itself after advice.
+  if (adviserIsNext(task)) {
+    const place = isFull(agentsAtWork(all, limits), limits);
+    return `the adviser${place ? `, which waits for ${place}` : ''}`;
+  }
   if (task.state.kind === 'ready' && task.advice?.kind === 'asked' && at - task.advice.at <= ADVICE_LATE_MS) return 'the adviser';
 
   const since = task.databaseSince;
@@ -84,7 +89,7 @@ export function waitsFor(task: Task, all: Task[], limits: Limits, at: number): s
   }
 
   // Its own adviser ends when the step begins.
-  return isAgent(stepOf(task)) ? isFull(agentsAtWork(all, limits) + all.filter(goesOn).length - Number(adviserAtWork(task)), limits) : null;
+  return isAgent(stepOf(task)) ? isFull(agentsAtWork(all, limits) + all.filter(goesOn).length + all.filter(adviserIsNext).length - Number(adviserAtWork(task)), limits) : null;
 }
 
 /** The first of these tasks that can't go on before the queue does. It is in the queue, or it waits for one that is. */

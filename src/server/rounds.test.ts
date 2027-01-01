@@ -28,6 +28,9 @@ let orca: ReturnType<typeof fakeHost>;
 let lgtm: (...args: string[]) => Promise<string>;
 /** One round of the server, with the adviser. */
 let round: () => Promise<void>;
+let driverOnly: () => Promise<void>;
+/** What the adviser learns about the limit of tokens, when it is not `over`. */
+let countTokens: () => Promise<{ used: number; limit: number } | null>;
 /** The tests that fail from now on. */
 let failing: string[];
 let version: string;
@@ -50,7 +53,7 @@ function connect() {
   const post = createPost({ store, runs: orca.runs });
   const models = createModels({ task: store.task, list: () => FIRST_MODELS, inFile: () => null, newestCommit: async () => null, foundIn: async () => [] });
   const knownFor = () => NOTHING_KNOWN;
-  const adviser = createAdviser({ store, tokens: { over: async () => over }, host: orca.host, limits, knowledge: { for: knownFor }, wiki: () => null, lessonsAfter: () => null, folderOf: () => 'C:/shop' });
+  const adviser = createAdviser({ store, tokens: { over: () => countTokens() }, host: orca.host, limits, knowledge: { for: knownFor }, wiki: () => null, lessonsAfter: () => null, folderOf: () => 'C:/shop' });
   const driver = createDriver({
     store, host: orca.host, post, chats: orca.chats, limits, letIn: async () => {}, makePlace: async () => {}, check: async (task, run) => seen(run, task), versionOf: async () => version, commitOf: async () => `c${store.task(1).runs}`,
     baseOf: async (_, base) => base, origin: { look: async () => ({ state: 'merged' }), mergeThere: async () => ({ state: 'merged' }), follow: async () => '', leave: async () => {} },
@@ -63,6 +66,7 @@ function connect() {
     choosePlace: async () => ({ kind: 'normal', folder: 'C:/shop' }), knownFor, askAdviser: adviser.ask, readTasks: adviser.readTasks, models, isInstalled: () => hasBuilder,
   });
   lgtm = (...args) => command({ args: args[0] === 'start' ? [...args, '--handover', 'Nothing was rejected'] : args, cwd: 'C:/shop', terminal: 'main-1', claude: orca.pidIn('main-1') });
+  driverOnly = driver.round;
   round = async () => {
     await driver.round();
     await adviser.round();
@@ -75,6 +79,7 @@ beforeEach(() => {
   orca = fakeHost();
   orca.opens('main-1');
   [failing, version, steady, hasBuilder, testChange, over, agentsAtOnce] = [[], 'v1', true, true, null, null, 2];
+  countTokens = async () => over;
   testTogether = async (run) => ({ state: 'tested', into: 'main', commit: 'm1', evidence: seen(run, { shows: [] }) });
   connect();
 });
@@ -287,6 +292,62 @@ test('an adviser that takes too long is not waited for, also when only one agent
   expect(told).toContain('this is round 3 of 5');
   expect(told).not.toContain('The adviser said');
   expect(task().rounds!.at(-1)!.advice).toBeNull();
+});
+
+test('an adviser that finds no free place still gives its advice later, and other tasks do not take its place', async () => {
+  agentsAtOnce = 1;
+  await start();
+  await tries('sorts');
+  await until('builder');
+  const mine = orca.newest();
+  await lgtm('start', 'Another', '--loop', '5');
+  orca.says(WORKED);
+  failing = ['sorts'];
+  // The other task takes the only place while the checks of this one run.
+  await driverOnly();
+  await driverOnly();
+  expect(mine.closed).toBe(true);
+  expect(working()).toEqual(['tech-lead']);
+  expect(task().advice).toMatchObject({ kind: 'asked' });
+  await round();
+  later(ADVICE_LATE_MS + 60 * 60_000);
+  await round();
+  expect(await lgtm('history', '1')).toContain('Now: Do waits for the adviser, which waits for one of the 1 agents at work to finish');
+  orca.says('LGTM: passed - ok');
+  await round();
+  await round();
+  expect(working()).toEqual(['adviser']);
+  orca.says(ADVICE);
+  await round();
+  const builders = () => orca.agents().filter(({ told }) => told[0]!.includes('The adviser said this'));
+  for (let i = 0; i < 6 && !builders().length; i++) {
+    if (orca.newest().state === 'working') orca.says(WORKED);
+    await round();
+  }
+  expect(builders()).toHaveLength(1);
+});
+
+test('a request that the adviser can not even get does not hold the next round up', async () => {
+  await start();
+  await tries('sorts');
+  countTokens = async () => { throw new Error('The tokens can not be read'); };
+  await tries('sorts');
+  countTokens = async () => null;
+  expect(await until('builder')).toContain('this is round 3 of 5');
+  expect(store.history(1).map(({ why }) => why)).toContain('The tokens can not be read');
+});
+
+test('when no advice came, lgtm asks again at the next failure', async () => {
+  await start();
+  await tries('sorts');
+  for (let i = 0; i < 2; i++) {
+    await tries('sorts');
+    await until('adviser');
+    orca.becomes('gone');
+    await round();
+  }
+  expect(task()).toMatchObject({ step: 'do', rounds: [{}, { advice: null }, { advice: null }] });
+  expect(orca.agents().filter(({ role }) => role === 'adviser')).toHaveLength(2);
 });
 
 test('an adviser that gives nothing does not hold the next round up', async () => {

@@ -345,22 +345,34 @@ test('a failed round goes back to Do, keeps what happened, and uses up no tries 
 });
 
 test('the next round waits for the adviser, and no longer than it may', () => {
-  const asked = round(round(inLoop(), 'a'), 'a');
-  expect(asked).toMatchObject({ step: 'do', state: { kind: 'ready' }, advice: { kind: 'asked', ask: 1, byItself: true } });
-  expect(asked.rounds!.at(-1)!.advice).toBeNull();
-  expect(waitsFor(asked, [asked], limits, ADVICE_LATE_MS)).toBe('the adviser');
-  expect(waitsFor(asked, [asked], limits, ADVICE_LATE_MS + 1)).toBeNull();
+  const wanted = round(round(inLoop(), 'a'), 'a');
+  expect(wanted).toMatchObject({ step: 'do', state: { kind: 'ready' }, advice: { kind: 'asked', ask: 1, byItself: true } });
+  expect(wanted.rounds!.at(-1)!.advice).toBeNull();
+  // Its time begins when the adviser does.
+  const began = 60 * MINUTE;
+  expect(waitsFor(wanted, [wanted], limits, began)).toBe('the adviser');
+  const asked = play(wanted, { kind: 'advice-moved', ask: 1, errand: { at: began, given: true, agent: { id: 'a', chat: 'c' } } });
+  expect(waitsFor(asked, [asked], limits, began + ADVICE_LATE_MS)).toBe('the adviser');
+  expect(waitsFor(asked, [asked], limits, began + ADVICE_LATE_MS + 1)).toBeNull();
 
   const given = play(asked, { kind: 'advised', ask: 1, text: 'try the other way' });
   expect(waitsFor(given, [given], limits, 1)).toBeNull();
   expect(given.rounds!.map(({ advice }) => advice)).toEqual([undefined, 'try the other way']);
 
-  const late = play(asked, start);
+  const late = apply(asked, start, began + ADVICE_LATE_MS + 1);
   expect(late.advice).toBeUndefined();
   expect(play(late, { kind: 'advised', ask: 1, text: 'too late' })).toBe(late);
   // With room for one agent, its own adviser must not keep the late round from starting.
-  const helped = play(asked, { kind: 'advice-moved', ask: 1, errand: { at: 0, given: true, agent: { id: 'a', chat: 'c' } } });
-  expect(waitsFor(helped, [helped], { ...limits, agentsAtOnce: 1 }, ADVICE_LATE_MS + 1)).toBeNull();
+  expect(waitsFor(asked, [asked], { ...limits, agentsAtOnce: 1 }, began + ADVICE_LATE_MS + 1)).toBeNull();
+});
+
+test('an adviser that a loop waits for gets the next place before the steps of other tasks', () => {
+  const one = { ...limits, agentsAtOnce: 1 };
+  const wanted = round(round(inLoop(), 'a'), 'a');
+  const [other, busy] = [make(2), play(make(3), start)];
+  expect(waitsFor(wanted, [wanted, other, busy], one, 0)).toBe('the adviser, which waits for one of the 1 agents at work to finish');
+  expect(waitsFor(other, [wanted, other], one, 0)).toContain('agents at work');
+  expect(waitsFor(other, [wanted, other], limits, 0)).toBeNull();
 });
 
 test('a worker that can not do it stops the loop with its reason', () => {
