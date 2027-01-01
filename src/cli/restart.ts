@@ -52,7 +52,9 @@ async function start({ launch = startOutside, home = HOME, port = PORT }: Option
 /** `stop` asks the running one to end. */
 export async function restart(stop: () => Promise<unknown>, options: Options = {}): Promise<Said> {
   const { port = PORT, patience = STOP_MS } = options;
-  const before = await lgtmAt(port);
+  let before = await lgtmAt(port);
+  // It can be one that still loads and hears no question yet, so it gets time to answer first.
+  if (before === 'silent') before = await becomes(['live', 'starting', 'other', 'off'], patience, port);
   // A busy one answers late or not at all, and it is still the old one.
   if (before === 'live' || before === 'silent') {
     const [at] = await Promise.all([becomes(['off', 'other', 'starting'], patience, port), stop().catch(() => {})]);

@@ -21,6 +21,7 @@ async function run(args: string[]): Promise<{ ok: boolean; text: string }> {
   } catch (error) {
     const { code, cause } = error as NodeJS.ErrnoException & { cause?: NodeJS.ErrnoException };
     if (code === 'ENOENT' || cause?.code === 'ECONNREFUSED') return { ok: false, text: NOT_RUNNING };
+    if (cause?.code === 'ECONNRESET' || cause?.code === 'UND_ERR_SOCKET') return { ok: false, text: 'lgtm starts or stops right now. Try again in a moment.' };
     if ((error as Error).name === 'TimeoutError') return { ok: false, text: `lgtm did not answer. ${await (await import('./held-port.ts')).portTrouble('silent')}` };
     throw error;
   }

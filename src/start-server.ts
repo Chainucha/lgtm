@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
@@ -40,7 +40,7 @@ function openLog(home: string): number {
   const file = join(home, 'server.log');
   try {
     // A start within the last minute can go on beside this one, or be a crash that two quick tries must not push out.
-    if (existsSync(file) && !(Date.now() - lastStart(file) <= START_MS)) renameSync(file, `${file}.1`);
+    if (statSync(file, { throwIfNoEntry: false })?.size && !(Date.now() - lastStart(file) <= START_MS)) renameSync(file, `${file}.1`);
   } catch {
     // Another program reads it. Then this start goes on in the same file.
   }

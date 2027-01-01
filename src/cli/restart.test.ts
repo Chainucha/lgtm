@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { type AddressInfo, createServer as createSilent, type Socket } from 'node:net';
@@ -52,7 +53,7 @@ test('an lgtm that is too busy to answer is asked to stop too', async () => {
   const end = await silent();
   let asked = 0;
   const launch = async () => (await live(), process.pid);
-  expect(await restart(async () => (asked++, end()), { port, home: tmpdir(), launch })).toEqual({ ok: true, text: 'lgtm is live.' });
+  expect(await restart(async () => (asked++, end()), { port, home: tmpdir(), patience: 200, launch })).toEqual({ ok: true, text: 'lgtm is live.' });
   expect(asked).toBe(1);
 });
 
@@ -63,6 +64,42 @@ test('a restart names the process when nobody answers and it does not stop', asy
   expect(said).toEqual({ ok: false, text: `lgtm did not stop, so it was not started again. Port ${port} is used by another program, or by an lgtm that hangs (process ${process.pid}). End that program first.` });
   expect(launched).toEqual([]);
 });
+
+/** As the moment in which an lgtm takes the port from its own start. */
+async function resets(): Promise<() => Promise<unknown>> {
+  const server = createSilent((socket) => socket.destroy());
+  await new Promise<void>((ready) => server.listen(port, '127.0.0.1', ready));
+  const end = () => new Promise((closed) => server.close(closed));
+  undo.push(end);
+  return end;
+}
+
+test('a restart beside an lgtm that still loads waits for it, and then asks it to stop', async () => {
+  const end = await resets();
+  let running: Server | undefined;
+  setTimeout(async () => (await end(), (running = await live())), 700);
+  const stop = async () => running && close(running);
+  const launch = async () => (await live(), process.pid);
+  expect(await restart(stop, { port, home: tmpdir(), patience: 3_000, launch })).toEqual({ ok: true, text: 'lgtm is live.' });
+});
+
+test('a command in that moment says to try again', async () => {
+  await resets();
+  const { home, lgtm } = computer();
+  undo.pop();
+  mkdirSync(home);
+  writeFileSync(join(home, 'token'), 'secret-token');
+  expect(await lgtm('stop')).toEqual({ code: 1, said: 'lgtm starts or stops right now. Try again in a moment.' });
+});
+
+test.skipIf(process.platform !== 'win32')('a start gives up when a program keeps the port and listens to nobody', async () => {
+  const keeper = spawn('powershell.exe', ['-NoProfile', '-Command', `$s = New-Object Net.Sockets.Socket 'InterNetwork','Stream','Tcp'; $s.Bind((New-Object Net.IPEndPoint ([Net.IPAddress]::Loopback), ${port})); 'ready'; Start-Sleep 50`], { windowsHide: true });
+  undo.push(() => keeper.kill());
+  await once(keeper.stdout, 'data');
+  const { lgtm } = computer();
+  undo.pop();
+  expect(await lgtm('serve')).toEqual({ code: 1, said: expect.stringContaining(`Port ${port} is used by another program`) });
+}, 40_000);
 
 test('lgtm stop does not wait for ever', async () => {
   await silent();
@@ -75,7 +112,7 @@ test('lgtm stop does not wait for ever', async () => {
 
 test('waits for a slow start as long as its program runs', async () => {
   const launch = async () => (setTimeout(live, 700), process.pid);
-  expect(await restart(async () => {}, { port, launch })).toEqual({ ok: true, text: 'lgtm is live.' });
+  expect(await restart(async () => {}, { port, home: tmpdir(), launch })).toEqual({ ok: true, text: 'lgtm is live.' });
 });
 
 test('says at once that lgtm did not start', async () => {
