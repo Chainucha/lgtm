@@ -20,10 +20,10 @@ You need:
 - [Node](https://nodejs.org) 26 or later. Check with `node --version`.
 - [Git](https://git-scm.com).
 - [Claude Code](https://claude.com/claude-code), signed in. Install it with its own installer. On Windows lgtm also finds the one of `npm install -g`.
-- [Orca](https://github.com/stablyai/orca), open. lgtm finds your chats there, brings them to the front, and shows you its agents. The agents themselves run in the background of Claude, so they go on when Orca closes. A task can also belong to a chat in any other terminal.
+- [Orca](https://github.com/stablyai/orca). lgtm finds your chats there, brings them to the front, and shows you its agents. lgtm and its agents run on their own, so they go on when Orca closes. A task can also belong to a chat in any other terminal.
 - Chrome or Edge, for pictures of your pages.
 
-lgtm is developed on Windows. The Orca plugin has been tried on Windows only.
+lgtm is developed on Windows. The Orca plugin and `lgtm restart` have been tried on Windows only.
 
 ## Install
 
@@ -38,15 +38,15 @@ lgtm is developed on Windows. The Orca plugin has been tried on Windows only.
 
 	`npm run setup` adds the `/lgtm` command to Claude and the `lgtm` command to new terminals. It also lets Claude run `lgtm` commands without asking, and adds the hooks that wake a chat for its next step. It does this in `~/.claude` and in each Claude profile of Orca, and keeps your own hooks and settings. The settings from before its last change stay beside each file, as `settings.json.before-lgtm`. It prints what it changed and how to undo all of this. Chats that are open already may need to be opened again to get the hooks. Run it again when you move the `lgtm` folder.
 
-2. Start lgtm in an Orca terminal:
+2. Open a new terminal and start lgtm:
 
 	```
-	npm start
+	lgtm open
 	```
 
-	The board opens in a new tab in Orca. Keep the terminal open while you use lgtm. Press Ctrl+C there to stop it. To open the board again, run `npm start` in another terminal.
+	The board opens in your default browser. You can close the terminal, and lgtm goes on. Run `lgtm open` again whenever you want the board.
 
-To start lgtm together with Orca, without a terminal, see [Start lgtm with Orca](#start-lgtm-with-orca).
+To start lgtm with the computer, see [Ways to start lgtm](#ways-to-start-lgtm).
 
 ## Run your first task
 
@@ -108,21 +108,34 @@ Type `/lgtm contest` when you want to choose between two solutions. Two agents s
 | `lgtm abandon 3 --why "reason"` | Ends task 3 and keeps its branch and folder |
 | `lgtm remove 3` | Deletes the project copy of ended task 3, and keeps its branch |
 | `lgtm stop` | Stops lgtm |
-| `lgtm restart` | Stops lgtm and starts it again. This needs the Orca plugin |
+| `lgtm restart` | Stops lgtm and starts it again, or starts it when it is off. It goes on when you close the terminal |
+| `lgtm open` | Opens the board in your browser, and starts lgtm first when it is off |
 
 Claude runs the other commands for you.
 
-## Start lgtm with Orca
+## Ways to start lgtm
 
-The Orca plugin starts lgtm when Orca opens, so you don't need a terminal for it. Finish [Install](#install) first, because the plugin uses the `lgtm` command.
+| How | When it starts | When it stops | Choose it when |
+|---|---|---|---|
+| `npm run setup -- --with-computer` | When you sign in to Windows | `lgtm stop` | You use lgtm every day |
+| `lgtm open` or `lgtm restart` | When you run it, in any terminal | `lgtm stop`, or when you sign out | You want lgtm only now and then |
+| `npm start` in the `lgtm` folder | When you run it | Ctrl+C, or when you close the terminal | You change lgtm itself and want to see what it prints |
+
+You can use them together. When lgtm runs already, another start changes nothing, and only `lgtm restart` starts it anew. After `lgtm stop` it stays off until you start it, or until the next sign-in if it starts with the computer.
+
+**With the computer.** This works on Windows only for now. Setup puts one file, `lgtm.wsf`, into your Startup folder, and shows you what is in it. Run the same command again when you move the `lgtm` folder. To take the file away, run `npm run setup -- --not-with-computer`.
+
+**When lgtm does not start,** `lgtm restart` says why. What lgtm prints without a terminal is in `.lgtm/server.log` in your user folder, and the run before that in `server.log.1`.
+
+### The Orca plugin
+
+The plugin is optional. It is a button for the board, and it also starts lgtm when Orca opens. Finish [Install](#install) first, because the plugin uses the `lgtm` command.
 
 ```
 orca plugin install Chainucha/lgtm
 ```
 
-Orca shows what the plugin may do and asks for your approval. While lgtm runs, **senior dev: lgtm** is at the bottom right of Orca. Press it to open the board in your browser.
-
-`lgtm stop` stops lgtm until Orca opens again. The plugin writes what lgtm prints to `.lgtm/server.log` in your user folder.
+Orca shows what the plugin may do and asks for your approval. While lgtm runs, **senior dev: lgtm** is at the bottom right of Orca. Press it to open the board in your browser. With the plugin, lgtm also starts again after `lgtm stop` when you open Orca the next time.
 
 ## Update
 
@@ -135,8 +148,6 @@ npm install
 npm run setup
 lgtm restart
 ```
-
-Without the plugin, run `npm start` instead of `lgtm restart`.
 
 A new version can change the database, and then an older version can't open it. [Make a backup](docs/guide/database.md#make-a-backup) first if you may want to go back.
 

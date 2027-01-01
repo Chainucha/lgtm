@@ -141,7 +141,7 @@ for (const folder of folders) {
   }
 }
 console.log('Close your chats and open them again, so that they get the hooks.');
-console.log('To undo: remove the rules Bash(lgtm:*) and PowerShell(lgtm:*) and each hook with "lgtm listen" in it from those settings, delete skills/lgtm there, and run "npm unlink -g lgtm".');
+console.log('To undo: remove the rules Bash(lgtm:*) and PowerShell(lgtm:*) and each hook with "lgtm listen" in it from those settings, delete skills/lgtm there, and run "npm unlink -g lgtm". If lgtm starts with the computer, run this with --not-with-computer first.');
 if (wantsStart || wantsNoStart) {
   const { LGTM_HOME, LGTM_PORT, APPDATA } = process.env;
   const { ok, text } = process.platform === 'win32' && APPDATA
