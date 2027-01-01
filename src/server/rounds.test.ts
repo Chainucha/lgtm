@@ -633,13 +633,13 @@ test('a loop is not for Quick, and needs its worker', async () => {
   expect(await lgtm('start', 'Sources', '--team', 'research', '--loop', '3')).toContain('in a loop of up to 3 rounds');
 });
 
-test('a team can ask for a loop, and one task can leave it out', async () => {
+test('a team with rounds of its own starts nothing before the user agreed on the goal, and one task can leave the loop out', async () => {
   const { team, version: file } = readTeamFiles(home).find(({ id }) => id === 'build')!;
-  saveTeam(home, 'build', file, { ...team!, loop: 1 });
-  expect(await lgtm('start', 'One')).toContain('It works in a loop of up to 1 round, because the team Build says so.');
+  saveTeam(home, 'build', file, { ...team!, loop: 6 });
+  await expect(lgtm('start', 'One')).rejects.toThrow('Nothing started. The team Build works in rounds. Agree on the goal with the user first, and then start with --loop 6, or with --loop off for a normal task');
+  expect(store.openTasks()).toEqual([]);
+  expect(await lgtm('start', 'One', '--loop', '1')).toContain('It works in a loop of up to 1 round. The user looks');
   for (const [title, ...option] of [['Two', '--loop', 'off'], ['Three', '--quick'], ['Four', '--quick', '--loop', 'off']] as const) expect(await lgtm('start', title, ...option)).not.toContain('in a loop');
   await lgtm('start', 'Five', '--loop', '7');
   expect(store.openTasks().map(({ loop }) => loop.rounds)).toEqual([1, undefined, undefined, undefined, 7]);
-  hasBuilder = false;
-  await expect(lgtm('start', 'Six')).rejects.toThrow('With --loop off it starts as a normal task');
 });

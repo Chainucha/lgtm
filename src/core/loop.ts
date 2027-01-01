@@ -30,7 +30,7 @@ export type Step = {
 
 /** `rounds` is how often a loop may try the work before you look. Without it you look after the first try. */
 export type Loop = { adviser: boolean; steps: Step[]; rounds?: number };
-/** `loop` is how many rounds a task of this team gets when its start does not say. */
+/** `loop` is how many rounds this team works in. A task of it starts only with a number of rounds, or without a loop. */
 export type Team = Loop & { name: string; loop?: number };
 
 export const isAgent = (step: Pick<Step, 'who'>) => ![MAIN, LGTM, YOU].includes(step.who);

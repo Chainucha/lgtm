@@ -68,7 +68,7 @@ In a loop, lgtm works round after round without you until the goal is reached or
 | `--loop 5` | Up to 5 rounds. You can choose 1 to 20 |
 | `--loop off` | No loop, when the team has one of its own |
 
-To give every task of a team a loop, set **Rounds on its own** on the [Teams](board.md#teams) page. `--quick` leaves it out.
+To ask for a loop in every task of a team, set **Rounds on its own** on the [Teams](board.md#teams) page. Claude then agrees on the goal with you before each start, because `lgtm start` without `--loop` starts nothing in that team. `--loop off` and `--quick` start a normal task.
 
 The plan comes first, once. Then each round has these steps:
 

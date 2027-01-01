@@ -52,7 +52,7 @@ The list does not move while your mouse or keyboard is in it. It catches up a fe
 
 A team is a list of steps. Change the order, the agents, their models, or what happens when a step fails, and then save. On a phone, tap a step to change, move, or remove it. Tap the name of the team to choose another one.
 
-**Rounds on its own** lets every new task of the team work [in a loop](tasks.md#let-a-task-work-in-a-loop). It is off at first. The steps on the page stay as they are, and a task in a loop moves the code review before your check.
+**Rounds on its own** asks for a loop in every new task of the team, and says [how many rounds](tasks.md#let-a-task-work-in-a-loop) it gets. Claude agrees on the goal with you first. It is off at first. The steps on the page stay as they are, and a task in a loop moves the code review before your check.
 
 Tasks that already run keep their old steps. Changes that you did not save stay in your browser.
 

@@ -105,9 +105,12 @@ function readDecision(input: string, index: number): Decision {
   return { id: `d${index + 1}`, ...decision, ...(under !== undefined && { after: `d${under}` }) };
 }
 
-/** How many rounds the task gets, or null for a normal one. Without the option the team decides. */
+/** How many rounds the task gets, or null for a normal one. The rounds of a team only say what to ask for, because a loop needs a goal that the user agreed on. */
 function readRounds(input: string | undefined, isQuick: boolean, team: Team): number | null {
-  if (input === undefined) return isQuick ? null : (team.loop ?? null);
+  if (input === undefined) {
+    if (isQuick || team.loop === undefined) return null;
+    throw new NotAllowed(`Nothing started. The team ${team.name} works in rounds. Agree on the goal with the user first, and then start with --loop ${team.loop}, or with --loop off for a normal task`);
+  }
   const wanted = input.trim().toLowerCase();
   if (wanted === 'off') return null;
   if (wanted === 'auto') throw new NotAllowed(`Nothing started. --loop auto comes in a later version of lgtm. Give a number of rounds, from 1 to ${MOST_ROUNDS}: --loop 5`);
@@ -275,7 +278,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       if (problem) throw new NotAllowed(`Nothing started. The team ${team.name} can't work in a loop: ${problem}`);
       const loop = values.quick ? quick(team) : rounds === null ? { adviser: team.adviser, steps: team.steps } : looped(team, rounds);
       if (rounds !== null && loop.steps.some(({ who }) => who === BUILDER) && !isInstalled(BUILDER, project.folder)) {
-        throw new NotAllowed(`Nothing started. In a loop the agent ${BUILDER} does the work of this chat, and Claude does not find it. Copy ${join(import.meta.dirname, '../../templates/agents', `${BUILDER}.md`)} to .claude/agents in your user folder, and then start the task again${values.loop === undefined ? '. With --loop off it starts as a normal task' : ''}`);
+        throw new NotAllowed(`Nothing started. In a loop the agent ${BUILDER} does the work of this chat, and Claude does not find it. Copy ${join(import.meta.dirname, '../../templates/agents', `${BUILDER}.md`)} to .claude/agents in your user folder, and then start the task again`);
       }
       const id = store.nextId();
       const { into, main, leaves } = from;
@@ -313,7 +316,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
           : '',
         ...(await workLeftOut(task, after)),
         leaves.length ? `Not in this task, because it is in no commit: ${namedFiles(leaves)}.` : '',
-        rounds === null ? '' : `It works in a loop of up to ${rounds} ${rounds === 1 ? 'round' : 'rounds'}${values.loop === undefined ? `, because the team ${team.name} says so` : ''}. The user looks when the goal is reached, or when it needs them.`,
+        rounds === null ? '' : `It works in a loop of up to ${rounds} ${rounds === 1 ? 'round' : 'rounds'}. The user looks when the goal is reached, or when it needs them.`,
         `Steps: ${task.loop.steps.map((step) => `${step.name}${modelOf(step.id)}`).join(', ')}.`,
         isNew ? `Checks: ${project.checks.map((check) => check.name).join(', ') || 'none found'}. They are in ${join(home, 'projects', `${projectId}.yaml`)}.` : '',
         isNew ? MERGES[project.merge] : '',

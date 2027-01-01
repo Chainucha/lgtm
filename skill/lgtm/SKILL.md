@@ -36,7 +36,7 @@ The user says something like `/lgtm loop 5`: lgtm works alone for up to 5 rounds
 4. Write what must stay as it is as a decision too, for example "The old links still open". Write what is not part of the goal in `--handover`.
 5. Show the user the whole goal: the decisions, which of them are theirs to judge, what is not part of it, and the number of rounds. Run `lgtm start ... --loop 5` only after their yes.
 
-An agent, `builder`, does the work of each round, so this chat has no step until the user answers. When `lgtm start` says that `builder` is not installed, tell the user what it says and install nothing yourself. `--loop` and `--quick` don't go together. A team can have rounds of its own on the page Teams, and then the same rules hold. `--loop off` starts a normal task there.
+An agent, `builder`, does the work of each round, so this chat has no step until the user answers. When `lgtm start` says that `builder` is not installed, tell the user what it says and install nothing yourself. `--loop` and `--quick` don't go together. A team can have rounds of its own on the page Teams. Then `lgtm start` without `--loop` starts nothing and says how many rounds the team has. Agree on the goal as above and start with `--loop` and that number, or with `--loop off` when the user wants a normal task.
 
 When the user decides something more while the loop runs, save it with `lgtm decide 3 "text"`. It then needs proof like the others, so write `lgtm decide 3 "mine | text"` when only the user can judge it. An answer to a question never needs proof.
 
