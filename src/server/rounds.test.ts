@@ -335,9 +335,35 @@ test('a program that fails, the usage limit and a question cost no round', async
   await lgtm('decide', '1', 'Blue', '--answer', '1');
   await round();
   expect(task().rounds).toBeUndefined();
-  // Your answer is a decision too, so it needs its proof.
   await tries();
-  expect(roundsSeen()).toEqual(['1 check: 2. Blue']);
+  await reviewed(CLEAN);
+  expect(task()).toMatchObject({ step: 'you', state: { kind: 'your-turn' } });
+});
+
+test('an answer to a question needs no proof, and any other decision during the loop does, unless only you can judge it', async () => {
+  await start();
+  await until('builder');
+  orca.says('LGTM: asks - May I delete the old cache file?');
+  await round();
+  await lgtm('decide', '1', 'Yes', '--answer', '1');
+  await lgtm('ask', '1', 'Which date?');
+  await lgtm('decide', '1', 'Today');
+  await lgtm('decide', '1', 'mine | It feels calm');
+  await lgtm('decide', '1', 'mine, under 1 | Also on the phone');
+  await lgtm('decide', '1', 'Sort by name');
+  expect(task().decisions.slice(1)).toMatchObject([{ answers: 'May I delete the old cache file?' }, { text: 'Today', answers: 'Which date?' }, { text: 'It feels calm', mine: true }, { after: 'd1', mine: true }, { text: 'Sort by name' }]);
+  expect(await lgtm('history', '1')).toContain('You decided, and only you can judge it: It feels calm');
+  await tries();
+  expect(roundsSeen()).toEqual(['1 check: 6. Sort by name']);
+  const told = await until('builder');
+  expect(told).toContain('makes this round fail, except one that only the user can judge, and the answers to questions: 2, 3.');
+  await expect(lgtm('decide', '1', 'mine | ')).rejects.toThrow('"mine | text"');
+  // The same words again with the mark say who judges it.
+  await lgtm('decide', '1', 'mine | Sort by name');
+  expect(task().decisions).toHaveLength(6);
+  await tries();
+  await reviewed(CLEAN);
+  expect(task().state.kind).toBe('your-turn');
 });
 
 test('a stop by the limit of tokens costs no round', async () => {

@@ -49,7 +49,7 @@ type Options = {
 const USAGE = `lgtm start "title" --handover "what was rejected and why, which files matter, what the user cares about" [--decision "text"]... [--decision "under 1 | text"]... [--decision "mine | text"]... [--part "low|medium|high[, database][, for 1 2][, after 1] | name"]... [--after "3 | what it needs from task 3"]... [--quick | --loop 5 | --loop off] [--team name] [--project folder] [--into branch] [--leave]
 lgtm link <task> --after "3 | what it needs from task 3"...
 lgtm unlink <task> --after <task>...
-lgtm decide <task> "what the user decided" [--under <number of an earlier decision>] [--answer <number of the agent's question>]
+lgtm decide <task> "what the user decided"|"mine | what only the user can judge" [--under <number of an earlier decision>] [--answer <number of the agent's question>]
 lgtm ask <task> "question for the user" [--option "answer to choose"]...
 lgtm done <task> --run <number> --why "text" --not-done "what you left out and why"|"3 | why"|nothing... [--proof "text"]... [--shows "one of the lines below"]... [--leave] [--failed]
 ${SHOWS_FORMS.map((form) => `     --shows "${form}"`).join('\n')}
@@ -86,21 +86,23 @@ function readPart(input: string, index: number, known: number): Part {
 
 const MARK = String.raw`(?:mine|under\s+[^\s,|]+)`;
 const MARKED = new RegExp(String.raw`^\s*(${MARK}(?:\s*[,|]\s*${MARK})*)\s*\|([\s\S]*)$`, 'i');
-/** "under 1 | text" follows from the first --decision of the same command, and only the user can judge "mine | text". "mine, under 1 | text" is both. */
-function readDecision(input: string, index: number): Decision {
-  const id = `d${index + 1}`;
+/** Only the user can judge "mine | text", and "under 1 | text" follows from decision 1. "mine, under 1 | text" is both. */
+function readMarks(input: string): { text: string; under?: number; mine?: true } {
   const [, marks, rest] = MARKED.exec(input) ?? [];
-  if (marks === undefined) return { id, text: input };
+  if (marks === undefined) return { text: input };
   const all = marks.split(/[,|]/).map((mark) => mark.trim().toLowerCase());
-  const mine = all.includes('mine') && { mine: true as const };
   const unders = all.filter((mark) => mark !== 'mine').map((mark) => Number(mark.slice('under'.length)));
   const text = rest!.trim();
   if (unders.length > 1 || !unders.every(Number.isInteger) || !text) throw new NotAllowed(`Write a decision as "text", "under 1 | text", "mine | text" or "mine, under 1 | text", not "${input}"`);
-  const [under] = unders;
-  if (under === undefined) return { id, text, ...mine };
-  const problem = parentProblem(index + 1, under);
+  return { text, ...(unders.length && { under: unders[0]! }), ...(all.includes('mine') && { mine: true }) };
+}
+
+/** Here "under 1" means the first --decision of the same command. */
+function readDecision(input: string, index: number): Decision {
+  const { under, ...decision } = readMarks(input);
+  const problem = under === undefined ? null : parentProblem(index + 1, under);
   if (problem) throw new NotAllowed(`${problem}: "${input}"`);
-  return { id, text, after: `d${under}`, ...mine };
+  return { id: `d${index + 1}`, ...decision, ...(under !== undefined && { after: `d${under}` }) };
 }
 
 /** How many rounds the task gets, or null for a normal one. Without the option the team decides. */
@@ -334,8 +336,8 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       const { words: [id, ...words], number: question } = takeNumber(rest, '--answer', "the agent's question");
       const decision = words.join(' ').trim();
       if (!decision) throw new NotAllowed('Say what was decided: lgtm decide 3 "text"');
+      const said = { ...readMarks(decision), ...(under !== undefined && { under }) };
       const task = await movesTo(taskFrom(id), call);
-      const said = { text: decision, ...(under !== undefined && { under }) };
       if (question !== undefined) return change(task, { kind: 'answered', question, ...said }, 'Saved.');
       const isNoAnswer = waitsForAnswer(task) && task.question === undefined;
       return change(task, { kind: 'decided', ...said }, isNoAnswer ? 'Saved as a decision, and not as an answer to the agent.' : 'Saved.');

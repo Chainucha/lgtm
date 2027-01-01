@@ -39,9 +39,9 @@ export function missing(decisions: Decision[], evidence: Evidence, versionNow = 
   const unnamed = broken.filter(({ tests }) => !tests?.names?.length);
   const pictures = shows.filter(({ kind, result }) => kind !== 'test' && result === 'failed');
   const isFine = !broken.length && !pictures.length;
-  const open = judge(decisions, evidence, versionNow).filter(({ verdict, shows }) =>
+  const open = judge(decisions, evidence, versionNow).filter(({ decision, verdict, shows }) =>
     // Without a list of tests nobody can say that the named one is missing.
-    (verdict === 'claim only' && !(shows.length && unnamed.length)) || (verdict === 'check failed' && isFine));
+    (verdict === 'claim only' && decision.answers === undefined && !(shows.length && unnamed.length)) || (verdict === 'check failed' && isFine));
   const all: Failure[] = [
     ...unnamed.map(({ name, end }): Failure => ({ kind: 'check', name, says: plainMessage(end) })),
     ...[...new Set(broken.flatMap(({ tests }) => tests?.names ?? []))].map((name): Failure => ({ kind: 'test', name })),

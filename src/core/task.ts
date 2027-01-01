@@ -17,8 +17,9 @@ export type PartWork = { startedAt?: number; doneAt?: number };
 /**
  * `after` is the id of the earlier decision this one follows from. `at` is when it was saved.
  * Decisions saved before lgtm kept these have neither. `mine` means that only you can judge it, so no check has to show it.
+ * `answers` is the question that you answered with it, in its own words. An answer only clears something up, so no check has to show it either.
  */
-export type Decision = { id: string; text: string; after?: string; at?: number; mine?: true };
+export type Decision = { id: string; text: string; after?: string; at?: number; mine?: true; answers?: string };
 
 /** An agent, in the words of the host. The core only keeps it. An older one ran in a terminal and has neither, and then the host says that it is gone. */
 export type AgentRef = { id: string; chat: string };
@@ -263,10 +264,10 @@ export type TaskEvent =
   | { kind: 'agent-asked'; run: number; questions: Question[] }
   /** The agent ended its work although you did not answer here, for example because you wrote in its terminal. */
   | { kind: 'went-ahead'; run: number }
-  /** `under` is the number of the decision this one follows from. It answers the question of your chat, if there is one. */
-  | { kind: 'decided'; text: string; under?: number }
+  /** `under` is the number of the decision this one follows from, and `mine` means that only you can judge it. It answers the question of your chat, if there is one. */
+  | { kind: 'decided'; text: string; under?: number; mine?: true }
   /** A decision that answers a question of the agent, by the number of that question. */
-  | { kind: 'answered'; question: number; text: string; under?: number }
+  | { kind: 'answered'; question: number; text: string; under?: number; mine?: true }
   /** A link that is there already gets the new reason. */
   | { kind: 'linked'; after: Link[] }
   | { kind: 'unlinked'; after: number[] }
@@ -492,7 +493,7 @@ function decisionText(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 
 
 function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answered' }>, at: number): Task {
   const { decisions, state } = task;
-  const { under } = event;
+  const { under, mine } = event;
   const text = decisionText(task, event);
   const open = asksOf(task)?.open ?? [];
   const answers = event.kind === 'answered' ? event.question : undefined;
@@ -515,14 +516,16 @@ function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answe
   }
   const after = under === undefined ? undefined : decisions[under - 1]!.id;
   const old = decisions[known];
-  const moves = !!old && after !== undefined && old.after !== after;
+  const change = { ...(after !== undefined && { after }), ...(mine && { mine }) };
+  const changes = !!old && ((after !== undefined && old.after !== after) || (!!mine && !old.mine));
   // Only words that name no question of the agent can be about the one of your chat.
   const ofChat = answers === undefined ? task.question : undefined;
-  if (old && !moves && answers === undefined && ofChat === undefined) return task;
+  const answered = asked ?? ofChat;
+  if (old && !changes && answers === undefined && ofChat === undefined) return task;
   const { question: _, options: __, ...rest } = task;
   const next: Task = {
     ...(ofChat === undefined ? task : rest),
-    ...(!old ? { decisions: [...decisions, { id: `d${number}`, text, ...(after && { after }), at }] } : moves && { decisions: decisions.with(known, { ...old, after }) }),
+    ...(!old ? { decisions: [...decisions, { id: `d${number}`, text, ...change, ...(answered !== undefined && { answers: answered }), at }] } : changes && { decisions: decisions.with(known, { ...old, ...change }) }),
   };
   if (state.kind !== 'running' || !state.asks || (old && answers === undefined && ofChat === undefined)) return next;
   const heard: Heard = { decision: number, text: ofChat === undefined ? text : withQuestion(text, ofChat), ...(answers !== undefined && { answers }) };
@@ -880,7 +883,7 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'decided':
     case 'answered': {
       const text = decisionText(before, event);
-      return line(event.under === undefined ? `You decided: ${text}` : `You decided, following from ${event.under}: ${text}`);
+      return line(`${['You decided', ...(event.under === undefined ? [] : [`following from ${event.under}`]), ...(event.mine ? ['and only you can judge it'] : [])].join(', ')}: ${text}`);
     }
     case 'linked': {
       const changed = after.after.filter((id) => after.afterWhy?.[id] !== before.afterWhy?.[id]);

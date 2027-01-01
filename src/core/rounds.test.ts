@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import type { CheckResult, Evidence, ShowsResult } from './proof.ts';
 import { afterRound, type Failure, failedWords, missing, type Next, plainMessage, type Round } from './rounds.ts';
+import type { Decision } from './task.ts';
 
 const named = (kind: Failure['kind']) => (name: string): Failure => ({ kind, name });
 const [t, decision] = [named('test'), named('decision')];
@@ -71,10 +72,12 @@ const seen = (checks: CheckResult[], shows: ShowsResult[] = [], more: Partial<Ev
 const decisions = [{ id: 'd1', text: 'Keep the filter\nin the link' }, { id: 'd2', text: 'It feels calm', mine: true as const }];
 const proven = shown('d1', 'test', 'passed');
 
-test.each<[string, Evidence, Failure[], string?]>([
+test.each<[string, Evidence, Failure[], string?, Decision[]?]>([
   ['nothing, when a test shows the decision and the other one is yours', seen([check()], [proven]), []],
   ['nothing, when a picture shows it', seen([check()], [shown('d1', 'page', 'passed', '/')]), []],
   ['a decision that nothing shows', seen([check()]), [decision('1. Keep the filter')]],
+  ['nothing for an answer to a question', seen([check()], [proven]), [], undefined, [...decisions, { id: 'd3', text: 'Yes', answers: 'May I?' }]],
+  ['an answer whose own test failed', seen([check()], [proven, shown('d3', 'test', 'failed')]), [decision('3. Yes')], undefined, [...decisions, { id: 'd3', text: 'Yes', answers: 'May I?' }]],
   ['a decision whose test did not run', seen([check()], [shown('d1', 'test', 'missing')]), [decision('1. Keep the filter')]],
   ['the names of the failed tests, and not the check they are in', seen([check({ ok: false, tests: { passed: 1, failed: 2, names: ['a', 'b'] } })], [proven]), [A, B]],
   ['a check without tests, and no decision that only its tests could show', seen([check({ ok: false, end: 'broke in 3 s' })], [shown('d1', 'test', 'missing')]), [{ kind: 'check', name: 'Tests', says: 'broke in <n>' }]],
@@ -82,8 +85,8 @@ test.each<[string, Evidence, Failure[], string?]>([
   ['a test that failed in a check that passed', seen([check()], [shown('d1', 'test', 'failed')]), [decision('1. Keep the filter')]],
   ['files that changed while the checks ran', seen([check()], [proven], { steady: false }), [{ kind: 'folder', name: 'Files changed while the checks ran' }]],
   ['files that changed later', seen([check()], [proven]), [{ kind: 'folder', name: 'Files changed after the checks' }], 'v2'],
-])('missing is %s', (_name, evidence, all, version) => {
-  expect(missing(decisions, evidence, version)).toEqual(all);
+])('missing is %s', (_name, evidence, all, version, known = decisions) => {
+  expect(missing(known, evidence, version)).toEqual(all);
 });
 
 test('a long list of failures is cut and says so', () => {

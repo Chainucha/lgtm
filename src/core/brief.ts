@@ -113,13 +113,19 @@ This task has its own copy of the project on branch ${where.branch}, so another 
 Its site runs on http://${where.address}:${where.firstPort}. Start it with PORT=${where.firstPort} (Vite needs --port ${where.firstPort} --strictPort). Ports ${where.firstPort} to ${where.firstPort + 9} belong to this task. The .env files may be missing on purpose. Follow the project's own rules for servers and databases.`;
 }
 
-const showsRule = ({ loop }: Pick<Task, 'loop'>) => `lgtm runs the project's own checks after this step and looks for what you name. Use the number of the decision, and one of these forms:
+/** The decisions that need no proof in a loop, so that the worker does not stop for them. */
+function withoutProof(decisions: Task['decisions']): string {
+  const answers = decisions.flatMap(({ answers, mine }, i) => (answers !== undefined && !mine ? [i + 1] : []));
+  return `except one that only the user can judge${answers.length ? `, and the answers to questions: ${answers.join(', ')}` : ''}`;
+}
+
+const showsRule = ({ loop, decisions }: Pick<Task, 'loop' | 'decisions'>) => `lgtm runs the project's own checks after this step and looks for what you name. Use the number of the decision, and one of these forms:
 ${SHOWS_FORMS.join('\n')}
 ${SAYS_RULE} The user sees it beside their own words, marked as your claim.
 Use "page" for a page of the site. lgtm takes the picture from before by itself, from the commit the task started from, and marks what changed. It sees only what is in a commit.
 Use "step" for one moment of a flow, or for a picture or .html file in the task's folder. Number them in the order they happen.
 Use "design" only when the user should choose between versions, with at least two for the decision.
-${loop.rounds === undefined ? 'A decision you name nothing for is shown to the user as your claim only. That is fine when it is true.' : 'A decision you name nothing for makes this round fail, except one that only the user can judge.'} Don't name a test that doesn't really test the decision.`;
+${loop.rounds === undefined ? 'A decision you name nothing for is shown to the user as your claim only. That is fine when it is true.' : `A decision you name nothing for makes this round fail, ${withoutProof(decisions)}.`} Don't name a test that doesn't really test the decision.`;
 
 const markRule = (id: number) => `Start the description of each helper you use with "lgtm ${id}/1:", or "lgtm ${id}/2,3:" when it works on parts 2 and 3.`;
 
