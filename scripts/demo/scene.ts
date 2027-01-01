@@ -46,12 +46,14 @@ const inOrca: Line[] = [
 
 const folderOf = (project: string) => `${process.env.DEMO_CODE}/${project}`;
 
-const agent = (task: number, project: string, step: string, more: Pick<Chat, 'said' | 'doing' | 'state' | 'since'>): Chat => ({
-  id: `s-task-${task}`, pid: 3000 + task, folder: folderOf(project), where: 'agent', title: agentTitle(task, step), asked: '', helpers: [], helpersUnreadable: false, ...more,
+const agent = (task: number, project: string, step: string, more: Pick<Chat, 'said' | 'doing' | 'state' | 'since'>, mate = 1): Chat => ({
+  id: mate === 1 ? `s-task-${task}` : `s-task-${task}-${mate}`, pid: 3000 + task + (mate - 1) * 100, folder: folderOf(project), where: 'agent', title: agentTitle(task, step), asked: '', helpers: [], helpersUnreadable: false, ...more,
 });
 const agents: Chat[] = [
   agent(9, 'gamerank', 'Do', { said: '', doing: 'Searches the code', state: 'working', since: start - 12 * MINUTE }),
   agent(10, 'shop', 'Code review', { said: 'May I run npm audit?', doing: '', state: 'waiting', since: start - 3 * MINUTE }),
+  agent(27, 'gamerank', 'Do', { said: '', doing: 'Edits follow.js', state: 'working', since: start - 32 * MINUTE }),
+  agent(27, 'gamerank', 'Do 3', { said: '', doing: 'Edits profile.html', state: 'working', since: start - 32 * MINUTE }, 3),
 ];
 
 const outside: Chat[] = [

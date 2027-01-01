@@ -92,8 +92,8 @@ export const whereOf = (item: Item): string => [item.project, intoOf(item)].filt
 /** What it does right now, as far as Orca says so. */
 export const doingOf = ({ item }: Card): string => chatsOf(item).find(({ doing }) => doing)?.doing ?? '';
 
-/** A list is quiet about work that goes well, and only the round of a loop is news there. */
-export const saysStatus = ({ alert, item }: Pick<Card, 'alert' | 'item'>) => alert !== 'grey' || (item.kind === 'task' && (!!item.task.round || (item.task.open && !!contestIn(item.task))));
+/** A list is quiet about work that goes well, and only the round of a loop and the agents of a swarm are news there. */
+export const saysStatus = ({ alert, item }: Pick<Card, 'alert' | 'item'>) => alert !== 'grey' || (item.kind === 'task' && (!!item.task.round || !!item.task.agents || (item.task.open && !!contestIn(item.task))));
 
 export const isPrivate = (item: Item) => item.kind === 'session' && item.session.private;
 

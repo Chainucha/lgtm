@@ -20,7 +20,7 @@ const MIDDLE = { width: 820, height: 1180 };
 const NARROW = { width: 1100, height: 800 };
 const DESK = { width: 1280, height: 800 };
 const WIDE = { width: 1440, height: 900 };
-const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/queue', '#/agents', '#/teams', '#/lessons', '#/settings', '#/settings/shop', '#/database', ...Array.from({ length: 26 }, (_, i) => `#/task/${i + 1}`), '#/contest/23', ...[2, 5, 7, 9, 13, 16, 17].map((id) => `#/task/${id}/parts`)];
+const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/queue', '#/agents', '#/teams', '#/lessons', '#/settings', '#/settings/shop', '#/database', ...Array.from({ length: 27 }, (_, i) => `#/task/${i + 1}`), '#/contest/23', ...[2, 5, 7, 9, 13, 16, 17].map((id) => `#/task/${id}/parts`)];
 const FINGER = 44;
 
 const failures = [];
@@ -837,7 +837,7 @@ async function board(demo) {
   // Everything open stands in one place, either in the list or on the board.
   const once = async (where) => {
     const tasks = await page.evaluate(() => [...document.querySelectorAll('nav[aria-label="Your work"] a, .react-flow__node-card')].map((one) => (one.dataset.id ?? one.hash.replace(/^#\/(task|contest)\//, 'task '))));
-    check(new Set(tasks).size === tasks.length && tasks.filter((one) => one.startsWith('task ')).length === 23, `${where} has these tasks, and not each of them once: ${tasks.sort().join(', ')}`);
+    check(new Set(tasks).size === tasks.length && tasks.filter((one) => one.startsWith('task ')).length === 24, `${where} has these tasks, and not each of them once: ${tasks.sort().join(', ')}`);
   };
   await once('The board');
   check(await page.locator('[data-id="task 8"]').getByText('Edits search.js').isVisible(), 'A card at work does not say what is done right now');
@@ -3143,7 +3143,97 @@ async function removing(demo) {
   await page.context().close();
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, 15: importance, 16: settings, 17: landings, 18: queue, 19: models, 20: tokens, 21: contests, 22: database, pages: everyPage };
+// Slice 23: a swarm. Four agents share the work of task 27, and nothing here reaches the server.
+async function swarm(demo) {
+  for (const size of [PHONE, THIN, WIDE]) await swarmPage(demo, size);
+  await swarmSwitch(demo);
+  await swarmCards(demo);
+}
+
+const agentLines = (page) => page.getByRole('region', { name: 'Agents', exact: true });
+/** The words that are smaller than 13 px. */
+const tinyIn = (locator) => locator.evaluateAll((all) => [...new Set(all.flatMap((one) => [one, ...one.querySelectorAll('*')]).filter((one) => [...one.childNodes].some((node) => node.nodeType === 3 && node.data.trim())).filter((one) => parseFloat(getComputedStyle(one).fontSize) < 13).map((one) => one.textContent.slice(0, 30)))]);
+
+async function swarmPage(demo, size) {
+  const page = await openPage(demo, size);
+  const where = `${sizeName(size)} swarm`;
+  const change = await page.answer('/api/tasks/27', (review) => review);
+  await page.go('#/task/27');
+  await agentLines(page).waitFor();
+  const lines = await agentLines(page).getByRole('listitem').evaluateAll((all) => all.map((one) => one.innerText.replace(/\s+/g, ' ')));
+  const wanted = [/^Agent 1, The button on a game At work$/, /^Agent 2, The mail with the news \d\d:\d\d Done\. lgtm joins its work when agent 1 is done$/, /^Agent 3, The list in the profile At work$/, /^Agent 4, The page in the help Waits for .*"Agents at once" in Settings says how many may work$/];
+  check(lines.length === 4 && wanted.every((one, i) => one.test(lines[i])), `${where}: the agents say ${lines.join(' | ')}`);
+  check(await page.getByRole('heading', { name: /^2 agents are at work/ }).isVisible(), `${where}: the page does not say how many agents work`);
+  check(!(await page.getByRole('switch', { name: 'Swarm' }).count()), `${where}: the switch is there although the work began`);
+  check(!(await tinyIn(agentLines(page))).length, `${where} has tiny words: ${(await tinyIn(agentLines(page))).join(' | ')}`);
+  await tooWideOrSmall(page, size, where);
+  await proof(page, `swarm-${size.width}`);
+
+  change((review) => ({ ...review, state: 'running', question: 'Which news come by mail?', questionNumber: 1, options: ['All of them', 'Only big ones'], asker: 'agent 3', asks: true, alert: 'amber' }));
+  await page.go('#/task/27');
+  check((await page.getByText('Question from agent 3').isVisible()) && (await agentLines(page).isVisible()), `${where}: the page does not say which agent asks`);
+
+  change((review) => ({ ...review, agents: undefined, swarm: { ...review.swarm, agents: [], one: 'The parts belong together: "Export" and "List" both change src/list.ts' } }));
+  await page.go('#/task/27');
+  check((await agentLines(page).innerText()).includes('One agent does the work') && (await agentLines(page).innerText()).includes('both change src/list.ts.'), `${where}: the page does not say why one agent works`);
+  await tooWideOrSmall(page, size, `${where} with one agent`);
+
+  // Your check comes after the work. A file that no plan named is only good to know there.
+  await page.answer('/api/tasks/12', (review) => ({ ...review, swarm: { step: 'do', most: 5, locked: 'over', agents: [], kept: [], outside: [{ file: 'package.json', agent: 2 }] } }));
+  await page.go('#/task/12');
+  await page.getByRole('button', { name: /^1 file was not in the plan of an agent$|things to know before your yes$/ }).click();
+  const known = page.getByRole('dialog');
+  check(await known.getByText('An agent changed a file that the plan did not name for it: package.json, by agent 2.').isVisible(), `${where}: a file outside of the plan is not named before your yes`);
+  check(!page.errors.length, `${where} errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+async function swarmSwitch(demo) {
+  const page = await openPage(demo, PHONE);
+  const sent = [];
+  let most = null;
+  await page.route('**/api/tasks/27/swarm', async (route) => {
+    sent.push(route.request().postData());
+    ({ most } = route.request().postDataJSON());
+    await route.fulfill({ status: 204 });
+  });
+  await page.answer('/api/tasks/27', (review) => ({ ...review, state: 'ready', agents: undefined, steps: review.steps.map((step, i) => ({ ...step, state: i ? 'next' : 'now' })), swarm: { ...review.swarm, most, locked: null, agents: [] } }));
+  await page.go('#/task/27');
+  const toggle = page.getByRole('switch', { name: 'Swarm' });
+  check(!(await toggle.isChecked()) && (await page.getByText('it costs more tokens').isVisible()), 'The switch of a swarm is on by itself, or does not say what it costs');
+  await proof(page, 'swarm-switch');
+  await toggle.tap();
+  await page.getByText('After the plan, up to 5 agents').waitFor();
+  check(await toggle.isChecked(), 'The switch of a swarm does not stay on');
+  await toggle.tap();
+  await page.getByText('it costs more tokens').waitFor();
+  check(sent.join() === '{"most":5},{"most":null}', `The switch of a swarm sent ${sent.join()}`);
+  await tooWideOrSmall(page, PHONE, 'The switch of a swarm');
+  check(!page.errors.length, `The switch of a swarm errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+async function swarmCards(demo) {
+  const page = await openPage(demo, WIDE);
+  await page.go('');
+  check(await page.getByRole('region', { name: /at work$/ }).getByText('Working, 4 agents').isVisible(), 'The board does not say how many agents do a task');
+  await proof(page, 'swarm-board');
+  await byProject(page);
+  await page.go('');
+  const card = page.locator('.react-flow__node-card article').filter({ hasText: 'Players can follow a game' });
+  await card.waitFor();
+  check((await card.innerText()).includes('4 agents'), `The card of a swarm says ${(await card.innerText()).replace(/\s+/g, ' ')}`);
+  check(!(await tinyIn(card)).length, `The card of a swarm has tiny words: ${(await tinyIn(card)).join(' | ')}`);
+  await card.getByRole('button', { name: /^Players can follow a game/ }).click();
+  const details = page.getByRole('dialog', { name: 'Players can follow a game' });
+  await details.waitFor();
+  check((await details.innerText()).includes('Working, 4 agents') && (await details.innerText()).includes('Agent 3 of the step Do'), `The details of a swarm say ${(await details.innerText()).replace(/\s+/g, ' ')}`);
+  await proof(page, 'swarm-card');
+  check(!page.errors.length, `The card of a swarm errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, 15: importance, 16: settings, 17: landings, 18: queue, 19: models, 20: tokens, 21: contests, 22: database, 23: swarm, pages: everyPage };
 
 const [slice, given] = process.argv.slice(2);
 const wanted = slice ? slice.split(',') : Object.keys(SLICES);

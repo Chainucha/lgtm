@@ -99,6 +99,10 @@ Type `/lgtm loop 5` to let lgtm work for up to 5 rounds without you. Claude firs
 
 Type `/lgtm contest` when you want to choose between two solutions. Two agents solve the same task without seeing each other. You see the results side by side and pick one. It goes on to the merge, and the other one ends. See [Let attempts compete](docs/guide/tasks.md#let-attempts-compete).
 
+## Let several agents share the work
+
+Type `/lgtm swarm` for large work with parts that are really apart. After the plan, up to five agents build different parts at the same time, and lgtm joins them. That can be faster, and it costs more tokens. When the parts are too close to each other, one agent does the work as always. See [Let several agents share the work](docs/guide/tasks.md#let-several-agents-share-the-work).
+
 ## Commands you may need
 
 | Command | What it does |
