@@ -42,7 +42,7 @@ beforeAll(() => {
   mkdirSync(join(proofDir, '3', '2'), { recursive: true });
   writeFileSync(join(proofDir, '3', '2', '1-tests.log'), '<b>log</b>');
   writeFileSync(join(proofDir, 'secret.log'), 'no');
-  app = createApp({ token, port: 4517, tailscale: async () => (tailscaleOn ? { host: far, login: 'me@example.com' } : null), webDir, proofDir, service: () => ({ command: async () => 'ran', listen: hear, reviews, queue, sessions, task: () => null as never, board, teams: null as never, settings: null as never, adviser: null as never, messages: { add: (phone: { endpoint: string }, page: string) => void phonesAdded.push(`${phone.endpoint} ${page}`) } as never, database: database as never }) });
+  app = createApp({ token, port: 4517, tailscale: async () => (tailscaleOn ? { host: far, login: 'me@example.com' } : null), webDir, proofDir, service: () => ({ command: async () => 'ran', listen: hear, reviews, queue, sessions, task: () => null as never, board, teams: null as never, settings: null as never, adviser: null as never, messages: { add: (phone: { endpoint: string }, page: string) => void phonesAdded.push(`${phone.endpoint} ${page}`) } as never, database: database as never, statistics: { read: async (chosen) => chosen as never } }) });
 });
 
 const get = (path: string, headers: Record<string, string>) =>
@@ -101,6 +101,13 @@ test('a hook gets its message when there is one, and only with the token', async
 test('the command line gets in with a bearer token', async () => {
   const res = await get('/', { host: cli, authorization: `Bearer ${token}` });
   expect(res.status).toBe(200);
+});
+
+test('the numbers are for the project and the days in the address, and for everything without them', async () => {
+  const chosen = async (query: string) => (await get(`/api/statistics${query}`, { host: page, cookie: `lgtm=${token}` })).json();
+  expect(await chosen('')).toEqual({ project: null, days: null });
+  expect(await chosen('?project=my%20shop&days=30')).toEqual({ project: 'my shop', days: 30 });
+  expect(await chosen('?days=7')).toEqual({ project: null, days: null });
 });
 
 test('the address is cleaned even when the browser already has the cookie', async () => {

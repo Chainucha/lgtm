@@ -2,8 +2,9 @@ import { expect, test } from 'vitest';
 import type { Landing } from './landing.ts';
 import { quick, withMerge } from './loop.ts';
 import { type HistoryRow, pathOf } from './path.ts';
+import type { Place } from './place.ts';
 import { READY_MADE } from './ready-made.ts';
-import { apply, createTask, describe, isOpen, type TaskEvent } from './task.ts';
+import { apply, createTask, describe, isOpen, type TaskEvent, waitsForAnswer } from './task.ts';
 import { sumOf, type Times, timesOf } from './times.ts';
 
 const MINUTE = 60_000;
@@ -25,8 +26,8 @@ function inMinutes(times: Times) {
 }
 
 /** Plays a task, each event at its minute, and tells the times in minutes. An `old` history has lines without a kind. */
-function timesAt(events: Events, now: number, { old = false, landing = null as Landing | null, team = READY_MADE.build! } = {}) {
-  let task = createTask(1, { project: 'shop', title: 'Filter', decisions: [], parts: [], loop: withMerge(quick(team), landing), chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: 'C:/shop' } }, 0);
+function timesAt(events: Events, now: number, { old = false, landing = null as Landing | null, team = READY_MADE.build!, loop = withMerge(quick(team), landing), place = { kind: 'normal', folder: 'C:/shop' } as Place } = {}) {
+  let task = createTask(1, { project: 'shop', title: 'Filter', decisions: [], parts: [], loop, chat: { id: 'mine', pid: 7 }, place }, 0);
   const history: HistoryRow[] = [{ at: 0, kind: 'created', step: task.step, what: 'Task created: Filter', went: null, why: '', proof: [] }];
   for (const [minute, one] of events) {
     const event: TaskEvent = typeof one === 'string' ? { kind: one, run: task.runs, why: '', proof: [] } : one;
@@ -36,7 +37,7 @@ function timesAt(events: Events, now: number, { old = false, landing = null as L
     task = after;
   }
   const lines = old ? history.map((line) => ({ ...line, kind: null })) : history;
-  return inMinutes(timesOf(task.loop, lines, pathOf(task, lines, 'now'), { open: isOpen(task), stopped: task.state.kind === 'needs-you' }, now * MINUTE));
+  return inMinutes(timesOf(task.loop, lines, pathOf(task, lines, 'now'), { open: isOpen(task), stopped: task.state.kind === 'needs-you', asking: waitsForAnswer(task) }, now * MINUTE));
 }
 
 /** A quick loop has no plan, so this task is at Do, then Check, then your check. */
@@ -70,9 +71,46 @@ test('a question counts until its answer, also when two were asked', () => {
   expect(timesAt([[0, start], [5, ask], [8, { ...ask, question: 'And which place?' }], [15, answer]], 20)).toMatchObject({ you: 10 });
 });
 
+test('a question that nobody answered ends when your chat went on without the answer', () => {
+  expect(timesAt([[0, start], [5, ask], [20, 'passed'], [20, start], [90, 'passed'], [100, yes]], 100).steps).toEqual({ do: { agent: 5, you: 15 }, check: { checks: 70 }, you: { you: 10 } });
+});
+
+test('a question that your chat asked during the plan is your time from the start of Do', () => {
+  const asks: Events = [[0, start], [5, ask], [20, 'passed'], [30, start], [630, answer], [640, 'passed']];
+  expect(timesAt(asks, 640, { loop: withMerge(READY_MADE.build!) }).steps).toEqual({ plan: { agent: 20 }, do: { waits: 10, agent: 10, you: 600 } });
+});
+
+test('a question that your chat asked before its copy could be made stays open until its turn', () => {
+  const events: Events = [[5, ask], [21, { kind: 'place-failed', why: 'no room' }], [31, retry], [31, { kind: 'place-ready' }], [32, start], [632, answer], [640, 'passed']];
+  expect(timesAt(events, 640, { place: { kind: 'copy', folder: 'C:/copy', branch: 'lgtm/1', address: '1.localhost', firstPort: 4600 } }).steps.do).toEqual({ waits: 22, agent: 8, you: 610 });
+});
+
+test('a question that your chat never heard the answer to does not count in its next try', () => {
+  const events: Events = [[0, start], [5, ask], [20, 'passed'], [20, start], [22, 'failed'], [22, start], [62, 'passed']];
+  expect(timesAt(events, 62).steps.do).toEqual({ agent: 45, you: 15 });
+});
+
 test('a question of an agent counts until you answer it, and other words of yours do not end that', () => {
   const asks: Events = [[0, start], [1, { kind: 'launched', run: 1, agent: { id: 'a1', chat: 'c1' } }], [5, { kind: 'agent-asked', run: 1, questions: [{ question: 'Which date?' }] }], [8, answer]];
   expect(timesAt([...asks, [15, { kind: 'answered', question: 1, text: 'Today' }]], 20, { team: READY_MADE.research! })).toMatchObject({ you: 10 });
+});
+
+test('an agent that asked several things waits until you answered the last one', () => {
+  const question = (text: string) => ({ question: text });
+  const asks = (...more: Events): Events => [[0, start], [1, { kind: 'launched', run: 1, agent: { id: 'a1', chat: 'c1' } }], [5, { kind: 'agent-asked', run: 1, questions: [question('Which date?'), question('Which place?')] }], [10, { kind: 'answered', question: 1, text: 'Today' }], ...more];
+  const both = asks([70, { kind: 'answered', question: 2, text: 'Here' }]);
+  const research = { team: READY_MADE.research! };
+  expect(timesAt([...both, [75, 'passed']], 75, research).steps.do).toEqual({ agent: 10, you: 65 });
+  expect(timesAt(both, 80, research).steps.do).toEqual({ agent: 15, you: 65 });
+  expect(timesAt(asks(), 40, research).steps.do).toEqual({ agent: 5, you: 35 });
+  // What it asks later is a wait of its own.
+  const later: Events = [[80, { kind: 'given', run: 1, heard: 2 }], [90, { kind: 'agent-asked', run: 1, questions: [question('Which colour?')] }], [95, { kind: 'answered', question: 3, text: 'Green' }], [99, 'passed']];
+  expect(timesAt([...both, ...later], 99, research).steps.do).toEqual({ agent: 29, you: 70 });
+});
+
+test('a question of an agent ends with its try, so the next one works', () => {
+  const asks: Events = [[0, start], [1, { kind: 'launched', run: 1, agent: { id: 'a1', chat: 'c1' } }], [5, { kind: 'agent-asked', run: 1, questions: [{ question: 'Which date?' }] }]];
+  expect(timesAt([...asks, [8, 'broke'], [9, start], [49, 'passed']], 49, { team: READY_MADE.research! }).steps.do).toEqual({ agent: 45, you: 3, waits: 1 });
 });
 
 test('a stop counts until you try again, a failure that lgtm repeats does not', () => {
@@ -89,7 +127,7 @@ test('a choice about what a review found counts until you make it', () => {
     { at: 1 * MINUTE, kind: 'started', step: 'review', what: '', went: null, why: '', proof: [] },
     { at: 5 * MINUTE, kind: 'remarked', step: 'review', what: '', went: 'well', why: '', proof: [] },
   ];
-  const timesOn = (more: HistoryRow[]) => inMinutes(timesOf(READY_MADE.build!, [...history, ...more], [], { open: true, stopped: false }, 40 * MINUTE)).you;
+  const timesOn = (more: HistoryRow[]) => inMinutes(timesOf(READY_MADE.build!, [...history, ...more], [], { open: true, stopped: false, asking: false }, 40 * MINUTE)).you;
   expect(timesOn([])).toBe(35);
   expect(timesOn([{ at: 9 * MINUTE, kind: 'went-on', step: 'review', what: '', went: null, why: '', proof: [] }])).toBe(4);
   expect(timesOn([{ at: 8 * MINUTE, kind: 'changes-requested', step: 'review', what: '', went: 'badly', why: '', proof: [] }])).toBe(3);
@@ -130,6 +168,13 @@ test('old lines without a kind give the same times', () => {
   expect(timesAt(done, 999, { old: true })).toEqual(timesAt(done, 999));
   const stopped: Events = [[0, start], [1, 'passed'], [1, start], [2, 'failed'], [2, start], [3, 'passed'], [5, start], [6, 'failed'], [26, retry], [26, start]];
   expect(timesAt(stopped, 30, { old: true })).toEqual(timesAt(stopped, 30));
+});
+
+test('what lgtm writes down after the end took no time of the task', () => {
+  for (const after of ['mate-cleaned', 'went-out'] as const) {
+    const history: HistoryRow[] = ([[0, 'created'], [1, 'started'], [5, 'abandoned'], [700, after]] as const).map(([at, kind]) => ({ at: at * MINUTE, kind, step: 'do', what: '', went: null, why: '', proof: [] }));
+    expect(inMinutes(timesOf(READY_MADE.build!, history, [], { open: false, stopped: false, asking: false }, 999 * MINUTE)).all).toBe(5);
+  }
 });
 
 test('waiting for your merge on GitHub is your time, and waiting for its checks is nobody\'s', () => {

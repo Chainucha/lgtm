@@ -888,7 +888,8 @@ test('on auto a loop that always finds something else stops after its last safet
 
   await lgtm('retry', '1');
   expect(await until('builder')).toContain('this is round 1.');
-});
+  // It plays 30 rounds, which takes a busy computer more than the usual 30 s.
+}, 120_000);
 
 test('on auto the same again after all the help stops the loop, and so does a worker that can not do it', async () => {
   await startAuto();

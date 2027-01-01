@@ -27,7 +27,7 @@ export function oldKind({ what, went }: HistoryRow, step: Step | undefined, star
 }
 
 /** What the task really did, oldest first. The last line is where it is now, with `now` as its words. An abandoned task is nowhere. */
-export function pathOf(task: Task, history: HistoryRow[], now: string): PathLine[] {
+export function pathOf(task: Pick<Task, 'loop' | 'rounds' | 'step' | 'state'>, history: HistoryRow[], now: string): PathLine[] {
   const { steps } = task.loop;
   const placeOf = (id: string) => steps.findIndex((step) => step.id === id);
   const path: PathLine[] = [];

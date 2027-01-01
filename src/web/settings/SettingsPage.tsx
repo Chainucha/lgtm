@@ -25,6 +25,7 @@ export function SettingsPage() {
   const hasDraft = useDrafts();
   const [asked, setAsked] = useState(inAddress);
   const wide = useMedia('(min-width: 1280px)');
+  const phone = useMedia('(max-width: 639.9px)');
   useEffect(() => {
     const change = () => setAsked(inAddress());
     window.addEventListener('hashchange', change);
@@ -38,7 +39,8 @@ export function SettingsPage() {
   const picks: PickRow[] = [
     { id: addressOf(null), to: addressOf(null), name: 'General', state: stateOf(general.problem, hasDraft(null), 'For all projects') },
     ...projects.map((line: ProjectLine) => ({ id: addressOf(line.id), to: addressOf(line.id), name: line.project?.name ?? line.id, state: stateOf(line.problem, hasDraft(line.id), line.project ? mergeOf(line.project) : '') })),
-    // A page of its own, because nothing there is a setting.
+    // These are pages of their own, because nothing there is a setting. Where there is room, Statistics stands beside the others.
+    ...(phone ? [{ id: '#/statistics', to: '#/statistics', name: 'Statistics', state: { text: 'Time, tries and tokens of your tasks', tone: 'soft' as const } }] : []),
     { id: '#/database', to: '#/database', name: 'Database', state: { text: 'Space, backups and cleaning up', tone: 'soft' } },
   ];
   const picked = addressOf(asked);

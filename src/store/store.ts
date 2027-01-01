@@ -23,6 +23,7 @@ import { createNumbers, NUMBER_SCHEMA } from './numbers.ts';
 import { createPhoneStore, PHONE_SCHEMA } from './phones.ts';
 import { blankOut } from './secrets.ts';
 import { createSpace } from './space.ts';
+import { createStatisticsStore } from './statistics.ts';
 import { createTokenStore, TOKEN_SCHEMA } from './tokens.ts';
 
 const SCHEMA = [
@@ -392,6 +393,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     looks: createLookStore(db),
     phones: createPhoneStore(db),
     space: createSpace(db, file),
+    statistics: createStatisticsStore(db, { parse }),
     tokens,
     lessons,
     cleaning,

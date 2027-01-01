@@ -79,11 +79,12 @@ export function createTokenStore(db: DatabaseSync, inOneGo: (work: () => void) =
       AND EXISTS (SELECT 1 FROM history h WHERE h.task_id = s.task_id AND h.step = s.step AND h.at = s.to_at AND h.kind IN ('passed', 'failed', 'own-done', 'mate-done'))
     ORDER BY s.id DESC LIMIT 2`);
   // A message of your chat can belong to steps of two tasks at once. Then each gets its part of it.
+  // CROSS JOIN keeps this order. Otherwise SQLite reads every message of every task for the count of one.
   const count = db.prepare(`WITH mine AS (
       SELECT m.message, min(s.id) AS span, max(m.model) AS model, max(m.input) AS input, max(m.write_5m) AS write5m, max(m.write_1h) AS write1h, max(m.read) AS read, max(m.output) AS output
       FROM token_spans s JOIN token_messages m ON ${IN_SPAN} WHERE s.task_id = ? GROUP BY m.message
     ), shares AS (
-      SELECT m.message, count(DISTINCT s.task_id) AS tasks FROM mine JOIN token_messages m ON m.message = mine.message JOIN token_spans s ON ${IN_SPAN} GROUP BY m.message
+      SELECT m.message, count(DISTINCT s.task_id) AS tasks FROM mine CROSS JOIN token_messages m ON m.message = mine.message CROSS JOIN token_spans s ON ${IN_SPAN} GROUP BY m.message
     )
     SELECT s.step, s.who, mine.model, sum(1.0 * input / tasks) AS input, sum(1.0 * write5m / tasks) AS write5m, sum(1.0 * write1h / tasks) AS write1h, sum(1.0 * read / tasks) AS read, sum(1.0 * output / tasks) AS output
     FROM mine JOIN shares ON shares.message = mine.message JOIN token_spans s ON s.id = mine.span GROUP BY s.step, s.who, mine.model ORDER BY min(s.id), mine.model`);

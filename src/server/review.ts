@@ -625,7 +625,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         files: files.map(shorten),
         since,
         tests,
-        times: timesOf(task.loop, history, path, { open: line.open, stopped: task.state.kind === 'needs-you' }, Date.now()),
+        times: timesOf(task.loop, history, path, { open: line.open, stopped: task.state.kind === 'needs-you', asking: waitsForAnswer(task) }, Date.now()),
         tokens: tokens.of(id),
         overLimit: (task.state.kind === 'needs-you' && task.state.over) || null,
         overlaps,

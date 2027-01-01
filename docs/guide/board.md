@@ -13,9 +13,10 @@ This guide describes the pages of lgtm and how to review a task. To install lgtm
 | **Agents** | Who works right now, and the helpers that each chat started |
 | **Teams** | The steps of each team, and who does each step |
 | **Lessons** | What earlier tasks taught |
+| **Statistics** | How long your tasks took, what needed a fix, and what they used |
 | **Settings** | All settings, for lgtm and for each project |
 
-On a computer the pages are in the sidebar, with your open work below them. The button at the top of the sidebar hides that list. In a window below 1280 px only the icons are left. On a phone the pages are in a bar at the bottom.
+On a computer the pages are in the sidebar, with your open work below them. The button at the top of the sidebar hides that list. In a window below 1280 px only the icons are left. On a phone the pages are in a bar at the bottom, and Statistics is in the menu of **Settings**.
 
 ### Work
 
@@ -61,6 +62,28 @@ Tasks that already run keep their old steps. Changes that you did not save stay 
 Each lesson has a link to the task that taught it. Below it you see how many tasks got the lesson, and how many of those needed rework afterwards. Rework means that a step failed or that you asked for changes. The numbers are a hint, not proof, because there are few tasks.
 
 Reject a lesson, and no agent gets it again. See [Lessons and the adviser](tasks.md#lessons-and-the-adviser).
+
+### Statistics
+
+Statistics shows what your ended tasks took. Choose one project, or the tasks that ended in the last 30 or 90 days. The address keeps your choice. Every number comes from the history of the tasks, so the page needs no setup and changes nothing.
+
+| Part | What it says |
+|---|---|
+| **How much got done** | How many tasks are done and what became of their work, how long one takes from start to end, and how much of that waited for you |
+| **Where the time goes** | The time of each kind of step, and what tasks waited for |
+| **What needed a fix** | The tries of each kind of step, how many of them **Asked for a fix**, and how many tasks **Passed the first time** |
+| **What it used** | The weighted tokens of a task, by step and by model |
+| The list of tasks | For each task its time, how long it waited for you, how many steps were done again, its reviews and its tokens, with a link to it |
+
+- **Usual** is the middle one of all values, so one night of waiting doesn't change it much. The page always says how many tasks a number comes from. With fewer than five tasks you see each value, because that is too few to say what is usual.
+- **Time counts only for tasks that are done.** All tries of a step in one task count together. Agents that work at the same time count once, and while the first one is paused for the usage limit, the work of the others counts as a wait. A step that your own chat does counts from its start to its result, so the time when you were away is in it, unless lgtm asked you something. When a try broke and lgtm does not know when it stopped, its time is in no row, and the page says so.
+- **Waited for you** is the time of your check, of a question to you until your last answer, and after a stop. A question of your chat counts only while your chat does the step, because everything else goes on without you. It ends when your chat finishes the step without your answer. In a [swarm](tasks.md#let-several-agents-share-the-work) only the questions of the first agent count, and only until your first answer. Two rare stops are not in it: when two tries did not solve a clash in a swarm, and when the plan of an attempt in a contest changes the database.
+- **Merged** is only work that reached its target. A task can also end with an open pull request, with nothing left to merge, or with a branch that is yours to merge.
+- **A fix counts at the step that asked for it.** When the code review finds a mistake in the work, it counts at Review and not at Do. Plan and Do make the work and judge nothing, so they have no number of fixes and none for the first time. This also counts for tasks that ended without being done.
+- **A try has no result** when a program, the usage limit, or you ended it, or when its worker gave up. That is no fix, because nobody judged the work.
+- **Tokens count only for tasks of which lgtm knows all of them.** See [What a task used](tasks.md#what-a-task-used).
+
+Tasks that you [removed](database.md#remove-a-task) are missing in all numbers, and the page says how many that can be.
 
 ## Review a task
 

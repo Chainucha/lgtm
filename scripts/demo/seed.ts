@@ -327,6 +327,77 @@ const design = (decision: number, name: string, what: string, says: string): Sho
 const step = (decision: number, name: string, what: string, says: string): Shows => ({ decision: `d${decision}`, kind: 'step', name, what, ...claim(says) });
 const onSite = (decision: number, what: string, says = ''): Shows => ({ decision: `d${decision}`, kind: 'page', what, ...claim(says) });
 
+/** What happened, and how many minutes it took. A result has its start before it, and `yes` and `again` are what you said at your check. */
+type Past = { project: string; title: string; /** When it began. */ days: number; quickly?: boolean; /** So many minutes in the queue. */ queue?: number; attempts?: 2; did: string };
+const PAST: Past[] = [
+  { project: 'shop', title: 'Show the basket on every page', days: 82, did: 'pass 5, pass 24, pass 2, yes 31, pass 7, pass 2, pass 1' },
+  { project: 'gamerank', title: 'Sort the ranking by week', days: 76, did: 'pass 8, pass 41, fail 3, pass 12, pass 3, yes 840, fail 9, pass 14, pass 3, yes 6, pass 5, pass 2, pass 1' },
+  { project: 'reff-menu', title: 'Photos for the drinks', days: 71, quickly: true, did: 'pass 9, pass 1, again 12, pass 6, pass 1, yes 4, pass 1, pass 0' },
+  { project: 'shop', title: 'Send the receipt by mail', days: 63, did: 'broke 4, pass 6, ask 55, pass 33, pass 2, yes 95, pass 8, pass 2, pass 1' },
+  { project: 'gamerank', title: 'Block names that are not nice', days: 55, queue: 190, did: 'pass 7, pass 29, pass 3, yes 18, fail 11, pass 17, pass 3, yes 9, pass 6, pass 3, pass 1' },
+  { project: 'shop', title: 'Try a chat for questions', days: 49, did: 'pass 11, pass 52, fail 3, pass 20, fail 3, stop 240' },
+  { project: 'shop', title: 'Free shipping above 500 baht', days: 26, did: 'pass 4, pass 16, pass 2, yes 22, pass 6, pass 2, pass 1' },
+  { project: 'gamerank', title: 'Players can report a score', days: 24, attempts: 2, did: 'pass 6, pass 27, pass 2, yes 44, pass 8, pass 2, pass 1' },
+  { project: 'reff-menu', title: 'The menu opens at the right meal', days: 21, quickly: true, did: 'pass 14, pass 1, yes 7, pass 1, pass 0' },
+  { project: 'shop', title: 'Remember the last search', days: 17, queue: 45, did: 'pass 5, pass 19, pass 2, yes 620, pass 7, pass 2, pass 1' },
+  { project: 'gamerank', title: 'Faster pictures on old phones', days: 13, did: 'pass 9, pass 38, pass 4, yes 27, limit 3, pass 9, pass 3, pass 1' },
+  { project: 'reff-menu', title: 'Mark dishes with nuts', days: 9, did: 'pass 5, pass 21, pass 2, yes 16, fail 8, pass 11, pass 2, yes 5, pass 6, pass 2, pass 1' },
+  { project: 'shop', title: 'Gift wrapping as a choice', days: 6, did: 'pass 6, pass 25, pass 2, yes 38, pass 7, pass 2, pass 1' },
+];
+
+function past(store: Store, { project, title, days, quickly = false, queue, attempts, did }: Past, folder: string, setLimit: (most: number) => void): void {
+  const { name, adviser, steps } = READY_MADE.build!;
+  const place: Task['place'] = { kind: 'normal', folder };
+  let at = now - days * DAY;
+  if (queue) setLimit(0);
+  const { id } = store.create({
+    project, title, team: name, chat: chatOf(store.nextId()), target: 'main', decisions: [{ id: 'd1', text: title }], parts: [], place,
+    loop: withMerge(quickly ? quick({ adviser, steps }) : attempts ? contested({ adviser, steps }) : { adviser, steps }), ...(attempts && { attempts: Array.from({ length: attempts }, () => ({ way: '', place })) }),
+  }, at);
+  setLimit(99);
+  const record = (event: TaskEvent, task = id) => store.record(task, event, at);
+  at += (queue ?? 0) * MINUTE;
+  // The tasks that wait in the queue now came much later in this story, so it does not ask whose turn it is.
+  if (store.task(id).state.kind === 'queued') record({ kind: 'let-in', place });
+  const base = git(folder, 'rev-parse', 'main');
+  store.setBase(id, base, at);
+  const starts = (task = id): number => {
+    const step = stepOf(store.task(task));
+    record({ kind: 'started' }, task);
+    const run = store.task(task).runs;
+    if (isAgent(step)) record({ kind: 'launched', run, agent: { id: `p${task}-${run}`, chat: `p${task}-${run}` } }, task);
+    else if (step.who === 'main') record({ kind: 'given', run }, task);
+    return run;
+  };
+  // The other attempt only made its plan when you picked this one.
+  if (attempts) starts(id + 1);
+  for (const [what, minutes] of did.split(', ').map((one) => one.split(' ') as [string, string])) {
+    const takes = Number(minutes) * MINUTE;
+    if (what === 'yes' || what === 'again' || what === 'stop') {
+      at += takes;
+      record(what === 'yes' ? { kind: 'approved', parts: [], commit: base } : what === 'again' ? { kind: 'changes-requested', why: 'The text is too small' } : { kind: 'abandoned', why: 'Mail is enough' });
+    } else if (what === 'ask') {
+      starts();
+      record({ kind: 'asked', question: 'Also for orders without an account?' });
+      record({ kind: 'decided', text: 'Yes, for every order' }, (at += takes, id));
+    } else {
+      // After a question the same try goes on.
+      const { state } = store.task(id);
+      const run = state.kind === 'running' ? state.run : starts();
+      at += takes;
+      const said = { run, why: what === 'pass' ? 'As decided' : what === 'fail' ? 'One thing is missing' : 'Its terminal was closed', proof: [] };
+      if (what === 'limit') {
+        record({ kind: 'limit-hit', run, until: at + 2 * HOUR });
+        at += 2 * HOUR;
+      } else record(what === 'pass' ? { kind: 'passed', ...said, testedCommit: base } : { kind: what === 'fail' ? 'failed' : 'broke', ...said });
+      // A program that failed gets its second try after a moment.
+      if (what === 'broke') at += MINUTE;
+    }
+  }
+  const { state } = store.task(id);
+  if (state.kind !== 'done' && state.kind !== 'abandoned') throw new Error(`"${title}" is at ${store.task(id).step}, ${state.kind}`);
+}
+
 /** Makes three small Git projects and a home of lgtm with made-up work in every state. Later pictures and checks name the tasks by number, so new ones come at the end. */
 export async function seed(demo: string) {
   const home = join(demo, 'home');
@@ -796,19 +867,22 @@ export async function seed(demo: string) {
     },
   });
   await Promise.all(running);
+  // From 28 on they ended before all the others that a page shows, so only the page Statistics has them.
+  for (const one of PAST) past(store, one, folders[one.project]!, (limit) => (most = limit));
   // Git ignores this one, and only the copy has it, so the question about removing task 26 names it.
   write(join(folders.gamerank!, '.git/info'), { exclude: 'data/\n' });
   write(`${folders.gamerank}.worktrees/task-26`, { 'data/players.sqlite': 'made up '.repeat(512) });
 
   // What each chat used.
-  for (const { id, task, chat, who, from } of store.tokens.open()) {
+  const spans = store.tokens.open();
+  for (const { id, task, chat, who, from } of spans) {
     const said = Array.from({ length: 12 }, (_, i) => ({
       message: `m${id}-${i}`, at: from, model: who === 'agent' && i > 8 ? RAN.haiku! : RAN.opus!,
       input: 40 + i, write5m: 2_100 * (1 + (task % 4)), write1h: who === 'you' ? 1_700 : 0, read: 61_000 * (i + 1), output: 900 + 310 * i,
     }));
     store.tokens.add(chat, `${chat}.jsonl`, { readTo: 1, said, odd: [], isCut: false });
-    store.tokens.looked(chat, { unread: false, settled: ({ to }) => to !== null });
   }
+  for (const chat of new Set(spans.map((span) => span.chat))) store.tokens.looked(chat, { unread: false, settled: ({ to }) => to !== null });
 
   const failed = store.history(2).find(({ went }) => went === 'badly');
   store.close();
@@ -822,6 +896,8 @@ export async function seed(demo: string) {
   add.run('shop', 'keep', 'Write the test for the price first, then the price', null, 1, lineId, now - 28 * HOUR);
   add.run('gamerank', 'avoid', 'Do not animate more than one picture at once', null, 25, null, now - 43 * DAY);
   db.exec("UPDATE lessons SET state = 'rejected' WHERE task_id = 25");
+  // The adviser has read the tasks of the page Statistics.
+  db.exec('INSERT INTO tasks_read (task_id, at) SELECT id, changed_at FROM tasks WHERE id > 27');
   // Tasks 5 and 6 needed rework, and the others did not.
   const give = db.prepare("INSERT INTO lessons_given (task_id, run, lesson_id, step, at) SELECT task_id, 1, ?, step, at FROM history WHERE task_id = ? AND kind = 'started' ORDER BY id LIMIT 1");
   for (const [lesson, id] of [[1, 5], [1, 6], [1, 13], [2, 8], [2, 10]] as const) give.run(lesson, id);
