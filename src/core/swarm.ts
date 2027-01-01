@@ -4,8 +4,8 @@ import type { Shows } from './proof.ts';
 import { type Group, MOST_AGENTS, type PlannedFiles } from './split.ts';
 import type { NotDone, Task, TaskState } from './task.ts';
 
-/** What one agent says at the end of a piece of the work. `outside` are the files it changed that the plan did not name for it. */
-export type Done = { why: string; proof: string[]; notDone: NotDone[] | null; shows: Shows[]; outside: string[] };
+/** What one agent says at the end of a piece of the work. `outside` are the files it changed that the plan did not name for it, and `at` is when it said so. */
+export type Done = { why: string; proof: string[]; notDone: NotDone[] | null; shows: Shows[]; outside: string[]; at?: number };
 
 /** What the first agent does in the task's own copy: its own parts, then those of the agents that failed, and a clash that Git can't solve. */
 export type Job = { kind: 'own' } | { kind: 'rest'; mates: number[] } | { kind: 'clash'; mate: number };
@@ -110,8 +110,14 @@ export function leaveTeam(task: Task, why: string): Task {
   return withTeam(task, { ...rest, over: true, mates: team.mates.map((mate) => (isIn(mate) ? mate : { ...mate, state: { kind: 'left', why: mate.state.kind === 'failed' ? mate.state.why : why } })) });
 }
 
+/** The files that the agents changed beside those that the plan named for them, as far as their work is in the result. */
+export function outsideFiles(team: Team): { file: string; agent: number }[] {
+  const all = [...team.did.map((done) => ({ done, agent: 1 })), ...team.mates.flatMap(({ number, state, done }) => (done && state.kind === 'joined' ? [{ done, agent: number }] : []))];
+  return all.flatMap(({ done, agent }) => done.outside.map((file) => ({ file, agent }))).filter((one, i, list) => list.findIndex(({ file, agent }) => file === one.file && agent === one.agent) === i);
+}
+
 /** What all of them said, as the one result of the step. */
-export function resultOf(team: Team): Omit<Done, 'outside'> {
+export function resultOf(team: Team): Omit<Done, 'outside' | 'at'> {
   const own = team.did.filter(({ job }) => job.kind !== 'clash');
   const all = [...own, ...team.mates.flatMap(({ state, done }) => (state.kind === 'joined' && done ? [done] : []))];
   const clashes = team.did.length - own.length;

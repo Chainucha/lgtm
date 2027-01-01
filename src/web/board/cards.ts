@@ -136,8 +136,9 @@ function read(item: Item, group: Group, tasks: ReadonlyMap<number, TaskLine>): C
   if (alert === 'amber') return step?.who === MAIN ? { ...base, alert, mark: 'halfway', status: 'Your terminal stopped', title, about } : { ...base, alert, mark: 'asks', status: 'Waits in the terminal', short: 'Waits for you', title, about };
   if (task.waitsForChat) return { ...base, alert, mark: 'working', status: 'Waits for your chat', title, about };
   if (task.answered) return { ...base, alert, mark: 'waiting', status: 'Waiting', title, about };
-  const [mark, status] = STATE[task.state];
-  const now = withHelpers(item, { alert, mark, status });
+  const [mark, status] = STATE[task.agents?.atWork ? 'running' : task.state];
+  const several = task.agents && count(task.agents.of, 'agent');
+  const now = several ? { alert, mark, status: `${status}, ${several}`, short: several } : withHelpers(item, { alert, mark, status });
   if (!task.round) return { ...base, ...now, title, about };
   const round = roundTitle(task.round);
   // At work the round says enough, also far away. While it waits, that comes first.

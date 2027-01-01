@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { brief, decisionsText, judgeBrief, historyText, type Known, knownText, roundLines } from '../core/brief.ts';
@@ -14,7 +15,7 @@ import { readShows, SHOWS_FORMS } from '../core/shows.ts';
 import { branchOf, type Place } from '../core/place.ts';
 import { goesOnWords, isWaiting, type Limits, projectIsFull, queueWords, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { MOST_AGENTS } from '../core/split.ts';
-import { swarmProblem, teamAtWork, withSwarm } from '../core/swarm.ts';
+import { swarmProblem, teamAtWork, teamOf, withSwarm } from '../core/swarm.ts';
 import { apply, asksOf, type Decision, doneWords, helpersAtWork, isOpen, lanesOf, matesAtWork, NotAllowed, openQuestionsOf, parentProblem, type Part, roundOf, stepOf, stoppedTerminal, type Task, type TaskEvent, tryAgain } from '../core/task.ts';
 import { amount } from '../core/weigh.ts';
 import { namedFiles } from '../folders/copy.ts';
@@ -583,12 +584,14 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       if (isOpen(task)) throw new NotAllowed(`Task ${task.id} is still open: ${where(task)}`);
       if (task.place.kind === 'none') return `Task ${task.id} never left the queue, so it has no folder to remove.`;
       if (task.place.kind === 'normal') return `Task ${task.id} used your normal folder, so there is nothing to remove.`;
+      const others = (teamOf(task)?.mates ?? []).filter(({ place }) => place.kind === 'copy' && existsSync(place.folder));
       try {
+        for (const { place } of others) await removeCopy({ ...task, place });
         await removeCopy(task);
       } catch (error) {
         throw new NotAllowed((error as Error).message);
       }
-      return `The folder ${task.place.folder} is gone. Its branch ${task.place.branch} is kept.`;
+      return `The folder ${task.place.folder} is gone${others.length ? `, and so ${others.length === 1 ? 'is the one of another agent' : `are ${others.length} of other agents`}` : ''}. Its branch ${task.place.branch} is kept.`;
     },
 
     advice(args) {
@@ -603,8 +606,8 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
 
     async ports() {
       const rows = await Promise.all(
-        store.openTasks().map(async ({ id, title, place }) => {
-          const head = `${id}  ${title}`;
+        store.openTasks().flatMap((task) => lanesOf(task).filter(({ mate, placeReady }) => mate === undefined || placeReady)).map(async ({ id, title, place, mate }) => {
+          const head = `${id}  ${title}${mate === undefined ? '' : `, agent ${mate}`}`;
           if (place.kind === 'none') return `${head}\n   in the queue, so it has no address or folder yet`;
           if (place.kind === 'normal') return `${head}\n   your normal address and ports\n   ${place.folder}`;
           const free = await Promise.all(Array.from({ length: 10 }, (_, i) => portIsFree(place.firstPort + i)));

@@ -45,3 +45,8 @@ test('finds the tasks that a sentence names', () => {
   expect(tasksIn('Check waits for the checks of task 3')).toEqual([3]);
   expect(tasksIn('Do starts next')).toEqual([]);
 });
+
+test('several agents at work are counted', () => {
+  expect(stands({ agents: { of: 3, atWork: 2 } }, 'builder').lead).toBe('2 agents are at work, 19 min');
+  expect(stands({ agents: { of: 3, atWork: 1 } }, 'builder').lead).toBe('builder is at work, 19 min');
+});

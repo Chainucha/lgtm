@@ -229,3 +229,11 @@ test('the card of a contest says how many attempts are ready, and what each does
   expect(cardOf({ now: 'Attempt B: builder asks you: Newest first?', alert: 'amber', asks: true, contest: contest(['Do', 'Asks you'])! })).toMatchObject({ mark: 'asks', status: 'Question', about: 'Attempt B: builder asks you: Newest first?' });
   expect(cardOf({ now: 'You picked none of the attempts', open: false, state: 'abandoned', contest: contest(['Ended', 'Ended'])! })).toMatchObject({ group: 'older', status: 'Abandoned', about: 'You picked none of the attempts' });
 });
+
+test('a card says how many agents share its step, also while the first one waits for the others', () => {
+  const agents = { of: 3, atWork: 2 };
+  const cards = cardsOf(groupWork([task(1, { agents }), task(2, { agents, state: 'ready' }), task(3, { agents: { of: 3, atWork: 0 }, state: 'ready' }), task(4, { agents, round: { number: 1, of: 5 } })], [], NOW));
+  expect(cards.map((card) => [card.status, shortOf(card), card.mark])).toEqual([
+    ['Working, 3 agents', '3 agents', 'working'], ['Working, 3 agents', '3 agents', 'working'], ['Waiting, 3 agents', '3 agents', 'waiting'], ['Round 1 of 5, 3 agents', 'Round 1 of 5', 'working'],
+  ]);
+});

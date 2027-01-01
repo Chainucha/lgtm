@@ -1014,7 +1014,7 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
     case 'mate-done': {
       const mate = teamAtWork(task)?.mates.find(({ number }) => number === event.mate);
       if (!mate || !isRunOf(mate, event.run)) return task;
-      return withMate(endParts(task, event.done.notDone, at, mate.parts), mate.number, (one) => ({ ...one, state: { kind: 'finished' }, tip: event.tip, done: event.done }));
+      return withMate(endParts(task, event.done.notDone, at, mate.parts), mate.number, (one) => ({ ...one, state: { kind: 'finished' }, tip: event.tip, done: { ...event.done, at } }));
     }
     case 'own-done': {
       const team = teamAtWork(task);
@@ -1026,7 +1026,7 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
         if (job.kind === 'clash' && mate.number === job.mate) return { ...mate, state: { kind: 'joined' } };
         return job.kind === 'rest' && job.mates.includes(mate.number) && mate.state.kind === 'failed' ? { ...mate, state: { kind: 'taken', why: mate.state.why } } : mate;
       });
-      return enter(withTeam(endParts(task, event.done.notDone, at, parts), { ...rest, mates, did: [...team.did, { ...event.done, job }] }), task.step);
+      return enter(withTeam(endParts(task, event.done.notDone, at, parts), { ...rest, mates, did: [...team.did, { ...event.done, at, job }] }), task.step);
     }
     case 'mate-joined':
     case 'mate-clashed': {

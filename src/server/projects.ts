@@ -1,7 +1,7 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { suggestChecks } from '../checks/suggest.ts';
-import { NotAllowed, type Task } from '../core/task.ts';
+import { lanesOf, NotAllowed, type Task } from '../core/task.ts';
 import { projectFolderOf, samePath } from '../folders/copy.ts';
 import { findEnvFiles } from '../folders/env-files.ts';
 import { addProject, findProject, type Project, projectPath, readableProjects, readProjects, type Settings } from '../store/files.ts';
@@ -60,7 +60,7 @@ export function createProjects(home: string, openTasks: () => Task[], general: (
     },
 
     secretsOf(id: string): string[] {
-      const copies = openTasks().flatMap((task) => (task.project === id && task.place.kind === 'copy' && task.placeReady ? [task.place.folder] : []));
+      const copies = openTasks().flatMap((task) => (task.project === id ? lanesOf(task) : [])).flatMap(({ place, placeReady }) => (place.kind === 'copy' && placeReady ? [place.folder] : []));
       return readSecrets([get(id).folder, ...copies].flatMap(envFilesIn));
     },
 

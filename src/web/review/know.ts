@@ -4,7 +4,7 @@ import { count } from '../words.ts';
 /** What you can ask of the worker about it. With `edit` you write the rest yourself. */
 export type Ask = { button: string; comment: string; edit?: true };
 export type Known = {
-  key: 'clash' | 'unsaved' | 'along' | 'left out' | 'gone' | 'skipped';
+  key: 'clash' | 'unsaved' | 'along' | 'left out' | 'outside' | 'gone' | 'skipped';
   /** Fits in one line on a phone. */
   short: string;
   text: string;
@@ -21,7 +21,7 @@ const listed = (names: string[], say: (many: boolean) => string) => ({
 const why = (names: string[], what: string): Ask => ({ button: 'Ask why', comment: names.length === 1 ? `Why is this test ${what}? ${names[0]}` : `Why are these tests ${what}? ${names.join(', ')}`, edit: true });
 
 /** What you should know before your yes, the worst first. It never blocks, because it was true at one moment and the merge looks again. */
-export function thingsToKnow({ mergeTrouble, goesAlong, leftOut, tests }: Pick<Review, 'mergeTrouble' | 'goesAlong' | 'leftOut' | 'tests'>): Known[] {
+export function thingsToKnow({ mergeTrouble, goesAlong, leftOut, swarm, tests }: Pick<Review, 'mergeTrouble' | 'goesAlong' | 'leftOut' | 'tests'> & Partial<Pick<Review, 'swarm'>>): Known[] {
   const { into = '', clash = [], unsaved = [] } = mergeTrouble ?? {};
   const { gone = [], skipped = [] } = tests ?? {};
   const [one] = clash;
@@ -47,6 +47,13 @@ export function thingsToKnow({ mergeTrouble, goesAlong, leftOut, tests }: Pick<R
       key: 'left out', short: `${count(leftOut.length, 'file')} ${leftOut.length === 1 ? 'is' : 'are'} not in a commit`,
       ...listed(leftOut, (many) => (many ? `${leftOut.length} files are not in a commit, so they would not be merged` : '1 file is not in a commit, so it would not be merged')),
       ask: { button: 'Ask for a commit', comment: `Commit what belongs to this task. These files are in no commit: ${leftOut.join(', ')}.` },
+    });
+  }
+  if (swarm?.outside.length) {
+    const files = swarm.outside.map(({ file, agent }) => `${file}, by agent ${agent}`);
+    all.push({
+      key: 'outside', short: `${count(files.length, 'file')} ${files.length === 1 ? 'was' : 'were'} not in the plan of an agent`,
+      ...listed(files, (many) => (many ? `The agents changed ${files.length} files that the plan did not name for them` : 'An agent changed a file that the plan did not name for it')), ask: null,
     });
   }
   if (gone.length) all.push({ key: 'gone', short: `${count(gone.length, 'test')} ${gone.length === 1 ? 'is' : 'are'} gone or renamed`, ...listed(gone, (many) => (many ? `${gone.length} tests are gone or renamed` : '1 test is gone or renamed')), ask: why(gone, 'gone') });

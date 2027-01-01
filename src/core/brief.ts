@@ -10,7 +10,7 @@ import { failedWords, helpOf, roundName } from './rounds.ts';
 import { criteriaIn, RULING_FORMS } from './rulings.ts';
 import { isWorkersFile, SAYS_RULE, SHOWS_FORMS } from './shows.ts';
 import type { Group } from './split.ts';
-import { agentOf, agentsIn, teamAtWork, teamOf } from './swarm.ts';
+import { agentOf, agentsIn, outsideFiles, teamAtWork, teamOf } from './swarm.ts';
 import { type HistoryLine, NEW_TRY, type Part, roundOf, saidByYou, stepOf, type Task } from './task.ts';
 import type { TestChange } from './test-list.ts';
 
@@ -223,6 +223,7 @@ Cut the work into parts that are really apart where that is natural, and say wha
 `;
 }
 
+const MOST_OUTSIDE = 30;
 const forgetful = (text: string) => text.replace(/\.$/, '');
 const agentName = (number: number) => `Agent ${number}`;
 /** What one agent builds, in one sentence for the others. */
@@ -389,6 +390,19 @@ Code review of this task failed before. Say first for each fault below whether i
 `, ...reviews.flatMap((review) => ['\n', ...flexible([review]), '\n'])] : []);
 
 const MOST_TESTS = 30;
+/** The list of files is no lock, so the one who reads the code looks at what lies outside of it. */
+function outsideText(task: Task): string {
+  const { steps } = task.loop;
+  const at = (id: string | undefined) => steps.findIndex((step) => step.id === id);
+  const team = teamOf(task);
+  if (!team || at(task.step) <= at(workStep(task.loop)?.id) || stepOf(task).does || isMaker(task.loop, task.step)) return '';
+  const outside = outsideFiles(team);
+  if (!outside.length) return '';
+  const named = outside.slice(0, MOST_OUTSIDE).map(({ file, agent }) => `${file} (agent ${agent})`);
+  if (outside.length > MOST_OUTSIDE) named.push(`and ${outside.length - MOST_OUTSIDE} more`);
+  return `\n${agentsIn(team)} agents did ${steps[at(workStep(task.loop)?.id)]!.name} at the same time, and the plan named the files of each. They also changed these. That is allowed, so look whether two of them did the same thing in different ways here:\n${list(named)}\n`;
+}
+
 /** Before your yes nobody else would notice, because the checks pass without these tests. */
 function lostTests(change: TestChange | null): string {
   const names = (words: string, all: string[]) => (all.length ? `${words}:\n${list([...all.slice(0, MOST_TESTS), ...(all.length > MOST_TESTS ? [`and ${all.length - MOST_TESTS} more`] : [])])}\n` : '');
@@ -432,7 +446,7 @@ ${numberedOf(parts(task), (i) => !group || group.parts.includes(task.parts[i]!.i
 ${swarmRule(task)}${contestRule(task)}`, ...fromChat(task, longest), `
 What happened so far:
 `, ...flexible([historyText(history)], 'end'), '\n', ...flexible(handedOver(task, history, longest)), ...loopRule(task, rounds), ...reviewsText(earlierReviews(task, history)),
-    judgesRound(task.loop, task.step) ? lostTests(tests) : '', ...flexible(knownPieces(known)), `${fromOrigin(task)}
+    judgesRound(task.loop, task.step) ? lostTests(tests) : '', outsideText(task), ...flexible(knownPieces(known)), `${fromOrigin(task)}
 ${step.who === MAIN ? forMain(task, run) : forAgent(task, models)}`], most);
 }
 

@@ -64,7 +64,7 @@ function connect() {
     findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: 'lgtm' as const, pull_request: { then: 'you' as const, how: 'merge' as const }, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
     choosePlace: place, knownFor: () => NOTHING_KNOWN, askAdviser: store.task, readTasks: () => '', models, tokens, isInstalled: (agent) => agent !== 'builder' || hasBuilder,
   });
-  reviews = createReviews({
+  reviews = createReviews({ hasBuilder: () => hasBuilder,
     proofFolder: join(home, 'proof'), store, limits, silentAfterMs: () => 600_000, teamOf: () => 'Build', stopWork: driver.stop,
     projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave', merge: 'lgtm', pull_request: { then: 'you', how: 'merge' }, open_tasks_per_project: most, silent_minutes: 10 }),
     versionOf, changesSince: async (folder) => ({ version: await versionOf(folder), files: [] }), changesBetween: async () => [], testsOf: async () => null,

@@ -103,14 +103,14 @@ export function createRemoval({ store, files, copies, worksOn, backUp, cleanUp }
       refuseOther(id, seen);
       const { name } = backUp('Nothing was deleted, because lgtm could not make a backup first.');
       const gone: string[] = [];
-      for (const view of [...matesOf(task), task]) {
-        const copy = [seen.copy, ...(seen.others ?? [])].find((one) => one?.folder === view.place.folder);
+      const mates = matesOf(task).map((mate) => ({ view: mate, copy: seen.others?.find(({ folder }) => folder === mate.place.folder) }));
+      for (const { view, copy } of [...mates, { view: task, copy: seen.copy }]) {
         if (!copy) continue;
         try {
           await copies.remove(view, copy.own);
           gone.push(copy.folder);
         } catch (error) {
-          throw new NotAllowed(`Task ${id} stays, because ${view.place === task.place ? 'its copy' : `the copy ${copy.folder}`} could not be deleted. ${(error as Error).message}`);
+          throw new NotAllowed(`Task ${id} stays, because ${view === task ? 'its copy' : `the copy ${copy.folder}`} could not be deleted. ${(error as Error).message}`);
         }
       }
       try {

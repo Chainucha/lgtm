@@ -7,7 +7,7 @@ import { giveWay, showPage, whoHasPort } from '../cli/serve.ts';
 import { runChecks } from '../checks/checks.ts';
 import { HOME, PORT } from '../config.ts';
 import { findCopy, makeCopy, mergeStateOf, type OwnFile, removeCopy, sureMain, targetOf } from '../folders/copy.ts';
-import { landingOf } from '../core/loop.ts';
+import { BUILDER, landingOf } from '../core/loop.ts';
 import { branchOf, type Place } from '../core/place.ts';
 import { choosePlace } from '../folders/place.ts';
 import { baseOf, goesAlong, mergeTrouble, putTogether, startOf, tipOf } from '../folders/merge.ts';
@@ -249,6 +249,7 @@ function start(): Service {
     leftOut,
     tokens,
     stopWork: driver.stop,
+    hasBuilder: (folder) => isInstalled(BUILDER, folder),
     async mergeTrouble(task, landing) {
       const { folder } = projects.get(task.project);
       const commit = await newestCommit(task);
