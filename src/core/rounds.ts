@@ -66,8 +66,14 @@ const hasName = (one: Failure, other: Failure) => one.kind === other.kind && one
 const isSame = (one: Failure, other: Failure) => hasName(one, other) && (!one.errors || !other.errors || isSameError(one.errors, other.errors));
 const has = ({ failed }: Round, one: Failure) => failed.some((other) => isSame(one, other));
 
+const ofChecks: Failure['kind'][] = ['check', 'test', 'picture', 'decision'];
+/** The checks failed before and pass now, so the agent that judges could look. What it finds then was not seen in the round before, and is not new. */
+const isJudgedNow = (before: Round, now: Round) =>
+  now.failed.every(({ kind }) => kind === 'criterion') && before.failed.some(({ kind }) => ofChecks.includes(kind)) && !before.failed.some(({ kind }) => kind === 'criterion');
+
 /** Fewer things fail or a check names fewer errors, and nothing new does. After a failed code review all checks passed, so any that fails now is new. */
 function isProgress(before: Round, now: Round): boolean {
+  if (isJudgedNow(before, now)) return true;
   const pairs = now.failed.map((one) => ({ one, old: before.failed.find((other) => hasName(one, other)) }));
   if (pairs.some(({ old }) => !old)) return false;
   if (now.failed.length < before.failed.length) return true;

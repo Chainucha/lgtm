@@ -8,6 +8,7 @@ import type { Decision } from './task.ts';
 
 const named = (kind: Failure['kind']) => (name: string): Failure => ({ kind, name });
 const [t, decision] = [named('test'), named('decision')];
+const [X, Y] = [named('criterion')('2. x'), named('criterion')('3. y')];
 const [A, B, C] = [t('a'), t('b'), t('c')];
 const types = (output: string): Failure => ({ kind: 'check', name: 'Types', errors: errorLinesOf(output) });
 const review: Failure = { kind: 'review', name: 'Code review', says: 'the filter drops a row' };
@@ -46,6 +47,13 @@ test.each<[string, Rounds, Next, number?]>([
   ['something else after the advice', [[A], [A, asked], [B]], 'adviser'],
   ['better after the advice', [[A, B], [A, B, asked], [A]], 'go on'],
   ['the checks pass now and code review fails', [[A], [review]], 'go on'],
+  ['the checks pass now, and a criterion is not met at the first look', [[A], [X]], 'go on'],
+  ['the same criterion is not met twice', [[X], [X]], 'adviser'],
+  ['the same criterion again, with a failed test between', [[X], [A, asked], [X]], 'adviser'],
+  ['the same criterion after the advice and a failed test', [[X], [X, asked], [A, asked], [X]], 'researcher'],
+  ['another criterion is not met', [[X], [Y]], 'adviser'],
+  ['one of two criteria is met now', [[X, Y], [Y]], 'go on'],
+  ['a criterion is not met after a failed review', [[review], [X]], 'adviser'],
   ['two failed reviews in a row', [[review], [review]], 'adviser'],
   ['a third failed review, after the advice', [[review], [review, asked], [review]], 'go on'],
   ['a fourth one', [[review], [review, asked], [review], [review]], 'adviser'],
