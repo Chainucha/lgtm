@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { findCopy, makeCopy, mergeStateOf, removeCopy } from './copy.ts';
+import { findCopy, installPackages, makeCopy, mergeStateOf, removeCopy } from './copy.ts';
 import { startOf } from './merge.ts';
 import type { Place } from '../core/place.ts';
 import { choosePlace, portIsFree } from './place.ts';
@@ -225,6 +225,23 @@ test('a copy with a link that can not be taken away stays, and lgtm names the li
     } else chmodSync(dirname(link), 0o755);
     unlinkSync(link);
   }
+});
+
+test('an install never empties the packages of another folder that are linked into a copy', async () => {
+  const { copy, outside, isWhole } = await copyAndOutside();
+  const pack = { name: 'made-up', version: '1.0.0' };
+  for (const inner of ['.', 'tools']) {
+    const folder = join(copy.folder, inner);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'package.json'), JSON.stringify(pack));
+    writeFileSync(join(folder, 'package-lock.json'), JSON.stringify({ ...pack, lockfileVersion: 3, packages: { '': pack } }));
+  }
+  save(copy.folder, 'packages');
+  symlinkSync(outside, join(copy.folder, 'node_modules'), 'junction');
+  mkdirSync(join(copy.folder, 'tools/node_modules/@shop'), { recursive: true });
+  for (const inside of ['one', '@shop/two']) symlinkSync(outside, join(copy.folder, 'tools/node_modules', inside), 'junction');
+  await installPackages(copy.folder);
+  isWhole();
 });
 
 test('a copy that is a link itself stays, with what it leads to', async () => {

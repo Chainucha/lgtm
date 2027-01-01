@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,6 +8,7 @@ import { errorLinesOf } from '../core/error-lines.ts';
 import { closestNames } from '../core/match.ts';
 import { type Against, type CheckResult, type Difference, type Evidence, keptResult, type Shows, type ShowsResult } from '../core/proof.ts';
 import type { TestList } from '../core/test-list.ts';
+import { linksIn } from '../folders/copy.ts';
 import { envVersionOf } from '../folders/merge.ts';
 import { versionOf, versionsUpTo } from '../folders/snapshot.ts';
 import type { Check } from '../store/files.ts';
@@ -78,6 +79,8 @@ async function runOne(check: Check, i: number, { folder, proofFolder, clean, sig
       },
     };
   } finally {
+    // The command of the project knows this folder, so it can have left a link here.
+    for (const link of await linksIn(temp)) unlinkSync(link);
     rmSync(temp, { recursive: true, force: true });
   }
 }

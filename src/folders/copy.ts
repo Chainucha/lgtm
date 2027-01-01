@@ -1,7 +1,7 @@
 import { exec, execFile } from 'node:child_process';
 import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { lstat, readdir, realpath, unlink } from 'node:fs/promises';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import type { Place } from '../core/place.ts';
 import { findEnvFiles } from './env-files.ts';
@@ -56,7 +56,7 @@ export const samePath = (a: string, b: string) => {
 };
 
 /** A path as Git writes it in this folder. */
-const nameIn = (folder: string, path: string) => relative(folder, path).replaceAll('\\', '/');
+export const nameIn = (folder: string, path: string) => relative(folder, path).replaceAll('\\', '/');
 
 /** Whether a path is this folder or lies in it. */
 export const isInside = (folder: string, path: string) => !/^\.\.|:/.test(relative(resolve(folder), resolve(path)));
@@ -97,7 +97,10 @@ export async function installPackages(copy: string): Promise<void> {
   const files = locks.split(/\r?\n/).flatMap((line) => line.split('\t')[1] ?? []);
   for (const lock of new Set(files)) {
     const command = INSTALL[lock.split('/').at(-1)!]!;
-    await runShell(command, { cwd: join(copy, dirname(lock)), maxBuffer: LOTS, windowsHide: true });
+    const cwd = join(copy, dirname(lock));
+    // A hook of the project can link the packages of your folder into a copy. An install begins by emptying that folder, also through a link.
+    for (const link of await linksIn(cwd)) if (basename(link) === 'node_modules') await unlink(link);
+    await runShell(command, { cwd, maxBuffer: LOTS, windowsHide: true });
   }
   writeFileSync(ready, locks);
 }

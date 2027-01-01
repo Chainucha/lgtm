@@ -1,11 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, expect, test } from 'vitest';
 import { NeedsYou } from '../core/landing.ts';
 import { mergeStateOf } from './copy.ts';
-import { backToTarget, baseOf, branchHere, mergeTrouble, moveTarget, newestTarget, picturesCopy, picturesFolder, putTogether, startOf, type Together, togetherFolder } from './merge.ts';
+import { backToTarget, baseOf, branchHere, mergeTrouble, moveTarget, newestTarget, picturesCopy, picturesFolder, putTogether, removeEnvFiles, startOf, type Together, togetherFolder } from './merge.ts';
 
 const HERE = { kind: 'here' } as const;
 let project: string;
@@ -216,6 +216,49 @@ test('the copy for pictures loses every .env file that Git does not track, and n
 
   await picturesCopy(project, at('main'), 'copy');
   expect(read('.env', folder)).toBe('KEY=production');
+});
+
+/** A folder outside the project, with work of somebody else. */
+function outside(...names: string[]): { folder: string; isWhole: () => void } {
+  const folder = mkdtempSync(join(tmpdir(), 'lgtm-outside-'));
+  mkdirSync(join(folder, 'deep'));
+  const files = ['mine.txt', 'deep/mine.txt', ...names];
+  for (const name of files) writeFileSync(join(folder, name), 'mine');
+  return { folder, isWhole: () => expect(files.map((name) => existsSync(join(folder, name)) && read(name, folder))).toEqual(files.map(() => 'mine')) };
+}
+
+test('the test folder is emptied for the next task without touching what a link in it leads to', async () => {
+  mkdirSync(join(project, 'lib'));
+  writeFileSync(join(project, 'lib/mine.txt'), 'lib');
+  git(project, 'add', '.');
+  git(project, 'commit', '-qm', 'lib');
+  const { folder } = ready(await together(commitOn('lgtm/task-1', 'work.txt', 'work')));
+  mkdirSync(join(project, 'tools'));
+  writeFileSync(join(project, 'tools/mine.txt'), 'tools');
+  git(project, 'add', '.');
+  git(project, 'commit', '-qm', 'tools');
+  const next = commitOn('lgtm/task-2', 'reports', 'one file');
+
+  // In this order: a folder of the old commit, a folder of the newest main, in place of a file of the task, a new one, and one that Git ignores.
+  const { folder: theirs, isWhole } = outside();
+  writeFileSync(join(project, '.git/info/exclude'), 'tools\nreports\ncache\n');
+  rmSync(join(folder, 'lib'), { recursive: true });
+  mkdirSync(join(folder, 'reports'));
+  for (const name of ['lib', 'tools', 'reports/linked', 'new', 'cache']) symlinkSync(theirs, join(folder, name), 'junction');
+  ready(await together(next));
+  isWhole();
+  expect(['lib/mine.txt', 'tools/mine.txt', 'reports'].map((name) => read(name, folder))).toEqual(['lib', 'tools', 'one file']);
+  expect([existsSync(join(folder, 'new')), readdirSync(join(folder, 'cache')).sort()]).toEqual([false, ['deep', 'mine.txt']]);
+  unlinkSync(join(folder, 'cache'));
+});
+
+test('an .env file behind a link stays where it is, and the copy for pictures loses only the link', async () => {
+  const { folder: theirs, isWhole } = outside('.env', 'deep/.env.local');
+  const folder = await picturesCopy(project, at('main'), 'leave');
+  for (const name of ['shared', '.env.d']) symlinkSync(theirs, join(folder, name), 'junction');
+  await removeEnvFiles(folder);
+  isWhole();
+  expect(['shared', '.env.d'].filter((name) => existsSync(join(folder, name)))).toEqual([]);
 });
 
 test('the copy for pictures is not taken from somebody, and files in its place stay', async () => {
