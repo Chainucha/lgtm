@@ -79,8 +79,7 @@ export function Question({ review: { id, options, asker }, question, answer, has
         </div>
       )}
       {chosen === 'own' && <Textarea aria-label="Your answer in your own words" placeholder="Your answer" autoFocus={options.length > 0} rows={3} value={typed} onChange={(event) => type(event.target.value)} className="min-h-24" />}
-      {/* lgtm does not look at an agent that waits, so an answer in its terminal would get lost. */}
-      {isHere() && hasTerminal && !asker && <ShowTaskTerminal task={id} variant="ghost" className="-ml-3 text-soft" />}
+      {isHere() && hasTerminal && <ShowTaskTerminal task={id} variant="ghost" className="-ml-3 text-soft" />}
     </section>
   );
 }

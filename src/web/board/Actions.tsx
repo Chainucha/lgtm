@@ -2,7 +2,7 @@ import { Eye } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import { CopyFolder, FindChat } from '../FindChat.tsx';
 import { ShowSessionTerminal, ShowTaskTerminal } from '../ShowTerminal.tsx';
-import { canShow } from '../work.ts';
+import { canShow, offersTerminal } from '../work.ts';
 import type { Card } from './cards.ts';
 
 /** With `brief` there is no room for sentences. */
@@ -14,7 +14,7 @@ export function Actions({ card: { key, item, mark }, loud = true, both = true, b
   if (item.kind === 'session' && !canShow(item.session.where)) return brief ? <CopyFolder session={item.session} className="h-9" /> : <FindChat session={item.session} className="h-9" />;
   if (item.kind === 'session') return item.session.open ? <ShowSessionTerminal id={key} {...look(true)} /> : <p className="text-small text-soft">Its terminal is closed.</p>;
 
-  const terminal = item.task.open && item.session?.open;
+  const terminal = item.task.open && offersTerminal(item);
   const terminalFirst = mark === 'asks' && terminal;
   const open = (
     <Button key="open" asChild {...look(!terminalFirst)}>

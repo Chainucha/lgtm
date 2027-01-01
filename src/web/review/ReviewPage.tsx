@@ -11,7 +11,7 @@ import { StepRow } from '../shell/StepRow.tsx';
 import { useMedia } from '../shell/useMedia.ts';
 import { LetterKeys, ViewMenu } from '../shell/ViewMenu.tsx';
 import { count } from '../words.ts';
-import { canShow } from '../work.ts';
+import { canShow, isAskedByAgent } from '../work.ts';
 import { AwayBar, SendBackSheet } from './Away.tsx';
 import { AtWork } from './AtWork.tsx';
 import { type Said, SaidBar, saysMessage, WalkBar } from './Bar.tsx';
@@ -117,7 +117,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
   // Its agent can ask something that the task itself doesn't know about.
   const asker = review.open && review.alert === 'grey' && chat?.state === 'waiting' ? chat : null;
   // For a chat outside Orca the button gives the command that opens it.
-  const hasTerminal = review.asksInTerminal || (review.open && !!chat && (chat.open || !canShow(chat.where)));
+  const hasTerminal = !isAskedByAgent(review) && (review.asksInTerminal || (review.open && !!chat && (chat.open || !canShow(chat.where))));
   const known = review.yourTurn ? thingsToKnow(review) : [];
   const now = Math.max(0, review.steps.findIndex(({ state }) => state === 'now'));
   const props = { review, walk, sending, changes, known, looks, onAsk: setOpen, onLook: (decision: string, at: number) => setLooks((last) => ({ ...last, [decision]: at })) };

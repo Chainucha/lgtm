@@ -468,7 +468,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         canRetry: task.state.kind === 'needs-you',
         retryStep: retryStep(task).id,
         changeStep: retryStep(task, true).id,
-        asksInTerminal: !!asked || !!stoppedTerminal(task) || neverReady(task, store.tasksInPlay()).length > 0 || task.state.kind === 'needs-you' || (task.state.kind === 'running' && !!task.state.waiting),
+        asksInTerminal: (!!asked && !asked.asker) || !!stoppedTerminal(task) || neverReady(task, store.tasksInPlay()).length > 0 || task.state.kind === 'needs-you' || (task.state.kind === 'running' && !!task.state.waiting),
         message: isOpen(task) ? viewMessage(task) : null,
         question: asked?.question ?? null,
         ...(asked?.number !== undefined && { questionNumber: asked.number }),

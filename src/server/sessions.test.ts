@@ -83,6 +83,15 @@ test('"Show terminal" of a task shows its agent, and without Orca it gives the c
   expect(await list.show('agent')).toMatchObject({ command: 'claude attach a1' });
 });
 
+test('"Show terminal" shows your own chat while the agent of the step waits for your answer', async () => {
+  const { list, show, shown } = sessions([session({})]);
+  const state = (open: unknown[]) => ({ kind: 'running', run: 1, given: true, agent: { id: 'a1', chat: 'agent' }, asks: { open, heard: [] } }) as never;
+  await list.showTask(reviewed({ state: state([{ number: 1, question: 'Which date?' }]) }) as Task);
+  expect(show).toHaveBeenCalledExactlyOnceWith('t9');
+  await list.showTask(reviewed({ state: state([]) }) as Task);
+  expect(shown).toEqual([{ agent: 'a1', beside: 't9' }]);
+});
+
 const OUTSIDE = { command: 'claude --resume c1', says: "lgtm can't show this chat. Look for its window. If it is closed, run this in the folder of the project:" };
 test('"Show terminal" of a chat outside Orca gives the command that opens it', async () => {
   const mine = (terminal?: string) => reviewed({ state: { kind: 'ready' }, chat: { id: 'c1', pid: 1, ...(terminal && { terminal }) } }) as Task;
