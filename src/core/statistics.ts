@@ -138,7 +138,7 @@ export function usedBy(loop: Loop, rows: UsedRow[]): Used {
 }
 
 /** A task that ended. `used` is null when lgtm does not know all of its tokens, and missing when it used none. */
-export type Ended = Pick<Task, 'id' | 'project' | 'title' | 'loop' | 'rounds' | 'step' | 'state' | 'contest'> & { history: HistoryRow[]; used?: UsedRow[] | null };
+export type Ended = Pick<Task, 'id' | 'project' | 'title' | 'loop' | 'state' | 'contest'> & { done: Done; used?: UsedRow[] | null };
 
 /** Fewer than this many say nothing about what is usual, so each of them stands alone. */
 export const FEW = 5;
@@ -193,7 +193,7 @@ export function statisticsOf({ ended, open, gone }: { ended: Ended[]; open: Pick
   const isChosen = (task: { project: string }) => project === null || task.project === project;
   // You can pick an attempt long before its own work ends.
   const picked = new Set([...ended, ...open].flatMap(({ contest }) => (contest?.alone ? [contest.id] : [])));
-  const all = ended.filter(isChosen).map((task) => ({ task, ...doneBy(task, task.history) }))
+  const all = ended.filter(isChosen).map((task) => ({ task, ...task.done }))
     .filter(({ endedAt }) => days === null || endedAt >= now - days * DAY)
     .sort((a, b) => b.endedAt - a.endedAt || b.task.id - a.task.id)
     .map((one) => ({ ...one, used: one.task.used ? usedBy(one.task.loop, one.task.used) : null }));

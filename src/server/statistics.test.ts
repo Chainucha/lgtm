@@ -1,6 +1,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { quick } from '../core/loop.ts';
 import { READY_MADE } from '../core/ready-made.ts';
@@ -10,10 +11,12 @@ import { createStatistics, type StatisticsReader } from './statistics.ts';
 
 const MINUTE = 60_000;
 const everything = { project: null, days: null };
+let file: string;
 let store: Store;
 let statistics: StatisticsReader;
 beforeEach(() => {
-  store = openStore(join(mkdtempSync(join(tmpdir(), 'lgtm-statistics-')), 'lgtm.db'), { limits: { agentsAtOnce: 9, openTasksPerProject: () => 99 }, secretsOf: () => [] });
+  file = join(mkdtempSync(join(tmpdir(), 'lgtm-statistics-')), 'lgtm.db');
+  store = openStore(file, { limits: { agentsAtOnce: 9, openTasksPerProject: () => 99 }, secretsOf: () => [] });
   statistics = createStatistics({ store });
 });
 afterEach(() => store.close());
@@ -44,6 +47,20 @@ test('the numbers come from the history, and only of tasks that ended', async ()
   expect({ ended, open, gone }).toEqual({ ended: { all: 1, done: 1, merged: 0, notPicked: 0 }, open: 1, gone: 0 });
   expect(time.all).toEqual({ of: 1, each: [20 * MINUTE] });
   expect(tasks).toEqual([{ id: 1, project: 'shop', title: 'From 0', isDone: true, endedAt: 20 * MINUTE, all: 20 * MINUTE, yours: 9 * MINUTE, tries: 2, reviews: 0, fixes: 0, used: null }]);
+});
+
+test('what it knows of a task is read again after the task or its history changed', async () => {
+  const id = done(0);
+  const rows = async () => (await statistics.read(everything, 999 * MINUTE)).tasks.map(({ title, all }) => [title, all / MINUTE]);
+  expect(await rows()).toEqual([['From 0', 20]]);
+  const db = new DatabaseSync(file);
+  db.prepare('INSERT INTO history (task_id, at, step, kind, what, went, why, proof) SELECT task_id, at + ?, step, kind, what, went, why, proof FROM history WHERE task_id = ? ORDER BY id DESC LIMIT 1').run(5 * MINUTE, id);
+  expect(await rows()).toEqual([['From 0', 25]]);
+  db.prepare("UPDATE tasks SET body = json_set(body, '$.title', 'Another name') WHERE id = ?").run(id);
+  db.close();
+  expect(await rows()).toEqual([['Another name', 25]]);
+  done(100);
+  expect(await rows()).toEqual([['From 100', 20], ['Another name', 25]]);
 });
 
 test('tokens count when lgtm has read all of them, and are not known before that or when some are lost', async () => {

@@ -4,7 +4,7 @@ import { looped, type Loop, quick, withJudge, withMerge, withoutJudge } from './
 import type { HistoryRow, LineKind } from './path.ts';
 import { READY_MADE } from './ready-made.ts';
 import { doneBy, type Ended, kindOf, type Period, statisticsOf, type UsedRow, usualOf } from './statistics.ts';
-import { apply, createTask, describe as say, type MateEvent, type TaskEvent } from './task.ts';
+import { apply, createTask, describe as say, type MateEvent, type Task, type TaskEvent } from './task.ts';
 import { NO_TOKENS } from './weigh.ts';
 
 const MINUTE = 60_000;
@@ -16,10 +16,12 @@ const again: TaskEvent = { kind: 'changes-requested', why: 'more room' };
 const place = (name: string) => ({ kind: 'copy' as const, folder: `C:/${name}`, branch: `lgtm/${name}`, address: `${name}.localhost`, firstPort: 4600 });
 
 type Events = [minute: number, TaskEvent | 'passed' | 'failed' | 'broke'][];
+/** A task that ended, with what its `done` comes from. */
+type Played = Ended & Task & { history: HistoryRow[] };
 type More = { id?: number; loop?: Loop; from?: number; project?: string; parts?: string[]; turn?: number; used?: UsedRow[] | null };
 
 /** Plays a task, each event at its minute. */
-function play(events: Events, { id = 1, loop = build, from = 0, project = 'shop', parts = [], turn, used }: More = {}): Ended {
+function play(events: Events, { id = 1, loop = build, from = 0, project = 'shop', parts = [], turn, used }: More = {}): Played {
   const at = (minute: number) => from + minute * MINUTE;
   let task = createTask(id, { project, title: `Task ${id}`, decisions: [], parts: parts.map((one) => ({ id: one, name: one, risk: 'low', changesDatabase: false })), loop, chat: { id: 'mine', pid: 7 }, place: turn === undefined ? { kind: 'normal', folder: 'C:/shop' } : { kind: 'none', folder: 'C:/shop' } }, at(0), turn);
   const history: HistoryRow[] = [{ at: at(0), kind: 'created', step: task.step, what: 'Task created', went: null, why: '', proof: [] }];
@@ -30,14 +32,14 @@ function play(events: Events, { id = 1, loop = build, from = 0, project = 'shop'
     if (line) history.push({ ...line, at: at(minute), kind: event.kind });
     task = after;
   }
-  return { ...task, history, used };
+  return { ...task, history, done: doneBy(task, history), used };
 }
-const did = (task: Ended) => doneBy(task, task.history);
+const did = (task: Played) => doneBy(task, task.history);
 /** Each row in minutes. */
-function worksOf(task: Ended) {
+function worksOf(task: Played) {
   return Object.fromEntries(Object.entries(did(task).works).map(([kind, { ms, ...work }]) => [kind, { ...work, ...(ms !== undefined && { ms: ms / MINUTE }) }]));
 }
-const waitsOf = (task: Ended) => Object.fromEntries(Object.entries(did(task).waits).flatMap(([what, ms]) => (ms ? [[what, ms / MINUTE]] : [])));
+const waitsOf = (task: Played) => Object.fromEntries(Object.entries(did(task).waits).flatMap(([what, ms]) => (ms ? [[what, ms / MINUTE]] : [])));
 const good = (ms: number) => ({ tries: 1, fixes: 0, cut: 0, first: true, ms });
 
 /** Plan 5, Do 20, Check 2, your check 30, review 6, Test together 2, merge 1. */
@@ -187,7 +189,7 @@ describe('the page', () => {
   it('tells an attempt that you did not pick from a task that you gave up', () => {
     const contest = { id: 1, of: 2, way: '' };
     const left: Events = [[0, start], [1, { kind: 'abandoned', why: '' }]];
-    const lost: Ended = { ...play(left, { id: 2 }), contest: { ...contest, letter: 'B' } };
+    const lost: Played = { ...play(left, { id: 2 }), contest: { ...contest, letter: 'B' } };
     const won = { ...contest, letter: 'A' as const, alone: true as const };
     expect(answer([{ ...play(whole), contest: won }, lost, play(left, { id: 3 })]).ended).toEqual({ all: 3, done: 1, merged: 1, notPicked: 1 });
     // The one you picked can still be on its way, or you picked none.
