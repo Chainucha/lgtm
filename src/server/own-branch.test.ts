@@ -255,6 +255,13 @@ test('from the copy of a task, new work goes where that task goes, and never int
   expect(await start('Found', '--into', 'feature')).toContain('Merges into feature.');
 });
 
+test('a branch with an absurd number does not use up the numbers, and a usual one does', async () => {
+  for (const number of ['41', '9007199254740991', '99999999999999999999']) git(project, 'branch', `lgtm/task-${number}`, 'main');
+  await start('Filter');
+  await start('Fix');
+  expect(store.openTasks().map(({ id }) => id)).toEqual([42, 43]);
+});
+
 test.each(['push', 'branch', 'pull-request'])('with the setting "%s" nothing of a feature branch is pushed, and the start says so', async (merge) => {
   setting(`merge: ${merge}\n`);
   const [main, remote] = [at('main'), git(server, 'for-each-ref')];

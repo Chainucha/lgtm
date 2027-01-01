@@ -3,6 +3,9 @@ import { NotAllowed, type Task } from '../core/task.ts';
 import { branchesOf, gitPlaceOf, namedFiles, samePath, sureMain, uncommittedIn } from '../folders/copy.ts';
 import { lastSeen } from '../folders/origin.ts';
 
+/** Nobody has started so many tasks. A branch with a larger number is not from lgtm, and the next task would get an even larger one, up to where numbers end. */
+const LARGEST_NUMBER = 1_000_000;
+
 export type From = {
   /** The branch that the task starts from and merges into. */
   into: string;
@@ -10,7 +13,7 @@ export type From = {
   main: string | null;
   /** Files of the folder that are in no commit, so the task does not have them. */
   leaves: string[];
-  /** The largest number that a branch of a task has in this project, or 0. */
+  /** The largest number that a branch of a task has in this project, or 0. An absurd one does not count. */
   numbered: number;
 };
 
@@ -52,7 +55,7 @@ export function createStartFrom({ task, folderOf }: Options) {
     if (leaves.length && !leave) {
       throw new NotAllowed(`Nothing started. ${top} has changes that are in no commit, and the task would begin without them: ${namedFiles(leaves)}. Commit them first, or add --leave to start without them`);
     }
-    return { into: name, main, leaves, numbered: Math.max(0, ...branches.map((branch) => taskOn(branch) ?? 0).filter(Number.isSafeInteger)) };
+    return { into: name, main, leaves, numbered: Math.max(0, ...branches.map((branch) => taskOn(branch) ?? 0).filter((number) => number <= LARGEST_NUMBER)) };
   };
 }
 
