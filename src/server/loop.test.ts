@@ -3019,12 +3019,15 @@ test('an agent at Do knows the rules for commits, says which part it is at, and 
   expect(store.task(1).partWork).toEqual({ p1: { startedAt: expect.any(Number), doneAt: expect.any(Number) } });
   await expect(fromChat(agent, 'ask', '1', 'Which colour?')).rejects.toThrow('end your turn with the line that the brief names');
   // It can save a decision, but it can't say that one needs no proof.
+  const wrong = [['mine | Filter the list'], ['Blue', '--answer'], ['--answer', '--under', '1', 'Blue']];
+  for (const args of wrong) await expect(fromChat(agent, 'decide', '1', ...args)).rejects.toThrow('only the user can say what needs no proof');
   await lgtm('ask', '1', 'Which colour?');
-  for (const args of [['mine | Filter the list'], ['Blue', '--answer'], ['--answer', '--under', '1', 'Blue']]) {
-    await expect(fromChat(agent, 'decide', '1', ...args)).rejects.toThrow('only the user can say what needs no proof');
-  }
+  for (const args of [...wrong, ['Keep the filter']]) await expect(fromChat(agent, 'decide', '1', ...args)).rejects.toThrow("the user's chat waits for an answer");
   expect(store.task(1).question).toBe('Which colour?');
-  await lgtm('decide', '1', 'Blue', '--answer');
+  await lgtm('decide', '1', '--answer', 'Yes');
+  await lgtm('ask', '1', 'Also at night?');
+  await lgtm('decide', '1', 'Yes', '--answer');
+  expect(store.task(1).decisions.slice(-2).map(({ answers }) => answers)).toEqual(['Which colour?', 'Also at night?']);
   await expect(fromChat(agent, 'done', '1', '--run', '1', '--why', 'ok', '--not-done', 'nothing')).rejects.toThrow('Do is the work of builder');
   await fromChat(agent, 'history', '1');
   expect(store.task(1)).toMatchObject({ chat: { id: 'chat of main-1' } });

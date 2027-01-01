@@ -349,16 +349,20 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
 
     async decide(args, call) {
       // Without a number it answers the question that the chat itself asked with lgtm ask.
-      const bare = args.findIndex((arg, i) => arg === '--answer' && (args[i + 1] ?? '--').startsWith('--'));
+      const bare = args.findIndex((arg, i) => arg === '--answer' && !/^\d+$/.test(args[i + 1] ?? ''));
       const { words: rest, number: under } = takeNumber(bare < 0 ? args : args.toSpliced(bare, 1), '--under', 'an earlier decision');
       const { words: [id, ...words], number: question } = takeNumber(rest, '--answer', "the agent's question");
       const decision = words.join(' ').trim();
       if (!decision) throw new NotAllowed('Say what was decided: lgtm decide 3 "text"');
       const said = { ...readMarks(decision), ...(under !== undefined && { under }) };
       // A goal would count as reached without proof when the agent that works on it could say what needs none.
-      if (said.mine || bare >= 0) {
+      const isQuestionOpen = taskFrom(id).question !== undefined;
+      if (said.mine || bare >= 0 || isQuestionOpen) {
         const caller = await post.callerOf(call);
-        if (caller && isOurs(caller.id)) throw new NotAllowed('Nothing was saved. lgtm started you for one step, and only the user can say what needs no proof. To ask them, end your turn with the line that the brief names');
+        if (caller && isOurs(caller.id)) {
+          const why = isQuestionOpen ? "the user's chat waits for an answer, which a decision would close" : 'only the user can say what needs no proof';
+          throw new NotAllowed(`Nothing was saved. lgtm started you for one step, and ${why}. To ask the user, end your turn with the line that the brief names`);
+        }
       }
       const task = await movesTo(taskFrom(id), call);
       if (question !== undefined) return change(task, { kind: 'answered', question, ...said }, 'Saved.');

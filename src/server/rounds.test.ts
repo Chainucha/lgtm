@@ -494,7 +494,7 @@ test('an answer to a question needs no proof, and any other decision during the 
   await lgtm('decide', '1', 'mine | It feels calm');
   await lgtm('decide', '1', 'mine, under 1 | Also on the phone');
   await lgtm('decide', '1', 'Sort by name');
-  expect(task().decisions.slice(1)).toMatchObject([{ answers: 'May I delete the old cache file?' }, { text: 'Today', answers: 'Which date?' }, { text: 'It feels calm', mine: true }, { after: 'd1', mine: true }, { text: 'Sort by name' }]);
+  expect(task().decisions.slice(1)).toMatchObject([{ answers: 'May I delete the old cache file?' }, { text: 'Today\nYour answer to: Which date?', answers: 'Which date?' }, { text: 'It feels calm', mine: true }, { after: 'd1', mine: true }, { text: 'Sort by name' }]);
   expect(await lgtm('history', '1')).toContain('You decided, and only you can judge it: It feels calm');
   await tries();
   expect(roundsSeen()).toEqual(['1 check: 6. Sort by name']);
@@ -514,7 +514,7 @@ test('a requirement that comes in while a question of the chat is open needs pro
   await lgtm('ask', '1', 'May I delete the old cache file?');
   await lgtm('decide', '1', 'The list must export to CSV');
   expect(task().decisions.at(-1)).not.toHaveProperty('answers');
-  await expect(lgtm('decide', '1', 'Yes', '--answer')).rejects.toThrow('No question of your chat waits for an answer in task 1. Leave out --answer. Nothing changed.');
+  await expect(lgtm('decide', '1', 'Yes', '--answer')).rejects.toThrow('No question of your chat waits for an answer in task 1. Leave out --answer, and write "mine | text"');
   await tries();
   expect(roundsSeen()).toEqual(['1 check: 2. The list must export to CSV']);
 });

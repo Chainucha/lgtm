@@ -486,10 +486,10 @@ export function parentProblem(number: number, under: number): string | null {
 
 const withQuestion = (text: string, question: string) => (text.includes(question) ? text : answerText(text, question));
 
-/** An answer to an agent is saved with its question. A fresh agent finds only the decisions, and "No" says nothing there. */
+/** An answer is saved with its question. A fresh agent finds only the decisions, and "No" says nothing there. */
 function decisionText(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answered' }>): string {
-  const asked = event.kind === 'answered' ? asksOf(task)?.open.find(({ number }) => number === event.question) : undefined;
-  return asked ? withQuestion(event.text, asked.question) : event.text;
+  const asked = event.kind === 'answered' ? asksOf(task)?.open.find(({ number }) => number === event.question)?.question : event.answers && task.question;
+  return asked ? withQuestion(event.text, asked) : event.text;
 }
 
 function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answered' }>, at: number): Task {
@@ -524,7 +524,7 @@ function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answe
   // Only the command or the page knows that. A requirement that came in between must not pass for an answer, because that one needs no proof.
   const isAnswer = event.kind === 'decided' && event.answers;
   if (isAnswer && ofChat === undefined) {
-    throw new NotAllowed(`No question of your chat waits for an answer in task ${task.id}. ${open.length ? `To answer the agent, add the number of its question: --answer ${open[0]!.number}` : 'Leave out --answer'}. Nothing changed.`);
+    throw new NotAllowed(`No question of your chat waits for an answer in task ${task.id}. ${open.length ? `To answer the agent, add the number of its question: --answer ${open[0]!.number}` : 'Leave out --answer, and write "mine | text" when it needs no proof because only the user can judge it'}. Nothing changed.`);
   }
   const answered = asked ?? (isAnswer ? ofChat : undefined);
   if (old && !changes && answers === undefined && ofChat === undefined) return task;
