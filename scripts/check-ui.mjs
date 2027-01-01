@@ -3047,6 +3047,11 @@ async function contestAnswer(demo) {
     await page.go(hash);
     const box = page.getByRole('checkbox', { name: 'Also tell the other attempt' });
     check(await box.isChecked(), `${hash}: the box to tell the other attempt is not on at first`);
+    const unheard = page.getByText('Attempt A is ready already, so no agent there hears this.');
+    check(await unheard.isVisible(), `${hash}: nothing says that attempt A is ready and can not hear the answer`);
+    await box.uncheck();
+    check(!(await unheard.count()), `${hash}: it still speaks of attempt A when that one is not told`);
+    await box.check();
     await page.getByRole('radio', { name: 'The day it came out' }).check();
     if (hash === '#/task/24') await box.uncheck();
     await page.getByRole('button', { name: 'Send answer' }).tap();
