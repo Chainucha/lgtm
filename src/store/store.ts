@@ -134,6 +134,8 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
     case 'mate-clashed':
     case 'join-stuck':
       return { ...event, why: clean(event.why) };
+    case 'mate-joined':
+      return { ...event, ...(event.notInstalled !== undefined && { notInstalled: clean(event.notInstalled) }) };
     case 'passed':
       return { ...event, why: clean(event.why), proof: event.proof.map(clean), ...(event.notDone && { notDone: event.notDone.map((one) => ({ ...one, text: clean(one.text) })) }) };
     case 'remarked':
@@ -202,7 +204,6 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
     case 'left-alone':
     case 'swarm-set':
     case 'split':
-    case 'mate-joined':
     case 'mate-cleaned':
       return event;
   }

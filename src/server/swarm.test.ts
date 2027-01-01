@@ -361,7 +361,8 @@ describe('joining', () => {
     expect([states(), inBranch('src/mail/a.ts')]).toEqual([['joined', 'joined'], true]);
   });
 
-  test('packages that another agent added are there for the checks', async () => {
+  /** Agent 2 adds a package that its own file needs. */
+  async function withPackage(): Promise<void> {
     const lock = (own: object, all: object) => JSON.stringify({ name: 'api', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'api', version: '1.0.0', ...own }, ...all } });
     write(project, 'dep/package.json', '{"name":"dep","version":"1.0.0"}');
     write(project, 'dep/index.js', 'module.exports = 1');
@@ -369,30 +370,70 @@ describe('joining', () => {
     write(project, 'src/list/package.json', '{"name":"api","version":"1.0.0"}');
     commit(project, 'src/list/package-lock.json', lock({}, {}));
     await atWork(2);
-    finishes(1);
     write(folderOf(2), 'src/list/package.json', '{"name":"api","version":"1.0.0","dependencies":{"dep":"file:../../dep"}}');
     write(folderOf(2), 'src/list/package-lock.json', lock({ dependencies: { dep: 'file:../../dep' } }, { '../../dep': { version: '1.0.0' }, 'node_modules/dep': { resolved: '../../dep', link: true } }));
-    finishes(2, 'src/list/use.js', 'require("dep")');
+    commit(folderOf(2), 'src/list/use.js', 'require("dep")');
+  }
+  const usesPackage = () => execFileSync(process.execPath, ['src/list/use.js'], { cwd: folderOf(1), stdio: 'pipe' });
+
+  test('packages that another agent added are there for the checks', async () => {
+    await withPackage();
+    finishes(1);
+    says(2, WORKED);
     await until(() => task().step !== 'do');
-    expect(() => execFileSync(process.execPath, ['src/list/use.js'], { cwd: folderOf(1), stdio: 'pipe' })).not.toThrow();
+    expect(usesPackage).not.toThrow();
   });
 
-  test('packages that can not be installed stop the task, and it goes on when you repaired them', async () => {
+  test('they are there too when an agent had to solve a clash', async () => {
+    await withPackage();
+    finishes(1, 'src/shared.ts', 'one\nEXPORT\nthree\n');
+    finishes(2, 'src/shared.ts', 'one\nLIST\nthree\n');
+    await until(() => states()[0] === 'clash' && agent(1));
+    expect(() => git(folderOf(1), 'merge', 'lgtm/task-1-2')).toThrow();
+    commit(folderOf(1), 'src/shared.ts', 'one\nEXPORT LIST\nthree\n');
+    says(1, WORKED);
+    await until(() => task().step !== 'do');
+    expect(usesPackage).not.toThrow();
+    expect(states()).toEqual(['joined']);
+  });
+
+  test('packages that can not be installed do not stop the task: the history says why, and the checks send it to an agent', async () => {
     const clock = vi.spyOn(Date, 'now');
     onTestFinished(() => clock.mockRestore());
     await atWork(2);
     finishes(1);
     finishes(2, 'src/list/package-lock.json', 'no lock file');
     const now = Date.now();
-    for (let i = 0; i < 12 && task().state.kind !== 'needs-you'; i++) {
+    checksPass = false;
+    for (let i = 0; i < 20 && !team().over; i++) {
       clock.mockReturnValue(now + i * 600_000);
       await driver.round();
     }
-    expect(task().state).toMatchObject({ kind: 'needs-you', why: expect.stringContaining('the packages of the joined work could not be installed') });
-    git(folderOf(1), 'rm', '-q', 'src/list/package-lock.json');
-    git(folderOf(1), 'commit', '-qm', 'repaired');
-    await lgtm('retry', '1');
+    const told = store.history(1).filter(({ what }) => what.includes('the work of agent 2'));
+    expect(told).toMatchObject([{ what: 'lgtm joined the work of agent 2, but could not install the packages', why: expect.stringMatching(/src\/list\/package-lock\.json.*npm/s) }]);
+    expect([states(), inBranch('src/list/package-lock.json')]).toEqual([['joined'], true]);
+    await until(() => task().step === 'do' && agent(1));
+    checksPass = true;
+    says(1, WORKED);
     await until(() => task().step !== 'do');
+  });
+
+  test('an install that fails only for a moment is tried again, and nobody hears of it', async () => {
+    const clock = vi.spyOn(Date, 'now');
+    onTestFinished(() => clock.mockRestore());
+    let tries = 0;
+    folders = { install: async () => { if (++tries < 5) throw new Error('no network'); } };
+    restart();
+    await atWork(2);
+    finishes(1);
+    finishes(2);
+    const now = Date.now();
+    for (let i = 0; i < 12 && task().step === 'do'; i++) {
+      clock.mockReturnValue(now + i * 600_000);
+      await driver.round();
+    }
+    expect([tries, task().step]).toEqual([5, 'check']);
+    expect(lines().filter((line) => line.includes('the work of agent 2'))).toEqual(['lgtm joined the work of agent 2']);
   });
 
   test('never into another branch that is open in the folder of the task', async () => {

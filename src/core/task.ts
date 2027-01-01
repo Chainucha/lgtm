@@ -328,7 +328,8 @@ export type TaskEvent =
   | { kind: 'mate-done'; mate: number; run: number; tip: string; done: Done }
   /** The first agent finished a piece of its work. `unsolved` says why the clash that it had to solve is still there. */
   | { kind: 'own-done'; run: number; done: Done; unsolved?: string }
-  | { kind: 'mate-joined'; mate: number }
+  /** `notInstalled` says why the packages of the joined work are missing. */
+  | { kind: 'mate-joined'; mate: number; notInstalled?: string }
   | { kind: 'mate-clashed'; mate: number; files: string[]; why: string }
   /** lgtm can't join the work, and nobody did anything wrong. */
   | { kind: 'join-stuck'; why: string }
@@ -1039,7 +1040,8 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       const { job, ...rest } = team;
       const parts = job.kind === 'own' ? team.first.parts : job.kind === 'rest' ? team.mates.filter(({ number }) => job.mates.includes(number)).flatMap((mate) => mate.parts) : [];
       const mates = team.mates.map((mate): Mate => {
-        if (job.kind === 'clash' && mate.number === job.mate) return { ...mate, state: { kind: 'joined' } };
+        // Its commits are in the branch now, and lgtm still has to install what they need.
+        if (job.kind === 'clash' && mate.number === job.mate) return { ...mate, state: { kind: 'finished' } };
         return job.kind === 'rest' && job.mates.includes(mate.number) && mate.state.kind === 'failed' ? { ...mate, state: { kind: 'taken', why: mate.state.why } } : mate;
       });
       return enter(withTeam(endOwnParts(task, event.done.notDone, at, parts), { ...rest, mates, did: [...team.did, { ...event.done, at, job }] }), task.step);
@@ -1246,7 +1248,8 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
       return ofTry(before, line(`Agent 1 ${what}`, null, event.done.why, event.done.proof));
     }
     case 'mate-joined':
-      return line(`lgtm joined the work of agent ${event.mate}`);
+      return event.notInstalled === undefined ? line(`lgtm joined the work of agent ${event.mate}`)
+        : line(`lgtm joined the work of agent ${event.mate}, but could not install the packages`, null, event.notInstalled);
     case 'mate-clashed':
       return line(`lgtm can't join the work of agent ${event.mate}, so agent 1 does it`, null, event.why);
     case 'join-stuck':

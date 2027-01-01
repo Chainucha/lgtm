@@ -7,6 +7,7 @@ export const fakeSwarmFolders = (change: Partial<SwarmFolders> = {}): SwarmFolde
   makeCopy: async () => {},
   changedFiles: async () => [],
   join: async () => ({ state: 'joined' }),
+  install: async () => {},
   has: async () => true,
   clean: async () => null,
   ...change,

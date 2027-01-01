@@ -113,7 +113,9 @@ export async function installPackages(copy: string): Promise<void> {
       if (basename(link) !== 'node_modules') continue;
       if (link === join(cwd, 'node_modules') || !committed.includes(nameIn(copy, link)) || !(await staysInside(copy, link))) await unlink(link);
     }
-    await runShell(command, { cwd, maxBuffer: LOTS, windowsHide: true });
+    await runShell(command, { cwd, maxBuffer: LOTS, windowsHide: true }).catch((error: Error) => {
+      throw new Error(`The packages of ${lock} could not be installed. ${error.message}`);
+    });
   }
   writeFileSync(ready, locks);
 }

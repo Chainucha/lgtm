@@ -194,7 +194,7 @@ export async function joinWork(folder: string, branch: string, tip: string, mess
   const began = join(await git(folder, 'rev-parse', '--absolute-git-dir'), 'lgtm-joins');
   const isMerging = async () => (await gitSays(folder, 'rev-parse', '--verify', '--quiet', 'MERGE_HEAD')) !== null;
   if (await isMerging()) {
-    if (!existsSync(began)) return { state: 'clash', files: [], why: 'A merge in the folder of the task was begun and not finished' };
+    if (!existsSync(began)) return (await has(folder, 'HEAD', tip)) ? { state: 'joined' } : { state: 'clash', files: [], why: 'A merge in the folder of the task was begun and not finished' };
     await git(folder, 'merge', '--abort');
   }
   rmSync(began, { force: true });

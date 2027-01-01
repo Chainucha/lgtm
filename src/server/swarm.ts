@@ -22,6 +22,8 @@ export type SwarmFolders = {
   makeCopy: (task: Task, place: Place, from: string) => Promise<void>;
   changedFiles: (folder: string, from: string, to: string) => Promise<string[]>;
   join: (task: Task, tip: string, message: string) => Promise<Joined>;
+  /** Installs the packages in the copy of the task when its lock files are others than at the last time. */
+  install: (task: Task) => Promise<void>;
   /** Whether the branch of the task has this commit. */
   has: (task: Task, commit: string) => Promise<boolean>;
   /** Deletes the copy of an agent, and its branch when the branch of the task has its work. It says why something stays, and fails when it is worth another try. */
@@ -106,19 +108,30 @@ export function createSwarms({ store, host, limits, folders, models, tokens, com
     store.recordAll([{ id: task.id, event: { kind: 'shows-set', shows } }, { id: task.id, event: { kind: 'passed', run: task.runs, ...outcome } }]);
   }
 
-  /** Joins one finished branch, while the first agent is not at work in that folder. */
+  /** Joins one finished branch, while the first agent is not at work in that folder. After a clash that an agent solved the branch is in already, and only the packages can be missing. */
   async function joinNext(task: Task, mate: Mate): Promise<void> {
     const { id } = task;
-    const key = `${id}/join`;
-    if (!isDue(key)) return;
+    const [key, packages] = [`${id}/join`, `${id}/packages`];
+    if (!isDue(key) || !isDue(packages)) return;
     try {
       const { state, ...clash } = await folders.join(task, mate.tip!, textFor(task, mate));
       misses.delete(key);
-      if (state === 'joined') store.record(id, { kind: 'mate-joined', mate: mate.number });
-      else store.record(id, { kind: 'mate-clashed', mate: mate.number, files: [], why: '', ...clash });
+      if (state === 'clash') return void store.record(id, { kind: 'mate-clashed', mate: mate.number, files: [], why: '', ...clash });
     } catch (error) {
       if (missed(key)) store.record(id, { kind: 'join-stuck', why: `lgtm can't join the work of agent ${mate.number} into the branch of the task. ${message(error)}` });
+      return;
     }
+    let notInstalled: string | undefined;
+    try {
+      // Another agent can have added packages, and it installed them only in its own copy.
+      await folders.install(task);
+    } catch (error) {
+      if (!missed(packages)) return;
+      // The checks decide then, because an agent can repair it and a stopped task can't.
+      notInstalled = message(error);
+    }
+    misses.delete(packages);
+    store.record(id, { kind: 'mate-joined', mate: mate.number, ...(notInstalled !== undefined && { notInstalled }) });
   }
 
   const listsOf = ({ first, mates }: Team) => [first, ...mates].flatMap(({ files }) => files);

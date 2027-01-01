@@ -25,16 +25,8 @@ export function createSwarmFolders({ projectOf, placeFor, oneAtATime }: Options)
       if (place.kind === 'copy') await makeCopy(folder, place, env_files, async () => from);
     },
     changedFiles: filesBetween,
-    join: async ({ id, place }, tip, message) => {
-      const joined = await joinWork(place.folder, branchOf(id), tip, message);
-      // Another agent can have added packages, and it installed them only in its own copy.
-      if (joined.state === 'joined') {
-        await installPackages(place.folder).catch((error) => {
-          throw new Error(`The branches are together, but the packages of the joined work could not be installed. ${(error as Error).message}`);
-        });
-      }
-      return joined;
-    },
+    join: ({ id, place }, tip, message) => joinWork(place.folder, branchOf(id), tip, message),
+    install: ({ place }) => installPackages(place.folder),
     has: ({ id, place }, commit) => has(place.folder, `refs/heads/${branchOf(id)}`, commit),
     clean: async ({ id, project }, { place }) => (place.kind === 'copy' ? endCopy(projectOf(project).folder, place, branchOf(id)) : null),
   };

@@ -128,7 +128,7 @@ describe('the agents of one step', () => {
   });
 
   it('keeps what the agent of a clash left out, and no other word of it', () => {
-    const clash = play(atWork(), ownDone(2), mateDone(2), { kind: 'mate-clashed', mate: 2, files: ['x.ts'], why: '' }, start, ownDone(4, { notDone: [{ text: 'the sorting is gone', part: 'p2' }] }));
+    const clash = play(atWork(), ownDone(2), mateDone(2), { kind: 'mate-clashed', mate: 2, files: ['x.ts'], why: '' }, start, ownDone(4, { notDone: [{ text: 'the sorting is gone', part: 'p2' }] }), { kind: 'mate-joined', mate: 2 });
     expect(resultOf(teamAtWork(clash)!)).toMatchObject({ notDone: [{ text: 'the sorting is gone', part: 'p2' }], proof: ['proof of work of run 2', 'proof of work of agent 2'] });
   });
 
@@ -172,9 +172,10 @@ describe('the agents of one step', () => {
   it('asks an agent to solve a clash, and stops for you after two tries in vain', () => {
     const clash = play(atWork(), ownDone(2), mateDone(2), { kind: 'mate-clashed', mate: 2, files: ['x.ts'], why: 'both changed x.ts' });
     expect(nextJob(teamAtWork(clash)!)).toEqual({ kind: 'clash', mate: 2 });
+    // lgtm looks at it like at any other branch then, because its packages can be missing.
     const solved = play(clash, start, ownDone(4));
-    expect(stateOf(solved, 2).kind).toBe('joined');
-    expect(isWhole(teamAtWork(solved)!)).toBe(true);
+    expect(nextToJoin(teamAtWork(solved)!)!.number).toBe(2);
+    expect(isWhole(teamAtWork(play(solved, { kind: 'mate-joined', mate: 2 }))!)).toBe(true);
 
     const once = play(clash, start, { kind: 'own-done', run: 4, done: done('tried'), unsolved: 'It is not merged' });
     expect(once.state.kind).toBe('ready');

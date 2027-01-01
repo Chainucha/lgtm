@@ -230,6 +230,16 @@ test('a file that one agent took out of Git and kept is in the way of nobody', a
   expect([read('page.txt'), read('other.txt')]).toEqual(['first\n', 'x']);
 });
 
+test('work that is in the branch already counts as joined, also when somebody left another merge open there', async () => {
+  const tip = commitOn('lgtm/task-1-2', 'other.txt', 'x');
+  git(project, 'merge', '-q', '--no-ff', '-m', 'm', tip);
+  const open = commitOn('lgtm/task-1-3', 'page.txt', 'theirs\n');
+  git(project, 'merge', '-q', '--no-ff', '--no-commit', open);
+  expect(await joinWork(project, 'main', tip, 'm')).toEqual({ state: 'joined' });
+  expect(at('MERGE_HEAD')).toBe(open);
+  expect(await joinWork(project, 'main', open, 'm')).toMatchObject({ state: 'clash' });
+});
+
 test('before the yes you can see which unsaved files a merge would overwrite', async () => {
   const work = commitOn('lgtm/task-1', 'page.txt', 'mine\n');
   const folder = project.replaceAll('\\', '/');
