@@ -52,6 +52,8 @@ The list does not move while your mouse or keyboard is in it. It catches up a fe
 
 A team is a list of steps. Change the order, the agents, their models, or what happens when a step fails, and then save. On a phone, tap a step to change, move, or remove it. Tap the name of the team to choose another one.
 
+**Rounds on its own** lets every new task of the team work [in a loop](tasks.md#let-a-task-work-in-a-loop). It is off at first. The steps on the page stay as they are, and a task in a loop moves the code review before your check.
+
 Tasks that already run keep their old steps. Changes that you did not save stay in your browser.
 
 ### Lessons
@@ -130,6 +132,7 @@ While you check, lgtm already looks if a merge would clash with the branch it go
 
 ## More on a task page
 
+- **The rounds** of a task [in a loop](tasks.md#let-a-task-work-in-a-loop) stand under its row of steps, the newest last: what failed in each, what it tried, and the advice after it. The card says "Round 2 of 5" while it runs.
 - **More** on a computer says the task in four lines: what is done, what is checked, what is not done, and which decision it needs from you. The first and third line are the words of the worker. The second is what lgtm saw. When the work went back, the page says that these lines are about the try before.
 - **The middle of the page** shows who works on the task right now, in a few words, such as "Runs npm test". lgtm never shows the whole command, because a key can be in it.
 - **The time** a task took, how long it waited for you, and how often it came to you are facts for you, not a score.

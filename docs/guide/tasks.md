@@ -44,6 +44,7 @@ A task starts with the decisions that you made in the chat. The review shows pro
 
 - `lgtm decide 3 "text"` adds a decision to a task.
 - `lgtm decide 3 "text" --under 2` adds one that follows from decision 2. The task page shows such decisions as a tree. At the start, `--decision "under 1 | text"` does the same.
+- `--decision "mine | text"` at the start marks one that only you can judge, such as how a page feels. The review then asks you, and does not say that proof is missing. Use `"mine, under 1 | text"` for both.
 - `lgtm decide 3 "text" --answer 1` answers question 1 of the agent that does the work. Without `--answer` the question stays open. `lgtm history 3` shows the open questions with their numbers.
 
 The planner divides the work into parts and marks the risky ones. A high-risk part needs a yes of its own and shows the proof of its own decisions. If the planner expects more than 1,000 changed lines, it names the parts that could be a task of their own, and Claude asks you before the work starts.
@@ -57,6 +58,38 @@ Without a plan, Claude names the parts at the start:
 ```
 
 The numbers after `for` are decisions. The number after `after` is the earlier part that must be finished first.
+
+## Let a task work in a loop
+
+In a loop, lgtm works round after round without you until the goal is reached or the rounds are used up. Type `/lgtm loop 5` for up to 5 rounds. Claude writes the goal as decisions that lgtm can check, shows it to you, and starts only after your yes.
+
+| Option of `lgtm start` | What it does |
+|---|---|
+| `--loop 5` | Up to 5 rounds. You can choose 1 to 20 |
+| `--loop off` | No loop, when the team has one of its own |
+
+To give every task of a team a loop, set **Rounds on its own** on the [Teams](board.md#teams) page. `--quick` leaves it out.
+
+The plan comes first, once. Then each round has these steps:
+
+1. **Do.** The agent `builder` does the work, a fresh one in each round. If you don't have it, lgtm does not start the loop and says how to [install it](agents.md#install-them). Where a team has another agent for this step, that one stays.
+2. **Check.** lgtm runs the checks, the tests and the pages. Every decision needs proof. What the worker says is not enough.
+3. **Code review.** It comes before your check, and not again after your yes. The reviewer also hears which tests are gone or skipped since the task began, and that is a fault unless a decision asks for it. A team without `code-reviewer` has none in a loop either.
+
+**The goal is reached** when all of this passes for the same files. Then the task is ready for you, as any other. Decisions that only you can judge wait for you and never cost a round.
+
+**When a round fails,** the next worker gets what failed, and one line for each earlier round. If two rounds in a row bring it no further, or the same thing fails again, lgtm asks the adviser and gives the next worker the advice. It waits up to 2 minutes for that.
+
+The task stops and needs you when:
+
+- all rounds are used
+- the same thing fails again after the adviser helped
+- lgtm would ask the adviser, but the team has none
+- the worker says that it can't be done
+
+The page then says why, and shows each round with what failed in it and what it tried. You can try again, with a hint or with new advice, or abandon the task. A new try counts from round 1, and the earlier rounds stay on the page. The same happens when you ask for changes.
+
+A program that fails, the usage limit, the [limit of tokens](#a-task-is-over-its-limit-of-tokens) and a question of the agent cost no round. A loop can use many tokens, so keep a limit.
 
 ## The model of each step
 
@@ -111,7 +144,7 @@ By default lgtm merges on this computer only. It does not push, and it does not 
 
 The adviser is your `adviser` agent.
 
-**When a task fails twice,** lgtm asks the adviser once what to do differently. It does not ask by itself when the task is [over its limit of tokens](#a-task-is-over-its-limit-of-tokens). The answer appears beside the task. It never starts the task again, because that is your choice. An agent that stopped early or an error of Claude does not count as a failed try. You can also press **Ask the adviser** on any task that waits for you. To switch this off for a team, open its **Team actions** menu. Quick tasks have no adviser.
+**When a task fails twice,** lgtm asks the adviser once what to do differently. [In a loop](#let-a-task-work-in-a-loop) it asks when the rounds bring it no further, and goes on with the advice by itself. It does not ask by itself when the task is [over its limit of tokens](#a-task-is-over-its-limit-of-tokens). The answer appears beside the task. It never starts the task again, because that is your choice. An agent that stopped early or an error of Claude does not count as a failed try. You can also press **Ask the adviser** on any task that waits for you. To switch this off for a team, open its **Team actions** menu. Quick tasks have no adviser.
 
 **After a task had trouble,** the adviser can learn from it. Press **Read them now** on the Lessons page, or run `lgtm learn`. One reading covers up to five tasks. lgtm checks that each lesson points to a real line in the history. If nothing proves the cause, the lesson gives none.
 

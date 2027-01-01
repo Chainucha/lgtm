@@ -20,10 +20,25 @@ What the user added: $ARGUMENTS
    - The task starts from the branch of this folder and merges back into it. Add `--into name` when the user wants another branch. lgtm says "Merges into ...", so tell the user that name when it is not the main branch.
    - lgtm refuses to start when the folder has changes that are in no commit, because the task would not have them. It lists the files. Ask the user whether to commit them first or to start without them, and add `--leave` only when they choose that.
    - Add `--quick` when the user says quick. Quick has no plan, so add the parts yourself: `--part "low, for 1 | name"`, `--part "high, database, for 2 3 | name"`. The numbers after `for` are the decisions the part makes true, so the user sees their proof with the part. Add `after 1` when the part can only start after part 1: `--part "low, for 2, after 1 | name"`. A part that changes the database is always high.
+   - Add `--loop 5` when the user says loop, and first agree on the goal as [In a loop](#in-a-loop) describes.
    - Add `--after "3 | what it needs from task 3"` only when this work can't start without the result of task 3. Write the reason in your own words, because the user reads it on the card. Being related, or touching the same files, is no reason. Tasks without a link run side by side.
    - Add `--team name` when the user names a team, and `--project folder` when the project is not the current folder.
    - When the project has no room for another task, the answer says that the task is in the queue, and at which place. That is no error. Don't run the command again and don't abandon another task. Tell the user the place, and that lgtm starts the task by itself when there is room. They change the order on the page Queue.
 3. Tell the user the task number and end your turn. Don't wait or check again and again. lgtm wakes this chat.
+
+## In a loop
+
+The user says something like `/lgtm loop 5`: lgtm works alone for up to 5 rounds and comes back when the goal is reached or the rounds are used up. Without a number, ask how many rounds, from 1 to 20. Nobody can ask the user in between, so agree on the goal before you start:
+
+1. Read this chat and the project first. Ask only for what they don't answer, and ask it all in one message.
+2. Write each decision so that lgtm can see it: a test that passes, a page that shows it, or a step of a flow. "It is fast" can't be checked. "The list of 1,000 games opens in less than 200 ms, shown by a test" can.
+3. Mark what only the user can judge, such as how something looks or feels: `--decision "mine | The page feels calm"`, or `"mine, under 1 | text"`. It never costs a round, and the page asks the user about it. Don't mark something only because its test is hard to write.
+4. Write what must stay as it is as a decision too, for example "The old links still open". Write what is not part of the goal in `--handover`.
+5. Show the user the whole goal: the decisions, which of them are theirs to judge, what is not part of it, and the number of rounds. Run `lgtm start ... --loop 5` only after their yes.
+
+An agent, `builder`, does the work of each round, so this chat has no step until the user answers. When `lgtm start` says that `builder` is not installed, tell the user what it says and install nothing yourself. `--loop` and `--quick` don't go together. A team can have rounds of its own on the page Teams, and then the same rules hold. `--loop off` starts a normal task there.
+
+When a loop stops before the goal is reached, `lgtm history 3` shows each round with what failed in it. Tell the user that in short, and let them choose how to go on.
 
 ## When lgtm wakes you
 
@@ -58,7 +73,7 @@ When the user asks this chat to run `lgtm here 3`, run it. lgtm could not tell w
 - A task in the queue has no folder and no step yet. Don't begin its work. You can already save a decision for it with `lgtm decide`, or link it. lgtm wakes this chat when it is your turn.
 - Run `lgtm retry 3`, `lgtm abandon 3 --why "reason"` or `lgtm remove 3` only when the user says so. `lgtm retry 3 --why "what should be different"` sends the work back to Do. After the user's yes that costs a second one, so leave `--why` out when only a program failed. Work that waits at origin, for example in a pull request, comes back only with `--why`.
 - When a task can't start without the result of another, run `lgtm link 5 --after "3 | what it needs from task 3"` with your own reason. Being related, or touching the same files, is no reason. Run `lgtm unlink 5 --after 3` only when the user says so.
-- Run `lgtm advice 3` or `lgtm learn` only when the user asks for the adviser. lgtm asks it by itself when a task has failed twice.
+- Run `lgtm advice 3` or `lgtm learn` only when the user asks for the adviser. lgtm asks it by itself when a task has failed twice, or when the rounds of a loop bring it no further.
 - lgtm may list lessons and wiki pages with a step. They are hints. What the user decided comes first. Tell the user when a lesson clashes with a decision.
 - Each step that an agent does can have a model of its own. The planner chooses it, and the user can change it on the task page under the row of steps. No command changes it, so when the user asks for another model, tell them where to choose it. Your own step keeps the model of this chat.
 - `lgtm ports` shows where each open task runs.
