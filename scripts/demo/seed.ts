@@ -9,11 +9,11 @@ import { runChecks } from '../../src/checks/checks.ts';
 import { differenceOf } from '../../src/checks/differences.ts';
 import { takePictures } from '../../src/checks/pictures.ts';
 import type { Link } from '../../src/core/links.ts';
-import { isAgent, looped, quick, withMerge } from '../../src/core/loop.ts';
+import { contested, isAgent, looped, quick, withMerge } from '../../src/core/loop.ts';
 import { FIRST_MODELS, modelFor, type Models, riskIn } from '../../src/core/models.ts';
 import type { Against, Shows, ShowsResult } from '../../src/core/proof.ts';
 import { READY_MADE } from '../../src/core/ready-made.ts';
-import { type Decision, type NotDone, type Part, type Risk, stepOf, type TaskEvent } from '../../src/core/task.ts';
+import { type Decision, type NotDone, type Part, type Risk, stepOf, type Task, type TaskEvent } from '../../src/core/task.ts';
 import { addReadyMadeTeams, readTeam } from '../../src/store/files.ts';
 import { openStore, type Store } from '../../src/store/store.ts';
 import { readTeamFiles, saveTeam } from '../../src/store/teams.ts';
@@ -187,10 +187,13 @@ async function lookAt(shows: Shows, i: number, shoot: Shoot, { root, folder, pro
   return { ...seen, against: [against('Before', why ? [] : await shoot(before), why), ...(older ? [against('Last try', older)] : [])] };
 }
 
-type Place = { store: Store; lists: ReturnType<typeof createTestLists>; home: string; id: number; root: string; folder: string; shoot: Shoot };
+/** One attempt of a contest, where it differs from the others. */
+type Attempt = { /** Empty for the usual one of its letter. */ way: string } & Pick<NewTask, 'files' | 'tests' | 'shows' | 'then'>;
+
+type Ground = { store: Store; lists: ReturnType<typeof createTestLists>; home: string; id: number; root: string; folder: string; shoot: Shoot };
 
 /** What can happen to a task after its start. Each thing takes a number of minutes. */
-function goOn({ store, lists, home, id, root, folder, shoot }: Place, { project, title, ago, files = {}, tests = [], shows = [], noBefore = {} }: NewTask) {
+function goOn({ store, lists, home, id, root, folder, shoot }: Ground, { project, title, ago, files = {}, tests = [], shows = [], noBefore = {} }: NewTask) {
   let at = now - ago;
   let run = 0;
   const last = new Map<string, string[]>();
@@ -315,22 +318,29 @@ export async function seed(demo: string) {
 
   // Each task has its number at once, and what happens to it goes on beside the others.
   const running: (Promise<void> | void)[] = [];
-  function task(one: NewTask): number {
+  function place(root: string, id: number, from = 'main'): Task['place'] {
+    const folder = `${root}.worktrees/task-${id}`;
+    git(root, 'worktree', 'add', '-q', '-b', `lgtm/task-${id}`, folder, from);
+    return { kind: 'copy', folder, branch: `lgtm/task-${id}`, address: `task-${id}.localhost`, firstPort: 4600 + id * 10 };
+  }
+  function task(one: NewTask, attempts?: Attempt[]): number {
     const { project, title, decisions, parts = [], team = 'build', quickly = false, rounds, ago, target, after = [], then } = one;
     const id = store.nextId();
     const root = folders[project]!;
-    const folder = `${root}.worktrees/task-${id}`;
     if (target) git(root, 'branch', target, 'main');
-    git(root, 'worktree', 'add', '-q', '-b', `lgtm/task-${id}`, folder, target ?? 'main');
+    const places = (attempts ?? [one]).map((_, i) => place(root, id + i, target));
     const { name, adviser, steps } = READY_MADE[team]!;
     store.create({
       project, title, after, team: name, chat: chatOf(id), target: target ?? 'main',
       decisions: decisions.map((text, i): Decision => (typeof text === 'string' ? { id: `d${i + 1}`, text } : { id: `d${i + 1}`, text: text[1], after: `d${text[0]}` })),
       parts: parts.map(([risk, name, more], i): Part => ({ id: `p${i + 1}`, name, risk, changesDatabase: false, ...more })),
-      loop: withMerge(rounds ? looped({ adviser, steps }, rounds) : quickly ? quick({ adviser, steps }) : { adviser, steps }),
-      place: { kind: 'copy', folder, branch: `lgtm/task-${id}`, address: `task-${id}.localhost`, firstPort: 4600 + id * 10 },
+      loop: withMerge(attempts ? contested({ adviser, steps }) : rounds ? looped({ adviser, steps }, rounds) : quickly ? quick({ adviser, steps }) : { adviser, steps }),
+      place: places[0]!, ...(attempts && { attempts: attempts.map(({ way }, i) => ({ way, place: places[i]! })) }),
     }, now - ago);
-    running.push(then(goOn({ store, lists, home, id, root, folder, shoot }, one)));
+    places.forEach(({ folder }, i) => {
+      const own = attempts?.[i];
+      running.push((own?.then ?? then)(goOn({ store, lists, home, id: id + i, root, folder, shoot }, { ...one, ...own })));
+    });
     return id;
   }
 
@@ -678,6 +688,43 @@ export async function seed(demo: string) {
   queued('reff-menu', 'Print the menu on one page', 33 * MINUTE, ['One page of A4, also with long names'], [{ task: 7, why: 'prints the prices that the sheet gives' }]);
   queued('reff-menu', 'Show which dishes are hot', 14 * MINUTE, ['One to three peppers beside the name']);
   queued('shop', 'Send a gift card by mail', 8 * MINUTE, ['The mail goes out on the day that you choose']);
+
+  // 23 and 24 are two attempts of one contest, and both are ready.
+  most = 99;
+  task({
+    project: 'gamerank', title: 'New games are easy to find', ago: 70 * MINUTE, decisions: ['New games stand above the ranking', 'A game counts as new for 14 days'], then() {},
+  }, [
+    {
+      way: '',
+      files: { 'page.html': page({ banner: 'New this week: Dream Maze 10' }), 'src/new.js': 'export const isNew = (game, now) => now - game.added < 14 * 86_400_000;\n' },
+      tests: ['a game of 13 days is new', 'a game of 15 days is not new'],
+      shows: [onSite(1, '/', 'One line above the ranking names the newest game.'), test(2, 'a game of 13 days is new'), test(2, 'a game of 15 days is not new')],
+      async then(go) {
+        go.pass(4, 'One line above the list, and nothing else changes');
+        go.write();
+        go.pass(11, 'The newest game stands above the ranking', [{ text: 'Only one new game shows, also when there are more' }]);
+        await go.check();
+      },
+    },
+    {
+      way: '',
+      files: {
+        'page.html': page({ title: 'New games, then the top of this week', accent: '#ffd23d', gap: 20 }),
+        'package.json': '{\n  "name": "gamerank",\n  "private": true,\n  "dependencies": {\n    "date-made-up": "^4.1.0"\n  }\n}\n',
+        'src/new.js': "import { daysBetween } from 'date-made-up';\n\nexport const DAYS = 14;\nexport const isNew = (game, now) => daysBetween(game.added, now) < DAYS;\nexport const newest = (games, now) => games.filter((game) => isNew(game, now)).slice(0, 9);\n",
+      },
+      tests: ['a game of 13 days is new', 'shows nine new games at most'],
+      shows: [onSite(1, '/', 'The new games have their own cards, and the ranking comes after them.'), test(2, 'a game of 13 days is new'), test(3, 'shows nine new games at most')],
+      async then(go) {
+        go.pass(7, 'A part of its own for new games');
+        go.record({ kind: 'decided', text: 'At most nine new games show at once' });
+        go.write();
+        go.pass(23, 'New games have a part of their own, and the days are in one place', []);
+        await go.check();
+      },
+    },
+  ]);
+  await Promise.all(running);
 
   // What each chat used.
   for (const { id, task, chat, who, from } of store.tokens.open()) {
