@@ -1,13 +1,12 @@
 import { existsSync } from 'node:fs';
-import { lgtmIsRunning } from '../address.ts';
+import { lgtmAt, lgtmIsRunning } from '../address.ts';
 import { openPage } from '../cli/browser.ts';
 import { HOME, PORT } from '../config.ts';
-import { startServer, takeAsk } from '../start-server.ts';
+import { startServer } from '../start-server.ts';
 
 // Orca installs this folder without packages, so this file and what it imports use only Node.
 
 const ROUND_MS = 5_000;
-const ASKED_MS = 2_000;
 
 /** The part of Orca's worker API that lgtm uses. */
 type Orca = {
@@ -17,8 +16,8 @@ type Orca = {
 };
 
 /** Says whether it started lgtm. Without its folder lgtm was never set up here. */
-export async function startLgtm({ home, port, start }: { home: string; port: number; start: (home: string) => void }): Promise<boolean> {
-  if (!existsSync(home) || (await lgtmIsRunning(port))) return false;
+export async function startLgtm({ home, port, start }: { home: string; port: number; start: (home: string) => unknown }): Promise<boolean> {
+  if (!existsSync(home) || (await lgtmAt(port))) return false;
   start(home);
   return true;
 }
@@ -43,21 +42,17 @@ export function watchLgtm(port: number, show: (live: boolean) => Promise<unknown
 }
 
 let stopWatching = () => {};
-let listening: NodeJS.Timeout | undefined;
 
 export default function activate(orca: Orca): void {
   // Orca shows whatever a command gives back, so this one gives back nothing.
   orca.commands.register('open-in-browser', async () => {
     if (!(await openPage({ home: HOME, port: PORT }))) orca.log('The page of lgtm did not open.');
   });
-  const start = () => void startLgtm({ home: HOME, port: PORT, start: startServer }).catch((error: Error) => orca.log(`lgtm did not start. ${error.message}`));
-  // Once, and then only when `lgtm restart` asks, so that lgtm stays off after you stopped it.
-  start();
-  listening = setInterval(() => takeAsk(HOME) && start(), ASKED_MS);
+  // Once, so that lgtm stays off after you stopped it.
+  void startLgtm({ home: HOME, port: PORT, start: startServer }).catch((error: Error) => orca.log(`lgtm did not start. ${error.message}`));
   stopWatching = watchLgtm(PORT, (live) => orca.host.call('statusBar.update', { id: 'open', visible: live }));
 }
 
 export function deactivate(): void {
   stopWatching();
-  clearInterval(listening);
 }

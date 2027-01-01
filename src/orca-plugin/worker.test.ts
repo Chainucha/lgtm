@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { APP_HEADER } from '../address.ts';
-import { askToStart, serverEnvironment, takeAsk } from '../start-server.ts';
+import { serverEnvironment } from '../start-server.ts';
 import { startLgtm, watchLgtm } from './worker.ts';
 
 const undo: (() => unknown)[] = [];
@@ -61,18 +61,21 @@ test('Orca starts lgtm only when it is set up and off', async () => {
   expect(started).toEqual([home]);
 });
 
-test('one restart asks for one start', () => {
-  const home = homeWithToken();
-  expect(takeAsk(home)).toBe(false);
-  askToStart(home);
-  expect([takeAsk(home), takeAsk(home)]).toEqual([true, false]);
-});
-
 test('lgtm finds the orca command and not the program of Orca', () => {
   const app = homeWithToken();
   const bin = join(app, 'resources', 'bin');
   mkdirSync(bin, { recursive: true });
   expect(serverEnvironment({ PATH: 'a', ELECTRON_RUN_AS_NODE: '1', HOME: 'h' }, join(app, 'Orca.exe'))).toEqual({ PATH: `${bin}${delimiter}a`, HOME: 'h' });
+});
+
+test('after a sign-in lgtm finds the orca command too, behind your own programs', () => {
+  const apps = homeWithToken();
+  const bin = join(apps, 'Programs', 'orca', 'resources', 'bin');
+  mkdirSync(bin, { recursive: true });
+  const node = join(apps, 'node.exe');
+  const once = serverEnvironment({ Path: 'a', LOCALAPPDATA: apps }, node);
+  expect(once).toEqual({ PATH: `a${delimiter}${bin}`, LOCALAPPDATA: apps });
+  expect(serverEnvironment(once, node)).toEqual(once);
 });
 
 test('the plugin has the version of lgtm', () => {

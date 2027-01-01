@@ -22,9 +22,15 @@ async function run(args: string[]): Promise<{ ok: boolean; text: string }> {
   }
 }
 
+async function answer(args: string[]): Promise<{ ok: boolean; text: string }> {
+  if (args[0] === 'restart') return (await import('./restart.ts')).restart(() => run(['stop']));
+  if (args[0] === 'open') return (await import('./restart.ts')).open();
+  return run(args);
+}
+
 if (process.argv[2] === 'serve') await (await import('./serve.ts')).serve();
 else {
-  const { ok, text } = process.argv[2] === 'restart' ? await (await import('./restart.ts')).restart(() => run(['stop'])) : await run(process.argv.slice(2));
+  const { ok, text } = await answer(process.argv.slice(2));
   if (ok) console.log(text);
   else {
     console.error(text);

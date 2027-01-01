@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { serve } from '@hono/node-server';
-import { lgtmIsRunning, pageHost } from '../address.ts';
+import { becomes, lgtmAt, pageHost } from '../address.ts';
 import { notOpened, openPage } from '../cli/browser.ts';
 import { runChecks } from '../checks/checks.ts';
 import { HOME, PORT } from '../config.ts';
@@ -319,7 +319,7 @@ const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: PORT }, as
 
 server.on('error', async (error: NodeJS.ErrnoException) => {
   if (error.code !== 'EADDRINUSE') throw error;
-  if (await lgtmIsRunning()) {
+  if (await lgtmAt()) {
     console.log('lgtm is already running.');
     await showPage();
   } else {
@@ -331,5 +331,7 @@ server.on('error', async (error: NodeJS.ErrnoException) => {
 async function showPage(): Promise<void> {
   if (process.argv[2] === 'serve') return;
   const place = { home: HOME, port: PORT };
+  // Another start can have the port and still build its page.
+  await becomes(true);
   if (!(await openPage(place))) console.error(notOpened(place));
 }
