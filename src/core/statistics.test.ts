@@ -150,6 +150,8 @@ describe('the time of a swarm', () => {
 
   it('of a piece that is finished counts, also when the same agent breaks later', () => {
     const clashed: TaskEvent = { kind: 'mate-clashed', mate: 2, files: ['a'], why: 'The same line' };
+    const solved = swarm([30, own(2)], [40, mateDone], [41, clashed], [41, start], [45, own(4)], [45, joined], [45, all(4)], [45, over]);
+    expect(worksOf(solved).do).toEqual(made(40));
     const task = swarm([30, own(2)], [40, mateDone], [41, clashed], [41, start], [43, 'broke'], [44, start], [50, own(5)], [51, joined], [51, all(5)], [51, over]);
     expect(worksOf(task).do).toEqual({ ...made(43), cut: 1 });
     // Nobody knows how long the one that broke worked.
@@ -157,9 +159,9 @@ describe('the time of a swarm', () => {
   });
 
   it('is yours after lgtm could not join the work, until you ask for another try', () => {
-    const task = swarm([30, own(2)], [40, mateDone], [41, { kind: 'join-stuck', why: 'The folder is gone' }], [341, { kind: 'retried', why: '' }], [341, joined], [341, all(2)], [341, over]);
+    const task = swarm([30, own(2)], [40, mateDone], [41, { kind: 'join-stuck', why: 'The folder is gone' }], [341, { kind: 'retried', why: '' }], [343, joined], [343, all(2)], [343, over]);
     expect(worksOf(task).do).toMatchObject({ ms: 36, tries: 1 });
-    expect(waitsOf(task)).toEqual({ answer: 300 });
+    expect([waitsOf(task), did(task).lost]).toEqual([{ answer: 300, other: 2 }, 0]);
   });
 
   it('with a question of the first agent ends at its own answer, and not at one for another agent', () => {
@@ -188,6 +190,22 @@ describe('the tries', () => {
     const until: Events = [...whole.slice(0, 8), [60, remarked]];
     expect(worksOf(play([...until, [61, { kind: 'went-on' }]])).review).toMatchObject({ tries: 1, fixes: 0, first: true });
     expect(worksOf(play([...until, [61, { kind: 'changes-requested', why: 'yes' }]])).review).toMatchObject({ tries: 1, fixes: 1, first: false });
+  });
+
+  it('ask for a fix when a named test did not run, and not when work comes back from origin for a change', () => {
+    const misnamed = play([[0, start], [5, 'passed'], [5, start], [25, 'passed'], [25, start], [27, { kind: 'misnamed', run: 3, why: 'No such test', proof: [] }], [27, { kind: 'abandoned', why: '' }]]);
+    expect(worksOf(misnamed).check).toEqual({ ...good(2), fixes: 1, first: false });
+    const landing: Landing = { kind: 'pull-request', then: 'checks', how: 'merge' };
+    const back = play([...whole.slice(0, -1), [66, { kind: 'sent-away', run: 6, did: 'open', says: 'waits', asks: false }], [96, { kind: 'retried', why: 'more room', change: true }], [96, start], [99, { kind: 'abandoned', why: '' }]], { loop: withMerge(READY_MADE.build!, landing) });
+    expect(worksOf(back).merge).toEqual({ tries: 0, fixes: 0, cut: 1, again: 0, ms: 1 });
+  });
+
+  it('pass the first time only when every step of that kind did', () => {
+    const [plan, work, check, you, review] = READY_MADE.build!.steps;
+    const loop: Loop = { adviser: false, steps: [plan!, work!, check!, you!, review!, { ...review!, id: 'security' }] };
+    const reviewed = (...last: Events) => worksOf(play([...whole.slice(0, 7), [57, start], [60, 'passed'], [60, start], ...last], { loop })).review;
+    expect(reviewed([63, 'passed'])).toEqual({ tries: 2, fixes: 0, cut: 0, again: 0, ms: 6, first: true });
+    expect(reviewed([63, 'failed'], [63, { kind: 'abandoned', why: '' }])).toEqual({ tries: 2, fixes: 1, cut: 0, again: 0, ms: 6, first: false });
   });
 
   it('count your check once, also when you approve its parts one by one', () => {
@@ -237,6 +255,12 @@ describe('the page', () => {
     const broke = (minute: number): Events => [[0, start], [minute, 'broke'], [minute + 1, start], [minute + 5, 'passed'], [minute + 5, start], [minute + 6, 'passed'], [minute + 7, yes]];
     const loop = quick(READY_MADE.build!);
     expect(answer([play(quickly, { loop }), play(broke(20), { id: 2, loop }), play(broke(0.5), { id: 3, loop })]).time.lost).toBe(1);
+  });
+
+  it('says as yours the time of your checks, of your answers and of your stops', () => {
+    const task = play([[0, start], [5, { kind: 'asked', question: 'Which date?' }], [45, { kind: 'decided', text: 'Today' }], [50, 'passed'], [50, start], [51, 'broke'], [52, start], [53, 'broke'], [73, { kind: 'retried', why: '' }], [73, start], [75, 'passed'], [80, yes]], { loop: quick(READY_MADE.build!) });
+    const { time, tasks } = answer([task]);
+    expect([time.yours, tasks[0]!.yours]).toEqual([{ of: 1, each: [65 * MINUTE] }, 65 * MINUTE]);
   });
 
   it('says 1 of a wait only for a task that had it', () => {

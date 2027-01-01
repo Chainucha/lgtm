@@ -155,8 +155,10 @@ test('old lines without a kind give the same times', () => {
 });
 
 test('what lgtm writes down after the end took no time of the task', () => {
-  const history: HistoryRow[] = [[0, 'created'], [1, 'started'], [5, 'abandoned'], [700, 'mate-cleaned']].map(([at, kind]) => ({ at: Number(at) * MINUTE, kind: kind as HistoryRow['kind'], step: 'do', what: '', went: null, why: '', proof: [] }));
-  expect(inMinutes(timesOf(READY_MADE.build!, history, [], { open: false, stopped: false, asking: false }, 999 * MINUTE)).all).toBe(5);
+  for (const after of ['mate-cleaned', 'went-out'] as const) {
+    const history: HistoryRow[] = ([[0, 'created'], [1, 'started'], [5, 'abandoned'], [700, after]] as const).map(([at, kind]) => ({ at: at * MINUTE, kind, step: 'do', what: '', went: null, why: '', proof: [] }));
+    expect(inMinutes(timesOf(READY_MADE.build!, history, [], { open: false, stopped: false, asking: false }, 999 * MINUTE)).all).toBe(5);
+  }
 });
 
 test('waiting for your merge on GitHub is your time, and waiting for its checks is nobody\'s', () => {

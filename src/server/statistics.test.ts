@@ -71,6 +71,9 @@ test('tokens count when lgtm has read all of them, and are not known before that
   settle('one');
   settle('two', true);
   expect(await used()).toEqual([[2, null], [1, 200]]);
+  // A line of a chat that was read to the end can still turn out to be unreadable.
+  store.tokens.add('one', 'one.jsonl', { readTo: 2, odd: [7 * MINUTE], isCut: false, said: [] });
+  expect(await used()).toEqual([[2, null], [1, null]]);
 });
 
 test('every task has the same tokens here as on its own page, also when it shares a message', async () => {

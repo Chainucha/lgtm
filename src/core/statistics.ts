@@ -93,7 +93,7 @@ export function doneBy({ loop, state, ...task }: Pick<Task, 'loop' | 'rounds' | 
         return;
       case 'own-done':
         isShared = true;
-        return keep();
+        return;
       case 'passed':
       case 'remarked':
       case 'failed':
