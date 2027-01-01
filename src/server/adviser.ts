@@ -59,8 +59,9 @@ export function createAdviser({ store, tokens, host, limits, knowledge, wiki, le
   async function advise(task: Task): Promise<void> {
     const { advice } = task;
     if (advice?.kind !== 'asked' || (!advice.agent && isFull())) return;
-    if (!advice.agent && advice.byItself && await tokens.over(task.id)) {
-      return void store.record(task.id, { kind: 'no-advice', ask: advice.ask, why: 'The task is over its limit of tokens, so lgtm did not ask the adviser' });
+    const over = !advice.agent && advice.byItself ? await tokens.over(task.id) : null;
+    if (over) {
+      return void store.record(task.id, { kind: 'no-advice', ask: advice.ask, why: `${over.uncounted ? "lgtm can't count the tokens of this task" : 'The task is over its limit of tokens'}, so lgtm did not ask the adviser` });
     }
     // You may have answered while lgtm counted.
     const now = store.task(task.id).advice;

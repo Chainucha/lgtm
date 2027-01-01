@@ -75,7 +75,9 @@ export function createTokenStore(db: DatabaseSync, inOneGo: (work: () => void) =
   const settle = db.prepare('UPDATE token_spans SET settled = 1 WHERE id = ?');
   const missing = db.prepare('SELECT max(missing OR lost) AS missing FROM token_spans WHERE task_id = ?');
   const lastAgents = db.prepare(`SELECT EXISTS (SELECT 1 FROM token_messages m WHERE m.chat = s.chat) AS counted
-    FROM token_spans s WHERE s.task_id = ? AND s.who <> 'you' AND s.chat IS NOT NULL AND s.to_at IS NOT NULL ORDER BY s.id DESC LIMIT 2`);
+    FROM token_spans s WHERE s.task_id = ? AND s.who = 'agent' AND s.chat IS NOT NULL
+      AND EXISTS (SELECT 1 FROM history h WHERE h.task_id = s.task_id AND h.step = s.step AND h.at = s.to_at AND h.kind IN ('passed', 'failed'))
+    ORDER BY s.id DESC LIMIT 2`);
   // A message of your chat can belong to steps of two tasks at once. Then each gets its part of it.
   const count = db.prepare(`WITH mine AS (
       SELECT m.message, min(s.id) AS span, max(m.model) AS model, max(m.input) AS input, max(m.write_5m) AS write5m, max(m.write_1h) AS write1h, max(m.read) AS read, max(m.output) AS output
@@ -125,7 +127,7 @@ export function createTokenStore(db: DatabaseSync, inOneGo: (work: () => void) =
       });
     },
 
-    /** Whether lgtm found nothing of the last two agents that ended. One alone can have stopped before its first word. */
+    /** Whether lgtm found nothing of the last two agents that gave a result. One that crashed can have stopped before its first word. */
     isBlind(task: number): boolean {
       const last = lastAgents.all(task);
       return last.length === 2 && last.every(({ counted }) => !counted);

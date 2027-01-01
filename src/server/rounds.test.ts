@@ -756,7 +756,7 @@ test('a loop on auto stops when lgtm can not count its tokens any more, and asks
   expect(task()).toMatchObject({ step: 'do', state: { kind: 'needs-you', over } });
   expect(why()).toBe("lgtm can't count the tokens of this task any more, so its limit of 15 million can't stop it");
   expect(working()).toEqual([]);
-  await lgtm('retry', '1');
+  expect(await lgtm('retry', '1')).toContain("One more step may start, although lgtm can't count the tokens.");
   await tries(...fewer(8));
   await round();
   expect(task()).toMatchObject({ step: 'do', state: { over } });
@@ -768,6 +768,20 @@ test('a loop on auto stops when lgtm can not count its tokens any more, and asks
   await lgtm('retry', '1');
   await tries(...fewer(7));
   expect(await until('builder')).toContain('this is round 4.');
+});
+
+test('agents that crash before their first word do not look like tokens that can not be counted', async () => {
+  await startAuto();
+  writes = false;
+  for (let i = 0; i < 2; i++) {
+    await until('builder');
+    orca.becomes('gone');
+    await round();
+    later(RETRY_AFTER_MS + 1_000);
+  }
+  expect(why()).not.toContain('count');
+  await lgtm('retry', '1');
+  expect(await until('builder')).toContain('this is round 1.');
 });
 
 test('a loop with a number goes on without a count', async () => {

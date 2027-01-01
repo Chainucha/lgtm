@@ -474,7 +474,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       if (found.state.kind === 'away' && !values.why) throw new NotAllowed(`Nothing changed. The work of task ${found.id} is at origin, and lgtm looks there by itself. To send it back, say what should be different: --why "text"`);
       if (found.state.kind !== 'needs-you' && found.state.kind !== 'away') return `Nothing changed. Task ${found.id}: ${where(found)}.`;
       const task = await movesTo(found, call);
-      return change(task, tryAgain(task, values.why ?? ''), found.state.kind === 'away' ? 'Sent back.' : found.state.over ? 'One more step may start, although the task is over its limit of tokens.' : 'Trying again.');
+      return change(task, tryAgain(task, values.why ?? ''), found.state.kind === 'away' ? 'Sent back.' : found.state.over ? `One more step may start, although ${found.state.over.uncounted ? "lgtm can't count the tokens" : 'the task is over its limit of tokens'}.` : 'Trying again.');
     },
 
     abandon(args) {

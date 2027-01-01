@@ -504,8 +504,9 @@ function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answe
   }
   const same = decisions.findLastIndex((decision) => decision.text === text);
   // "Yes", "No" and "Yes" again to one question must end with "Yes", because a fresh agent finds only the decisions.
-  const asked = open.find(({ number }) => number === answers)?.question ?? (event.kind === 'decided' && event.answers ? task.question : undefined);
-  const isOverruled = asked !== undefined && decisions.slice(same + 1).some((decision) => decision.answers === asked);
+  const asked = open.find(({ number }) => number === answers)?.question;
+  const question = asked ?? (event.kind === 'decided' && event.answers ? task.question : undefined);
+  const isOverruled = question !== undefined && decisions.slice(same + 1).some((decision) => decision.answers === question);
   const known = isOverruled ? -1 : same;
   const number = known < 0 ? decisions.length + 1 : known + 1;
   if (under !== undefined) {
@@ -879,7 +880,7 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'limit-lifted':
       return line(`The limit is ${event.limit === null ? 'off' : `${amount(event.limit)} weighted tokens`} now, so the task goes on`);
     case 'one-more-step':
-      return line('You let one more step run, although the task is over its limit of tokens');
+      return line('You let one more step run, although ' + (before.state.kind === 'needs-you' && before.state.over?.uncounted ? "lgtm can't count the tokens" : 'the task is over its limit of tokens'));
     case 'parts-set':
       return line(`Parts set: ${after.parts.map((part) => `${part.name} (${part.risk})`).join(', ') || 'none'}`, null, leftOutWords(event.leftOut));
     case 'asked':
