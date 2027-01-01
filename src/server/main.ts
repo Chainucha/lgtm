@@ -1,9 +1,9 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { serve } from '@hono/node-server';
-import { becomes, lgtmAt, pageHost } from '../address.ts';
-import { notOpened, openPage } from '../cli/browser.ts';
+import { pageHost } from '../address.ts';
 import { freePort } from '../cli/held-port.ts';
+import { giveWay, showPage, whoHasPort } from '../cli/serve.ts';
 import { runChecks } from '../checks/checks.ts';
 import { HOME, PORT } from '../config.ts';
 import { findCopy, makeCopy, mergeStateOf, type OwnFile, removeCopy, sureMain, targetOf } from '../folders/copy.ts';
@@ -321,19 +321,5 @@ const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: PORT }, as
 
 server.on('error', async (error: NodeJS.ErrnoException) => {
   if (error.code !== 'EADDRINUSE') throw error;
-  if (await lgtmAt()) {
-    console.log('lgtm is already running.');
-    await showPage();
-  } else {
-    console.error(`Port ${PORT} is used by another program. Close it and start lgtm again.`);
-    process.exitCode = 1;
-  }
+  await giveWay(await whoHasPort());
 });
-
-async function showPage(): Promise<void> {
-  if (process.argv[2] === 'serve') return;
-  const place = { home: HOME, port: PORT };
-  // Another start can have the port and still build its page.
-  await becomes(true);
-  if (!(await openPage(place))) console.error(notOpened(place));
-}

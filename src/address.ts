@@ -13,22 +13,28 @@ export const STARTS_HEADER = 'x-lgtm-starts';
 /** The page signs in with the token once, and then takes it out of the address. */
 export const pageUrl = (token: string, port = PORT) => `http://${pageHost(port)}/?token=${token}`;
 
-/** Null also when another program is on the port, because that one sends no header of lgtm. */
-export async function lgtmAt(port = PORT): Promise<'live' | 'starting' | null> {
+/** `silent` took the question and gave no answer: an lgtm that is busy or loads its server, or a program that hangs. `other` is not lgtm. Only with `off` the port is free. */
+export type At = 'live' | 'starting' | 'silent' | 'other' | 'off';
+
+export async function lgtmAt(port = PORT): Promise<At> {
   try {
     const { headers } = await fetch(`http://${cliHost(port)}/`, { signal: AbortSignal.timeout(2_000) });
-    return headers.has(APP_HEADER) ? 'live' : headers.has(STARTS_HEADER) ? 'starting' : null;
-  } catch {
-    return null;
+    return headers.has(APP_HEADER) ? 'live' : headers.has(STARTS_HEADER) ? 'starting' : 'other';
+  } catch (error) {
+    return (error as { cause?: NodeJS.ErrnoException }).cause?.code === 'ECONNREFUSED' ? 'off' : 'silent';
   }
 }
 export const lgtmIsRunning = async (port = PORT) => (await lgtmAt(port)) === 'live';
+/** Also while it still starts. */
+export const lgtmHasPort = async (port = PORT) => ['live', 'starting'].includes(await lgtmAt(port));
 
 /** How long lgtm may need to start. It builds its page first, which takes long on a busy computer. */
 export const START_MS = 60_000;
 
-/** Waits until lgtm runs, or until it is off. Says whether that came in time. */
-export async function becomes(live: boolean, within = START_MS, port = PORT): Promise<boolean> {
-  for (const end = Date.now() + within; Date.now() < end; await sleep(100)) if ((await lgtmIsRunning(port)) === live) return true;
-  return false;
+/** Waits for one of these, and gives back what is there at the end. */
+export async function becomes(wanted: At[], within = START_MS, port = PORT): Promise<At> {
+  for (const end = Date.now() + within; ; await sleep(100)) {
+    const at = await lgtmAt(port);
+    if (wanted.includes(at) || Date.now() > end) return at;
+  }
 }

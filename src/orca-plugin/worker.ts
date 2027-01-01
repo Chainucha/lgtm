@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { lgtmAt, lgtmIsRunning } from '../address.ts';
+import { lgtmHasPort, lgtmIsRunning } from '../address.ts';
 import { openPage } from '../cli/browser.ts';
 import { HOME, PORT } from '../config.ts';
 import { startServer } from '../start-server.ts';
@@ -17,7 +17,7 @@ type Orca = {
 
 /** Says whether it started lgtm. Without its folder lgtm was never set up here. */
 export async function startLgtm({ home, port, start }: { home: string; port: number; start: (home: string) => unknown }): Promise<boolean> {
-  if (!existsSync(home) || (await lgtmAt(port))) return false;
+  if (!existsSync(home) || (await lgtmHasPort(port))) return false;
   start(home);
   return true;
 }

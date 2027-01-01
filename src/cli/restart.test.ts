@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, createServer as createSilent } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -54,30 +54,39 @@ test('only the variables of lgtm itself stand in the command', () => {
   expect(command.slice(2)).toEqual([`LGTM_HOME=${join(process.cwd(), 'mine')}`, 'LGTM_PORT=4600']);
 });
 
-/** The real lgtm with a made-up home, port, page and browser. */
-function computer() {
+const ROOT = join(import.meta.dirname, '../..');
+
+/** The real lgtm with a made-up home, port, page and browser. With `builds` it is a copy that builds its real page first, so the page of this folder stays. */
+function computer({ builds = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'lgtm-restart-'));
   const home = join(root, "my home & 100% %TEMP% 'x'");
   const web = join(root, 'web');
   mkdirSync(web);
   writeFileSync(join(web, 'index.html'), '<title>lgtm</title>');
+  let folder = ROOT;
+  if (builds) {
+    folder = join(root, 'copy');
+    for (const name of ['package.json', 'tsconfig.json', 'vite.config.ts', 'src']) cpSync(join(ROOT, name), join(folder, name), { recursive: true, filter: (from) => !from.endsWith('node_modules') });
+    symlinkSync(join(ROOT, 'node_modules'), join(folder, 'node_modules'), 'junction');
+  }
   const opened = join(root, 'opened.txt');
   const browser = join(root, 'browser.mjs');
   writeFileSync(browser, `import { appendFileSync } from 'node:fs'; appendFileSync(${JSON.stringify(opened)}, process.argv[2] + '\\n');`);
   // As in a chat of Claude in a terminal of Orca.
-  const env = { ...process.env, LGTM_HOME: home, LGTM_PORT: String(port), LGTM_WEB: web, LGTM_BROWSER: browser, CLAUDE_PID: String(process.pid), CLAUDECODE: '1', ORCA_TERMINAL_HANDLE: 'term-1' };
-  const lgtm = (...args: string[]) => new Promise<{ code: number | null; said: string }>((resolve) => {
-    const child = spawn(process.execPath, [join(import.meta.dirname, 'main.ts'), ...args], { env, windowsHide: true });
+  const env = { ...process.env, LGTM_HOME: home, LGTM_PORT: String(port), LGTM_WEB: builds ? undefined : web, LGTM_BROWSER: browser, CLAUDE_PID: String(process.pid), CLAUDECODE: '1', ORCA_TERMINAL_HANDLE: 'term-1' };
+  const run = (command: string, args: string[], shell = false) => new Promise<{ code: number | null; said: string }>((resolve) => {
+    const child = spawn(command, args, { cwd: folder, env, shell, windowsHide: true });
     let said = '';
     for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => (said += data));
     child.on('close', (code) => resolve({ code, said: said.trim() }));
   });
+  const lgtm = (...args: string[]) => run(process.execPath, [join(folder, 'src/cli/main.ts'), ...args]);
   undo.push(async () => {
     await lgtm('stop');
-    await expect.poll(() => lgtmAt(port)).toBe(null);
+    await expect.poll(() => lgtmAt(port)).toBe('off');
   });
   const read = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8') : '');
-  return { home, lgtm, log: () => read(join(home, 'server.log')), opened: () => read(opened).split('\n').filter(Boolean), token: () => read(join(home, 'token')).trim() };
+  return { home, lgtm, npmStart: () => run('npm start', [], true), log: () => read(join(home, 'server.log')), opened: () => read(opened).split('\n').filter(Boolean), token: () => read(join(home, 'token')).trim() };
 }
 
 test('restart starts lgtm when it is off, and again when it is on, and open shows its page, also for an agent', async () => {
@@ -129,9 +138,9 @@ test('open starts lgtm first when it is off, and it stays off after a stop', asy
   expect(await lgtm('open')).toEqual({ code: 0, said: 'lgtm is open in your browser.' });
   expect(opened()).toHaveLength(1);
   expect(await lgtm('stop')).toEqual({ code: 0, said: 'lgtm stops now.' });
-  await expect.poll(() => lgtmAt(port)).toBe(null);
+  await expect.poll(() => lgtmAt(port)).toBe('off');
   await new Promise((resolve) => setTimeout(resolve, 2_500));
-  expect(await lgtmAt(port)).toBe(null);
+  expect(await lgtmAt(port)).toBe('off');
 }, 60_000);
 
 test('many starts at once give one lgtm, and the others end quietly', async () => {
@@ -145,4 +154,35 @@ test('many starts at once give one lgtm, and the others end quietly', async () =
   await expect.poll(() => ended.length, { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
   for (const { code, said } of ended) expect([code, said]).toEqual([0, expect.stringContaining('lgtm is already running.')]);
   expect(await lgtmAt(port)).toBe('live');
+}, 60_000);
+
+test.each(['serve', 'npm start'])('npm start and lgtm serve at once give one lgtm, when %s is first', async (first) => {
+  const { lgtm, npmStart, opened, token } = computer({ builds: true });
+  const starts = { serve: () => lgtm('serve'), 'npm start': npmStart };
+  const [one, other] = first === 'serve' ? [starts.serve, starts['npm start']] : [starts['npm start'], starts.serve];
+  const winner = one();
+  // The build takes seconds, and the port answers all that time.
+  await expect.poll(() => lgtmAt(port), { timeout: 20_000, interval: 20 }).toBe('starting');
+  const loser = await other();
+  expect(loser).toEqual({ code: 0, said: expect.stringContaining('lgtm is already running.') });
+  // Two builds delete each other's files.
+  expect(loser.said).not.toContain('vite');
+  await expect.poll(opened, { timeout: 20_000 }).toHaveLength(1);
+  expect(await lgtmAt(port)).toBe('live');
+  const page = await fetch(`http://127.0.0.1:${port}/`, { headers: { authorization: `Bearer ${token()}` } });
+  expect(await page.text()).toContain('<title>lgtm</title>');
+  await lgtm('stop');
+  expect((await winner).said).toContain('lgtm is running on');
+}, 90_000);
+
+test('a start waits while the server of another one loads and answers nobody', async () => {
+  const silent = createSilent((socket) => socket.destroy());
+  await new Promise<void>((ready) => silent.listen(port, '127.0.0.1', ready));
+  const { lgtm } = computer();
+  undo.pop();
+  const said = lgtm('serve');
+  await new Promise((resolve) => setTimeout(resolve, 3_000));
+  await new Promise((closed) => silent.close(closed));
+  await live();
+  expect(await said).toEqual({ code: 0, said: 'lgtm is already running.' });
 }, 60_000);

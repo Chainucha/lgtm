@@ -41,7 +41,7 @@ async function start({ launch = startOutside, home = HOME, port = PORT }: Option
     const isStarting = processes.isAlive(starter);
     const at = await lgtmAt(port);
     if (at === 'live') return { ok: true, text: 'lgtm is live.' };
-    misses = at || isStarting ? 0 : misses + 1;
+    misses = at === 'starting' || isStarting ? 0 : misses + 1;
     // Another start can be the one that runs, and for a moment it answers nobody while its server takes the port.
     if (misses === MISSES) return { ok: false, text: `lgtm did not start. ${why(home)}` };
   }
@@ -53,7 +53,7 @@ export async function restart(stop: () => Promise<unknown>, options: Options = {
   const { port = PORT, patience = STOP_MS } = options;
   if (await lgtmIsRunning(port)) {
     await stop();
-    if (!(await becomes(false, patience, port))) return { ok: false, text: 'lgtm did not stop, so it was not started again.' };
+    if ((await becomes(['off', 'other', 'starting'], patience, port)) === 'live') return { ok: false, text: 'lgtm did not stop, so it was not started again.' };
   }
   return start(options);
 }
