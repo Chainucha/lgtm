@@ -103,7 +103,8 @@ export function createLessonStore(db: DatabaseSync, { inOneGo, parse, clean, num
   const readLearning = db.prepare('SELECT body FROM learning WHERE id = 1');
   const saveLearning = db.prepare('INSERT INTO learning (id, body) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET body = excluded.body');
   const dropLearning = db.prepare('DELETE FROM learning');
-  const give = db.prepare('INSERT OR IGNORE INTO lessons_given (task_id, run, lesson_id, step, at) VALUES (?, ?, ?, ?, ?)');
+  // You can delete a lesson while the agent that gets it is starting. Then there is nothing to count.
+  const give = db.prepare('INSERT OR IGNORE INTO lessons_given (task_id, run, lesson_id, step, at) SELECT ?1, ?2, id, ?4, ?5 FROM lessons WHERE id = ?3');
   // A corrected lesson has new words, so what came before them doesn't count. A merge that the main branch overtook is no failure, see task.ts.
   const USES = `WITH first AS (
        SELECT g.lesson_id, g.task_id, min(g.at) AS at, max(g.at) AS last FROM lessons_given g JOIN lessons l ON l.id = g.lesson_id

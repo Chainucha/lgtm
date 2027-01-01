@@ -68,6 +68,15 @@ test('a task counts once for a lesson, however many of its steps got it', () => 
   expect(uses()).toEqual({ tasks: 2, reworked: 1 });
 });
 
+test('a lesson that was deleted while its agent was starting is left out, and the others still count', () => {
+  const task = newTask();
+  store.lessons.learned([store.task(task.id)], { lessons: [{ kind: 'keep', text: 'Filter first', cause: null, task: task.id, line: null }], changes: [] }, LEARNED);
+  const both = store.lessons.all();
+  store.inOneGo(() => store.lessons.drop(1));
+  store.lessons.given({ task: task.id, run: 1, step: 'do' }, both, LEARNED + 1);
+  expect([...store.lessons.uses()]).toEqual([[2, { tasks: 1, reworked: 0 }]]);
+});
+
 test('a failed step after the lesson was given counts as rework', () => {
   const task = newTask();
   task.getsLesson();
