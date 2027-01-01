@@ -22,6 +22,7 @@ import { chatOf } from './scene.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 const now = Date.now();
 const PROJECTS = ['shop', 'gamerank', 'reff-menu'];
 const TYPES = { name: 'Types', run: `node -e "console.log('no errors')"`, minutes: 1 };
@@ -724,6 +725,31 @@ export async function seed(demo: string) {
       },
     },
   ]);
+  // 25 and 26 ended long ago, so the page Database has something to clean up.
+  task({
+    project: 'gamerank', title: 'Snow on the front page in winter', ago: 44 * DAY, quickly: true,
+    decisions: ['Snow falls slowly over the first picture'],
+    files: { 'page.html': page({ title: 'Top games this winter', accent: '#9fd8ff' }) },
+    shows: [onSite(1, '/', 'The button is pale blue, and the title speaks of winter.')],
+    async then(go) {
+      go.write();
+      go.pass(18, 'The page looks like winter');
+      await go.check();
+      go.record({ kind: 'abandoned', why: 'The snow made old phones slow' });
+    },
+  });
+  task({
+    project: 'gamerank', title: 'A dark page for the night', ago: 37 * DAY, quickly: true,
+    decisions: ['The ranking has a dark page'],
+    files: { 'page.html': page({ background: '#101014', ink: '#f2f2f2', card: '#1b1b22' }) },
+    shows: [onSite(1, '/', 'The whole page is dark.')],
+    async then(go) {
+      go.write();
+      go.pass(25, 'The page is dark');
+      await go.check();
+      go.record({ kind: 'abandoned', why: 'The brand wants one light page' });
+    },
+  });
   await Promise.all(running);
 
   // What each chat used.
@@ -746,6 +772,8 @@ export async function seed(demo: string) {
   const add = db.prepare('INSERT INTO lessons (project, kind, text, cause, task_id, line_id, at) VALUES (?, ?, ?, ?, ?, ?, ?)');
   add.run('gamerank', 'avoid', 'Do not count rows before the list is filtered', 'The test counted 19 of 20 rows', 2, lineId, now - 40 * HOUR);
   add.run('shop', 'keep', 'Write the test for the price first, then the price', null, 1, lineId, now - 28 * HOUR);
+  add.run('gamerank', 'avoid', 'Do not animate more than one picture at once', null, 25, null, now - 43 * DAY);
+  db.exec("UPDATE lessons SET state = 'rejected' WHERE task_id = 25");
   // Tasks 5 and 6 needed rework, and the others did not.
   const give = db.prepare("INSERT INTO lessons_given (task_id, run, lesson_id, step, at) SELECT task_id, 1, ?, step, at FROM history WHERE task_id = ? AND kind = 'started' ORDER BY id LIMIT 1");
   for (const [lesson, id] of [[1, 5], [1, 6], [1, 13], [2, 8], [2, 10]] as const) give.run(lesson, id);

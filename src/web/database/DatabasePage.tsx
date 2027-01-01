@@ -21,7 +21,7 @@ export function DatabasePage() {
   return (
     <main className="mx-auto w-full max-w-4xl flex-1 space-y-8 p-4 sm:p-6">
       <header className="space-y-1">
-        <Button asChild variant="ghost" size="sm" className="-ml-2 text-soft"><a href="#/settings"><ChevronLeft aria-hidden />Settings</a></Button>
+        <Button asChild variant="ghost" size="sm" className="-ml-2 text-soft"><a href="#/settings"><ChevronLeft aria-hidden />Back to Settings</a></Button>
         <h1 className="text-title">Database</h1>
         <p className="text-soft">All that lgtm keeps about your tasks is on this computer, in <span className="font-mono text-label break-all">{value.home}</span>.</p>
       </header>
@@ -91,7 +91,7 @@ function Backups({ value: { home, size, backups: { folder, last, all } }, load }
         )}
         <p className="text-small text-soft">
           {all > last.length && `${count(all - last.length, 'older one')} ${all - last.length === 1 ? 'is' : 'are'} there too. `}
-          They are in <Mono>{folder}</Mono>. lgtm makes one by itself before it deletes anything, and it never deletes a backup. All that is in that folder takes {bytesText(size.backups)}.
+          Backups are in <Mono>{folder}</Mono>. lgtm makes one by itself before it deletes anything, and it never deletes a backup.{size.backups > 0 && ` Everything in that folder takes ${bytesText(size.backups)}.`}
         </p>
         <details className="text-small text-soft">
           <summary className="w-fit content-center hover:text-text pointer-coarse:min-h-11">Go back to a backup</summary>

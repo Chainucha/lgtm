@@ -5,7 +5,7 @@ import { count } from '../words.ts';
 export const goesOf = ({ lines, comments, pictures, files, copy }: RemovalAnswer): string[] => [
   `The history with ${count(lines, 'line')}, and the tokens it used`,
   ...(pictures ? [count(pictures, 'picture')] : []),
-  ...(files ? [`${count(files, 'other file')} with what the checks said`] : []),
+  ...(files ? [`${count(files, pictures ? 'other file' : 'file')} with what the checks said`] : []),
   ...(comments ? [count(comments, 'comment')] : []),
   ...(copy === null ? [] : [`Its copy of the project in ${copy}, which has no unsaved work`]),
 ];

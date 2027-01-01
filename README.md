@@ -138,7 +138,7 @@ lgtm restart
 
 Without the plugin, run `npm start` instead of `lgtm restart`.
 
-A new version can change the database, and then an older version can't open it. Copy `.lgtm/lgtm.db` from your user folder after `lgtm stop` if you may want to go back.
+A new version can change the database, and then an older version can't open it. [Make a backup](docs/guide/database.md#make-a-backup) first if you may want to go back.
 
 ## What lgtm does with your code
 
@@ -154,6 +154,7 @@ A new version can change the database, and then an older version can't open it. 
 - [Set up the agents](docs/guide/agents.md): install the templates, change them, or write your own.
 - [Work with tasks](docs/guide/tasks.md): waiting tasks, merges, lessons, and what to do when something stops.
 - [Settings](docs/guide/settings.md): checks, pictures, risky changes, and how work reaches main.
+- [Space and backups](docs/guide/database.md): how much room lgtm takes, backups, and deleting old tasks.
 - [Access and privacy](docs/guide/access-and-privacy.md): your phone, messages, and what lgtm reads.
 - [Change lgtm itself](docs/guide/developing.md): tests, the demo, and the scripts.
 
