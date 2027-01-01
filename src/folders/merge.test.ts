@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { beforeEach, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test } from 'vitest';
 import { NeedsYou } from '../core/landing.ts';
 import { mergeStateOf } from './copy.ts';
 import { backToTarget, baseOf, branchHere, joinWork, mergeTrouble, moveTarget, newestTarget, picturesCopy, picturesFolder, putTogether, removeEnvFiles, startOf, type Together, togetherFolder } from './merge.ts';
@@ -257,6 +257,79 @@ test('a repository inside that only moves to another commit is not in the way', 
   git(project, 'switch', '-q', 'main');
   git(list, 'checkout', '-q', first);
   expect(await joinWork(project, 'main', at('lgtm/task-1-2'), 'm')).toEqual({ state: 'joined' });
+});
+
+/** A repository in `src/list` with two commits. The project has the first one, and a branch for each later step. */
+function repositoryInside(): { list: string; first: string } {
+  const list = join(project, 'src/list');
+  mkdirSync(list, { recursive: true });
+  git(list, 'init', '-q');
+  const commitInside = () => git(list, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'inside', '--allow-empty');
+  commitInside();
+  git(project, 'add', 'src/list');
+  git(project, 'commit', '-qm', 'a repository inside');
+  const first = git(list, 'rev-parse', 'HEAD');
+  for (const step of ['one', 'two']) {
+    git(project, 'switch', '-qc', step);
+    commitInside();
+    git(project, 'add', 'src/list');
+    git(project, 'commit', '-qm', step);
+  }
+  git(project, 'switch', '-q', 'main');
+  git(list, 'checkout', '-q', first);
+  return { list, first };
+}
+
+test('a merge here goes on where Git loses nothing: a repository inside moves on for the second time', async () => {
+  const { list, first } = repositoryInside();
+  for (const step of ['one', 'two']) expect(await moveTarget(project, 'main', ready(await together(at(step))).commit)).toMatchObject({ state: 'merged' });
+  // Git never moves the folder of such a repository, so it still shows as changed.
+  expect(git(list, 'rev-parse', 'HEAD')).toBe(first);
+});
+
+test('a merge here goes on where Git loses nothing: you have the same files staged already, or deleted one that goes away', async () => {
+  folderHere();
+  git(project, 'switch', '-qc', 'lgtm/task-1');
+  rmSync(join(project, 'src/list/a.ts'));
+  writeFileSync(join(project, 'page.txt'), 'of the task\n');
+  git(project, 'commit', '-qam', 'work');
+  git(project, 'switch', '-q', 'main');
+  const { commit } = ready(await together(at('lgtm/task-1')));
+  git(project, 'checkout', 'lgtm/task-1', '--', 'page.txt');
+  rmSync(join(project, 'src/list/a.ts'));
+  expect(await moveTarget(project, 'main', commit)).toMatchObject({ state: 'merged' });
+  expect(git(project, 'status', '--porcelain')).toBe('');
+});
+
+describe('where Git makes real links', () => {
+  /** A commit has `other`, a link to the folder `src`. */
+  beforeEach(() => {
+    git(project, 'config', 'core.symlinks', 'true');
+    folderHere();
+    symlinkSync(join(project, 'src'), join(project, 'other'), 'junction');
+    const link = execFileSync('git', ['-C', project, 'hash-object', '-w', '--stdin'], { encoding: 'utf8', input: 'src' }).trim();
+    git(project, 'update-index', '--add', '--cacheinfo', `120000,${link},other`);
+    git(project, 'commit', '-qm', 'a link');
+  });
+
+  test('a join keeps a link that is in a commit', async () => {
+    const tip = commitOn('lgtm/task-1-2', 'mail.txt', 'mail');
+    expect(await joinWork(project, 'main', tip, 'm')).toEqual({ state: 'joined' });
+    expect(lstatSync(join(project, 'other')).isSymbolicLink()).toBe(true);
+  });
+
+  test('a link that becomes a real folder is not in the way, and nothing behind it is touched', async () => {
+    git(project, 'switch', '-qc', 'lgtm/task-1');
+    unlinkSync(join(project, 'other'));
+    mkdirSync(join(project, 'other/list'), { recursive: true });
+    writeFileSync(join(project, 'other/list/a.ts'), 'of the task');
+    git(project, 'add', '-A');
+    git(project, 'commit', '-qm', 'a folder');
+    git(project, 'switch', '-q', 'main');
+    const { commit } = ready(await together(at('lgtm/task-1')));
+    expect(await moveTarget(project, 'main', commit)).toMatchObject({ state: 'merged' });
+    expect([read('other/list/a.ts'), read('src/list/a.ts')]).toEqual(['of the task', 'a']);
+  });
 });
 
 test.runIf(process.platform === 'win32')('a staged file in a folder with its name in other letters stays in the way', async () => {

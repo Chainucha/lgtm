@@ -5,7 +5,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { isAtOrigin, type Landing, NeedsYou } from '../core/landing.ts';
 import type { Place } from '../core/place.ts';
-import { addEnvFiles, branchesOf, findCopy, git, gitSays, installPackages, isCopy, linksIn, lookIn, mainBranch, namedFiles, nameIn, pathsTo, removeCopy, sureMain } from './copy.ts';
+import { addEnvFiles, branchesOf, committedLinks, findCopy, git, gitSays, installPackages, isCopy, linksIn, lookIn, mainBranch, namedFiles, nameIn, pathsTo, removeCopy, sureMain } from './copy.ts';
 import { findEnvFiles } from './env-files.ts';
 import { type AtOrigin, fetchMain, lastSeen, push, readBranch } from './origin.ts';
 
@@ -30,8 +30,8 @@ const namesIn = (list: string) => list.split('\0').filter(Boolean);
  * Takes away each link that stands where these commits have a file or a folder. On Windows Git goes through a junction there, and writes and deletes in the folder behind it.
  * Only a program of the project can have made such a link, because nobody else works in this copy. What it leads to stays.
  */
-async function clearWay(folder: string, commits: string[]): Promise<void> {
-  const links = await linksIn(folder);
+async function clearWay(folder: string, commits: string[], keep: string[] = []): Promise<void> {
+  const links = (await linksIn(folder)).filter((link) => !keep.includes(nameIn(folder, link)));
   if (!links.length) return;
   const lists = await Promise.all([git(folder, 'ls-files', '-z'), ...commits.map((commit) => git(folder, 'ls-tree', '-r', '-z', '--name-only', '--full-tree', commit))]);
   const files = new Set(lists.flatMap((list) => namesIn(list.toLowerCase())));
@@ -199,7 +199,7 @@ export async function joinWork(folder: string, branch: string, tip: string, mess
   }
   rmSync(began, { force: true });
   if (await has(folder, 'HEAD', tip)) return { state: 'joined' };
-  await clearWay(folder, [tip]);
+  await clearWay(folder, [tip], await committedLinks(folder));
   // Here "--no-overwrite-ignore" does nothing. Git only heeds it when a branch moves on without a new commit. And when both sides clash, it writes the other files all the same.
   const inTheWay = await filesInTheWay(folder, 'HEAD', (await mergedTree(folder, 'HEAD', tip)).tree);
   if (inTheWay.length) return { state: 'clash', files: [], why: `These files in the folder of the task are in no commit, and the merge would overwrite them: ${namedFiles(inTheWay)}` };
@@ -305,12 +305,12 @@ async function refuseUnsafeMove(project: string, branch: string): Promise<void> 
 }
 
 /** Files in this folder with unsaved work that a move from one commit to another would overwrite. It takes no lock, so it never disturbs your own Git commands. */
-async function filesInTheWay(folder: string, from: string, to: string): Promise<string[]> {
+async function filesInTheWay(folder: string, from: string, to: string, onlySilent = false): Promise<string[]> {
   const list = async (...args: string[]) => (await git(folder, '--no-optional-locks', ...args)).split('\0').filter(Boolean);
-  const [moved, fresh, turned, changed, added] = await Promise.all([
+  const [moved, fresh, raw, changed, added] = await Promise.all([
     list('diff', '--name-only', '--no-renames', '-z', from, to),
     list('diff', '--name-only', '--no-renames', '--diff-filter=A', '-z', from, to),
-    list('diff', '--name-only', '--no-renames', '--diff-filter=T', '-z', from, to),
+    list('diff', '--raw', '--no-renames', '-z', from, to),
     list('diff', '--name-only', '--no-renames', '-z', 'HEAD'),
     list('ls-files', '--others', '--exclude-standard', '--full-name', '-z'),
   ]);
@@ -323,17 +323,26 @@ async function filesInTheWay(folder: string, from: string, to: string): Promise<
   const isOnlyOld = async (path: string) => {
     if (!lstatSync(path).isDirectory()) return false;
     const { files, links } = await lookIn(path);
-    return !links.length && files.every((file) => old.has(nameIn(folder, file).toLowerCase()));
+    return [...files, ...links].every((file) => old.has(nameIn(folder, file).toLowerCase()));
   };
   // A repository inside that becomes a file goes away with all that is in it.
   const ignored: string[] = [];
-  for (const file of turned) if (lstatSync(join(folder, file), { throwIfNoEntry: false })?.isDirectory() && !(await isOnlyOld(join(folder, file)))) ignored.push(file);
+  const becomes = new Set(moved.filter((_, i) => raw[2 * i]!.split(' ')[1] !== '000000').map((file) => file.toLowerCase()));
+  const repos = moved.filter((file, i) => raw[2 * i]!.startsWith(':160000 ') && !raw[2 * i]!.startsWith(':160000 160000') && becomes.has(file.toLowerCase()));
+  for (const file of repos) {
+    const now = lstatSync(join(folder, file), { throwIfNoEntry: false });
+    if (now && !(await isOnlyOld(join(folder, file)))) ignored.push(file);
+  }
+  const isReplaced = (one: string) => old.has(one.toLowerCase()) && !changed.includes(one) && lstatSync(join(folder, one), { throwIfNoEntry: false })?.isDirectory() === false;
   for (const file of fresh) {
+    if (pathsTo(file).some(isReplaced)) continue;
     const path = pathsTo(file).find((one) => !old.has(one.toLowerCase()) && existsSync(join(folder, one)) && (one === file || !statSync(join(folder, one)).isDirectory()));
     if (path === undefined) continue;
+    // Git itself refuses to write over a plain file.
+    if (onlySilent && lstatSync(join(folder, path)).isFile()) continue;
     if (!(await isOnlyOld(join(folder, path)))) ignored.push(path);
   }
-  return [...new Set([...unsaved, ...ignored])];
+  return [...new Set([...(onlySilent ? [] : unsaved), ...ignored])];
 }
 
 /** What a merge of these two would give, without changing anything. `clash` has the files that both changed in the same lines. */
@@ -374,10 +383,16 @@ async function forward(project: string, into: string, from: string, to: string):
   // A merge in a folder that is on "Feature" would give the branch that spelling.
   if ((await git(folder, 'symbolic-ref', 'HEAD')) !== ref) await git(folder, 'symbolic-ref', 'HEAD', ref);
   // Asked before, because Git itself overwrites some of them without a word.
-  const files = await filesInTheWay(folder, from, to);
-  if (files.length) return { folder, files };
-  await git(folder, 'merge', '--ff-only', '--no-overwrite-ignore', to);
-  return null;
+  const silent = await filesInTheWay(folder, from, to, true);
+  if (silent.length) return { folder, files: silent };
+  try {
+    await git(folder, 'merge', '--ff-only', '--no-overwrite-ignore', to);
+    return null;
+  } catch (error) {
+    const files = await filesInTheWay(folder, from, to);
+    if (!files.length) throw error;
+    return { folder, files };
+  }
 }
 
 /** Moves the main branch here on to the one at origin. It answers with the reason when yours stays where it is. */

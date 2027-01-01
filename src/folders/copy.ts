@@ -185,7 +185,7 @@ async function staysInside(folder: string, link: string): Promise<boolean> {
 }
 
 const LINK_MODE = '120000';
-const committedLinks = async (folder: string): Promise<string[]> =>
+export const committedLinks = async (folder: string): Promise<string[]> =>
   (await git(folder, 'ls-files', '--stage', '-z')).split('\0').filter((line) => line.startsWith(LINK_MODE)).map((line) => line.slice(line.indexOf('\t') + 1));
 
 /**
