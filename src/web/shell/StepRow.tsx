@@ -1,7 +1,7 @@
 import { Check, GitMerge, type LucideIcon, MessageSquare, OctagonAlert } from 'lucide-react';
 import type { StepLine, TaskLine } from '../../server/review.ts';
 import { iconOf } from './LoopShape.tsx';
-import { around, fitSteps, type StepBlock, type Widths } from './steps.ts';
+import { fitSteps, type StepBlock, type Widths } from './steps.ts';
 import { useWidth } from './useWidth.ts';
 
 /** What a drawing of the steps needs of a task or a review. */
@@ -29,7 +29,7 @@ export const Arrow = ({ width }: { width: number }) => (
 
 const ROW: Widths = { block: 24, many: 44, arrow: 14, now: ({ name }) => 46 + name.length * 9 };
 
-const whereIn = (steps: StepLine[]) => {
+export const whereIn = (steps: StepLine[]) => {
   const at = steps.findIndex(({ state }) => state === 'now');
   return at < 0 ? 'All steps are done' : `Step ${at + 1} of ${steps.length}, ${steps[at]!.name}`;
 };
@@ -42,10 +42,10 @@ const Row = ({ task, blocks }: { task: Stepped; blocks: StepBlock[] }) =>
     </span>
   ));
 
-/** The same row where it is only a picture, in a room of so many px. `near` leaves out all but the steps beside the one of now. */
-export const Steps = ({ task, room, near = false }: { task: Stepped; room: number; near?: boolean }) => (
+/** The same row where it is only a picture, in a room of so many px. */
+export const Steps = ({ task, room }: { task: Stepped; room: number }) => (
   <span role="img" aria-label={whereIn(task.steps)} className="flex h-8 items-center">
-    <Row task={task} blocks={fitSteps(near ? around(task.steps) : task.steps, room, ROW)} />
+    <Row task={task} blocks={fitSteps(task.steps, room, ROW)} />
   </span>
 );
 
