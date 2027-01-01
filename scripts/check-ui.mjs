@@ -3275,16 +3275,18 @@ async function statisticsPage(demo, size) {
   await page.go('#/statistics');
   const answer = await page.evaluate(() => fetch('/api/statistics').then((got) => got.json()));
 
+  check(await page.getByText('“Usual” is the middle value: half of the tasks took more, half less.').isVisible(), `${where} does not say what is usual`);
   const got = await wordsOf(part(page, 'How much got done'));
-  check(got.includes('Tasks done 14 All are merged. 5 more ended without being done, 1 of them as an attempt that you did not pick.') && got.includes('From start to end 1 h 26 min usual of 14, longest 15 h 47 min') && got.includes('Of that, waited for you 33 min usual of 14, longest 14 h 6 min'), `${where} says ${got}`);
+  check(got.includes('Tasks done 14 12 are merged and 2 had nothing to merge. 5 more ended without being done, 1 of them as an attempt that you did not pick.') && got.includes('From start to end 1 h 26 min usual of 14, longest 15 h 47 min') && got.includes('Of that, waited for you 33 min usual of 14, longest 14 h 6 min'), `${where} says ${got}`);
   check(/\d+ open tasks are not in these numbers yet\./.test(got), `${where} does not say that open tasks are missing`);
   // Under 5 each one stands there, and a phone has a list where a computer has a table.
   const time = await wordsOf(part(page, 'Where the time goes'));
   check((size.width < 640 ? /Do 26 min usual of 14, longest 1 h 7 min/ : /Do 26 min 1 h 7 min 14/).test(time) && (size.width < 640 ? /In the queue 45 min, 3 h 10 min each of 2 tasks/ : /In the queue each 45 min, 3 h 10 min 2/).test(time), `${where}: the time says ${time}`);
+  check(time.includes('In 1 task a try broke, and lgtm does not know when it stopped. That time is in no row here.') && /For your answer, or for you after a stop (only )?55 min/.test(time) && time.includes('For something else, such as another task, the usage limit or GitHub'), `${where}: the waits say ${time}`);
   const fixes = await wordsOf(part(page, 'What needed a fix'));
-  check(fixes.includes('3 of 12 first reviews found something that had to be fixed.') && (size.width < 640 ? /Plan 14 tries, 0 needed a fix, and 2 more without a result Good the first time in 14 of 14 tasks/ : /Plan 14 0 2 14 of 14 tasks/).test(fixes), `${where}: the fixes say ${fixes}`);
+  check(fixes.includes('3 of 12 first reviews found something that had to be fixed.') && (size.width < 640 ? /Plan 14 tries, and 2 more without a result Do 24 tries Check 24 tries, 4 asked for a fix Passed the first time in 14 of 17 tasks/ : /Plan 14 – judges nothing 2 – judges nothing .*Check 24 4 0 14 of 17 tasks/).test(fixes) && fixes.includes('Plan and Do make the work and judge nothing, so they have no number for that.'), `${where}: the fixes say ${fixes}`);
   const used = await wordsOf(part(page, 'What it used'));
-  check(used.includes('lgtm has a whole count of 18 of these 19 tasks, and only those are in here.') && used.includes('It is no amount of money'), `${where}: the tokens say ${used}`);
+  check(used.includes('lgtm has a whole count of 18 of the 19 tasks that used tokens, and only those are in here.') && used.includes('It is no amount of money'), `${where}: the tokens say ${used}`);
   check(!/[%$]|rate\b|dollar|baht/i.test(got + time + fixes + used), `${where} has a percentage or money in it`);
 
   // A bar is as long as its number says, and each one has its number beside it.
@@ -3336,16 +3338,22 @@ async function statisticsChoice(demo) {
   await page.getByRole('link', { name: 'Gift wrapping as a choice' }).click();
   await page.getByRole('heading', { name: 'Gift wrapping as a choice' }).first().waitFor();
   check(!page.errors.length, `The choices of Statistics errors: ${page.errors.join(' | ')}`);
+  // Last, because Chrome writes down an error for it.
+  await page.go('#/statistics');
+  await page.route('**/api/statistics?project=shop', (route) => route.fulfill({ status: 500, body: 'The disk is full.' }));
+  await page.getByRole('combobox', { name: 'Project' }).selectOption('shop');
+  await page.getByText('These are still the numbers of what you chose before. The disk is full.').waitFor();
+  check(await part(page, '19 tasks').isVisible(), 'After an answer that failed the numbers before are gone');
   await page.context().close();
 }
 
 /** Nothing ended, nothing counted, and tasks that were removed. */
 async function statisticsLittle(demo) {
   const page = await openPage(demo, PHONE);
-  const change = await page.answer('/api/statistics', (all) => ({ ...all, projects: [], ended: { all: 0, done: 0, merged: 0, notPicked: 0 }, tasks: [] }));
+  const change = await page.answer('/api/statistics', (all) => ({ ...all, projects: [], ended: { all: 0, done: 0, landed: { merged: 0, open: 0, nothing: 0, hand: 0 }, notPicked: 0 }, tasks: [] }));
   await page.go('#/statistics');
   check((await page.getByText(/^When a task has ended, this page shows how long/).isVisible()) && !(await page.getByRole('region').count()) && !(await page.getByRole('combobox').count()), 'Without an ended task Statistics does not say what will stand there');
-  change((all) => ({ ...all, gone: 3, tokens: { all: { of: 0, each: [] }, kinds: [], models: [] } }));
+  change((all) => ({ ...all, gone: 3, tokens: { tasks: 19, all: { of: 0, each: [] }, kinds: [], models: [] } }));
   await page.go('#/statistics');
   check(await page.getByText('Up to 3 removed tasks are missing in all numbers.').isVisible(), 'Statistics does not say how many removed tasks are missing');
   check((await page.getByText('lgtm has a whole count of none of these tasks yet.').isVisible()) && !(await page.getByText('By model').count()), 'Statistics does not say that it knows no tokens');

@@ -377,10 +377,13 @@ function past(store: Store, { project, title, days, quickly = false, queue, atte
       at += takes;
       record(what === 'yes' ? { kind: 'approved', parts: [], commit: base } : what === 'again' ? { kind: 'changes-requested', why: 'The text is too small' } : { kind: 'abandoned', why: 'Mail is enough' });
     } else if (what === 'ask') {
+      starts();
       record({ kind: 'asked', question: 'Also for orders without an account?' });
       record({ kind: 'decided', text: 'Yes, for every order' }, (at += takes, id));
     } else {
-      const run = starts();
+      // After a question the same try goes on.
+      const { state } = store.task(id);
+      const run = state.kind === 'running' ? state.run : starts();
       at += takes;
       const said = { run, why: what === 'pass' ? 'As decided' : what === 'fail' ? 'One thing is missing' : 'Its terminal was closed', proof: [] };
       if (what === 'limit') {

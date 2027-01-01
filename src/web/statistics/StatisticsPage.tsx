@@ -43,7 +43,7 @@ export function StatisticsPage() {
       {value.projects.length > 0 ? (
         <>
           <Choices value={value} chosen={chosen} />
-          {isOld && problem && <p role="status">The numbers are still those of your last choice. {problem.message}</p>}
+          {isOld && problem && <p role="status">These are still the numbers of what you chose before. {problem.message}</p>}
           <div aria-busy={isOld} className={`space-y-10 transition-opacity duration-(--fade) ${isOld ? 'opacity-60' : ''}`}><Numbers value={value} /></div>
         </>
       ) : (
