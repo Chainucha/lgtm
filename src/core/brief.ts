@@ -207,8 +207,8 @@ The user sees only these lines, often on a phone. So the question must say all t
 You get the answers here and go on with the step. Don't use lgtm ask, because that answer would not reach you.
 `;
 
-/** Only for a swarm, because these lines cost the planner work that nobody else needs. */
-export function filesRule({ swarm, parts: known, loop, step }: Task): string {
+/** Only for a swarm, because these lines cost the planner work that nobody else needs. `hasPlan` means that the plan is there and only these lines are missing. */
+export function filesRule({ swarm, parts: known, loop, step }: Task, hasPlan = false): string {
   if (!swarm || swarm.split || !isPlanner(loop, step)) return '';
   return `
 The user wants up to ${swarm.most} agents to do the work of this plan at the same time, each in a copy of its own. lgtm decides by fixed rules whether the parts are far enough apart, and it needs these lines for that. Use the numbers of the parts${known.length ? ' above' : ', counted from the first PART line'}.
@@ -219,7 +219,7 @@ One line for everything that parts share, such as a name, a signature or the sha
 SHARES: 1 2 | the type Order, which part 1 makes and part 2 reads
 Or this line when they share nothing:
 SHARES: nothing
-Cut the work into parts that are really apart where that is natural, and say what you don't know. Parts that share a file, or wait for each other, go to one agent. That is fine too, and a wrong line here costs more than a missing one. Say the name, the signature or the shape of everything that is shared exactly, because nobody can ask the others later.
+${hasPlan ? '' : `Cut the work into parts that are really apart where that is natural, and say what you don't know. `}Parts that share a file, or wait for each other, go to one agent. That is fine too, and a wrong line here costs more than a missing one. Say the name, the signature or the shape of everything that is shared exactly, because nobody can ask the others later.
 `;
 }
 

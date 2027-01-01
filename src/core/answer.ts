@@ -18,6 +18,8 @@ const OPTION = /^[\s*_`>#-]*OPTION:\s*(.+?)[\s*_`]*$/i;
 
 const NOT_DONE = /^[\s*_`>#-]*NOT DONE:[*_` \t]*(\S.*?)[\s*_`]*$/gim;
 
+const linesOf = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].map(([, line]) => line!);
+
 /** The questions at the end of a message, each with the options below it. A result that comes after a question counts more, because the agent went on. */
 export function readQuestions(message: string): Question[] {
   const text = ownWords(message);
@@ -32,11 +34,22 @@ export function readQuestions(message: string): Question[] {
   return questions.map(({ question, options }) => ({ question, ...(options.length && { options }) }));
 }
 
+/**
+ * A plan, with the lines about its files that the planner sent when lgtm asked for them. The plan stands, so nothing else of that answer counts.
+ * It stays without them when the planner could not say them, or when their numbers mean other parts than those of the plan.
+ */
+export function withFiles(plan: string, answer: string): string {
+  const partsIn = (text: string) => readParts(text).parts.map(({ name, changesDatabase, after }) => ({ name, changesDatabase, after }));
+  const [own, others] = [partsIn(plan), partsIn(answer)];
+  const isOther = own.length > 0 && others.length > 0 && JSON.stringify(own) !== JSON.stringify(others);
+  if (isOther || readQuestions(answer).length || readResult(answer)?.passed === false) return plan;
+  return [plan, ...linesOf(answer, FILES).map((line) => `FILES: ${line}`), ...linesOf(answer, SHARES).map((line) => `SHARES: ${line}`)].join('\n');
+}
+
 /** Reads the result line an agent was asked for, or null when it is missing. `models` are the names in Settings. */
 export function readResult(text: string, models?: string[]): Answer | null {
   const last = [...ownWords(text).matchAll(RESULT)].at(-1);
   if (!last) return null;
-  const linesOf = (pattern: RegExp) => [...text.matchAll(pattern)].map(([, line]) => line!);
   // Only the result decides something. The other lines are pointers and claims, and one that gets lost is worse than one too many, so they are read in the whole message.
-  return { passed: last[1]!.toLowerCase() === 'passed', why: last[2] || 'No reason given', ...readParts(text, models), models: linesOf(MODEL), files: linesOf(FILES), shares: linesOf(SHARES), shows: linesOf(SHOWS), notDone: linesOf(NOT_DONE), fixFirst: readFixFirst(text) };
+  return { passed: last[1]!.toLowerCase() === 'passed', why: last[2] || 'No reason given', ...readParts(text, models), models: linesOf(text, MODEL), files: linesOf(text, FILES), shares: linesOf(text, SHARES), shows: linesOf(text, SHOWS), notDone: linesOf(text, NOT_DONE), fixFirst: readFixFirst(text) };
 }

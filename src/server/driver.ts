@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { readQuestions, readResult } from '../core/answer.ts';
+import { readQuestions, readResult, withFiles } from '../core/answer.ts';
 import { brief, filesRule, judgeBrief, type Known, minuteOf } from '../core/brief.ts';
 import { isUndecided } from '../core/contest.ts';
 import { HELP, LADDER } from '../core/help.ts';
@@ -14,7 +14,7 @@ import { type Evidence, whatFailed } from '../core/proof.ts';
 import { failedWords, missing } from '../core/rounds.ts';
 import { criteriaIn, notMet, readRulings, RULING_FORMS } from '../core/rulings.ts';
 import { readShows } from '../core/shows.ts';
-import { plannedIn } from '../core/split.ts';
+import { neverSplit, plannedIn } from '../core/split.ts';
 import type { TestChange } from '../core/test-list.ts';
 import { isWaiting, type Limits, waitsFor, waitsForTasks, waitsToGoOn } from '../core/schedule.ts';
 import { branchOf } from '../core/place.ts';
@@ -137,6 +137,8 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
   const reminded = new Set<string>();
   /** The runs of a judge whose files were others at the last look. */
   const changed = new Set<string>();
+  /** The plans whose planner lgtm asked for the files of the parts, by task and run. They stand, whatever comes after that. */
+  const plans = new Map<string, string>();
   /** Since when an agent has ended its turn and said nothing. */
   const silent = new Map<string, number>();
   /** The agents that get your answers at this moment, by task and run. */
@@ -372,8 +374,10 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
     await host.stopAgent(agent).catch(() => {});
   }
 
-  async function finish(task: Task, run: number, agent: Agent, text: string): Promise<void> {
-    if (stepOf(task).does === 'judge') return finishJudge(task, run, agent, text);
+  async function finish(task: Task, run: number, agent: Agent, said: string): Promise<void> {
+    if (stepOf(task).does === 'judge') return finishJudge(task, run, agent, said);
+    const plan = plans.get(`${task.id}/${run}`);
+    const text = plan === undefined ? said : withFiles(plan, said);
     const until = limitEnds(text, Date.now());
     const questions = until === null ? questionsIn(task, text) : [];
     if (questions.length) return void save(task, { kind: 'agent-asked', run, questions });
@@ -391,16 +395,17 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
     const branch = task.place.kind === 'copy' ? task.place.branch : branchOf(task.id);
     const isEmpty = until === null && !!result?.passed && task.mate !== undefined && (await commitOf(task.place.folder)) === task.base;
 
-    // You can turn the swarm on while the planner works, and then nobody told it about these lines. With one part they would change nothing.
+    // You can turn the swarm on while the planner works, and then nobody told it about these lines.
     const now = store.task(task.id);
-    const planLacksFiles = !!result?.passed && !result.files.length && (now.parts.length || result.parts.length) > 1;
+    const missingFiles = result?.passed && !result.files.length ? filesRule(now, true) : '';
+    const asksFiles = missingFiles && neverSplit(now.parts.length ? now.parts : result!.parts, folders.hasChecks(now), result!, now.parts.length > 0) === null;
 
     // Each thing is asked for once in a step. The first one that is missing goes first.
     const reminders: [about: string, words: string | false][] = [
       ['result', !result && !tooFull && `Your last message has no LGTM line. ${isMaker(task.loop, task.step) ? 'When you need the user, start with "LGTM: asks - the question". Otherwise: ' : ''}${AGAIN}`],
       ['shows', !!result?.passed && problems.length > 0 && `${problems.join('\n')}\n${AGAIN}`],
       ['first', last.unread && `lgtm could not read what you would fix first. Write "FIX FIRST: file and line, what goes wrong, and when" once for each, on a line of its own directly after the LGTM line. When there is nothing, leave those words out. ${AGAIN}`],
-      ['files', planLacksFiles && filesRule(now) && `Your plan does not say which files each part changes.\n${filesRule(now)}\n${AGAIN}`],
+      ['files', asksFiles && `Your plan stands, so don't repeat it and keep its parts as they are. It only does not say which files each part changes.\n${missingFiles}\nSend only these FILES and SHARES lines, and not in a quote or a code block. When you can't say them, say only that.`],
       ['work', isEmpty && !files.length && `${branch} has no commit of yours, so nothing of your work is in the result. Commit it there. When there was nothing to do, say so, in a line "NOT DONE: what, and why". ${AGAIN}`],
       ['commit', files.length > 0 && `These files are in no commit on ${branch}, so they are not in the result: ${namedFiles(files)}. Commit what belongs to this task. Name each file that stays out, in a line "NOT DONE: the file, and why". ${AGAIN}`],
     ];
@@ -408,9 +413,11 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
     for (const [about, words] of until === null ? reminders : []) {
       if (!words || reminded.has(keyOf(about))) continue;
       reminded.add(keyOf(about));
+      if (about === 'files') plans.set(`${task.id}/${run}`, text);
       return host.tellAgent(agent, words);
     }
     for (const [about] of reminders) reminded.delete(keyOf(about));
+    plans.delete(`${task.id}/${run}`);
 
     const remarks = last.list.length ? [...last.list, ...(last.more ? ['There may be more. Press the row of steps to read its message.'] : [])]
       : last.unread ? ['It would fix something first, but lgtm could not read what. Press the row of steps to read its message.'] : [];
@@ -524,6 +531,7 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
       // Claude can end the process of an agent that asked something. Its question still counts.
       const last = isMaker(task.loop, task.step) ? await host.readAnswer(agent).catch(() => null) : null;
       if (last && questionsIn(task, last).length) return finish(task, run, agent, last);
+      if (plans.has(`${task.id}/${run}`)) return finish(task, run, agent, (await host.readAnswer(agent).catch(() => null)) ?? '');
       await keepModel(task, run, agent);
       save(task, { kind: 'broke', run, why: `${stepOf(task).who} stopped before it was finished`, proof: [] });
       await host.stopAgent(agent).catch(() => {});

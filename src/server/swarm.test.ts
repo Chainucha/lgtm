@@ -200,17 +200,92 @@ describe('how many agents', () => {
     await until(() => task().step !== 'do');
   });
 
-  test('turned on while the plan runs: the planner is asked once for the files, and then it is a swarm', async () => {
-    await lgtm('start', 'Filter the list', '--handover', 'A cookie was rejected');
-    await until(() => task().state.kind === 'running');
-    store.record(1, { kind: 'swarm-set', most: 3 });
-    expect(orca.newest().told[0]).not.toContain('FILES:');
-    orca.says('LGTM: passed - a plan\nPART: medium | Export\nPART: medium | List');
-    await until(() => orca.newest().told.length === 2);
-    expect(orca.newest().told[1]).toContain('FILES: 1 | ');
-    expect(orca.newest().told[1]).toContain('Send the whole result again');
-    orca.says(planOf(2));
-    await until(() => agent(1) && agent(2));
+  describe('turned on while the plan runs', () => {
+    const PLAN = 'LGTM: passed - a good plan\nTHE WHOLE PLAN\nPART: medium | Export\nPART: medium | List';
+    const FILES = 'FILES: 1 | src/export/\nFILES: 2 | src/list/\nSHARES: nothing';
+    /** The planner gave its plan, and lgtm asked it for the files. */
+    async function asked(): Promise<void> {
+      await lgtm('start', 'Filter the list', '--handover', 'A cookie was rejected');
+      await until(() => task().state.kind === 'running');
+      store.record(1, { kind: 'swarm-set', most: 3 });
+      expect(orca.newest().told[0]).not.toContain('FILES:');
+      orca.says(PLAN);
+      await until(() => orca.newest().told.length === 2);
+    }
+    const planner = () => orca.agents()[0]!;
+
+    test.each([
+      ['only the lines that were missing', FILES],
+      ['these lines with a result', `LGTM: passed - the files\n${FILES}`],
+      ['the whole plan again', `${PLAN}\n${FILES}`],
+    ])('the planner is asked once for the files, and then it is a swarm with the first plan: %s', async (_, second) => {
+      await asked();
+      expect(planner().told[1]).toContain('FILES: 1 | ');
+      expect(planner().told[1]).toContain('Your plan stands');
+      expect(planner().told[1]).not.toMatch(/whole result again|Cut the work/);
+      orca.says(second);
+      await until(() => agent(1) && agent(2));
+      expect(agent(1)!.told[0]).toContain('THE WHOLE PLAN');
+      expect(agent(2)!.told[0]).toContain('THE WHOLE PLAN');
+      expect(task().parts.map(({ name }) => name)).toEqual(['Export', 'List']);
+      expect(planner().told).toHaveLength(2);
+    });
+
+    test.each([
+      ['it does not know them', () => orca.says('LGTM: failed - I do not know which files the parts change')],
+      ['it asks something', () => orca.says('LGTM: asks - Which folder do you mean?')],
+      ['it says nothing about them', () => orca.says('I can not say that.')],
+      ['it numbers other parts', () => orca.says(`LGTM: passed - better\nPART: medium | List\nPART: medium | Export\n${FILES}`)],
+      ['it ended', () => Object.assign(planner(), { state: 'gone' })],
+      ['it ended after a word', () => Object.assign(planner(), { state: 'gone', answer: 'I look' })],
+      ['its conversation is full', () => orca.says('Autocompact is thrashing: the context refilled')],
+      ['the usage limit comes', () => orca.says("You've hit your session limit · resets 11:59pm")],
+    ])('one agent goes on with the first plan when %s', async (_, happens) => {
+      await asked();
+      happens();
+      await until(() => agent(1), 6);
+      expect(agent(1)!.told[0]).toContain('THE WHOLE PLAN');
+      expect(task().parts.map(({ name }) => name)).toEqual(['Export', 'List']);
+      expect(task().swarm!.split).toEqual({ why: 'The plan does not say which files each part changes' });
+      expect([working(), task().fails]).toEqual([1, {}]);
+      expect(lines().filter((line) => /failed|could not/.test(line))).toEqual([]);
+    });
+
+    test('a planner that never answers holds nothing up', async () => {
+      const clock = vi.spyOn(Date, 'now');
+      onTestFinished(() => clock.mockRestore());
+      await asked();
+      planner().state = 'idle';
+      await driver.round();
+      expect(task().step).toBe('plan');
+      clock.mockReturnValue(Date.now() + 10 * 60_000);
+      await until(() => agent(1), 6);
+      expect(agent(1)!.told[0]).toContain('THE WHOLE PLAN');
+    });
+
+    test('a question that does not reach the planner changes nothing', async () => {
+      const { tellAgent } = orca.host;
+      const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+      onTestFinished(() => { orca.host.tellAgent = tellAgent; said.mockRestore(); });
+      orca.host.tellAgent = async () => { throw new Error('no'); };
+      await lgtm('start', 'Filter the list', '--handover', 'A cookie was rejected');
+      await until(() => task().state.kind === 'running');
+      store.record(1, { kind: 'swarm-set', most: 3 });
+      orca.says(PLAN);
+      await until(() => agent(1), 6);
+      expect(agent(1)!.told[0]).toContain('THE WHOLE PLAN');
+    });
+
+    test('after a restart the planner sends its whole plan again', async () => {
+      await asked();
+      restart();
+      orca.says(FILES);
+      await until(() => planner().told.length === 3);
+      expect(planner().told[2]).toContain('Send the whole result again');
+      orca.says(`${PLAN}\n${FILES}`);
+      await until(() => agent(1) && agent(2));
+      expect(agent(1)!.told[0]).toContain('THE WHOLE PLAN');
+    });
   });
 
   test('turned off and on again after the plan: what the plan said still counts', async () => {
@@ -226,11 +301,18 @@ describe('how many agents', () => {
     expect(team().mates).toHaveLength(2);
   });
 
-  test('a plan with one part is not asked for its files', async () => {
+  test.each([
+    ['it has one part', 'PART: medium | Export', true],
+    ['a part changes the database', 'PART: high, database | Tables\nPART: medium | List', true],
+    ['its parts wait for each other', 'PART: medium | Export\nPART: medium, after 1 | List', true],
+    ['the project has no checks', 'PART: medium | Export\nPART: medium | List', false],
+  ])('a plan is not asked for its files when no split can come: %s', async (_, parts, hasChecks) => {
+    folders = { hasChecks: () => hasChecks };
+    restart();
     await start();
     await until(() => task().state.kind === 'running');
-    orca.says('LGTM: passed - a plan\nPART: medium | Export');
-    await until(() => agent(1));
+    orca.says(`LGTM: passed - a plan\n${parts}`);
+    await until(() => agent(1) ?? task().state.kind === 'needs-you');
     expect(orca.agents()[0]!.told).toHaveLength(1);
   });
 
