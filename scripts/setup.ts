@@ -4,6 +4,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { withLgtm } from '../src/cli/claude-settings.ts';
+import { hiddenStart } from '../src/cli/restart.ts';
+import { signInScript, startAtSignIn } from '../src/cli/sign-in.ts';
 import { claudeProgram } from '../src/host/agents.ts';
 import { configFolders } from '../src/host/claude.ts';
 
@@ -17,6 +19,10 @@ function stop(why: string): never {
   console.error(`${why} Nothing was changed.`);
   process.exit(1);
 }
+
+const wantsStart = process.argv.includes('--with-computer');
+const wantsNoStart = process.argv.includes('--not-with-computer');
+if (wantsStart && wantsNoStart) stop('Choose one of --with-computer and --not-with-computer.');
 
 /** Null when no Claude is there to ask. */
 function claudeVersion(): string | null {
@@ -136,6 +142,14 @@ for (const folder of folders) {
 }
 console.log('Close your chats and open them again, so that they get the hooks.');
 console.log('To undo: remove the rules Bash(lgtm:*) and PowerShell(lgtm:*) and each hook with "lgtm listen" in it from those settings, delete skills/lgtm there, and run "npm unlink -g lgtm".');
+if (wantsStart || wantsNoStart) {
+  const { LGTM_HOME, LGTM_PORT, APPDATA } = process.env;
+  const { ok, text } = process.platform === 'win32' && APPDATA
+    ? startAtSignIn(join(APPDATA, 'Microsoft/Windows/Start Menu/Programs/Startup'), wantsStart ? signInScript(hiddenStart({ LGTM_HOME, LGTM_PORT })) : null)
+    : { ok: false, text: 'Starting lgtm with the computer works on Windows only for now, so nothing was changed for it.' };
+  console.log(text);
+  if (!ok) process.exitCode = 1;
+}
 if (failed.length) {
   console.error(`lgtm could not set up ${failed.join(' and ')}. The reason stands above. Run this again when it is solved.`);
   process.exitCode = 1;
