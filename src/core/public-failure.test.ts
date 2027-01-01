@@ -100,17 +100,8 @@ const STACK = `ZodError: Too deep in customer jane
     at payInvoice (C:\\Users\\jane\\Acme Shop\\src\\invoice.ts:3:1)`;
 
 test.each([
-  ['tsc', TSC, `typescript says:
-file.ts(2,22): error TS2834: Relative import paths need explicit file extensions in ECMAScript imports when '--moduleResolution' is 'node16' or 'nodenext'. Consider adding an extension to the import path.
-file.ts(3,19): error TS2307: Cannot find module '...' or its corresponding type declarations.
-file.ts(4,19): error TS2307: Cannot find module 'zod/...' or its corresponding type declarations.
-file.ts(6,33): error TS2322: ...
-file.ts(7,55): error TS2339: Property '...' does not exist on type '...'.
-file.ts(10,6): error TS2345: Argument of type '...' is not assignable to parameter of type '...'.
-  Types of parameters '...' and '...' are incompatible.
-  Type '...' is not assignable to type 'string'.`],
-  ['tsc with colours and source', TSC_PRETTY, `typescript says:
-file.ts(6,33): error TS2322: Type 'number' is not assignable to type 'string'.`],
+  ['tsc', TSC, 'typescript says:\nerror TS2834\nerror TS2307\nerror TS2307 about zod\nerror TS2322\nerror TS2339\nerror TS2345'],
+  ['tsc with colours and source', TSC_PRETTY, 'typescript says:\nerror TS2322'],
   ['ESLint', ESLINT, `These rules of eslint failed:
 no-unused-vars
 react-hooks/rules-of-hooks
@@ -122,7 +113,7 @@ SyntaxError: Unexpected token '...'
 Error
   at node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:6446:15`],
   ['a crash of Node', CRASH, 'The program says:\nError [ENOENT]'],
-  ['a stack through packages', STACK, 'The program says:\nZodError\n  at node_modules/zod/v4/core/parse.js:20:15'],
+  ['a stack through packages', STACK, 'The program says:\nError\n  at node_modules/zod/v4/core/parse.js:20:15'],
   ['Vite', `error during build:\n[vite]: Rollup failed to resolve import "@acme/private" from "C:/Users/jane/Acme Shop/src/main.ts".`, 'The program says:\nRollup failed to resolve import "..."'],
   ['npm', 'npm error code ERESOLVE\nnpm error While resolving: acme-shop@1.0.0\nnpm error command failed: node pay-jane.js', 'The program says:\nnpm error code ERESOLVE'],
 ])('the output of %s keeps what its tools say, and nothing of the project', (_name, output, kept) => {
@@ -168,6 +159,10 @@ test.each([
   ['ESLint about a member', '  3:1  error  Unsafe member access .globexRebate on an `any` value  @typescript-eslint/no-unsafe-member-access'],
   ['ESLint about an import', "  3:1  error  getGlobexDiscount not found in './globex'  no-undef"],
   ['a database', "SqliteError: table globex_customers has no column named vat_id\n    at run (C:/x/node_modules/zod/index.js:1:1)"],
+  ['a type with a name in two quotes', "src/a.ts(1,1): error TS2353: Object literal may only specify known properties, and ''(Globex Secret)'' does not exist in type 'Css'."],
+  ['a property like an option', "src/a.ts(1,1): error TS2339: Property 'x' does not exist on type 'Css'.\n  Property '--globexBlue' does not exist on type 'Css'."],
+  ['an error class of the project', 'GlobexOrderError: no stock\n    at run (C:/x/node_modules/zod/index.js:1:1)'],
+  ['a code of the project', 'Error [ERR_GLOBEX_REBATE]: ERR_GLOBEX_REBATE SQLITE_GLOBEX\n    at run (C:/x/node_modules/zod/index.js:1:1)'],
   ['a server', 'Error: getaddrinfo ENOTFOUND globex-db\n    at run (C:/x/node_modules/zod/index.js:1:1)'],
   ['a module in a folder with the name of a package', "Error: Cannot find module 'react/globex-bank-import'"],
   ['a type with text in it', `src/a.ts(1,1): error TS2322: Type '"a' Globex secret 'b"' is not assignable to type 'number'.`],
@@ -177,13 +172,17 @@ test.each([
   expect(read(output)).not.toBe('');
 });
 
+test('a rule that is not one of ESLint or of a public plugin can be one of the project', () => {
+  expect(read('  3:10  error  Do not import this  no-globex-import\n  4:1  error  Ask first  globex/no-import')).toBe('');
+});
+
 test('a short name is left out only as a word of its own', () => {
   const short: Own = { ...own, names: ['zo'] };
   expect(publicFailure('Error: no\n    at run (node_modules/zod/zo.js:1:1)', short)).toBe('The program says:\nError\n  at node_modules/zod/....js:1:1');
 });
 
 test('a long list is cut, and the same line counts once', () => {
-  const error = (line: number) => `src/a.ts(${line},1): error TS2304: Cannot find name 'x'.`;
+  const error = (code: number) => `src/a.ts(1,1): error TS${2000 + code}: Cannot find name 'x'.`;
   expect(read(`${error(1)}\n${error(1)}`).split('\n')).toHaveLength(2);
   expect(read(Array.from({ length: 200 }, (_, i) => error(i)).join('\n')).split('\n')).toHaveLength(31);
 });

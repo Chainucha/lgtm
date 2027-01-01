@@ -8,12 +8,16 @@ const MOST_FRAMES = 5;
 const LONGEST_LINE = 2_000;
 
 const COLOURS = /\u001B\[[\d;]*[A-Za-z]/g;
-const TYPESCRIPT = /^(?:(.*?)(?:\((\d+,\d+)\): |:(\d+:\d+) - ))?error (TS\d+): (.*)$/;
-/** TypeScript explains an error in lines below it. Lines of source look different. */
-const TYPESCRIPT_MORE = /^\s{2,}((?:Types?|Property|Argument|Overload|The|Object|Index|Source|Target|Call|Construct)\b.*)$/;
+const TYPESCRIPT = /^(?:.*?(?:\(\d+,\d+\): |:\d+:\d+ - ))?error (TS\d+): (.*)$/;
 const ESLINT = /^\s*\d+:\d+\s+error\s+\S.*?\s{2,}(\S+)\s*$/;
-/** What the system and public tools call a failure. */
-const SYSTEM_CODE = /\b(?:E(?:NOENT|ACCES|PERM|EXIST|MFILE|NOTDIR|ISDIR|ADDRINUSE|CONNREFUSED|CONNRESET|TIMEDOUT|NOTFOUND|PIPE)|ERR_[A-Z_]{4,40}|SQLITE_[A-Z_]{4,30})\b/;
+/** What the system, Node and SQLite call a failure. A package or the project can make codes of its own that look the same, so only these get through. */
+const KNOWN_CODE = new RegExp(String.raw`\b(?:E(?:NOENT|ACCES|PERM|EXIST|MFILE|NOTDIR|ISDIR|ADDRINUSE|CONNREFUSED|CONNRESET|TIMEDOUT|NOTFOUND|PIPE)|ERR_(?:${
+  'MODULE_NOT_FOUND REQUIRE_ESM REQUIRE_ASYNC_MODULE UNKNOWN_FILE_EXTENSION UNKNOWN_BUILTIN_MODULE PACKAGE_PATH_NOT_EXPORTED PACKAGE_IMPORT_NOT_DEFINED UNSUPPORTED_DIR_IMPORT UNSUPPORTED_ESM_URL_SCHEME UNSUPPORTED_TYPESCRIPT_SYNTAX INVALID_TYPESCRIPT_SYNTAX UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING IMPORT_ATTRIBUTE_MISSING INVALID_ARG_TYPE INVALID_ARG_VALUE INVALID_URL INVALID_RETURN_VALUE OUT_OF_RANGE HTTP_HEADERS_SENT STREAM_PREMATURE_CLOSE STREAM_DESTROYED SOCKET_CONNECTION_TIMEOUT OSSL_EVP_UNSUPPORTED DLOPEN_FAILED ASSERTION WORKER_OUT_OF_MEMORY'.replaceAll(' ', '|')
+}|SQLITE_ERROR)|SQLITE_(?:ERROR|BUSY|LOCKED|CONSTRAINT|READONLY|CANTOPEN|CORRUPT|MISUSE|FULL|IOERR))\b`);
+/** The rules of ESLint itself that fail most. A rule without a plugin that is not here can be one of the project. */
+const ESLINT_RULES = new Set('array-callback-return arrow-body-style block-scoped-var camelcase complexity consistent-return constructor-super curly default-case dot-notation eqeqeq for-direction func-names func-style getter-return guard-for-in id-length max-depth max-len max-lines max-lines-per-function max-nested-callbacks max-params max-statements new-cap no-alert no-array-constructor no-async-promise-executor no-await-in-loop no-bitwise no-caller no-case-declarations no-class-assign no-compare-neg-zero no-cond-assign no-console no-const-assign no-constant-binary-expression no-constant-condition no-constructor-return no-continue no-control-regex no-debugger no-delete-var no-dupe-args no-dupe-class-members no-dupe-else-if no-dupe-keys no-duplicate-case no-duplicate-imports no-else-return no-empty no-empty-character-class no-empty-function no-empty-pattern no-eq-null no-eval no-ex-assign no-extend-native no-extra-bind no-extra-boolean-cast no-fallthrough no-func-assign no-global-assign no-implicit-coercion no-implied-eval no-import-assign no-inner-declarations no-invalid-regexp no-invalid-this no-irregular-whitespace no-iterator no-labels no-lone-blocks no-lonely-if no-loop-func no-loss-of-precision no-magic-numbers no-misleading-character-class no-multi-assign no-negated-condition no-nested-ternary no-new no-new-func no-new-native-nonconstructor no-new-wrappers no-nonoctal-decimal-escape no-obj-calls no-octal no-param-reassign no-plusplus no-promise-executor-return no-proto no-prototype-builtins no-redeclare no-regex-spaces no-restricted-globals no-restricted-imports no-restricted-properties no-restricted-syntax no-return-assign no-script-url no-self-assign no-self-compare no-sequences no-setter-return no-shadow no-shadow-restricted-names no-sparse-arrays no-template-curly-in-string no-ternary no-this-before-super no-throw-literal no-undef no-undef-init no-undefined no-underscore-dangle no-unexpected-multiline no-unmodified-loop-condition no-unneeded-ternary no-unreachable no-unreachable-loop no-unsafe-finally no-unsafe-negation no-unsafe-optional-chaining no-unused-expressions no-unused-labels no-unused-private-class-members no-unused-vars no-use-before-define no-useless-assignment no-useless-backreference no-useless-call no-useless-catch no-useless-computed-key no-useless-concat no-useless-constructor no-useless-escape no-useless-rename no-useless-return no-var no-void no-warning-comments no-with object-shorthand one-var operator-assignment prefer-arrow-callback prefer-const prefer-destructuring prefer-named-capture-group prefer-object-has-own prefer-object-spread prefer-promise-reject-errors prefer-regex-literals prefer-rest-params prefer-spread prefer-template preserve-caught-error radix require-atomic-updates require-await require-unicode-regexp require-yield sort-imports sort-keys strict symbol-description use-isnan valid-typeof vars-on-top yoda'.split(' '));
+/** A class of the project can extend one of a package, so every other kind is only an "Error". */
+const ERROR_KINDS = new Set(['Error', 'TypeError', 'ReferenceError', 'SyntaxError', 'RangeError', 'AggregateError', 'URIError', 'EvalError', 'DOMException', 'AssertionError']);
 const CODE = /^error\[E\d{4}\]|\berror (?:CS|MSB|NU)\d{4}\b|^npm (?:ERR!|error) code E[A-Z\d]+$/;
 const THROWN = /^\s*(?:Uncaught |Caused by: )?([A-Z]\w*(?:Error|Exception)|Error)(?: \[(ERR_[A-Z\d_]+)\])?: (.*)$/;
 const FRAME = /^\s*(?:at|❯) /;
@@ -47,18 +51,11 @@ const PLAIN_WORDS = new Set('string number boolean undefined null unknown never 
 /** One of these alone never names a project, and leaving it out would spoil the names of tools. */
 const COMMON = /^(?:node|modules?|tests?|types?|errors?|typescript|eslint)$/i;
 
-/** What kind of file a path names. Its own name can be that of a customer, and nobody needs it to look something up. */
-const fileName = (path: string): string => {
-  const [, kind] = /[^\s\\/](\.(?:[cm]?[jt]sx?|json|css|scss|html|vue|svelte))$/i.exec(path.trim()) ?? [];
-  return kind ? `file${kind.toLowerCase()}` : LEFT_OUT;
-};
-
 function isPublicQuote(text: string, { isPublic }: Own): boolean {
   if (!/[\p{L}\p{N}]/u.test(text)) return text.length <= 3;
   if (/^[\w |&[\]]+$/.test(text) && text.match(/\w+/g)!.every((word) => PLAIN_WORDS.has(word))) return true;
   const [, name] = /^((?:@[\w.-]+\/)?[\w.-]+)(?:\/[\w./-]+)?$/.exec(text) ?? [];
-  // An option of a tool, such as '--moduleResolution', or a module of Node.
-  return /^(?:--\w+|node:[\w/]+)$/.test(text) || (name !== undefined && isPublic(name));
+  return /^node:[\w/]+$/.test(text) || (name !== undefined && isPublic(name));
 }
 
 /** The names of the user and the project, also written together, with other signs between the words, or only one of the words. */
@@ -86,8 +83,8 @@ function withoutOwn(message: string, own: Own): string | null {
     .replace(/\b[a-z][a-z\d+.-]*:\/\/\S+/gi, () => hold(LEFT_OUT))
     .replace(/[\w.+-]+@[a-z][\w-]*(?:\.[\w-]+)+/gi, () => hold(LEFT_OUT))
     // A folder can have a space in its name, so everything up to the last slash goes.
-    .replace(/(?:\b[a-z]:|(?<![\p{L}\p{N}.])~?)[\\/](?:.*[\\/])?[^\s\\/,:;()]*/giu, (path) => hold(fileName(path)))
-    .replace(/[\w$@.+-]+(?:[\\/][\w$@.+-]+)+/g, (path) => hold(fileName(path)))
+    .replace(/(?:\b[a-z]:|(?<![\p{L}\p{N}.])~?)[\\/](?:.*[\\/])?[^\s\\/,:;()]*/giu, () => hold(LEFT_OUT))
+    .replace(/[\w$@.+-]+(?:[\\/][\w$@.+-]+)+/g, () => hold(LEFT_OUT))
     .replace(/\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?|[\p{L}_$][\w$-]*(?:\.[\w$-]+)+|\d{5,}/gu, () => hold(LEFT_OUT));
   while (/\uE000/.test(text)) text = text.replace(/\uE000([\uE100-\uF8FF])/g, (_, at: string) => held[at.charCodeAt(0) - 0xE100]!);
   return text.trim();
@@ -115,11 +112,11 @@ function sentenceIn(line: string, own: Own): string | null {
   return `${kind ? `${kind}: ` : ''}${plain.startsWith('is not') ? `${LEFT_OUT} ` : ''}${plain}`;
 }
 
-/**
- * What TypeScript says. It puts names in single quotes, and only a list after a colon stands without them. A type with text in it has quotes of its own,
- * and then nobody can tell where a name ends, so only the number of the error stays.
- */
-const ofTypescriptWords = (message: string, own: Own): string => (/["`]/.test(message) ? LEFT_OUT : (withoutOwn(message, own) ?? LEFT_OUT).replace(/:\s.*$/, `: ${LEFT_OUT}`));
+/** The public packages that a message of TypeScript names. Its other words are in the list of its errors, and names of the project can stand anywhere between them. */
+function packagesIn(message: string, { isPublic }: Own): string {
+  const names = [...message.matchAll(/'((?:@[\w.-]+\/)?[\w.-]+)(?:\/[\w./-]+)?'/g)].map(([, name]) => name!).filter((name) => isPublic(name));
+  return names.length ? ` about ${[...new Set(names)].join(', ')}` : '';
+}
 
 /**
  * What the output of a failed check says that is no secret: the words of public tools, and where in a public package it went wrong.
@@ -129,31 +126,22 @@ const ofTypescriptWords = (message: string, own: Own): string => (/["`]/.test(me
 export function publicFailure(output: string, own: Own): string {
   const lines = output.replace(COLOURS, '').split(/\r?\n/).map((line) => line.slice(0, LONGEST_LINE).trimEnd());
   const found = { typescript: [] as string[], eslint: [] as string[], other: [] as string[] };
-  let isTypescript = false;
   for (const [i, line] of lines.entries()) {
-    const more: string | undefined = isTypescript ? TYPESCRIPT_MORE.exec(line)?.[1] : undefined;
-    const ofTypescript = TYPESCRIPT.exec(line);
-    isTypescript = !!ofTypescript || more !== undefined;
-    if (ofTypescript) {
-      const [, path, at, pretty, code, message] = ofTypescript;
-      const place = path === undefined ? '' : `${fileName(path)}(${at ?? pretty!.replace(':', ',')}): `;
-      found.typescript.push(`${place}error ${code}: ${ofTypescriptWords(message!, own)}`);
-      continue;
-    }
-    if (more !== undefined) {
-      found.typescript.push(`  ${ofTypescriptWords(more, own)}`);
+    const [, code, message] = TYPESCRIPT.exec(line) ?? [];
+    if (code) {
+      found.typescript.push(`error ${code}${packagesIn(message!, own)}`);
       continue;
     }
     const rule = ESLINT.exec(line)?.[1];
     if (rule) {
       const plugin = rule.includes('/') ? rule.slice(0, rule.lastIndexOf('/')) : null;
       const packages = plugin === null ? [] : plugin.startsWith('@') ? [`${plugin}/eslint-plugin`, plugin.replace('/', '/eslint-plugin-'), plugin.slice(1)] : [`eslint-plugin-${plugin}`];
-      if (/^[@\w/-]+$/.test(rule) && (plugin === null || packages.some(own.isPublic))) found.eslint.push(rule);
+      if (/^[@\w/-]+$/.test(rule) && (plugin === null ? ESLINT_RULES.has(rule) : packages.some(own.isPublic))) found.eslint.push(rule);
       continue;
     }
-    const code = CODE.exec(line)?.[0];
-    if (code) {
-      found.other.push(code);
+    const coded = CODE.exec(line)?.[0];
+    if (coded) {
+      found.other.push(coded);
       continue;
     }
     if (FRAME.test(line)) continue;
@@ -164,8 +152,8 @@ export function publicFailure(output: string, own: Own): string {
     const isOfPackage = frames[0]?.of === 'public';
     if (!sentence && !isOfPackage) continue;
     // The words of a package can name a table or a server of the project, so only its kind of error and the code in it stay.
-    const known = thrown?.[2] ?? SYSTEM_CODE.exec(thrown?.[3] ?? '')?.[0];
-    found.other.push(sentence ?? `${thrown![1]}${known ? ` [${known}]` : ''}`);
+    const known = KNOWN_CODE.exec(`${thrown?.[2] ?? ''} ${thrown?.[3] ?? ''}`)?.[0];
+    found.other.push(sentence ?? `${ERROR_KINDS.has(thrown![1]!) ? thrown![1] : 'Error'}${known ? ` [${known}]` : ''}`);
     found.other.push(...frames.flatMap(({ path }) => (path ? [`  at ${path}`] : [])).slice(0, MOST_FRAMES));
   }
   const says = (head: string, all: string[]) => (all.length ? [`${head}:\n${[...new Set(all)].slice(0, MOST_LINES).join('\n')}`] : []);

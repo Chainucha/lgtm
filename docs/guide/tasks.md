@@ -110,7 +110,7 @@ Something new that fails begins with the adviser again. Help that is late or fai
 
 The researcher searches the web, so lgtm tells it only this about a check that failed:
 
-- The errors of TypeScript with the names left out, the names of the ESLint rules that failed, and a few sentences that Node and Vite say in the same words everywhere. Of an error in a public package it gets the kind, a code such as `ENOENT`, and the path inside the package. Of a file in your project only its type stays, such as `file.ts`.
+- Words from fixed lists, and nothing else of the output: the numbers of TypeScript's errors, the names of the rules of ESLint and of its public plugins, known codes such as `ENOENT`, and a few sentences that Node and Vite say in the same words everywhere. Of an error in a public package it also gets the path inside the package, and of an import that fails the name of a public package.
 - The versions of the packages that these errors name. They come from `package-lock.json`, and only for packages of the public npm registry.
 - Whether it was a test of the project or another check.
 
