@@ -20,7 +20,7 @@ const MIDDLE = { width: 820, height: 1180 };
 const NARROW = { width: 1100, height: 800 };
 const DESK = { width: 1280, height: 800 };
 const WIDE = { width: 1440, height: 900 };
-const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/queue', '#/agents', '#/teams', '#/lessons', '#/settings', '#/settings/shop', ...Array.from({ length: 24 }, (_, i) => `#/task/${i + 1}`), '#/contest/23', ...[2, 5, 7, 9, 13, 16, 17].map((id) => `#/task/${id}/parts`)];
+const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/queue', '#/agents', '#/teams', '#/lessons', '#/settings', '#/settings/shop', '#/database', ...Array.from({ length: 26 }, (_, i) => `#/task/${i + 1}`), '#/contest/23', ...[2, 5, 7, 9, 13, 16, 17].map((id) => `#/task/${id}/parts`)];
 const FINGER = 44;
 
 const failures = [];
@@ -131,7 +131,7 @@ async function theme(demo) {
 // Slice 2: the shell.
 async function shell(demo) {
   const phone = await openPage(demo, PHONE);
-  for (const hash of ['', '#/board', '#/graph', '#/queue', '#/agents', '#/teams', '#/lessons', '#/settings', '#/settings/shop', '#/task/8']) {
+  for (const hash of ['', '#/board', '#/graph', '#/queue', '#/agents', '#/teams', '#/lessons', '#/settings', '#/settings/shop', '#/database', '#/task/8']) {
     await phone.go(hash);
     const tabs = await phone.locator('[data-bar=tab] a').evaluateAll((all) => all.map((tab) => tab.getBoundingClientRect()).map(({ width, height, bottom }) => ({ width, height, bottom })));
     check(tabs.length === 6 && tabs.every(({ width, height, bottom }) => Math.min(width, height) >= FINGER && Math.round(bottom) === PHONE.height), `${hash} on a phone has no 6 tabs at the bottom: ${JSON.stringify(tabs)}`);
@@ -3062,7 +3062,82 @@ async function contestAnswer(demo) {
   await page.context().close();
 }
 
-const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, 15: importance, 16: settings, 17: landings, 18: queue, 19: models, 20: tokens, 21: contests, pages: everyPage };
+// Slice 22: the page Database. It deletes nothing of the demo, because the server never gets these calls.
+async function database(demo) {
+  for (const size of [PHONE, DESK]) await cleaning(demo, size);
+  await removing(demo);
+}
+
+async function cleaning(demo, size) {
+  const page = await openPage(demo, size);
+  const where = `${sizeName(size)} Database`;
+  const sent = [];
+  let answer = { status: 409, body: 'Something changed after you opened this list, so nothing was deleted. This is the new list' };
+  await page.route('**/api/database/*', async (route) => {
+    sent.push({ path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() });
+    await route.fulfill(answer);
+  });
+  await page.go('#/settings');
+  if (size === PHONE) {
+    await page.getByRole('button', { name: /^General/ }).tap();
+    await page.getByRole('menuitem', { name: /^Database/ }).tap();
+  } else await page.getByRole('link', { name: /^Database/ }).click();
+  await page.getByRole('heading', { name: 'Database', level: 1 }).waitFor();
+  const change = await page.answer('/api/database', (all) => all);
+  await page.go('#/database');
+  for (const name of ['Space', 'Backup', 'Clean up']) check(await page.getByRole('region', { name, exact: true }).isVisible(), `${where} has no part "${name}"`);
+  await tooWideOrSmall(page, size, where);
+  await proof(page, `database-${size.width}`);
+  const remove = () => page.getByRole('button', { name: /for good$/ });
+  check((await remove().textContent()) === 'Delete 8 pictures and 1 lesson for good', `${where}: the button says ${await remove().textContent()}`);
+  await page.getByRole('checkbox', { name: /^Snow on the front page/ }).uncheck();
+  // Somebody else took new pictures of a task meanwhile.
+  change((all) => ({ ...all, prune: { ...all.prune, pictures: all.prune.pictures.map((one) => ({ ...one, pictures: 6 })) } }));
+  await remove().click();
+  await page.getByRole('alert').filter({ hasText: 'nothing was deleted' }).waitFor();
+  await page.getByRole('button', { name: 'Delete 6 pictures and 1 lesson for good' }).waitFor();
+  check(JSON.stringify(sent.at(-1)) === JSON.stringify({ path: '/api/database/prune', body: { pictures: [{ task: 26, pictures: 4 }], lessons: [{ id: 3, state: 'rejected' }] } }), `${where} sent ${JSON.stringify(sent)}`);
+  check(!(await page.getByRole('checkbox', { name: /^Snow on the front page/ }).isChecked()), `${where}: a new list ticks what you unticked`);
+  await page.getByRole('button', { name: 'Untick all' }).click();
+  check((await page.getByText('Nothing is ticked.').isVisible()) && !(await remove().count()), `${where}: with nothing ticked there is still a button`);
+  answer = { status: 200, contentType: 'application/json', body: JSON.stringify({ name: 'lgtm-2027-01-01-120000.db', at: 1, bytes: 2_048 }) };
+  await page.getByRole('button', { name: 'Back up now' }).click();
+  await page.getByText('The backup is ready, 2 KB.').first().waitFor();
+  // Only the page of the old answer: nothing to clean up.
+  change((all) => ({ ...all, prune: { pictures: [], lessons: [] } }));
+  await page.go('#/database');
+  check(await page.getByText('Nothing to clean up now.').isVisible(), `${where} does not say that there is nothing to clean up`);
+  const errors = page.errors.filter((one) => !one.includes('409'));
+  check(!errors.length, `${where} errors: ${errors.join(' | ')}`);
+  await page.context().close();
+}
+
+async function removing(demo) {
+  const page = await openPage(demo, PHONE);
+  const sent = [];
+  await page.route('**/api/database/tasks/*/remove', async (route) => {
+    sent.push(route.request().postDataJSON());
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '{"backup":"x.db","left":false}' });
+  });
+  await page.go('#/task/5');
+  check(!(await page.getByRole('button', { name: 'Remove this task' }).count()), 'An open task has a button that removes it');
+  await page.answer('/api/tasks/26', (review) => ({ ...review, decisions: review.decisions.map((one) => ({ ...one, shows: one.shows.map((shown) => ({ ...shown, pictures: [], against: [], deletedAt: new Date(new Date().getFullYear(), 1, 5).getTime() })) })) }));
+  await page.go('#/task/26');
+  check((await page.getByText('The pictures were deleted on 5 February.').isVisible()) && !(await page.getByText('No picture').count()), 'The page of a task does not say when its pictures were deleted');
+  await page.getByRole('button', { name: 'Remove this task' }).tap();
+  const question = page.getByRole('dialog', { name: 'Remove task 26 for good?' });
+  await question.waitFor();
+  for (const line of [/^The history with \d+ lines/, /^4 pictures$/, /^Its copy of the project in/, /^data\/players\.sqlite, 4 KB$/, /^The branch lgtm\/task-26 with all commits$/]) check(await question.getByText(line).isVisible(), `The question about a removal does not say ${line}`);
+  await page.waitForTimeout(400);
+  await proof(page, 'database-remove');
+  await question.getByRole('button', { name: 'Remove task 26' }).tap();
+  await page.getByText('Task 26 is removed.').first().waitFor();
+  check(sent.length === 1 && sent[0].pictures === 4 && sent[0].copy.folder.endsWith('task-26') && sent[0].copy.own.length === 1 && new URL(page.url()).hash === '#/', `A removal sent ${JSON.stringify(sent)} and went to ${page.url()}`);
+  check(!page.errors.length, `Removing a task errors: ${page.errors.join(' | ')}`);
+  await page.context().close();
+}
+
+const SLICES = { 1: theme, 2: shell, 3: pictures, 4: home, 5: walk, 6: theYes, 7: states, 8: secondLook, 9: reviewDesk, 10: otherPages, 11: bell, 12: whatChanged, 13: parts, 14: changes, 15: importance, 16: settings, 17: landings, 18: queue, 19: models, 20: tokens, 21: contests, 22: database, pages: everyPage };
 
 const [slice, given] = process.argv.slice(2);
 const wanted = slice ? slice.split(',') : Object.keys(SLICES);

@@ -12,6 +12,7 @@ import { FileChanged, WrongValues } from '../store/whole-file.ts';
 import { isFar, onlyFromPage, requireToken, type Tailscale } from './access.ts';
 import type { Adviser } from './adviser.ts';
 import type { Call } from './commands.ts';
+import type { Database } from './database.ts';
 import type { Messages } from './messages.ts';
 import type { Post } from './post.ts';
 import type { Queue } from './queue.ts';
@@ -41,13 +42,19 @@ const teamBody = versionBody.extend({ team: z.unknown() });
 const generalBody = versionBody.extend({ settings: z.unknown() });
 const projectBody = z.object({ version: z.string(), project: z.unknown() });
 const lessonBody = z.object({ state: z.enum(['in use', 'rejected']) });
+const pruneBody = z.object({
+  pictures: z.array(z.object({ task: z.int().positive(), pictures: z.int().positive() })).max(10_000),
+  lessons: z.array(z.object({ id: z.int().positive(), state: z.enum(['in use', 'out of date', 'rejected']) })).max(10_000),
+});
+const howMany = z.int().nonnegative();
+const removalBody = z.object({ lines: howMany, comments: howMany, pictures: howMany, files: howMany, copy: z.object({ folder: z.string(), own: z.array(z.object({ name: z.string(), bytes: howMany, files: howMany.optional(), largest: z.array(z.string()).optional(), mark: z.string().optional() })) }).nullable(), after: z.array(z.int().positive()) });
 const tokenLimitBody = z.object({ limit: tokenLimit.nullable() });
 const retryBody = z.object({ why: z.string().trim().max(10_000) });
 
 /** What a hook gets. Null means that there is nothing to wait for. */
 export type Heard = { text: string | null };
 
-export type Service = { command: (call: Call) => Promise<string>; listen: Post['listen']; reviews: Reviews; queue: Pick<Queue, 'sort' | 'remove'>; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore>; teams: Teams; settings: SettingsFiles; adviser: Adviser; messages: Messages };
+export type Service = { command: (call: Call) => Promise<string>; listen: Post['listen']; reviews: Reviews; queue: Pick<Queue, 'sort' | 'remove'>; sessions: Sessions; task: (id: number) => Task; board: ReturnType<typeof createBoardStore>; teams: Teams; settings: SettingsFiles; adviser: Adviser; messages: Messages; database: Database };
 type Options = { token: string; port: number; tailscale: () => Promise<Tailscale | null>; webDir: string; proofDir: string; service: () => Service };
 
 const idOf = (c: Context) => Number(c.req.param('id'));
@@ -151,6 +158,13 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
     const { version, project } = await readBody(c, projectBody);
     return c.json(service().settings.saveProject(c.req.param('project'), version, project, isFar(c)));
   });
+
+  app.use('/api/database/*', onlyFromPage());
+  app.get('/api/database', (c) => c.json(service().database.read()));
+  app.post('/api/database/backup', (c) => c.json(service().database.backup()));
+  app.get('/api/database/tasks/:id{[0-9]+}', async (c) => c.json(await service().database.removal(idOf(c))));
+  app.post('/api/database/tasks/:id{[0-9]+}/remove', async (c) => c.json(await service().database.remove(idOf(c), await readBody(c, removalBody))));
+  app.post('/api/database/prune', async (c) => c.json(service().database.prune(await readBody(c, pruneBody))));
 
   app.use('/api/lessons/*', onlyFromPage());
   app.get('/api/lessons', (c) => c.json(service().adviser.lessons()));

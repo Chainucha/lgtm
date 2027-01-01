@@ -28,6 +28,7 @@ import { StepsSheet } from './Path.tsx';
 import { AnswerBar, ElsewhereNote, MessageWords, Question, useAnswer } from './Question.tsx';
 import { Again, AgainRow, TimesLine } from './Since.tsx';
 import { Remarks, RemarksBar } from './Remarks.tsx';
+import { RemoveTask } from './RemoveTask.tsx';
 import { Rounds } from './Rounds.tsx';
 import { Decided, Stands } from './Standing.tsx';
 import { standingOf } from './standing.ts';
@@ -170,7 +171,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
           : review.isAway && <AwayBar onBack={() => setOpen('back')} />;
   const inContest = review.contest && (
     <p className="text-small text-soft">
-      Attempt {review.contest.letter} of {review.contest.attempts.length}. <a href={`#/contest/${review.contest.id}`} className="rounded-sm underline underline-offset-4 hover:text-text focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">See all attempts side by side</a>
+      Attempt {review.contest.letter} of {review.contest.of}. <a href={`#/contest/${review.contest.id}`} className="rounded-sm underline underline-offset-4 hover:text-text focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center">See all attempts side by side</a>
     </p>
   );
   const goesTo = review.open && review.mergesInto && <p className="text-small break-words text-soft">Merges into {review.mergesInto}</p>;
@@ -217,6 +218,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
               <InShort review={review} brief />
               {!review.open && <TimesLine times={review.times} open={false} />}
               {tokens}
+              {!review.open && <RemoveTask id={review.id} />}
             </>
           )}
         />
@@ -248,6 +250,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
             {goesTo}
             {!review.open && <TimesLine times={review.times} open={false} />}
             {tokens}
+            {!review.open && <RemoveTask id={review.id} />}
           </div>
         </div>
       </main>

@@ -138,7 +138,7 @@ test('the keys stay the same after a restart', () => {
 });
 
 test('a contest sends one message for all its attempts, and a question names the attempt', async () => {
-  const contest = (letter: 'A' | 'B') => ({ contest: { id: 5, letter, way: '', alone: false, attempts: [] } });
+  const contest = (letter: 'A' | 'B') => ({ contest: { id: 5, letter, of: 2, way: '', alone: false, attempts: [] } });
   messages.add(device, PAGE);
   await after(0);
   tasks = [{ ...line(5, 'running', 'amber', true), ...contest('B') }];

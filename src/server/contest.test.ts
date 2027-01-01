@@ -59,7 +59,7 @@ function connect() {
   });
   const command = createCommands({
     home, store, post, limits, stopWork: driver.stop, versionOf, leftOut: async () => [], removeCopy: async () => {},
-    startFrom: async () => ({ into: 'main', main: 'main', leaves: [] }), targetOf: async () => 'main',
+    startFrom: async () => ({ into: 'main', main: 'main', leaves: [], numbered: 0 }), targetOf: async () => 'main',
     findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: 'lgtm' as const, pull_request: { then: 'you' as const, how: 'merge' as const }, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
     choosePlace: place, knownFor: () => NOTHING_KNOWN, askAdviser: store.task, readTasks: () => '', models, tokens, isInstalled: (agent) => agent !== 'builder' || hasBuilder,
   });
@@ -523,6 +523,30 @@ test('you can pick none, once', async () => {
   expect(kinds()).toEqual(['you abandoned', 'you abandoned']);
   expect(await reviews.list()).toMatchObject([{ id: 1, now: 'You picked none of the attempts', open: false }]);
   await expect(reviews.pickNone(1)).rejects.toThrow('over already');
+});
+
+test('the page of a contest still opens after you removed attempts, also the first one and the one you picked', async () => {
+  await bothReady();
+  await reviews.approve(2, [], await seenOf(2));
+  const gone = (id: number) => store.inOneGo(() => store.cleaning.remove(id, Date.now()));
+  gone(1);
+  const left = await reviews.readContest(1);
+  expect(left.attempts.map(({ id }) => id)).toEqual([2]);
+  expect(left.line).toMatchObject({ id: 2, contest: { id: 1, letter: 'B', of: 2, attempts: [{ id: 2 }] } });
+  expect(heirWords(left.line)).toBe('You picked attempt B');
+  expect((await reviews.read(2)).contest).toMatchObject({ id: 1, of: 2 });
+  store.record(2, { kind: 'abandoned', why: 'no' });
+  gone(2);
+  await expect(reviews.readContest(1)).rejects.toThrow('There is no task 1');
+  expect((await reviews.list()).filter(({ contest }) => contest)).toEqual([]);
+});
+
+test('a contest whose picked attempt is gone does not say that you picked none', async () => {
+  await bothReady();
+  await reviews.approve(2, [], await seenOf(2));
+  store.record(2, { kind: 'abandoned', why: 'no' });
+  store.inOneGo(() => store.cleaning.remove(2, Date.now()));
+  expect((await reviews.readContest(1)).line).toMatchObject({ id: 1, now: 'This contest is over', open: false });
 });
 
 test('an attempt with a change of the database goes on alone when you say so, and you check it later', async () => {

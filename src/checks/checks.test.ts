@@ -45,6 +45,21 @@ test('a check without test names keeps what all of its output says went wrong, a
   expect(types!.errors).toMatchObject({ count: 3, kinds: [expect.any(String)] });
 });
 
+test('a link that a check leaves beside its results goes, and what it leads to stays', async () => {
+  const outside = mkdtempSync(join(tmpdir(), 'lgtm-outside-'));
+  writeFileSync(join(outside, 'mine.txt'), 'mine');
+  write('leave.js', "import { symlinkSync } from 'node:fs'; import { dirname, join } from 'node:path'; const folder = dirname(process.argv[2]); symlinkSync(process.argv[3], join(folder, 'linked'), 'junction'); console.log(folder);");
+  const { checks: [left] } = await run([], [{ name: 'Leaves a link', run: `node leave.js {results} "${outside}"`, minutes: 1 }]);
+  expect(left).toMatchObject({ ok: true });
+  expect([existsSync(left!.end), readFileSync(join(outside, 'mine.txt'), 'utf8')]).toEqual([false, 'mine']);
+});
+
+test('a check may delete the folder of its results', async () => {
+  write('tidy.js', "import { rmSync } from 'node:fs'; import { dirname } from 'node:path'; rmSync(dirname(process.argv[2]), { recursive: true });");
+  const { checks: [tidy] } = await run([], [{ name: 'Tidies up', run: 'node tidy.js {results}', minutes: 1 }]);
+  expect(tidy).toMatchObject({ ok: true });
+});
+
 test('runs the tests of a real project and looks up the named ones', async () => {
   const evidence = await run([
     { decision: 'd1', kind: 'test', what: 'says hello' },

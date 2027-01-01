@@ -44,6 +44,16 @@ export function splitDecision(text: string): { title: string; details: string } 
   return { title: title.trim(), details: details.join('\n').trim() };
 }
 
+const UNITS = ['KB', 'MB', 'GB', 'TB'];
+/** How much room something takes. Below 10 one digit after the point still says something. */
+export function bytesText(bytes: number): string {
+  if (!bytes) return 'nothing';
+  let size = bytes / 1024;
+  let unit = 0;
+  for (; size >= 999.5 && unit < UNITS.length - 1; unit++) size /= 1024;
+  return `${size < 9.95 && unit > 0 ? size.toFixed(1) : Math.max(1, Math.round(size))} ${UNITS[unit]}`;
+}
+
 const MINUTE = 60_000;
 export function ago(since: number, now: number): string {
   const minutes = Math.floor((now - since) / MINUTE);
@@ -70,6 +80,10 @@ export const heardFrom = (at: number, now: number) => (now - at < MINUTE ? 'hear
 
 /** Who does a step, as a person would say it. */
 export const whoIs = (who: string) => ({ main: 'Your terminal', you: 'You' })[who] ?? who;
+
+/** "5 February", with the year when that is not this one. */
+export const dayOf = (at: number, now = Date.now()): string =>
+  new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(new Date(at).getFullYear() !== new Date(now).getFullYear() && { year: 'numeric' }) });
 
 const clock = { hour: '2-digit', minute: '2-digit' } as const;
 export function timeOf(at: number, now = Date.now()): string {

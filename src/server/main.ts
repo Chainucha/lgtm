@@ -1,9 +1,10 @@
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { serve } from '@hono/node-server';
 import { lgtmIsRunning, pageHost, pageUrl } from '../address.ts';
 import { runChecks } from '../checks/checks.ts';
 import { HOME, PORT } from '../config.ts';
-import { makeCopy, mergeStateOf, removeCopy, sureMain, targetOf } from '../folders/copy.ts';
+import { findCopy, makeCopy, mergeStateOf, type OwnFile, removeCopy, sureMain, targetOf } from '../folders/copy.ts';
 import { landingOf } from '../core/loop.ts';
 import { branchOf, type Place } from '../core/place.ts';
 import { choosePlace } from '../folders/place.ts';
@@ -27,6 +28,7 @@ import type { TestList } from '../core/test-list.ts';
 import { createAdviser } from './adviser.ts';
 import { createApp, type Service } from './app.ts';
 import { createCommands } from './commands.ts';
+import { createDatabase } from './database.ts';
 import { createDriver } from './driver.ts';
 import { createFacts } from './facts.ts';
 import { createFoundIn } from './found.ts';
@@ -195,6 +197,9 @@ function start(): Service {
     factsOf,
     proofOf,
   });
+  const removeCopyOf = async ({ project, place }: Task, agreed?: OwnFile[]): Promise<void> => {
+    if (place.kind === 'copy') await removeCopy(projects.get(project).folder, place, agreed);
+  };
   const command = createCommands({
     home: HOME,
     store,
@@ -204,9 +209,7 @@ function start(): Service {
     knownFor: knowledge.for,
     askAdviser: adviser.ask,
     readTasks: adviser.readTasks,
-    removeCopy: async (task) => {
-      if (task.place.kind === 'copy') await removeCopy(projects.get(task.project).folder, task.place);
-    },
+    removeCopy: (task) => removeCopyOf(task),
     versionOf,
     leftOut,
     startFrom: createStartFrom({ task: store.task, folderOf: (project) => projects.get(project).folder }),
@@ -252,6 +255,19 @@ function start(): Service {
     },
   });
   const messages = createMessages({ phones: store.phones, keys: loadSenderKeys(HOME), list: reviews.list });
+  const database = createDatabase({
+    home: HOME, store, wiki, isChecking: driver.isChecking, worksOn: driver.worksOn,
+    copies: {
+      async of({ project, place }) {
+        // Without the folder there is nothing to ask the project for, and that can be gone from lgtm too.
+        return place.kind === 'copy' && existsSync(place.folder) ? findCopy(projects.get(project).folder, place) : null;
+      },
+      remove: removeCopyOf,
+      hasBranch: async (task) => (await newestCommit(task).catch(() => null)) !== null,
+    },
+  });
+  // lgtm can have stopped after it forgot something and before its files were gone.
+  database.deleteFiles();
   setInterval(driver.round, ROUND_MS);
   setInterval(() => void driver.watchOrigin().catch((error: Error) => console.error(`Origin: ${error.message}`)), ROUND_MS);
   // On its own, because the driver leaves a task alone while its checks run, and those take minutes.
@@ -280,6 +296,7 @@ function start(): Service {
     settings: createSettings(HOME, settings.now),
     messages,
     reviews,
+    database,
   };
 }
 

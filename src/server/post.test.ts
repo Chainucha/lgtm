@@ -493,7 +493,7 @@ test('a task from before lgtm knew chats loads, and its message says how to give
   const { chat: _, ...body } = JSON.parse(db.prepare('SELECT body FROM tasks').get()!.body as string);
   const sent = { id: 'm1', terminal: 'old', pid: 4, at: 1 };
   db.prepare('UPDATE tasks SET body = ?').run(JSON.stringify({ ...body, terminal: 'old', message: { subject: 's', body: 'b', at: 1, sent, problem: 'no orca' } }));
-  db.exec('PRAGMA user_version = 14');
+  db.exec('DROP TABLE cleared; DROP TABLE numbers; PRAGMA user_version = 14');
   db.close();
   openAgain();
   connect();

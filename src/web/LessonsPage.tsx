@@ -98,7 +98,7 @@ function Row({ lesson, button, onPress }: { lesson: Lesson; button?: string; onP
       <div className="min-w-0 flex-1 basis-72">
         <p className="break-words"><b className="font-bold">{lesson.kind === 'keep' ? 'Keep:' : 'Avoid:'}</b> {lesson.text}</p>
         {lesson.cause && <p className="mt-1 text-label break-words text-soft">{lesson.cause}</p>}
-        <p className="mt-1 text-small text-soft">From <a href={`#/task/${lesson.task}`} className="rounded-sm underline underline-offset-4 hover:text-text focus-visible:outline-2 focus-visible:outline-ring">task {lesson.task}</a>{lesson.shownBy && `, "${lesson.shownBy}"`}{lesson.state !== 'in use' && `. ${lesson.state === 'rejected' ? 'Rejected' : 'Out of date'}`}</p>
+        <p className="mt-1 text-small text-soft">{lesson.isAlone ? `From task ${lesson.task}, which was removed` : <>From <a href={`#/task/${lesson.task}`} className="rounded-sm underline underline-offset-4 hover:text-text focus-visible:outline-2 focus-visible:outline-ring">task {lesson.task}</a></>}{lesson.shownBy && `, "${lesson.shownBy}"`}{lesson.state !== 'in use' && `. ${lesson.state === 'rejected' ? 'Rejected' : 'Out of date'}`}</p>
         {lesson.given && <p className="mt-1 text-small text-soft">{givenLine(lesson.given)}</p>}
       </div>
       {button && <Button variant="outline" size="sm" aria-label={`${button}: ${lesson.text}`} onClick={onPress} className={button === 'Reject' ? WAITS : ''}>{button}</Button>}

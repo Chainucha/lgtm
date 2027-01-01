@@ -85,7 +85,7 @@ test('the page says which chats are missing', () => {
 
 test('a contest is one piece of work with the chats of all its attempts, until you picked one', () => {
   const attempt = (id: number, letter: 'A' | 'B') => ({ id, letter, says: id === 1 ? 'Ready' : 'Do', alert: 'grey' as const, state: 'running' as const, changedAt: 0 });
-  const contest = { id: 1, letter: 'B' as const, way: '', alone: false, attempts: [attempt(1, 'A'), attempt(2, 'B')] };
+  const contest = { id: 1, letter: 'B' as const, of: 2, way: '', alone: false, attempts: [attempt(1, 'A'), attempt(2, 'B')] };
   const chats = [chat('a', { task: 1, state: 'working' }), chat('b', { task: 2, state: 'waiting' })];
   const undecided = task(1, { contest });
   const { needsYou, working } = groupWork([undecided], chats, NOW);

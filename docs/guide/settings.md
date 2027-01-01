@@ -10,6 +10,8 @@ Change settings on the **Settings** page, or in the files behind it. The files a
 
 On the page, press or rest on an **i** to read what a setting means.
 
+How much room lgtm takes, backups, and deleting old work are on the page **Database**. See [Space and backups](database.md).
+
 ## Which value counts
 
 A project can have its own team, merge strategy, number of open tasks, silent minutes, and `.env` rule. If it has no value of its own, it follows **General**. **Same as General** removes the project's own value.

@@ -38,6 +38,8 @@ export function SettingsPage() {
   const picks: PickRow[] = [
     { id: addressOf(null), to: addressOf(null), name: 'General', state: stateOf(general.problem, hasDraft(null), 'For all projects') },
     ...projects.map((line: ProjectLine) => ({ id: addressOf(line.id), to: addressOf(line.id), name: line.project?.name ?? line.id, state: stateOf(line.problem, hasDraft(line.id), line.project ? mergeOf(line.project) : '') })),
+    // A page of its own, because nothing there is a setting.
+    { id: '#/database', to: '#/database', name: 'Database', state: { text: 'Space, backups and cleaning up', tone: 'soft' } },
   ];
   const picked = addressOf(asked);
   const name = picks.find(({ id }) => id === picked)?.name ?? 'Choose a project';

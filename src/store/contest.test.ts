@@ -219,14 +219,14 @@ test('tasks from the version before stay exactly as they were', () => {
     return all;
   };
   const db = new DatabaseSync(file);
-  db.exec('PRAGMA user_version = 18');
+  db.exec('DROP TABLE cleared; DROP TABLE numbers; PRAGMA user_version = 18');
   db.close();
   const before = rows();
   store = open();
   const tasks: Task[] = ids.map(store.task);
   store.close();
   const after = rows();
-  expect(after.version).toBe(19);
+  expect(after.version).toBe(22);
   expect({ ...after, version: 18 }).toEqual(before);
   store = open();
   expect(tasks.every(({ contest: c }) => c === undefined)).toBe(true);

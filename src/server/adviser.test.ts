@@ -68,7 +68,7 @@ function connect() {
   driver = createDriver({ store, host: orca.host, post, chats: orca.chats, limits, letIn: async () => {}, makePlace: async () => {}, check, versionOf: async () => 'v1', commitOf: async () => 'c1', baseOf: async (_, base) => base, origin: { look: async () => ({ state: 'merged' }), mergeThere: async () => ({ state: 'merged' }), follow: async () => '', leave: async () => {} }, testTogether: async () => ({ state: 'nothing', into: 'main' }), merge: async () => ({ state: 'merged', into: 'main' }), knownFor: knowledge.for, testsOf: async () => null, leftOut: async () => [], proofOf: () => 'C:/proof', factsOf: createFacts(() => ({ name: 'Shop', folder: 'C:/shop' })), isInstalled: () => true, models, tokens: { over: async () => null, limitOf: () => null } });
   const command = createCommands({
     home, store, post, limits, stopWork: driver.stop, versionOf: async () => 'v1', leftOut: async () => [], removeCopy: async () => {},
-    startFrom: async () => ({ into: 'main', main: 'main', leaves: [] }), targetOf: async () => 'main',
+    startFrom: async () => ({ into: 'main', main: 'main', leaves: [], numbered: 0 }), targetOf: async () => 'main',
     findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: 'hand' as const, pull_request: { then: 'you' as const, how: 'merge' as const }, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
     choosePlace: async () => ({ kind: 'normal', folder: 'C:/shop' }),
     knownFor: knowledge.for, askAdviser: adviser.ask, isInstalled: () => true, readTasks: adviser.readTasks, models, tokens: { limitOf: () => null },
@@ -434,6 +434,17 @@ test('the Lessons page gets the counts of each lesson, and nothing for a lesson 
   }
   store.record(3, { kind: 'failed', run: 1, why: 'why', proof: [] }, Date.now() + 1_000);
   expect(counts()).toEqual([{ id: 2, given: { tasks: 2, reworked: 1 } }, { id: 1, given: null }]);
+});
+
+test('a lesson of a removed task stays with its words, and the page has no line of that task to show', async () => {
+  await teach();
+  const id = store.lessons.all()[0]!.task;
+  store.record(id, { kind: 'abandoned', why: 'no' });
+  const before = adviser.lessons().lessons;
+  const ids = before.filter(({ task }) => task === id).map((lesson) => lesson.id);
+  store.inOneGo(() => store.cleaning.remove(id, Date.now()));
+  const after = adviser.lessons().lessons;
+  expect(after).toEqual(before.map((lesson) => (ids.includes(lesson.id) ? { ...lesson, isAlone: true, shownBy: null } : lesson)));
 });
 
 test('your terminal can read its step many times, and its lessons are kept once', async () => {

@@ -24,7 +24,7 @@ The task keeps the branch that it started with, also when another one becomes yo
 
 If the branch is deleted or renamed before the task is done, the task stops and asks you. lgtm never makes the branch again by itself.
 
-`lgtm remove 3` deletes the copy of an ended task and keeps its branch. If the copy has unsaved work, lgtm keeps it.
+`lgtm remove 3` deletes the copy of an ended task and keeps its branch. If the copy has unsaved work, commits that are on no branch, or a rebase or merge that is not finished, lgtm keeps it. It also keeps a copy with files that Git ignores and your project folder does not have, such as a small database, and names them. Only you can delete those. To remove the task itself too, see [Remove a task](database.md#remove-a-task).
 
 A task in [the queue](#when-a-project-is-full) has no folder yet. It gets one when it starts.
 

@@ -35,8 +35,8 @@ type Options = {
 
 type Running = Extract<Learning, { kind: 'running' }>;
 export type LessonsAnswer = {
-  /** `given` is null while no task got the lesson. */
-  lessons: (Lesson & { shownBy: string | null; given: Uses | null })[];
+  /** `given` is null while no task got the lesson. `isAlone` means that the task it came from was removed. */
+  lessons: (Lesson & { shownBy: string | null; given: Uses | null; isAlone: boolean })[];
   waiting: { id: number; title: string }[];
   now: { kind: 'idle' } | { kind: 'reading' | 'writing'; asksInTerminal: boolean } | { kind: 'failed'; why: string };
   /** The wiki doesn't know about these yet. */
@@ -227,7 +227,11 @@ export function createAdviser({ store, tokens, host, limits, knowledge, wiki, le
       const ended = new Map<number, ReturnType<typeof store.lessons.withLines>>();
       const linesOf = (id: number) => ended.get(id) ?? ended.set(id, store.lessons.withLines(store.task(id))).get(id)!;
       return {
-        lessons: store.lessons.all().map((lesson) => ({ ...lesson, shownBy: linesOf(lesson.task).lines.find(({ id }) => id === lesson.line)?.what ?? null, given: uses.get(lesson.id) ?? null })),
+        lessons: store.lessons.all().map((lesson) => {
+          const isAlone = !store.hasTask(lesson.task);
+          const shownBy = isAlone ? undefined : linesOf(lesson.task).lines.find(({ id }) => id === lesson.line)?.what;
+          return { ...lesson, shownBy: shownBy ?? null, given: uses.get(lesson.id) ?? null, isAlone };
+        }),
         waiting: store.lessons.waiting().map(({ id, title }) => ({ id, title })),
         now: !run ? { kind: 'idle' } : run.kind === 'failed' ? { kind: 'failed', why: run.why } : { kind: run.stage === 'wiki' ? 'writing' : 'reading', asksInTerminal: !!run.waiting },
         untold: wiki() ? store.lessons.untold().length : 0,

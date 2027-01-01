@@ -51,6 +51,7 @@ let mergeThere: Landings['mergeThere'];
 let left: number[];
 let queue: Queue;
 let watchOrigin: () => Promise<void>;
+let worksOn: (task: number) => boolean;
 let removeCopy: () => void;
 /** LGTM_MODEL. */
 let forced: string | undefined;
@@ -79,7 +80,7 @@ function connect() {
   const models = createModels({ task: store.task, list: () => FIRST_MODELS, forced, inFile: (_, agent) => inFiles[agent] ?? null, newestCommit: async () => 'c1', foundIn: () => findRisky() });
   tokens = createTokens({ store, folders: () => [home], limit: () => tokenLimit });
   const driver = createDriver({ store, tokens, host: orca.host, post, chats: orca.chats, limits, letIn: queue.letIn, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), origin: { look: (task) => look(task), mergeThere: (task, isWanted) => mergeThere(task, isWanted), follow: async () => 'The work is in main at origin', leave: async ({ id }) => void left.push(id) }, proofOf: () => 'C:/proof', factsOf: createFacts(() => ({ name: 'Shop', folder: 'C:/shop' })), isInstalled: () => true, knownFor: () => NOTHING_KNOWN, testsOf: async () => null, leftOut: async () => leftOut, models });
-  watchOrigin = driver.watchOrigin;
+  ({ watchOrigin, worksOn } = driver);
   // The hooks that waited lost their lgtm, so they ask again.
   orca.hangsUp();
   round = async () => {
@@ -120,7 +121,7 @@ beforeEach(() => {
   mergeThere = async () => ({ state: 'merged' });
   leftOut = [];
   projectsAsked = 0;
-  startsFrom = { into: 'main', main: 'main', leaves: [] };
+  startsFrom = { into: 'main', main: 'main', leaves: [], numbered: 0 };
   testTogether = async (task, commit, run) => ({ state: 'tested', into: 'main', commit: `${commit} on main ${task.id}`, evidence: seen(run) });
   merge = async () => MERGED;
   removeCopy = () => {};
@@ -2038,6 +2039,22 @@ test('when you abandon a task while its work goes out, the page says what went o
   await round();
   expect(wanted).toBe(true);
   expect(store.task(1).state).toEqual({ kind: 'abandoned', why: 'Wrong idea. But the work went out just before that: The work is in main at origin. main on this computer has it too' });
+  expect(store.history(1).at(-1)!.what).toBe('The work went out just before you abandoned the task');
+});
+
+test('a task that you abandon while its merge at origin goes on counts as in work until the page can say what went out', async () => {
+  await atOrigin();
+  look = async () => ({ state: 'green' });
+  await lookAgain();
+  const during: boolean[] = [];
+  mergeThere = async () => {
+    await lgtm('abandon', '1', '--why', 'Wrong idea.');
+    await round();
+    during.push(worksOn(1));
+    return { state: 'merged' };
+  };
+  await lookAgain();
+  expect([during, worksOn(1)]).toEqual([[true], false]);
   expect(store.history(1).at(-1)!.what).toBe('The work went out just before you abandoned the task');
 });
 

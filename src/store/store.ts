@@ -1,6 +1,7 @@
+import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
-import { attemptIds, attemptsFrom, type Contest, entryOf, isUndecided } from '../core/contest.ts';
+import { attemptIds, attemptsFrom, type Contest, entryOf, isUndecided, MOST_ATTEMPTS } from '../core/contest.ts';
 import { circleProblem, type Link } from '../core/links.ts';
 import { heldByQueue, type Limits, nextInQueue, projectIsFull, queueOf, waitsFor } from '../core/schedule.ts';
 import {
@@ -12,11 +13,15 @@ import type { HistoryRow, LineKind } from '../core/path.ts';
 import type { Place } from '../core/place.ts';
 import type { Evidence } from '../core/proof.ts';
 import { AGENT_SCHEMA, createAgentStore } from './agents.ts';
+import { createBackups } from './backups.ts';
 import { BOARD_SCHEMA, createBoardStore } from './board.ts';
-import { createLessonStore, GIVEN_SCHEMA, LESSON_SCHEMA } from './lessons.ts';
+import { CLEARED_SCHEMA, createCleaning } from './cleaning.ts';
+import { createLessonStore, GIVEN_SCHEMA, LESSON_SCHEMA, LESSONS_ALONE } from './lessons.ts';
 import { createLookStore, LOOK_AGAIN, LOOK_SCHEMA } from './looks.ts';
+import { createNumbers, NUMBER_SCHEMA } from './numbers.ts';
 import { createPhoneStore, PHONE_SCHEMA } from './phones.ts';
 import { blankOut } from './secrets.ts';
+import { createSpace } from './space.ts';
 import { createTokenStore, TOKEN_SCHEMA } from './tokens.ts';
 
 const SCHEMA = [
@@ -85,6 +90,9 @@ const SCHEMA = [
   'SELECT 1;',
   // Nothing changes in the tables. An older lgtm knows no contest, and would merge every attempt that you say yes to, so it must not open this.
   'SELECT 1;',
+  NUMBER_SCHEMA,
+  LESSONS_ALONE,
+  CLEARED_SCHEMA,
 ];
 
 // An open task, or one that an open task comes after.
@@ -183,7 +191,8 @@ export type Store = ReturnType<typeof openStore>;
 
 export function openStore(file: string, { limits, secretsOf }: Options) {
   const db = new DatabaseSync(file);
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
+  // Some changes of the tables replace one that others name. SQLite takes no change of this inside a transaction.
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = OFF;');
 
   const inOneGo = <T>(work: () => T): T => {
     db.exec('BEGIN IMMEDIATE');
@@ -202,8 +211,8 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
   if (version < SCHEMA.length) {
     inOneGo(() => db.exec(`${SCHEMA.slice(version).join('\n')}; PRAGMA user_version = ${SCHEMA.length}`));
   }
+  db.exec('PRAGMA foreign_keys = ON');
 
-  const nextId = db.prepare('SELECT coalesce(max(id), 0) + 1 AS id FROM tasks');
   const oneTask = db.prepare('SELECT body FROM tasks WHERE id = ?');
   const allOpen = db.prepare('SELECT body FROM tasks WHERE open = 1 ORDER BY id');
   const allInPlay = db.prepare(`SELECT body FROM tasks WHERE ${IN_PLAY} ORDER BY id`);
@@ -237,6 +246,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
   const sendComments = db.prepare('UPDATE comments SET sent = 1 WHERE task_id = ?');
 
   const tokens = createTokenStore(db, inOneGo);
+  const numbers = createNumbers(db);
 
   /** Tasks saved before they could wait for each other have no `after`. */
   const parse = (row: Record<string, unknown>): Task => ({ after: [], ...JSON.parse(row.body as string) });
@@ -255,7 +265,14 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
   const openTasks = () => allOpen.all().map(parse);
   const tasksInPlay = () => allInPlay.all().map(parse);
 
-  const attemptsIn = (contest: Pick<Contest, 'id' | 'of'>): Task[] => attemptIds(contest).map(task);
+  const taskIfThere = (id: number): Task | undefined => {
+    const row = oneTask.get(id);
+    return row && parse(row);
+  };
+  /** Without those that you removed. */
+  const attemptsIn = (contest: Pick<Contest, 'id' | 'of'>): Task[] => attemptIds(contest).flatMap((id) => taskIfThere(id) ?? []);
+  /** A contest has the number of its first attempt, also when you removed that one. */
+  const contestNamed = (id: number): Contest | undefined => attemptIds({ id, of: MOST_ATTEMPTS }).map((one) => taskIfThere(one)?.contest).find((contest) => contest?.id === id);
   /** The attempts that still run beside this one. */
   const rivals = (one: Task): Task[] => (one.contest ? attemptsIn(one.contest).filter((other) => other.id !== one.id && isOpen(other)) : []);
 
@@ -326,23 +343,40 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     });
   }
 
+  const lessons = createLessonStore(db, { inOneGo, parse, numbers, clean: (project, text) => blankOut(text, secretsOf(project)) });
+  const cleaning = createCleaning(db, {
+    parse,
+    saveBody: (one) => void saveBody.run(JSON.stringify(one), one.id),
+    unlink: (one, from, at) => void change(one, { kind: 'unlinked', after: [from] }, at),
+    letGoOfLessons: lessons.letGo,
+  });
+
   return {
     agents: createAgentStore(db),
+    backups: createBackups(db, join(dirname(file), 'backup')),
     board: createBoardStore(db),
     looks: createLookStore(db),
     phones: createPhoneStore(db),
+    space: createSpace(db, file),
     tokens,
-    lessons: createLessonStore(db, { inOneGo, parse, clean: (project, text) => blankOut(text, secretsOf(project)) }),
+    lessons,
+    cleaning,
+    /** All of it or nothing. An error in `work` leaves everything as it was. */
+    inOneGo,
     task,
+    /** False for a number that no task has, such as one of a removed task. */
+    hasTask: (id: number): boolean => oneTask.get(id) !== undefined,
     openTasks,
     /** Open tasks, and the ended ones that an open task comes after. */
     tasksInPlay,
-    nextId: () => nextId.get()!.id as number,
+    nextId: () => numbers.next('task'),
+    /** A branch has this number already, for example after you went back to an older backup. No new task may begin on its work. */
+    tasksUpTo: (number: number) => numbers.usedUpTo('task', number),
 
     /** All attempts of the contest of a task, also those that ended, or only the task itself. */
     attemptsOf: (id: number): Task[] => {
-      const one = task(id);
-      return one.contest ? attemptsIn(one.contest) : [one];
+      const contest = taskIfThere(id)?.contest ?? contestNamed(id);
+      return contest ? attemptsIn(contest) : [task(id)];
     },
 
     /**
@@ -360,7 +394,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
         const waits = projectIsFull(project, all, limits)
           ?? (held !== undefined ? `It waits for task ${held}, which can not go on before the queue does` : queued && `Task ${queued.id} came before it and goes first`);
         for (const link of after) task(link.task);
-        const id = nextId.get()!.id as number;
+        const id = numbers.take('task', attempts?.length);
         const turn = waits ? (queueOf(project, all).at(-1)?.state.turn ?? 0) + 1 : undefined;
         const each: { id: number; place: Place; contest?: Contest }[] = attempts ? attemptsFrom(id, attempts.map(({ way }) => way)).map((one, i) => ({ id: id + i, contest: one, place: attempts[i]!.place })) : [{ id, place }];
         const [first] = each.map(({ id, ...own }) => {

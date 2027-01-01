@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, unlinkSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { isAtOrigin, type Landing, NeedsYou } from '../core/landing.ts';
-import { addEnvFiles, branchesOf, git, gitSays, installPackages, isCopy, mainBranch, sureMain } from './copy.ts';
+import { addEnvFiles, branchesOf, git, gitSays, installPackages, isCopy, linksIn, mainBranch, nameIn, pathsTo, sureMain } from './copy.ts';
 import { findEnvFiles } from './env-files.ts';
 import { type AtOrigin, fetchMain, lastSeen, push, readBranch } from './origin.ts';
 
@@ -23,8 +23,26 @@ export const picturesFolder = (project: string) => `${project}.worktrees/picture
 const linesOf = (text: string) => text.split(/\r?\n/).filter(Boolean);
 export const has = async (project: string, commit: string, older: string) => (await gitSays(project, 'merge-base', '--is-ancestor', older, commit)) !== null;
 
-/** One copy for the whole project, which only lgtm uses. It throws away what is left there from the last time. */
-async function emptyCopy(project: string, folder: string, at: string): Promise<string> {
+const namesIn = (list: string) => list.split('\0').filter(Boolean);
+
+/**
+ * Takes away each link that stands where these commits have a file or a folder. On Windows Git goes through a junction there, and writes and deletes in the folder behind it.
+ * Only a program of the project can have made such a link, because nobody else works in this copy. What it leads to stays.
+ */
+async function clearWay(folder: string, commits: string[]): Promise<void> {
+  const links = await linksIn(folder);
+  if (!links.length) return;
+  const lists = await Promise.all([git(folder, 'ls-files', '-z'), ...commits.map((commit) => git(folder, 'ls-tree', '-r', '-z', '--name-only', '--full-tree', commit))]);
+  const files = new Set(lists.flatMap((list) => namesIn(list.toLowerCase())));
+  const folders = new Set([...files].flatMap(pathsTo));
+  for (const link of links) {
+    const name = nameIn(folder, link).toLowerCase();
+    if (folders.has(name) || pathsTo(name).some((one) => files.has(one))) unlinkSync(link);
+  }
+}
+
+/** One copy for the whole project, which only lgtm uses. It throws away what is left there from the last time. `next` is a commit that it gets after that. */
+async function emptyCopy(project: string, folder: string, at: string, next = at): Promise<string> {
   if (!existsSync(folder) || !(await isCopy(project, folder))) {
     // Forced, because Git still knows the folder when somebody deleted it by hand. It never takes over a folder with files in it.
     await git(project, 'worktree', 'add', '--force', '--detach', folder, at);
@@ -32,6 +50,7 @@ async function emptyCopy(project: string, folder: string, at: string): Promise<s
   }
   const branch = await git(folder, 'branch', '--show-current');
   if (branch) throw new Error(`${folder} is on the branch ${branch}, so somebody works there. lgtm needs this folder for its own tests`);
+  await clearWay(folder, ['HEAD', at, next]);
   await git(folder, 'reset', '--hard');
   await git(folder, 'clean', '-fd');
   await git(folder, 'checkout', '--detach', at);
@@ -40,10 +59,14 @@ async function emptyCopy(project: string, folder: string, at: string): Promise<s
 
 /** Every .env file that Git does not track. Git also lists links to a file elsewhere and files in every folder, which findEnvFiles leaves out. */
 const LOOSE_ENV_FILES = ['ls-files', '--others', '-z', '--', ':(glob,icase)**/.env*', ':(exclude,glob)**/node_modules/**'];
-const namesIn = (list: string) => list.split('\0').filter(Boolean);
 
+/** Git lists the files behind a junction too. Those are not in the copy, so there only the link goes. */
 export async function removeEnvFiles(copy: string): Promise<void> {
-  for (const file of namesIn(await git(copy, ...LOOSE_ENV_FILES))) rmSync(join(copy, file));
+  for (const file of namesIn(await git(copy, ...LOOSE_ENV_FILES))) {
+    const link = pathsTo(file).find((path) => lstatSync(join(copy, path), { throwIfNoEntry: false })?.isSymbolicLink());
+    if (link) unlinkSync(join(copy, link));
+    else rmSync(join(copy, file), { force: true });
+  }
 }
 
 /**
@@ -140,7 +163,7 @@ export async function hasWork(project: string, main: string, commit: string): Pr
 export async function putTogether(project: string, commit: string, message: string, envFiles: 'leave' | 'copy', { into, commit: tip, landsOn = tip }: Tip): Promise<Together> {
   if (await hasWork(project, landsOn, commit)) return { state: 'nothing', into };
 
-  const folder = await emptyCopy(project, togetherFolder(project), tip);
+  const folder = await emptyCopy(project, togetherFolder(project), tip, commit);
   try {
     await git(folder, 'merge', '--no-ff', '-m', message, commit);
   } catch (error) {

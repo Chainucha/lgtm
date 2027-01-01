@@ -9,7 +9,7 @@ import { Arrow } from '../shell/StepRow.tsx';
 import { useMedia } from '../shell/useMedia.ts';
 import { useWidth } from '../shell/useWidth.ts';
 import type { Start } from './Compare.tsx';
-import { boxesIn, type Comparison, differenceFrom, type Look, pictureAt, pictureOf, startOf, step } from './look.ts';
+import { boxesIn, type Comparison, deletedText, differenceFrom, type Look, pictureAt, pictureOf, startOf, step } from './look.ts';
 import { Marks, MarksButton, useMarks } from './Marks.tsx';
 import { Saw, Says } from './Says.tsx';
 import { useFlip } from './useFlip.ts';
@@ -58,7 +58,7 @@ function Shot(props: ShotProps) {
   const { looks, at, size, first = false } = props;
   const look = looks[at]!;
   if (pictureAt(look, size)) return <Preview {...props} />;
-  return <p {...(first && { 'data-proof': '' })} className="flex h-[calc(var(--room,40dvh)-var(--above,0rem))] min-h-60 items-center justify-center rounded-lg border border-line p-6 text-center text-amber">No picture. {look.note}</p>;
+  return <p {...(first && { 'data-proof': '' })} className={`flex h-[calc(var(--room,40dvh)-var(--above,0rem))] min-h-60 items-center justify-center rounded-lg border border-line p-6 text-center ${look.deletedAt === undefined ? 'text-amber' : 'text-soft'}`}>{look.deletedAt === undefined ? `No picture. ${look.note}` : deletedText(look.deletedAt)}</p>;
 }
 
 /** The part of a picture that fits. All looks are on the page, so a change does not blink. */
@@ -109,7 +109,7 @@ export function Page({ comparison: { looks, shown, title }, picked, calm, titled
         </div>
       )}
       <div className="flex items-center gap-3">
-        <p className="min-w-0 text-small break-words text-soft max-sm:flex-1">{!titled && `Page ${title}. `}{picked ? 'You keep the old one.' : 'Press to see all of it.'}</p>
+        <p className="min-w-0 text-small break-words text-soft max-sm:flex-1">{!titled && `Page ${title}. `}{picked ? 'You keep the old one.' : shown.deletedAt === undefined && 'Press to see all of it.'}</p>
         {boxes.length > 0 && <MarksButton />}
       </div>
     </div>
@@ -184,7 +184,7 @@ export function Versions({ comparison: { looks, title }, at, onLook, picked, cal
       <div className="flex min-h-11 flex-wrap items-center gap-x-3">
         <p aria-live="polite" className="min-w-32 flex-1 break-words">{nameOf(shown, 'Version')}{picked === shown.key && <span className="text-soft">. Your pick</span>}</p>
         {switcher}
-        {wide && <Button variant="outline" onClick={() => onOpen({ at, way: 'side' })}><Columns2 aria-hidden />Compare side by side</Button>}
+        {wide && looks.some(({ pictures }) => pictures.length > 0) && <Button variant="outline" onClick={() => onOpen({ at, way: 'side' })}><Columns2 aria-hidden />Compare side by side</Button>}
       </div>
     </div>
   );

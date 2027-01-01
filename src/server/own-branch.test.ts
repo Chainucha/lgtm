@@ -158,6 +158,13 @@ test('a folder with uncommitted changes stops the start before anything is writt
   expect([store.openTasks(), known()]).toEqual([[], []]);
 });
 
+test('a new task never begins on a branch that is there already, as after you went back to an older backup', async () => {
+  git(project, 'branch', 'lgtm/task-4', 'main');
+  expect(await start('Filter')).toContain('Task 5 started');
+  await round();
+  expect(at('lgtm/task-5')).toBe(at('feature'));
+});
+
 test('a file that Git ignores does not stop the start', async () => {
   commit(project, '.gitignore', 'own.json\n');
   writeFileSync(join(project, 'own.json'), 'mine');
@@ -246,6 +253,13 @@ test('from the copy of a task, new work goes where that task goes, and never int
   git(project, 'switch', '-qc', 'lgtm/task-99');
   await expect(start('Lost')).rejects.toThrow('a task that lgtm does not know');
   expect(await start('Found', '--into', 'feature')).toContain('Merges into feature.');
+});
+
+test('a branch with an absurd number does not use up the numbers, and a usual one does', async () => {
+  for (const number of ['41', '9007199254740991', '99999999999999999999']) git(project, 'branch', `lgtm/task-${number}`, 'main');
+  await start('Filter');
+  await start('Fix');
+  expect(store.openTasks().map(({ id }) => id)).toEqual([42, 43]);
 });
 
 test.each(['push', 'branch', 'pull-request'])('with the setting "%s" nothing of a feature branch is pushed, and the start says so', async (merge) => {

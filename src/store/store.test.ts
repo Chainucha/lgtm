@@ -8,6 +8,7 @@ import { READY_MADE } from '../core/ready-made.ts';
 import type { NewTask } from '../core/task.ts';
 import { addReadyMadeTeams, FileMistake, readProjects, readSettings, readTeam } from './files.ts';
 import { readSecrets } from './secrets.ts';
+import { LESSON_SCHEMA } from './lessons.ts';
 import { openStore, type Store } from './store.ts';
 
 const limits = { agentsAtOnce: 2, openTasksPerProject: () => 3 };
@@ -233,7 +234,7 @@ test('a full database of version 4 opens, keeps every line and goes on', () => {
   const before = store.history(id);
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
-  db.exec("DROP TABLE token_spans; DROP TABLE token_messages; DROP TABLE token_files; DROP TABLE agents; DROP TABLE lessons_given; DROP TABLE looks; DROP TABLE phones; ALTER TABLE history DROP COLUMN kind; UPDATE tasks SET body = json_remove(body, '$.decisions[0].at'); ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 4");
+  db.exec("DROP TABLE cleared; DROP TABLE numbers; DROP TABLE token_spans; DROP TABLE token_messages; DROP TABLE token_files; DROP TABLE agents; DROP TABLE lessons_given; DROP TABLE looks; DROP TABLE phones; ALTER TABLE history DROP COLUMN kind; UPDATE tasks SET body = json_remove(body, '$.decisions[0].at'); ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 4");
   db.close();
 
   store = open();
@@ -254,7 +255,7 @@ test('a database of version 8 opens with its lessons kept, and counts from then 
   const before = store.lessons.all();
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
-  db.exec('DROP TABLE token_spans; DROP TABLE token_messages; DROP TABLE token_files; DROP TABLE agents; DROP TABLE lessons_given; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 8');
+  db.exec('DROP TABLE cleared; DROP TABLE numbers; DROP TABLE token_spans; DROP TABLE token_messages; DROP TABLE token_files; DROP TABLE agents; DROP TABLE lessons_given; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 8');
   db.close();
 
   store = open();
@@ -271,7 +272,7 @@ test('a database of version 11 opens, and keeps the agents that lgtm starts from
   const { id } = store.create(input);
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
-  db.exec('DROP TABLE token_spans; DROP TABLE token_messages; DROP TABLE token_files; DROP TABLE agents; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 11');
+  db.exec('DROP TABLE cleared; DROP TABLE numbers; DROP TABLE token_spans; DROP TABLE token_messages; DROP TABLE token_files; DROP TABLE agents; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 11');
   db.close();
 
   store = open();
@@ -291,7 +292,7 @@ test('a task from before a step could have a model opens and goes on', () => {
   store.record(id, { kind: 'started' });
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
-  db.exec('DROP TABLE token_spans; DROP TABLE token_messages; DROP TABLE token_files; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 12');
+  db.exec('DROP TABLE cleared; DROP TABLE numbers; DROP TABLE token_spans; DROP TABLE token_messages; DROP TABLE token_files; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 12');
   db.close();
 
   store = open();
@@ -317,7 +318,7 @@ test('what you looked at before lgtm kept two times counts as looked at then', (
   store.looks.save(id, 'd1', 'old proof', 100);
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
-  db.exec('DROP TABLE token_spans; DROP TABLE token_messages; DROP TABLE token_files; DROP TABLE agents; DROP TABLE lessons_given; ALTER TABLE looks DROP COLUMN again; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 7');
+  db.exec('DROP TABLE cleared; DROP TABLE numbers; DROP TABLE token_spans; DROP TABLE token_messages; DROP TABLE token_files; DROP TABLE agents; DROP TABLE lessons_given; ALTER TABLE looks DROP COLUMN again; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 7');
   db.close();
 
   store = open();
@@ -434,13 +435,86 @@ test('an older lgtm does not open the tasks any more, because it would not know 
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
   const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
-  expect(user_version).toBe(19);
-  db.exec('DROP TABLE token_spans; DROP TABLE token_messages; DROP TABLE token_files; DROP TABLE agents; DROP TABLE lessons_given; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 8');
+  expect(user_version).toBe(22);
+  db.exec('DROP TABLE cleared; DROP TABLE numbers; DROP TABLE token_spans; DROP TABLE token_messages; DROP TABLE token_files; DROP TABLE agents; DROP TABLE lessons_given; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 8');
   db.close();
   store = open();
   store.close();
   const after = new DatabaseSync(join(home, 'lgtm.db'));
-  expect(after.prepare('PRAGMA user_version').get()).toEqual({ user_version: 19 });
+  expect(after.prepare('PRAGMA user_version').get()).toEqual({ user_version: 22 });
   after.close();
   store = open();
+});
+
+/** What no command does: it takes the newest rows out of the file itself. */
+function without(sql: string): void {
+  store.close();
+  const db = new DatabaseSync(join(home, 'lgtm.db'));
+  db.exec(sql);
+  db.close();
+  store = open();
+}
+
+test('the number of a task or a lesson is never given out twice, also when the newest one is gone', () => {
+  store.create(input);
+  const { id } = store.create(input);
+  const learn = () => store.lessons.learned([store.task(1)], { lessons: [{ kind: 'keep', text: 'Write the test first', cause: null, task: 1, line: null }], changes: [] });
+  learn();
+  learn();
+  without(`PRAGMA foreign_keys = OFF; DELETE FROM history WHERE task_id = ${id}; DELETE FROM tasks WHERE id = ${id}; DELETE FROM lessons WHERE id = 2`);
+  expect(store.nextId()).toBe(3);
+  expect(store.create(input).id).toBe(3);
+  learn();
+  expect(store.lessons.all().map((one) => one.id)).toEqual([3, 1]);
+});
+
+test('a database from before numbers were kept goes on after its largest ones', () => {
+  store.create(input);
+  store.create(input);
+  store.lessons.learned([store.task(1)], { lessons: [{ kind: 'keep', text: 'Write the test first', cause: null, task: 1, line: null }], changes: [] });
+  without('DROP TABLE cleared; DROP TABLE numbers; PRAGMA user_version = 19');
+  expect(store.create(input).id).toBe(3);
+  store.lessons.learned([store.task(1)], { lessons: [{ kind: 'keep', text: 'Read the log', cause: null, task: 1, line: null }], changes: [] });
+  expect(store.lessons.all().map((one) => one.id)).toEqual([2, 1]);
+});
+
+test('an attempt of a contest and a queued task use up their numbers too', () => {
+  const place = { kind: 'none', folder: 'C:/shop' } as const;
+  expect(store.create({ ...input, attempts: [{ way: '', place }, { way: '', place }] }).id).toBe(1);
+  store.tasksUpTo(7);
+  store.tasksUpTo(2);
+  expect(store.create(input).id).toBe(8);
+});
+
+test('a database of the version before keeps every lesson, its number and what it was given to', () => {
+  const [{ id }, other] = [store.create(input), store.create(input)];
+  store.record(id, { kind: 'started' });
+  store.record(id, { kind: 'failed', run: 1, why: 'no answer', proof: ['log line'] });
+  const line = store.lessons.withLines(store.task(id)).lines.at(-1)!.id;
+  const lesson = (kind: 'keep' | 'avoid', text: string, cause: string | null, at: number | null) => ({ kind, text, cause, task: id, line: at });
+  store.lessons.learned([store.task(id)], { lessons: [lesson('keep', 'One', null, null), lesson('avoid', 'Two', 'because', line), lesson('keep', 'Three', null, line)], changes: [] }, 5);
+  store.lessons.told([{ lesson: 2, state: 'in use' }]);
+  store.lessons.choose(2, 'rejected');
+  store.lessons.given({ task: other.id, run: 1, step: 'plan' }, store.lessons.all(), 6);
+  const [lessons, uses, untold] = [store.lessons.all(), store.lessons.uses(), store.lessons.untold()];
+
+  // The table as it was, with its ties to the tasks and the history.
+  const columns = 'id, project, kind, text, cause, task_id, line_id, at, state, told';
+  without(`PRAGMA foreign_keys = OFF; DELETE FROM lessons WHERE id = 1; UPDATE numbers SET last = 7 WHERE kind = 'lesson'; ALTER TABLE lessons RENAME TO newer;
+    ${LESSON_SCHEMA.split(';')[0]}; INSERT INTO lessons (${columns}) SELECT ${columns} FROM newer; DROP TABLE newer;
+    DROP TABLE lessons_given; CREATE TABLE lessons_given (task_id INTEGER NOT NULL REFERENCES tasks (id), run INTEGER NOT NULL, lesson_id INTEGER NOT NULL REFERENCES lessons (id), step TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (task_id, run, lesson_id)) STRICT, WITHOUT ROWID;
+    INSERT INTO lessons_given VALUES (2, 1, 2, 'plan', 6), (2, 1, 3, 'plan', 6);
+    DROP TABLE cleared; PRAGMA user_version = 20`);
+
+  expect(store.lessons.all()).toEqual(lessons.filter((one) => one.id !== 1));
+  expect(store.lessons.uses()).toEqual(new Map([...uses].filter(([one]) => one !== 1)));
+  expect(store.lessons.untold()).toEqual(untold.filter((one) => one.id !== 1));
+  store.lessons.learned([store.task(id)], { lessons: [lesson('keep', 'Four', null, null)], changes: [] });
+  expect(store.lessons.all()[0]!.id).toBe(8);
+  // The table of what was given still belongs to the lessons, and the lessons no longer to a task.
+  const db = new DatabaseSync(join(home, 'lgtm.db'));
+  const tiesOf = (table: string) => db.prepare('SELECT "table" FROM pragma_foreign_key_list(?) ORDER BY 1').all(table).map((row) => row.table);
+  expect([tiesOf('lessons'), tiesOf('lessons_given'), db.prepare('PRAGMA foreign_key_check').all()]).toEqual([[], ['lessons', 'tasks'], []]);
+  db.close();
+  expect(() => store.lessons.given({ task: 99, run: 9, step: 'plan' }, store.lessons.all())).toThrow('FOREIGN KEY');
 });
