@@ -1,5 +1,6 @@
 import { exec, execFile } from 'node:child_process';
 import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { lstat, readdir, realpath, unlink } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import type { Place } from '../core/place.ts';
@@ -53,6 +54,9 @@ export const samePath = (a: string, b: string) => {
   const [x, y] = [resolve(a), resolve(b)];
   return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y;
 };
+
+/** A path as Git writes it in this folder. */
+const nameIn = (folder: string, path: string) => relative(folder, path).replaceAll('\\', '/');
 
 /** Whether a path is this folder or lies in it. */
 export const isInside = (folder: string, path: string) => !/^\.\.|:/.test(relative(resolve(folder), resolve(path)));
@@ -138,6 +142,43 @@ export async function mergeStateOf(project: string, branch: string, target: stri
   return main && (await stateIn(main)) === 'merged' ? { state: 'merged', into: main } : { state: 'no-target', into: target };
 }
 
+/** Whether a folder really stands where its path says. A disk that is mounted in a folder looks like a folder, and leads elsewhere. */
+const isHere = async (folder: string, name: string) => samePath(await realpath(join(folder, name)), join(await realpath(folder), name));
+
+/** Every link in a folder, and every junction on Windows. It goes through none of them. */
+export async function linksIn(folder: string): Promise<string[]> {
+  const links: string[] = [];
+  for (const entry of await readdir(folder, { withFileTypes: true })) {
+    const path = join(folder, entry.name);
+    // Windows also calls a file a link that only waits in a cloud, so what it really is decides.
+    const seen = entry.isSymbolicLink() ? await lstat(path) : entry;
+    if (seen.isSymbolicLink() || (seen !== entry && seen.isDirectory() && !(await isHere(folder, entry.name)))) links.push(path);
+    else if (seen.isDirectory()) for (const link of await linksIn(path)) links.push(link);
+  }
+  return links;
+}
+
+const LINK_MODE = '120000';
+/**
+ * Git on Windows goes through a junction when it deletes a copy, and empties the folder behind it. So each link goes first, and never what it leads to.
+ * A link that is in a commit stays for Git. Git knows that one, deletes only the link, and would not delete a copy where it is missing.
+ */
+async function takeLinksAway(folder: string): Promise<number> {
+  if ((await lstat(folder)).isSymbolicLink()) throw new Error(`${folder} is a link to another place and was kept. lgtm deletes nothing through a link`);
+  const committed = (await git(folder, 'ls-files', '--stage', '-z')).split('\0').filter((line) => line.startsWith(LINK_MODE)).map((line) => line.slice(line.indexOf('\t') + 1));
+  const links = (await linksIn(folder)).filter((link) => !committed.includes(nameIn(folder, link)));
+  for (const [gone, link] of links.entries()) {
+    try {
+      // Never deletes a real folder, also not an empty one.
+      await unlink(link);
+    } catch (error) {
+      throw new Error(`${folder} was kept, because the link ${nameIn(folder, link)} in it can't be taken away, and Git could delete what it leads to. ${(error as Error).message}${linksGone(gone)}`);
+    }
+  }
+  return links.length;
+}
+const linksGone = (many: number) => (many ? `. Nothing behind a link was deleted, but ${many === 1 ? 'one link' : `${many} links`} in the folder ${many === 1 ? 'is' : 'are'} gone, so install the packages again before you use it` : '');
+
 /** What would be lost if the copy were deleted. Commits are safe, because the branch stays. */
 export async function unsavedWork(project: string, place: Copy): Promise<string[]> {
   const changed = await git(place.folder, 'ls-files', '--modified', '--deleted', '--others', '--exclude-standard');
@@ -147,7 +188,7 @@ export async function unsavedWork(project: string, place: Copy): Promise<string[
     return !existsSync(original) || !readFileSync(original).equals(readFileSync(file));
   });
   const files = `${changed}\n${staged}`.split(/\r?\n/).filter(Boolean);
-  return [...new Set([...files, ...settings.map((file) => relative(place.folder, file).replaceAll('\\', '/'))])];
+  return [...new Set([...files, ...settings.map((file) => nameIn(place.folder, file))])];
 }
 
 /** The copy with what would be lost, or null when `removeCopy` would delete nothing. */
@@ -158,5 +199,10 @@ export async function removeCopy(project: string, place: Copy): Promise<void> {
   if (!(await isCopy(project, place.folder))) return;
   const unsaved = await unsavedWork(project, place);
   if (unsaved.length) throw new Error(`${place.folder} has unsaved work and was kept: ${unsaved.join(', ')}`);
-  await git(project, 'worktree', 'remove', place.folder);
+  const links = await takeLinksAway(place.folder);
+  try {
+    await git(project, 'worktree', 'remove', place.folder);
+  } catch (error) {
+    throw new Error(`${(error as Error).message.trim()}${linksGone(links)}`);
+  }
 }

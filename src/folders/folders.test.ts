@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { findCopy, makeCopy, mergeStateOf, removeCopy } from './copy.ts';
 import { startOf } from './merge.ts';
@@ -56,6 +56,17 @@ function newProject(): { project: string; copy: Copy } {
   writeFileSync(join(project, 'api/.env.local'), 'KEY=api');
   const copy: Copy = { kind: 'copy', folder: `${project}.worktrees/task-2`, branch: 'lgtm/task-2', address: 'task-2.localhost', firstPort: 4600 };
   return { project, copy };
+}
+
+/** A copy whose project ignores `linked` and `packages`, and a folder outside it with work of somebody else. */
+async function copyAndOutside(): Promise<{ project: string; copy: Copy; outside: string; isWhole: () => void }> {
+  const { project, copy } = newProject();
+  writeFileSync(join(project, '.git/info/exclude'), 'linked\npackages\n');
+  await makeCopy(project, copy, 'leave', () => startOf(project, 'main', null));
+  const outside = join(dirname(project), 'outside');
+  mkdirSync(join(outside, 'deep'), { recursive: true });
+  for (const name of ['mine.txt', 'deep/mine.txt']) writeFileSync(join(outside, name), 'mine');
+  return { project, copy, outside, isWhole: () => expect(['mine.txt', 'deep/mine.txt'].map((name) => readFileSync(join(outside, name), 'utf8'))).toEqual(['mine', 'mine']) };
 }
 
 describe.concurrent('copies', () => {
@@ -144,5 +155,86 @@ test('a clean copy is deleted, its commits stay on the branch', async () => {
   expect(existsSync(copy.folder)).toBe(false);
   expect(git(project, 'show', 'lgtm/task-2:page.txt')).toBe('finished');
   await removeCopy(project, copy);
+});
+
+test.each([
+  ['at the top', 'linked'],
+  ['deep inside', 'api/deep/linked'],
+  ['in a folder that Git ignores', 'packages/one/shop-tools'],
+])('a link %s goes with the copy, and nothing behind it', async (_name, where) => {
+  const { project, copy, outside, isWhole } = await copyAndOutside();
+  mkdirSync(dirname(join(copy.folder, where)), { recursive: true });
+  symlinkSync(outside, join(copy.folder, where), 'junction');
+  await removeCopy(project, copy);
+  expect(existsSync(copy.folder)).toBe(false);
+  isWhole();
+});
+
+test('a link to the folder around the copy, and one whose folder is gone, go without harm', async () => {
+  const { project, copy, outside, isWhole } = await copyAndOutside();
+  const neighbour = join(dirname(copy.folder), 'task-3');
+  mkdirSync(neighbour);
+  writeFileSync(join(neighbour, 'mine.txt'), 'mine');
+  const gone = join(dirname(project), 'gone');
+  mkdirSync(gone);
+  mkdirSync(join(copy.folder, 'packages'));
+  symlinkSync(dirname(copy.folder), join(copy.folder, 'packages/around'), 'junction');
+  symlinkSync(copy.folder, join(copy.folder, 'packages/itself'), 'junction');
+  symlinkSync(gone, join(copy.folder, 'packages/gone'), 'junction');
+  symlinkSync(outside, join(copy.folder, 'linked'), 'junction');
+  rmdirSync(gone);
+  await removeCopy(project, copy);
+  expect([existsSync(copy.folder), readdirSync(neighbour), readFileSync(join(project, 'page.txt'), 'utf8')]).toEqual([false, ['mine.txt'], 'main']);
+  isWhole();
+});
+
+test('a link that is in a commit goes with the copy too, and nothing behind it', async ({ skip }) => {
+  const { project, copy, outside, isWhole } = await copyAndOutside();
+  git(project, 'config', 'core.symlinks', 'true');
+  try {
+    symlinkSync(outside, join(copy.folder, 'shared'), 'dir');
+  } catch {
+    // Windows makes such links only in developer mode. A junction is never in a commit as a link.
+    skip();
+  }
+  save(copy.folder, 'a link');
+  await removeCopy(project, copy);
+  expect(existsSync(copy.folder)).toBe(false);
+  isWhole();
+});
+
+test('a copy with a link that can not be taken away stays, and lgtm names the link', async () => {
+  const { project, copy, outside, isWhole } = await copyAndOutside();
+  const link = join(copy.folder, 'packages/shop-tools');
+  mkdirSync(dirname(link));
+  symlinkSync(outside, link, 'junction');
+  const isWindows = process.platform === 'win32';
+  const rights = (...args: string[]) => execFileSync('icacls', args, { stdio: 'ignore' });
+  if (isWindows) {
+    rights(link, '/deny', '*S-1-1-0:(DE)', '/L');
+    rights(dirname(link), '/deny', '*S-1-1-0:(DC)');
+  } else chmodSync(dirname(link), 0o555);
+  try {
+    await expect(removeCopy(project, copy)).rejects.toThrow(`${copy.folder} was kept, because the link packages/shop-tools in it can't be taken away`);
+    isWhole();
+    expect([lstatSync(link).isSymbolicLink(), readFileSync(join(copy.folder, 'page.txt'), 'utf8')]).toEqual([true, 'main']);
+  } finally {
+    if (isWindows) {
+      rights(link, '/reset', '/L');
+      rights(dirname(link), '/reset');
+    } else chmodSync(dirname(link), 0o755);
+    unlinkSync(link);
+  }
+});
+
+test('a copy that is a link itself stays, with what it leads to', async () => {
+  const { project, copy, isWhole } = await copyAndOutside();
+  const moved = join(dirname(project), 'moved');
+  renameSync(copy.folder, moved);
+  symlinkSync(moved, copy.folder, 'junction');
+  await expect(removeCopy(project, copy)).rejects.toThrow(`${copy.folder} is a link to another place and was kept`);
+  expect(readFileSync(join(moved, 'page.txt'), 'utf8')).toBe('main');
+  isWhole();
+  unlinkSync(copy.folder);
 });
 });
