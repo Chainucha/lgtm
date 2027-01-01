@@ -66,7 +66,7 @@ test('nothing of the chat or the terminal comes along', async () => {
 });
 
 test('a program that is not there is an error', async () => {
-  await expect(startOutside([join(tmpdir(), 'no such program.exe')])).rejects.toThrow();
+  await expect(startOutside([join(tmpdir(), 'no such program.exe')])).rejects.toThrow(process.platform === 'win32' ? /^Windows refused it with code 9$/ : 'ENOENT');
 });
 
 /** As a terminal of Orca: Windows ends everything in this job as soon as the program that made it ends. */

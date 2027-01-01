@@ -21,7 +21,13 @@ async function askWindows(command: string[]): Promise<number> {
   const running = promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS], { timeout: 30_000, windowsHide: true });
   // PowerShell reads its input in the code page of the computer.
   running.child.stdin!.end(ask.replace(/[^ -~]/g, (sign) => `\\u${sign.charCodeAt(0).toString(16).padStart(4, '0')}`));
-  return Number((await running).stdout);
+  try {
+    return Number((await running).stdout);
+  } catch (error) {
+    // The message of Node repeats the whole script. The first line of PowerShell says what went wrong.
+    const [reason] = (error as { stderr?: string }).stderr?.trim().split(/\r?\n/) ?? [];
+    throw new Error(reason || 'PowerShell gave no answer', { cause: error });
+  }
 }
 
 /**
