@@ -1,9 +1,10 @@
 import { expect, test } from 'vitest';
 import { alertOf } from './alert.ts';
-import { withMerge } from './loop.ts';
+import { looped, type Rounds, withMerge } from './loop.ts';
 import { READY_MADE } from './ready-made.ts';
 import { apply, createTask, describe, NotAllowed, type Task, type TaskEvent } from './task.ts';
-import { chatsAtWork } from './tokens.ts';
+import { chatsAtWork, limitFor } from './tokens.ts';
+import { SUGGESTED_LIMIT } from './weigh.ts';
 
 const loop = withMerge(READY_MADE.build!);
 const make = () => createTask(1, { project: 'shop', title: 'Filter', decisions: [], parts: [], loop, chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: 'C:/shop' } }, 0);
@@ -108,6 +109,28 @@ test('the history says that the limit stopped the task, and what you did about i
   const words = (to: number | null) => describe(stopped, limit(to), play(stopped, limit(to)))?.what;
   expect([words(30_000_000), words(null)]).toEqual(['You set the limit of this task to 30 million weighted tokens', 'You removed the limit of tokens for this task']);
   expect(describe(stopped, oneMore, play(stopped, oneMore))?.what).toBe('You let one more step run, although the task is over its limit of tokens');
+});
+
+test.each<[string, Rounds | undefined, number | null | undefined, number | undefined, number | null]>([
+  ['the one of the task first', 'auto', 20_000_000, 8_000_000, 20_000_000],
+  ['a lower one of the task too', 'auto', 1_000_000, 8_000_000, 1_000_000],
+  ['then the one in Settings', 'auto', undefined, 8_000_000, 8_000_000],
+  ['then the one that Settings suggests', 'auto', undefined, undefined, SUGGESTED_LIMIT],
+  ['never none, whatever is stored', 'auto', null, undefined, SUGGESTED_LIMIT],
+  ['none for a loop with a number', 5, undefined, undefined, null],
+  ['none for a normal task', undefined, undefined, undefined, null],
+  ['none when you removed it, also with one in Settings', 5, null, 8_000_000, null],
+])('the limit that counts is %s', (_name, rounds, own, inSettings, counts) => {
+  expect(limitFor({ loop: rounds === undefined ? {} : { rounds }, ...(own !== undefined && { tokenLimit: own }) }, inSettings)).toBe(counts);
+});
+
+test('a task on auto can get another limit, and never none', () => {
+  const auto = { ...make(), loop: looped(READY_MADE.build!, 'auto') };
+  for (const task of [auto, play(auto, start, pass(1), over)]) {
+    expect(() => apply(task, limit(null), 0)).toThrow('Task 1 works in a loop on auto, and that always has a limit of tokens. Choose a higher one instead');
+    expect(play(task, limit(30_000_000))).toMatchObject({ tokenLimit: 30_000_000, state: { kind: 'ready' } });
+  }
+  expect(play({ ...make(), loop: looped(READY_MADE.build!, 5) }, limit(null)).tokenLimit).toBeNull();
 });
 
 test('the chats at work are the agent of the step, your own while it does a step, and the adviser', () => {

@@ -29,4 +29,7 @@ export function amount(tokens: number): string {
   return String(tokens > 0 ? Math.max(1, Math.round(tokens)) : 0);
 }
 
+/** The limit that Settings suggests, and the one of a loop on auto when nobody set another. In weighted tokens. */
+export const SUGGESTED_LIMIT = 15_000_000;
+
 export const overWords = (used: number, limit: number) => `The task used ${amount(used)} weighted tokens, and its limit is ${amount(limit)}`;

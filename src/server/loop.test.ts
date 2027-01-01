@@ -94,7 +94,7 @@ function connect() {
     startFrom: async () => startsFrom, targetOf: async ({ target = 'main' }) => target,
     findProject: async () => (projectsAsked++, { id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: mergeBy, pull_request: pullRequest, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
     choosePlace: async () => place,
-    knownFor: () => NOTHING_KNOWN, askAdviser: (id) => store.record(id, { kind: 'advice-asked' }), isInstalled: () => true, readTasks: () => '', models,
+    knownFor: () => NOTHING_KNOWN, askAdviser: (id) => store.record(id, { kind: 'advice-asked' }), isInstalled: () => true, readTasks: () => '', models, tokens,
   });
   // Every start needs a handover, and only its own tests are about that.
   const told = (args: string[]) => (args[0] === 'start' && !args.includes('--handover') ? [...args, '--handover', 'Nothing was rejected'] : args);

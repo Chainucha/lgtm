@@ -8,6 +8,8 @@ const REVIEWER = 'code-reviewer';
 /** Does the work of your chat in a loop, because there nobody may wait for you. */
 export const BUILDER = 'builder';
 export const MOST_ROUNDS = 20;
+/** How many rounds a loop may have. On auto it goes on until the goal is reached, it comes no further, or its limit of tokens stops it. */
+export type Rounds = number | 'auto';
 
 export type Step = {
   id: string;
@@ -29,9 +31,9 @@ export type Step = {
 };
 
 /** `rounds` is how often a loop may try the work before you look. Without it you look after the first try. */
-export type Loop = { adviser: boolean; steps: Step[]; rounds?: number };
-/** `loop` is how many rounds this team works in. A task of it starts only with a number of rounds, or without a loop. */
-export type Team = Loop & { name: string; loop?: number };
+export type Loop = { adviser: boolean; steps: Step[]; rounds?: Rounds };
+/** `loop` is how many rounds this team works in. A task of it starts only when its start names the rounds too, or leaves the loop out. */
+export type Team = Loop & { name: string; loop?: Rounds };
 
 export const isAgent = (step: Pick<Step, 'who'>) => ![MAIN, LGTM, YOU].includes(step.who);
 /** Claude does it, in your chat or in an agent. */
@@ -119,7 +121,7 @@ export function loopedProblem(team: Loop): string | null {
 }
 
 /** In a loop agents do all the work before your check, and code review looks at it there, so that lgtm can go round without you. */
-export function looped(team: Loop, rounds: number): Loop {
+export function looped(team: Loop, rounds: Rounds): Loop {
   const work = workStep(team)!.id;
   const review = team.steps.find(({ who }) => who === REVIEWER);
   const rest = team.steps.filter(({ who }) => who !== REVIEWER);

@@ -1,4 +1,5 @@
-import { isOpen, type Task } from '../core/task.ts';
+import { isOpen } from '../core/task.ts';
+import { limitFor } from '../core/tokens.ts';
 import { weigh } from '../core/weigh.ts';
 import { filesOfChat, readSaid } from '../host/usage.ts';
 import type { Store } from '../store/store.ts';
@@ -49,8 +50,7 @@ export function createTokens({ store, folders, limit }: Options) {
     store.tokens.looked(chat, { unread, isCut, settled: ({ to, missing }) => to !== null && began - to >= (missing ? GIVE_UP_MS : SETTLED_MS) });
   }
 
-  /** The limit that counts for a task, in weighted tokens. Your own one for the task wins over the one in Settings. */
-  const limitOf = ({ tokenLimit }: Task): number | null => (tokenLimit === undefined ? (limit() ?? null) : tokenLimit);
+  const limitOf = (task: Parameters<typeof limitFor>[0]): number | null => limitFor(task, limit());
 
   function of(id: number): TokensView | null {
     const count = store.tokens.of(id);

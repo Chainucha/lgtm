@@ -233,7 +233,7 @@ test.each(Object.entries(loops))('%s: every path is safe', (_name, loop) => {
     }
     if (event.kind === 'broke') expect(to.step).toBe(from.step);
     if (event.kind === 'misnamed') expect(to.fails).toEqual(from.fails);
-    if (loop.rounds !== undefined) expect(roundsNow(to).length).toBeLessThanOrEqual(loop.rounds);
+    if (typeof loop.rounds === 'number') expect(roundsNow(to).length).toBeLessThanOrEqual(loop.rounds);
     for (const step of loop.steps) expect(to.fails[step.id] ?? 0).toBeLessThanOrEqual(step.tries);
   }
 

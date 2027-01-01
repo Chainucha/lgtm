@@ -1,6 +1,7 @@
 import { judgesRound, type Step, YOU } from '../../core/loop.ts';
 import { modelWords } from '../../core/models.ts';
 import type { Go, PathLine } from '../../core/path.ts';
+import { roundName, roundTitle } from '../../core/rounds.ts';
 import { modelName } from '../agents/agents.ts';
 import type { Review } from '../api.ts';
 import { ago, timeOf } from '../words.ts';
@@ -78,7 +79,7 @@ export function triesOf({ path, loop, rounds }: Pick<Route, 'path' | 'loop' | 'r
   const bad = goesOf(path).filter((go) => go.step === id && isBad(go));
   const last = bad.at(-1);
   if (who === YOU) return last ? `you asked ${times(bad.length)}` : if_fails ? 'if you want changes' : '';
-  if (endsRound({ loop, rounds }, id)) return bad.length ? `failed ${times(bad.length)}` : rounds!.of === 1 ? '1 round' : `up to ${rounds!.of} rounds`;
+  if (endsRound({ loop, rounds }, id)) return bad.length ? `failed ${times(bad.length)}` : rounds!.of === 'auto' ? 'rounds on auto' : rounds!.of === 1 ? '1 round' : `up to ${rounds!.of} rounds`;
   if (last?.went === 'failed') return `failed ${last.tryNo}\u00a0of\u00a0${tries}`;
   return if_fails ? (tries === 1 ? '1 try' : `${tries} tries`) : '';
 }
@@ -140,8 +141,8 @@ export function sayLine({ go, what }: PathLine, loop: Step[]): string {
 
 /** How far a loop is, in one line. */
 export function roundsHead({ of, reached, failed }: NonNullable<Review['rounds']>, now: number | null): string {
-  if (now !== null) return `Round ${now} of ${of}`;
-  if (reached !== null) return `The goal was reached in round ${reached} of ${of}`;
+  if (now !== null) return roundTitle({ number: now, of });
+  if (reached !== null) return `The goal was reached in ${roundName({ number: reached, of })}`;
   const last = failed.findLast(({ isOld }) => !isOld);
-  return last ? `Stopped after round ${last.number} of ${of}` : `Up to ${of} ${of === 1 ? 'round' : 'rounds'} on its own`;
+  return last ? `Stopped after ${roundName({ number: last.number, of })}` : of === 'auto' ? 'Rounds on its own, until the goal is reached' : `Up to ${of} ${of === 1 ? 'round' : 'rounds'} on its own`;
 }

@@ -1,4 +1,5 @@
 import { type ErrorLines, errorLinesOf, isLessError, isSameError } from './error-lines.ts';
+import type { Rounds } from './loop.ts';
 import { type Evidence, judge } from './proof.ts';
 import type { Decision } from './task.ts';
 
@@ -17,6 +18,14 @@ export type Round = { number: number; at: number; step: string; failed: Failure[
 
 /** `same again` means that the adviser helped with it before. `no adviser` means that the team does not ask it. */
 export type Next = 'go on' | 'ask' | 'used up' | 'same again' | 'no adviser';
+
+/** The last safety of a loop on auto, when neither its failures nor its limit of tokens stopped it. */
+export const MOST_ON_AUTO = 30;
+
+/** Which round it is, inside a sentence. */
+export const roundName = ({ number, of }: { number: number; of: Rounds }): string => (of === 'auto' ? `round ${number}` : `round ${number} of ${of}`);
+/** The same where it stands alone, so that it says how the loop ends. */
+export const roundTitle = ({ number, of }: { number: number; of: Rounds }): string => (of === 'auto' ? `Round ${number}, auto` : `Round ${number} of ${of}`);
 
 /** What is missing until the goal is reached, as lgtm saw it. Code review comes on top of this. An empty list means that the checks and every decision are fine. */
 export function missing(decisions: Decision[], evidence: Evidence, versionNow = evidence.version): Failure[] {
@@ -62,9 +71,9 @@ function failedReviews(rounds: Round[]): number {
   return rounds.length - 1 - since;
 }
 
-/** What comes after the last of these rounds, which failed. `rounds` holds those since you last looked, and `most` is how many there may be. */
-export function afterRound(rounds: Round[], most: number, adviser: boolean): Next {
-  if (rounds.length >= most) return 'used up';
+/** What comes after the last of these rounds, which failed. `rounds` holds those since you last looked, and `most` is how many the loop may have. */
+export function afterRound(rounds: Round[], most: Rounds, adviser: boolean): Next {
+  if (rounds.length >= (most === 'auto' ? MOST_ON_AUTO : most)) return 'used up';
   const now = rounds.at(-1)!;
   const before = rounds.slice(0, -1);
   if (isReview(now)) return adviser && failedReviews(rounds) >= 2 ? 'ask' : 'go on';

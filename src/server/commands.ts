@@ -3,15 +3,17 @@ import { parseArgs } from 'node:util';
 import { brief, decisionsText, historyText, type Known, knownText, roundLines } from '../core/brief.ts';
 import { landingFor } from '../core/landing.ts';
 import { type Link, linkCommand, readLink } from '../core/links.ts';
-import { BUILDER, isCheckedNext, isMaker, landingOf, looped, loopedProblem, MAIN, MOST_ROUNDS, quick, type Team, withMerge } from '../core/loop.ts';
+import { BUILDER, isCheckedNext, isMaker, landingOf, looped, loopedProblem, MAIN, MOST_ROUNDS, quick, type Rounds, type Team, withMerge } from '../core/loop.ts';
 import { modelWords } from '../core/models.ts';
 import { readNotDone, wrongPart } from '../core/not-done.ts';
 import { isClear, PART, partFrom } from '../core/parts.ts';
 import { judge } from '../core/proof.ts';
+import { roundTitle } from '../core/rounds.ts';
 import { readShows, SHOWS_FORMS } from '../core/shows.ts';
 import { branchOf, type Place } from '../core/place.ts';
 import { goesOnWords, isWaiting, type Limits, projectIsFull, queueWords, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { apply, asksOf, type Decision, doneWords, isOpen, NotAllowed, parentProblem, type Part, roundOf, stepOf, stoppedTerminal, type Task, type TaskEvent, tryAgain, waitsForAnswer } from '../core/task.ts';
+import { amount } from '../core/weigh.ts';
 import { findEnvFiles } from '../folders/env-files.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type Project, readTeam } from '../store/files.ts';
@@ -20,6 +22,7 @@ import type { Store } from '../store/store.ts';
 import type { StepModels } from './models.ts';
 import type { Caller, Post } from './post.ts';
 import { namedFiles, type StartFrom } from './start-from.ts';
+import type { TokenCounter } from './tokens.ts';
 
 export type Call = { args: string[]; cwd: string } & Caller;
 
@@ -42,11 +45,12 @@ type Options = {
   readTasks: () => string;
   choosePlace: (task: { id: number; projectFolder: string }) => Promise<Place>;
   models: Pick<StepModels, 'all'>;
+  tokens: Pick<TokenCounter, 'limitOf'>;
   /** Whether Claude finds this agent when it starts in the folder of the project. */
   isInstalled: (agent: string, projectFolder: string) => boolean;
 };
 
-const USAGE = `lgtm start "title" --handover "what was rejected and why, which files matter, what the user cares about" [--decision "text"]... [--decision "under 1 | text"]... [--decision "mine | text"]... [--part "low|medium|high[, database][, for 1 2][, after 1] | name"]... [--after "3 | what it needs from task 3"]... [--quick | --loop 5 | --loop off] [--team name] [--project folder] [--into branch] [--leave]
+const USAGE = `lgtm start "title" --handover "what was rejected and why, which files matter, what the user cares about" [--decision "text"]... [--decision "under 1 | text"]... [--decision "mine | text"]... [--part "low|medium|high[, database][, for 1 2][, after 1] | name"]... [--after "3 | what it needs from task 3"]... [--quick | --loop 5 | --loop auto | --loop off] [--team name] [--project folder] [--into branch] [--leave]
 lgtm link <task> --after "3 | what it needs from task 3"...
 lgtm unlink <task> --after <task>...
 lgtm decide <task> "what the user decided"|"mine | what only the user can judge" [--under <number of an earlier decision>] [--answer [<number of the agent's question>]]
@@ -61,6 +65,7 @@ lgtm abandon <task> --why "text"
 lgtm remove <task>
 lgtm advice <task>
 lgtm learn
+lgtm limit
 lgtm ports`;
 
 const WHAT_BELONGS_IN = 'what was rejected and why, which files matter, and what the user cares about';
@@ -106,16 +111,16 @@ function readDecision(input: string, index: number): Decision {
 }
 
 /** How many rounds the task gets, or null for a normal one. The rounds of a team only say what to ask for, because a loop needs a goal that the user agreed on. */
-function readRounds(input: string | undefined, isQuick: boolean, team: Team): number | null {
+function readRounds(input: string | undefined, isQuick: boolean, team: Team): Rounds | null {
   if (input === undefined) {
     if (isQuick || team.loop === undefined) return null;
-    throw new NotAllowed(`Nothing started. The team ${team.name} works in rounds. Agree on the goal with the user first, and then start with --loop ${team.loop}, or with --loop off for a normal task`);
+    const first = team.loop === 'auto' ? 'Agree on the goal with the user first, and tell them the limit that lgtm limit prints. Then' : 'Agree on the goal with the user first, and then';
+    throw new NotAllowed(`Nothing started. The team ${team.name} works in rounds. ${first} start with --loop ${team.loop}, or with --loop off for a normal task`);
   }
   const wanted = input.trim().toLowerCase();
   if (wanted === 'off') return null;
-  if (wanted === 'auto') throw new NotAllowed(`Nothing started. --loop auto comes in a later version of lgtm. Give a number of rounds, from 1 to ${MOST_ROUNDS}: --loop 5`);
-  const rounds = /^\d+$/.test(wanted) ? Number(wanted) : 0;
-  if (rounds < 1 || rounds > MOST_ROUNDS) throw new NotAllowed(`Nothing started. Give --loop a number of rounds from 1 to ${MOST_ROUNDS}, such as --loop 5, or --loop off. Not "${input}"`);
+  const rounds = wanted === 'auto' ? wanted : /^\d+$/.test(wanted) ? Number(wanted) : 0;
+  if (rounds !== 'auto' && (rounds < 1 || rounds > MOST_ROUNDS)) throw new NotAllowed(`Nothing started. Give --loop a number of rounds from 1 to ${MOST_ROUNDS}, such as --loop 5, or --loop auto, or --loop off. Not "${input}"`);
   if (isQuick) throw new NotAllowed('Nothing started. Use --quick or --loop, not both. Quick has no code review, and a loop needs it');
   return rounds;
 }
@@ -149,7 +154,7 @@ const ENV_FILES: Record<Project['env_files'], string> = {
   copy: 'This project has .env files. A copy of the project gets them too, because General in Settings says so. lgtm does not start the site by itself, because they may belong to the real site. The settings of the project can change that.',
 };
 
-export function createCommands({ home, store, post, limits, stopWork, versionOf, leftOut, removeCopy, startFrom, targetOf, findProject, choosePlace, knownFor, askAdviser, readTasks, models, isInstalled }: Options) {
+export function createCommands({ home, store, post, limits, stopWork, versionOf, leftOut, removeCopy, startFrom, targetOf, findProject, choosePlace, knownFor, askAdviser, readTasks, models, tokens, isInstalled }: Options) {
   const taskFrom = (input: string | undefined) => store.task(readId(input, 'lgtm history 3'));
 
   /** For a command that does the task's work: lgtm tells this chat from then on. Outside a chat nobody can hear anything, so it changes nothing. */
@@ -243,6 +248,14 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       : `Task ${id} merges into ${theirs[i]} and task ${task.id} into ${mine}. So the work of task ${id} will not be in task ${task.id}, unless somebody brings it to ${mine}.`));
   }
 
+  /** What a loop on auto gets, unless you choose another limit on the page of its task. It always has one. */
+  const autoLimit = () => `${amount(tokens.limitOf({ loop: { rounds: 'auto' } })!)} weighted tokens`;
+
+  function loopWords(rounds: Rounds): string {
+    if (rounds !== 'auto') return `It works in a loop of up to ${rounds} ${rounds === 1 ? 'round' : 'rounds'}. The user looks when the goal is reached, or when it needs them.`;
+    return `It works in a loop on auto, round after round. The user looks when the goal is reached, or when it needs them. Its limit is ${autoLimit()}. Over it, the task stops before its next step and asks the user.`;
+  }
+
   /** People say the name on the page, or the name of the file. */
   function teamId(wanted: string): string {
     const teams = readTeamFiles(home);
@@ -316,7 +329,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
           : '',
         ...(await workLeftOut(task, after)),
         leaves.length ? `Not in this task, because it is in no commit: ${namedFiles(leaves)}.` : '',
-        rounds === null ? '' : `It works in a loop of up to ${rounds} ${rounds === 1 ? 'round' : 'rounds'}. The user looks when the goal is reached, or when it needs them.`,
+        rounds === null ? '' : loopWords(rounds),
         `Steps: ${task.loop.steps.map((step) => `${step.name}${modelOf(step.id)}`).join(', ')}.`,
         isNew ? `Checks: ${project.checks.map((check) => check.name).join(', ') || 'none found'}. They are in ${join(home, 'projects', `${projectId}.yaml`)}.` : '',
         isNew ? MERGES[project.merge] : '',
@@ -447,7 +460,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
         return `${i + 1}. ${decided[i]}: ${verdict}${outOfDate ? ', out of date' : ''}${by ? ` (${by})` : ''}`;
       });
       const advice = task.advice?.kind === 'given' ? [`The adviser says:\n${task.advice.text}`] : [];
-      return [`Task ${task.id}: ${task.title}`, `Now: ${where(task)}`, ...(round ? [`Round ${round.number} of ${round.of}`] : []), ...roundLines(task), ...(evidence ? proof : decided.map((text, i) => `${i + 1}. ${text}`)), historyText(history), ...advice].join('\n');
+      return [`Task ${task.id}: ${task.title}`, `Now: ${where(task)}`, ...(round ? [roundTitle(round)] : []), ...roundLines(task), ...(evidence ? proof : decided.map((text, i) => `${i + 1}. ${text}`)), historyText(history), ...advice].join('\n');
     },
 
     async retry(args, call) {
@@ -487,6 +500,8 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
     },
 
     learn: () => readTasks(),
+
+    limit: () => `A loop on auto stops and asks the user when it is over ${autoLimit()}.`,
 
     async ports() {
       const rows = await Promise.all(

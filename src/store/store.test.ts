@@ -434,13 +434,13 @@ test('an older lgtm does not open the tasks any more, because it would not know 
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
   const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
-  expect(user_version).toBe(17);
+  expect(user_version).toBe(18);
   db.exec('DROP TABLE token_spans; DROP TABLE token_messages; DROP TABLE token_files; DROP TABLE agents; DROP TABLE lessons_given; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 8');
   db.close();
   store = open();
   store.close();
   const after = new DatabaseSync(join(home, 'lgtm.db'));
-  expect(after.prepare('PRAGMA user_version').get()).toEqual({ user_version: 17 });
+  expect(after.prepare('PRAGMA user_version').get()).toEqual({ user_version: 18 });
   after.close();
   store = open();
 });

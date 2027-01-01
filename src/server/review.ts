@@ -6,7 +6,7 @@ import { type FileChange, sameLines } from '../core/changes.ts';
 import { branchOf } from '../core/place.ts';
 import { circleProblem } from '../core/links.ts';
 import { isAtOrigin, type Landing } from '../core/landing.ts';
-import { isBeforeYou, landingOf, type Step, workStep, YOU } from '../core/loop.ts';
+import { isBeforeYou, landingOf, type Rounds, type Step, workStep, YOU } from '../core/loop.ts';
 import { type HistoryRow, type PathLine, pathOf } from '../core/path.ts';
 import { isModelName } from '../core/models.ts';
 import type { Found } from '../core/risky.ts';
@@ -57,7 +57,7 @@ export type TaskLine = {
   queue?: { place: number; since: number; open: number; limit: number | null };
   steps: StepLine[];
   /** Only while a task in a loop is in one of its rounds. */
-  round?: { number: number; of: number };
+  round?: { number: number; of: Rounds };
   /** When the agent on this step last gave a sign of life. Null when no agent works on it. */
   heardAt: number | null;
   /** How many decisions lgtm had proof for when it last checked, or null before the first check. */
@@ -84,7 +84,7 @@ export type RoundLine = Pick<Round, 'number' | 'at' | 'did' | 'advice'> & { step
 
 export type Review = Omit<TaskLine, 'decisions'> & {
   /** Only for a task in a loop: how many rounds it may have, and those that failed, the oldest first. `reached` is the round that reached the goal, while nothing came after it. */
-  rounds?: { of: number; reached: number | null; failed: RoundLine[] };
+  rounds?: { of: Rounds; reached: number | null; failed: RoundLine[] };
   /** The page may approve or ask for changes only while this is true. */
   yourTurn: boolean;
   canRetry: boolean;

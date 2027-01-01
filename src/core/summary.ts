@@ -67,7 +67,7 @@ function neededOf({ task, alert, now }: Known): Summary['needed'] {
   if (asked) return { text: asked.question, kind: 'answer' };
   if (state.kind === 'your-turn') return { text: 'Your yes, or what should be different', kind: 'yes' };
   if (state.kind === 'remarks') return { text: `Fix what ${stepOf(task).name} found, or go on without`, kind: 'choose' };
-  if (state.kind === 'needs-you' && state.over) return { text: sentences('Raise or remove its limit', state.why), kind: 'raise' };
+  if (state.kind === 'needs-you' && state.over) return { text: sentences(task.loop.rounds === 'auto' ? 'Raise its limit' : 'Raise or remove its limit', state.why), kind: 'raise' };
   if (state.kind === 'needs-you') return { text: sentences('Try again, or abandon the task', state.why), kind: 'try again' };
   if (alert === 'red') return { text: `No sign of life from ${stepOf(task).who}. Look at its terminal`, kind: 'look' };
   return alert === 'amber' ? { text: now, kind: 'look' } : { text: 'Nothing now', kind: null };

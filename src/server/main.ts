@@ -206,7 +206,7 @@ function start(): Service {
     targetOf: targetFor,
     findProject: projects.find,
     choosePlace: placeFor,
-    models,
+    models, tokens,
     isInstalled: (agent, folder) => hasFile(agent, { user: claude, folder }),
   });
   const reviews = createReviews({

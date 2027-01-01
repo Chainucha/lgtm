@@ -1,11 +1,11 @@
 import { errorLinesOf } from './error-lines.ts';
 import { isAtOrigin, wordsFor } from './landing.ts';
 import type { Link } from './links.ts';
-import { changeStep, isAgent, isBeforeYou, isMaker, judgesRound, landingOf, LGTM, type Loop, MAIN, ofStep, planned, type Step, usesTokens, workStep, YOU } from './loop.ts';
+import { changeStep, isAgent, isBeforeYou, isMaker, judgesRound, landingOf, LGTM, type Loop, MAIN, ofStep, planned, type Rounds, type Step, usesTokens, workStep, YOU } from './loop.ts';
 import { type Models, modelWords, type StepModel } from './models.ts';
 import type { Place } from './place.ts';
 import type { Shows } from './proof.ts';
-import { afterRound, type Failure, failedWords, type Next, type Round } from './rounds.ts';
+import { afterRound, type Failure, failedWords, MOST_ON_AUTO, type Next, type Round, roundName } from './rounds.ts';
 import { amount, overWords } from './weigh.ts';
 
 export type Risk = 'low' | 'medium' | 'high';
@@ -386,14 +386,14 @@ function finishStep(task: Task): Task {
 export const roundsNow = ({ rounds = [], roundsBefore = 0 }: Pick<Task, 'rounds' | 'roundsBefore'>): Round[] => rounds.slice(roundsBefore);
 
 /** The round that runs now, or null when none does. */
-export function roundOf(task: Task): { number: number; of: number } | null {
+export function roundOf(task: Task): { number: number; of: Rounds } | null {
   const { loop, step, state } = task;
   if (loop.rounds === undefined || state.kind === 'needs-you' || !isOpen(task)) return null;
   return workStep(loop)?.id === step || judgesRound(loop, step) ? { number: roundsNow(task).length + 1, of: loop.rounds } : null;
 }
 
-const STOPPED: Record<Exclude<Next, 'go on' | 'ask'>, (rounds: number) => string> = {
-  'used up': (rounds) => `${rounds === 1 ? 'The only round is' : rounds === 2 ? 'Both rounds are' : `All ${rounds} rounds are`} used, and the goal is not reached.`,
+const STOPPED: Record<Exclude<Next, 'go on' | 'ask'>, (rounds: Rounds) => string> = {
+  'used up': (rounds) => rounds === 'auto' ? `lgtm stops a loop on auto after ${MOST_ON_AUTO} rounds, and the goal is not reached.` : `${rounds === 1 ? 'The only round is' : rounds === 2 ? 'Both rounds are' : `All ${rounds} rounds are`} used, and the goal is not reached.`,
   'same again': () => 'The same thing failed again after lgtm asked the adviser.',
   'no adviser': () => 'The last rounds brought it no further, and this team does not ask the adviser.',
 };
@@ -670,6 +670,7 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
     case 'limit-set': {
       if (!isOpen(task)) return refuse();
       const { limit } = event;
+      if (limit === null && task.loop.rounds === 'auto') throw new NotAllowed(`Task ${task.id} works in a loop on auto, and that always has a limit of tokens. Choose a higher one instead`);
       const used = state.kind === 'needs-you' ? state.over?.used : undefined;
       if (used !== undefined && limit !== null && limit <= used) throw new NotAllowed(`The task used ${amount(used)} weighted tokens already, so choose a higher limit`);
       if (used !== undefined) return enter({ ...task, tokenLimit: limit }, task.step);
@@ -802,8 +803,8 @@ function failedLine(before: Task, after: Task): string {
   const step = stepOf(before);
   const round = roundOf(before);
   if (!round) return `${step.name} failed, try ${after.fails[step.id]} of ${step.tries}`;
-  if (!judgesRound(before.loop, step.id)) return `${step.name} stopped the loop in round ${round.number} of ${round.of}`;
-  return `${step.name} failed in round ${round.number} of ${round.of}${after.advice?.kind === 'asked' ? ', so lgtm asks the adviser' : ''}`;
+  if (!judgesRound(before.loop, step.id)) return `${step.name} stopped the loop in ${roundName(round)}`;
+  return `${step.name} failed in ${roundName(round)}${after.advice?.kind === 'asked' ? ', so lgtm asks the adviser' : ''}`;
 }
 
 export const NEW_TRY = 'You asked for another try';

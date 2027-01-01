@@ -1,10 +1,11 @@
 import type { How, Then } from '../../core/landing.ts';
+import { SUGGESTED_LIMIT } from '../../core/weigh.ts';
 import type { Problem, ProjectFile, Settings } from '../../server/settings.ts';
 
 /** In million tokens. A limit that is off has no number. */
 export type TokenLimitText = { on: boolean; millions: string };
 /** What the page suggests when you turn the limit on. */
-export const FIRST_LIMIT: TokenLimitText = { on: true, millions: '15' };
+export const FIRST_LIMIT: TokenLimitText = { on: true, millions: String(SUGGESTED_LIMIT / 1_000_000) };
 export const NO_LIMIT: TokenLimitText = { on: false, millions: '' };
 
 /** What stands in the fields. A number is text while you type it. */
