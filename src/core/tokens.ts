@@ -1,5 +1,5 @@
 import { isAgent, MAIN } from './loop.ts';
-import { helpersAtWork, stepOf, type Task } from './task.ts';
+import { helpersAtWork, matesAtWork, stepOf, type Task } from './task.ts';
 import { SUGGESTED_LIMIT } from './weigh.ts';
 
 /** The limit that counts for a task, in weighted tokens. Your own one for the task wins over the one in Settings. Only a loop on auto always has one. */
@@ -17,11 +17,12 @@ export const HELP_STEP = 'help:';
 /** The chats that use tokens for a task right now. */
 export function chatsAtWork(task: Task): ChatAtWork[] {
   const { state, chat, runs, step } = task;
-  const at = (who: ChatAtWork['who'], id: string | undefined, does = step): ChatAtWork[] => (id === undefined ? [] : [{ chat: id, who, run: runs, step: does }]);
+  const at = (who: ChatAtWork['who'], id: string | undefined, does = step, run = runs): ChatAtWork[] => (id === undefined ? [] : [{ chat: id, who, run, step: does }]);
   const running = state.kind === 'running' ? state : undefined;
   const own = stepOf(task);
   return [
-    ...(isAgent(own) ? at('agent', running?.agent?.chat) : []),
+    ...(isAgent(own) ? at('agent', running?.agent?.chat, step, running?.run) : []),
+    ...matesAtWork(task).map(({ agent, run }): ChatAtWork => ({ chat: agent.chat, who: 'agent', run, step })),
     ...(own.who === MAIN && running?.given ? at('you', chat?.id) : []),
     ...helpersAtWork(task).flatMap(({ rung, agent }) => at('adviser', agent.chat, rung === 'adviser' ? step : `${HELP_STEP}${rung}`)),
   ];

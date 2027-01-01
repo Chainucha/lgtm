@@ -8,6 +8,8 @@ import { type Models, modelWords, type StepModel } from './models.ts';
 import type { Place } from './place.ts';
 import type { Judgement, Ruling, Shows } from './proof.ts';
 import { type After, afterRound, type Failure, failedWords, isRung, MOST_ON_AUTO, type Next, type Round, roundName } from './rounds.ts';
+import type { Group, PlannedFiles } from './split.ts';
+import { agentOf, type Done, teamOf, isAtWork, isWhole, leaveTeam, type Mate, type MateAtWork, laneOf, nextJob, type Swarm, switchProblem, type Team, teamAtWork, withMate, withSwarm, withTeam } from './swarm.ts';
 import { amount, type OverLimit, overWords } from './weigh.ts';
 
 export type Risk = 'low' | 'medium' | 'high';
@@ -203,6 +205,12 @@ export type Task = {
   afterWhy?: Record<number, string>;
   /** Only an attempt of a contest has it. */
   contest?: Contest;
+  /** You let several agents do its work at the same time. */
+  swarm?: Swarm;
+  /** The step that does the work began once. */
+  workBegan?: true;
+  /** Only in a view of the task for one of the other agents of its swarm, see `laneOf`. It is never saved. */
+  mate?: number;
   /** Belongs to the stop the task is at, so it goes away when the task moves on. */
   advice?: Advice;
   asks?: number;
@@ -304,8 +312,31 @@ export type TaskEvent =
   | { kind: 'no-advice'; ask: number; helper?: number; why: string; unasked?: true }
   /** The other attempts of its contest ended, so nothing holds it any more. */
   | { kind: 'left-alone' }
+  /** You turned the swarm on with at most so many agents, or off with null. */
+  | { kind: 'swarm-set'; most: number | null }
+  /** What the plan says about the files of each part. */
+  | { kind: 'files-planned'; planned: PlannedFiles }
+  /** The work can be split, and `mates` are the agents beside the first one. All of them begin at the commit `from`. */
+  | { kind: 'split'; from: string; first: Group; mates: (Group & { place: Place })[] }
+  /** One agent does all of it. */
+  | { kind: 'not-split'; why: string }
+  /** Something happened to one of the other agents. It means the same there as it does for the agent of a step. */
+  | { kind: 'mate'; mate: number; event: MateEvent }
+  /** One of the other agents finished its parts. */
+  | { kind: 'mate-done'; mate: number; run: number; tip: string; done: Done }
+  /** The first agent finished a piece of its work. `unsolved` says why the clash that it had to solve is still there. */
+  | { kind: 'own-done'; run: number; done: Done; unsolved?: string }
+  | { kind: 'mate-joined'; mate: number }
+  | { kind: 'mate-clashed'; mate: number; files: string[]; why: string }
+  /** lgtm can't join the work, and nobody did anything wrong. */
+  | { kind: 'join-stuck'; why: string }
+  /** The copy and the branch of this agent are gone, or `kept` says why one of them stays. */
+  | { kind: 'mate-cleaned'; mate: number; kept?: string }
   /** `all` means that its whole contest ends, so no other attempt takes its place. */
   | { kind: 'abandoned'; why: string; all?: true };
+
+/** What can happen to one of the other agents. */
+export type MateEvent = Extract<TaskEvent, { kind: 'place-ready' | 'place-failed' | 'started' | 'launched' | 'given' | 'ran' | 'agent-asked' | 'went-ahead' | 'failed' | 'broke' | 'limit-hit' }>;
 
 export class NotAllowed extends Error {}
 
@@ -316,13 +347,22 @@ export const stoppedTerminal = ({ state }: Task): string | null => (state.kind =
 export const asksOf = ({ state }: Pick<Task, 'state'>): Asks | undefined => (state.kind === 'running' ? state.asks : undefined);
 /** It waits for you, and not for lgtm to tell it your answers. */
 export const waitsForAnswer = (task: Pick<Task, 'state'>): boolean => !!asksOf(task)?.open.length;
-/** The question that the task shows. One of your chat goes before those of the agent. Only one of an agent has an `asker` and a number. */
+/** The task as each of its agents sees it, the first one first. Without a swarm that is only the task itself. */
+export const lanesOf = (task: Task): Task[] => [task, ...(teamAtWork(task)?.mates ?? []).flatMap(({ number }) => laneOf(task, number) ?? [])];
+/** All questions of its agents without an answer, each with who asks it. */
+export const openQuestionsOf = (task: Task): (AgentQuestion & { asker: string })[] =>
+  lanesOf(task).flatMap((lane) => (asksOf(lane)?.open ?? []).map((one) => ({ ...one, asker: askerOf(lane) })));
+/** Agents of a swarm have the same name, so there the number says which one it is. */
+export const askerOf = (lane: Task): string => (teamAtWork(lane) ? `agent ${agentOf(lane)}` : stepOf(lane).who);
+/** The question that the task shows. One of your chat goes before those of the agents. Only one of an agent has an `asker` and a number. */
 export function questionOf(task: Task): (Question & { asker?: string; number?: number }) | null {
   const { question, options } = task;
   if (question !== undefined) return { question, ...(options && { options }) };
-  const first = asksOf(task)?.open[0];
-  return first ? { ...first, asker: stepOf(task).who } : null;
+  return openQuestionsOf(task)[0] ?? null;
 }
+/** The agents that work beside the first one now. */
+export const matesAtWork = (task: Task): { mate: number; run: number; agent: AgentRef; waiting: boolean }[] =>
+  lanesOf(task).slice(1).flatMap(({ mate, state }) => (state.kind === 'running' && state.agent ? [{ mate: mate!, run: state.run, agent: state.agent, waiting: !!state.waiting }] : []));
 
 export const isOpen = (task: Task) => task.state.kind !== 'done' && task.state.kind !== 'abandoned';
 
@@ -375,12 +415,16 @@ export function createTask(id: number, input: NewTask & Pick<Task, 'contest'>, a
 const withoutParts = ({ databaseSince: _, ...task }: Task): Task => ({ ...withoutPartWork(task), parts: task.parts.some(({ later }) => later) ? task.parts.filter(({ later }) => !later) : [] });
 /** The ids of new parts are the same as before, but they name other work. */
 const withoutPartWork = ({ partWork: _, ...task }: Task): Task => task;
-/** Without a list the worker did not say. With one, a part it began counts as finished, unless the list names it. */
-function handOver({ notDone: _, ...task }: Task, notDone: NotDone[] | null, at: number): Task {
-  if (!notDone) return task;
+/** A part that a worker began counts as finished, unless its list names it. `mine` are the parts of one agent of a swarm, and without them it did all. */
+function endParts(task: Task, notDone: NotDone[] | null, at: number, mine?: string[]): Task {
+  if (!notDone || !task.partWork) return task;
   const left = notDone.map(({ part }) => part);
-  const work = Object.entries(task.partWork ?? {}).filter(([id]) => !left.includes(id)).map(([id, one]) => [id, { doneAt: at, ...one }]);
-  return { ...task, notDone, ...(task.partWork && { partWork: Object.fromEntries(work) }) };
+  const work = Object.entries(task.partWork).flatMap(([id, one]): [string, PartWork][] => (mine && !mine.includes(id) ? [[id, one]] : left.includes(id) ? [] : [[id, { doneAt: at, ...one }]]));
+  return { ...task, partWork: Object.fromEntries(work) };
+}
+/** Without a list the worker did not say what it left out. */
+function handOver({ notDone: _, ...task }: Task, notDone: NotDone[] | null, at: number): Task {
+  return notDone ? { ...endParts(task, notDone, at), notDone } : task;
 }
 
 type Asked = Extract<Advice, { kind: 'asked' }>;
@@ -446,6 +490,7 @@ const roundsFromOne = (task: Task): Task => (task.rounds ? { ...task, roundsBefo
 function enter(task: Task, id: string): Task {
   const yours = stepOf(task, id).who === YOU;
   const comesBack = isBeforeYou(task.loop, id) && !isBeforeYou(task.loop, task.step);
+  if (id !== workStep(task.loop)?.id) task = leaveTeam(task, 'The task went on without it');
   // The last criterion can go away while an agent judges it, and then no later round needs one.
   const loop = task.decisions.some(({ judge }) => judge) ? task.loop : withoutJudge(task.loop, id);
   return { ...withoutAdvice(comesBack ? roundsFromOne(task) : task), loop, step: id, state: yours ? { kind: 'your-turn', approved: [] } : { kind: 'ready' } };
@@ -495,6 +540,7 @@ function failStep(task: Task, event: Extract<TaskEvent, { kind: 'failed' }>, at:
   const { why, change } = event;
   const step = stepOf(task);
   if (judgesRound(task.loop, step.id)) return failRound(task, event, at);
+  if (teamAtWork(task)?.job?.kind === 'clash') return unsolved(task, why);
   // The worker says that it can't be done, and a fresh one would only try the same.
   if (task.loop.rounds !== undefined && workStep(task.loop)?.id === step.id) return { ...task, state: { kind: 'needs-you', why: `${step.who} says that it can't be done. ${why}` } };
   const count = (ofStep(task.fails, step.id) ?? 0) + 1;
@@ -503,6 +549,49 @@ function failStep(task: Task, event: Extract<TaskEvent, { kind: 'failed' }>, at:
   const stopped: Task = { ...failed, state: { kind: 'needs-you', why } };
   return task.loop.adviser && count >= FAILS_BEFORE_ADVICE ? askAdviser(stopped, at, true) : stopped;
 }
+
+const TRIES_TO_SOLVE = 2;
+
+/** An agent could not bring the work of two others together. Each one's work stays on its own branch. */
+function unsolved(task: Task, why: string): Task {
+  const team = teamAtWork(task)!;
+  const mate = team.mates.find(({ number }) => team.job?.kind === 'clash' && number === team.job.mate)!;
+  if (mate.state.kind !== 'clash') return enter(task, task.step);
+  const { files, tries } = mate.state;
+  const after = withMate(task, mate.number, (one) => ({ ...one, state: { ...mate.state as Extract<Mate['state'], { kind: 'clash' }>, tries: tries + 1 } }));
+  if (tries + 1 < TRIES_TO_SOLVE) return enter(after, task.step);
+  const where = mate.place.kind === 'copy' ? ` The work of agent ${mate.number} is on the branch ${mate.place.branch}.` : '';
+  return { ...after, state: { kind: 'needs-you', why: `The work of agent ${mate.number} does not fit to the rest${files.length ? `, in ${files.join(', ')}` : ''}, and ${TRIES_TO_SOLVE} tries did not solve it. ${why.replace(/\.$/, '')}.${where}` } };
+}
+
+/** You want another try, so lgtm tries to join the work itself once more. You may have solved it meanwhile. */
+function clashesFromZero(task: Task): Task {
+  const team = teamAtWork(task);
+  return team ? withTeam(task, { ...team, mates: team.mates.map((mate) => (mate.state.kind === 'clash' ? { ...mate, state: { kind: 'finished' } } : mate)) }) : task;
+}
+
+/** The step is done once the work of all its agents is joined. */
+function passSwarm(task: Task, event: Extract<TaskEvent, { kind: 'passed' }>, at: number): Task {
+  const { oneMoreStep: _, ...rest } = task;
+  const said: Task = task.loop.rounds === undefined ? rest : { ...rest, did: event.why };
+  return finishStep(handOver(said, event.notDone ?? null, at));
+}
+
+/** What happened to one of the other agents. Its state moves like the one of a step, and where a step would need you its parts go to the first agent. */
+function changeMate(task: Task, number: number, event: MateEvent, at: number): Task {
+  const lane = laneOf(task, number);
+  if (!lane) return task;
+  const end = (why: string) => withMate(task, number, (mate) => ({ ...mate, state: { kind: 'failed', why } }));
+  if (event.kind === 'failed') return lane.state.kind === 'running' && lane.state.run === event.run ? end(event.why) : task;
+  const after = apply(lane, event, at);
+  if (after === lane) return task;
+  const { state, placeReady, runs, questions } = after;
+  if (state.kind === 'needs-you') return end(state.why);
+  return { ...withMate(task, number, (mate) => ({ ...mate, state: state as MateAtWork, placeReady })), runs, ...(questions !== undefined && { questions }) };
+}
+
+/** The run of this agent ended, so a late word of it counts for nothing. */
+const isRunOf = ({ state }: Pick<Mate, 'state'>, run: number) => state.kind === 'running' && state.run === run;
 
 const withoutOneMore = ({ oneMoreStep: _, ...task }: Task): Task => task;
 
@@ -577,7 +666,23 @@ export function decisionText(task: Task, event: Extract<TaskEvent, { kind: 'deci
   return asked ? withQuestion(event.text, asked) : event.text;
 }
 
+/** Decides for the whole task. Each of its agents that waits for an answer hears it, and the answer itself goes to the one that asked. */
 function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answered' }>, at: number): Task {
+  const asked = event.kind === 'answered' ? lanesOf(task).slice(1).find((lane) => asksOf(lane)?.open.some(({ number }) => number === event.question)) : undefined;
+  const team = teamAtWork(task);
+  if (!team) return decideIn(task, event, at);
+  const after = asked ? decideIn(asked, event, at) : decideIn(task, event, at);
+  if (after === asked || after === task) return task;
+  const text = decisionText(asked ?? task, event);
+  const heard: Heard = { decision: after.decisions.findLastIndex((one) => one.text === text) + 1, text };
+  const isNew = after.decisions.length > task.decisions.length;
+  const tell = (state: TaskState): TaskState => (isNew && state.kind === 'running' && state.asks ? { ...state, asks: { ...state.asks, heard: [...state.asks.heard, heard] } } : state);
+  const { mate: _, state, place: __, placeReady: ___, step: ____, base: _____, ...shared } = after;
+  const own: Task = asked ? { ...task, ...shared, state: tell(task.state) } : after;
+  return withTeam(own, { ...team, mates: team.mates.map((mate) => (isAtWork(mate) ? { ...mate, state: (mate.number === asked?.mate ? state : tell(mate.state)) as MateAtWork } : mate)) });
+}
+
+function decideIn(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answered' }>, at: number): Task {
   const { decisions, state } = task;
   const { under, mine, judge } = event;
   if (judge && task.loop.rounds === undefined) throw new NotAllowed(`Task ${task.id} works in no loop, so no agent judges its decisions. The user looks at them anyway. Nothing changed.`);
@@ -585,7 +690,8 @@ function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answe
   const open = asksOf(task)?.open ?? [];
   const answers = event.kind === 'answered' ? event.question : undefined;
   if (answers !== undefined && !open.some(({ number }) => number === answers)) {
-    const others = open.length ? `The open ones are ${LIST.format(open.map(({ number }) => String(number)))}. ` : '';
+    const all = openQuestionsOf(task);
+    const others = all.length ? `The open ones are ${LIST.format(all.map(({ number }) => String(number)))}. ` : '';
     throw new NotAllowed(`Question ${answers} of task ${task.id} does not wait for an answer now. ${others}Nothing changed.`);
   }
   const same = decisions.findLastIndex((decision) => decision.text === text);
@@ -641,7 +747,7 @@ const isSameQuestion = (one: Question, other: Question) => one.question === othe
 function workOnPart(task: Task, { part: number, done }: Extract<TaskEvent, { kind: 'part-worked' }>, at: number): Task {
   const { id, parts, partWork = {} } = task;
   const step = stepOf(task);
-  if (task.state.kind !== 'running' || (step.who !== MAIN && !isMaker(task.loop, step.id))) throw new NotAllowed(`Task ${id} is at "${step.name}", and your terminal has no step to do there. Nothing changed.`);
+  if ((task.state.kind !== 'running' && !matesAtWork(task).length) || (step.who !== MAIN && !isMaker(task.loop, step.id))) throw new NotAllowed(`Task ${id} is at "${step.name}", and your terminal has no step to do there. Nothing changed.`);
   const part = parts[number - 1];
   if (!part) throw new NotAllowed(`Task ${id} has no part ${number}. ${parts.length ? `Give a number from 1 to ${parts.length}` : 'It has no parts'}`);
   const { startedAt, doneAt } = partWork[part.id] ?? {};
@@ -662,7 +768,7 @@ function chooseModel(task: Task, { step: id, model }: Extract<TaskEvent, { kind:
 }
 
 /** What can happen to a task in the queue. Everything else belongs to a step, and none of its steps has started. */
-const IN_QUEUE: TaskEvent['kind'][] = ['let-in', 'sorted', 'asked', 'decided', 'answered', 'model-chosen', 'linked', 'unlinked', 'left-alone', 'abandoned'];
+const IN_QUEUE: TaskEvent['kind'][] = ['let-in', 'sorted', 'asked', 'decided', 'answered', 'model-chosen', 'swarm-set', 'linked', 'unlinked', 'left-alone', 'abandoned'];
 
 /** Returns the same task object when the event changes nothing. */
 export function apply(task: Task, event: TaskEvent, at: number): Task {
@@ -696,6 +802,11 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       const again = state.kind === 'paused' && state.why !== undefined ? { again: true as const } : {};
       // Help that takes too long is not waited for.
       const late = task.advice?.kind === 'asked' ? `No answer in ${HELP[rungOf(task.advice)].lateMs / 60_000} minutes` : undefined;
+      if (task.step === workStep(task.loop)?.id) task = { ...task, workBegan: true };
+      const team = task.mate === undefined ? teamAtWork(task) : undefined;
+      const job = team && nextJob(team);
+      if (team && !job) return refuse();
+      if (team && job) task = withTeam(task, { ...team, job });
       return { ...withoutAdvice(task, late), runs: run, state: { kind: 'running', run, given: false, ...(event.model && { model: event.model }), ...heard, ...again } };
     }
     case 'ran':
@@ -733,6 +844,8 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
     case 'misnamed':
     case 'limit-hit':
       if (event.run > task.runs) return refuse();
+      // The agents of a swarm finished one after the other, so none of them runs when the step itself is done.
+      if (event.kind === 'passed' && teamAtWork(task)) return state.kind === 'ready' && isWhole(teamAtWork(task)!) ? passSwarm(task, event, at) : task;
       if ((state.kind !== 'running' && state.kind !== 'away') || state.run !== event.run) return task;
       // Work at origin only arrives or comes back. Nothing else runs there.
       if (state.kind === 'away' && event.kind !== 'passed' && event.kind !== 'failed') return task;
@@ -866,7 +979,7 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       if (state.kind !== 'needs-you' && !(state.kind === 'away' && event.change)) return refuse();
       if (state.kind === 'needs-you' && state.over) return event.change ? enter({ ...triesFromZero(task), oneMoreStep: true }, retryStep(task, true).id) : refuse();
       // The new plan brings parts of its own.
-      return enter(triesFromZero(isHeldForDatabase(task) ? withoutParts(task) : task), retryStep(task, event.change).id);
+      return enter(triesFromZero(isHeldForDatabase(task) ? withoutParts(task) : clashesFromZero(task)), retryStep(task, event.change).id);
     case 'advice-asked':
       if (state.kind !== 'needs-you' && state.kind !== 'your-turn') return refuse();
       return task.advice?.kind === 'asked' ? task : askAdviser(task, at);
@@ -879,13 +992,62 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       if (event.kind !== 'advice-moved') return answered(task, advice, event, at);
       return { ...task, advice: advice.rung === 'brainstorm' ? { ...advice, helpers: advice.helpers.with(helper, event.errand) } : { ...advice, ...event.errand } };
     }
+    case 'swarm-set': {
+      const { most } = event;
+      if (most === (task.swarm?.most ?? null)) return task;
+      const problem = switchProblem(task);
+      if (problem) throw new NotAllowed(`${problem}. Nothing changed.`);
+      const { swarm, ...rest } = task;
+      return { ...rest, ...withSwarm(task.loop, most === null ? null : { most }, swarm) };
+    }
+    case 'files-planned':
+      return task.swarm && !task.swarm.split && isOpen(task) ? { ...task, swarm: { ...task.swarm, planned: event.planned } } : task;
+    case 'split':
+    case 'not-split': {
+      if (!task.swarm || task.swarm.split || state.kind !== 'ready' || task.step !== workStep(task.loop)?.id) return refuse();
+      if (event.kind === 'not-split') return { ...task, swarm: { ...task.swarm, split: { why: event.why } } };
+      const mates = event.mates.map((mate, i): Mate => ({ ...mate, number: i + 2, placeReady: false, state: { kind: 'ready' } }));
+      return withTeam(task, { from: event.from, first: event.first, mates, did: [] });
+    }
+    case 'mate':
+      return changeMate(task, event.mate, event.event, at);
+    case 'mate-done': {
+      const mate = teamAtWork(task)?.mates.find(({ number }) => number === event.mate);
+      if (!mate || !isRunOf(mate, event.run)) return task;
+      return withMate(endParts(task, event.done.notDone, at, mate.parts), mate.number, (one) => ({ ...one, state: { kind: 'finished' }, tip: event.tip, done: event.done }));
+    }
+    case 'own-done': {
+      const team = teamAtWork(task);
+      if (!team?.job || state.kind !== 'running' || state.run !== event.run) return task;
+      if (event.unsolved !== undefined) return unsolved(task, event.unsolved);
+      const { job, ...rest } = team;
+      const parts = job.kind === 'own' ? team.first.parts : job.kind === 'rest' ? team.mates.filter(({ number }) => job.mates.includes(number)).flatMap((mate) => mate.parts) : [];
+      const mates = team.mates.map((mate): Mate => {
+        if (job.kind === 'clash' && mate.number === job.mate) return { ...mate, state: { kind: 'joined' } };
+        return job.kind === 'rest' && job.mates.includes(mate.number) && mate.state.kind === 'failed' ? { ...mate, state: { kind: 'taken', why: mate.state.why } } : mate;
+      });
+      return enter(withTeam(endParts(task, event.done.notDone, at, parts), { ...rest, mates, did: [...team.did, { ...event.done, job }] }), task.step);
+    }
+    case 'mate-joined':
+    case 'mate-clashed': {
+      const mate = teamAtWork(task)?.mates.find(({ number }) => number === event.mate);
+      if (mate?.state.kind !== 'finished') return task;
+      return withMate(task, mate.number, (one) => ({ ...one, state: event.kind === 'mate-joined' ? { kind: 'joined' } : { kind: 'clash', files: event.files, why: event.why, tries: 0 } }));
+    }
+    case 'join-stuck':
+      return teamAtWork(task) && state.kind === 'ready' ? { ...task, state: { kind: 'needs-you', why: event.why, unjudged: true } } : task;
+    case 'mate-cleaned': {
+      const mate = teamOf(task)?.mates.find(({ number }) => number === event.mate);
+      if (!mate || (mate.cleaned && mate.cleaned.kept === event.kept)) return task;
+      return withMate(task, mate.number, (one) => ({ ...one, cleaned: event.kept === undefined ? {} : { kept: event.kept } }));
+    }
     case 'left-alone': {
       if (!isOpen(task) || !isUndecided(task)) return task;
       const alone = { ...task, ...withoutRivals(task) };
       return isHeldForDatabase(task) ? finishStep(alone) : alone;
     }
     case 'abandoned':
-      return isOpen(task) ? { ...withoutAdvice(task), state: { kind: 'abandoned', why: event.why } } : refuse();
+      return isOpen(task) ? { ...withoutAdvice(leaveTeam(task, 'You abandoned the task')), state: { kind: 'abandoned', why: event.why } } : refuse();
   }
 }
 
@@ -912,6 +1074,28 @@ function failedLine(before: Task, after: Task): string {
 function helperOf({ advice }: Task, helper = 0): string {
   const name = helperName(advice?.kind === 'asked' ? rungOf(advice) : 'adviser', helper);
   return `${name[0]!.toUpperCase()}${name.slice(1)}`;
+}
+
+/** Only what you would want to know about one of the other agents. */
+function mateLine(before: Task, { mate, event }: Extract<TaskEvent, { kind: 'mate' }>, after: Task, line: (what: string, went?: null, why?: string) => HistoryLine): HistoryLine | null {
+  const now = teamOf(after)?.mates.find(({ number }) => number === mate);
+  const who = `Agent ${mate}`;
+  if (now?.state.kind === 'failed') return line(`${who} stopped, so agent 1 does its parts`, null, now.state.why);
+  const lane = laneOf(after, mate);
+  switch (event.kind) {
+    case 'started':
+      return line(`${who} started`, null, event.model?.refused);
+    case 'agent-asked':
+      return lane && waitsForAnswer(lane) ? line(`${who} asks you ${openOf(lane)}`) : null;
+    case 'went-ahead':
+      return line(`${who} went on without your answer to ${openOf(laneOf(before, mate) ?? before)}`);
+    case 'broke':
+      return line(`${who} could not go on, so lgtm tries it once more`, null, event.why);
+    case 'limit-hit':
+      return line(`${who} paused until ${new Date(event.until).toISOString()}`, null, 'Usage limit reached');
+    default:
+      return null;
+  }
 }
 
 export const NEW_TRY = 'You asked for another try';
@@ -993,9 +1177,9 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'asked':
       return line(`Question for you: ${event.question}`);
     case 'agent-asked':
-      return waitsForAnswer(after) ? line(`${step.who} asks you ${openOf(after)}`) : null;
+      return waitsForAnswer(after) ? line(`${askerOf(after)} asks you ${openOf(after)}`) : null;
     case 'went-ahead':
-      return line(`${step.who} went on without your answer to ${openOf(before)}`);
+      return line(`${askerOf(before)} went on without your answer to ${openOf(before)}`);
     case 'decided':
     case 'answered': {
       const text = decisionText(before, event);
@@ -1024,6 +1208,33 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
       return line('You went on without fixing it', null, before.state.kind === 'remarks' ? before.state.list.join('\n') : '');
     case 'retried':
       return line(after.step === before.step ? `${NEW_TRY} of ${step.name}` : `${NEW_TRY}, back to ${stepOf(after).name}`, null, event.why);
+    case 'swarm-set':
+      return line(event.most === null ? 'You turned the swarm off' : `You turned the swarm on, with up to ${event.most} agents`);
+    case 'files-planned':
+    case 'mate-cleaned':
+      return event.kind === 'mate-cleaned' && event.kept !== undefined ? line(`Something of agent ${event.mate} stays`, null, event.kept) : null;
+    case 'split': {
+      const names = (group: Group) => group.parts.map((id) => after.parts.find((part) => part.id === id)?.name ?? id).join(', ');
+      return line(`${event.mates.length + 1} agents do ${step.name} at the same time`, null, [event.first, ...event.mates].map((group, i) => `Agent ${i + 1}: ${names(group)}`).join('. '));
+    }
+    case 'not-split':
+      return line(`One agent does ${step.name}`, null, event.why);
+    case 'mate':
+      return mateLine(before, event, after, line);
+    case 'mate-done':
+      return line(`Agent ${event.mate} finished its work`, null, event.done.why, event.done.proof);
+    case 'own-done': {
+      const job = teamAtWork(before)?.job;
+      if (event.unsolved !== undefined) return line(`Agent 1 did not bring the work of agent ${job?.kind === 'clash' ? job.mate : ''} together with the rest${after.state.kind === 'needs-you' ? ', so the task stopped' : ', so another one tries it'}`, null, event.unsolved, event.done.proof);
+      const what = job?.kind === 'clash' ? `solved the clash with agent ${job.mate}` : job?.kind === 'rest' ? `finished the parts of ${LIST.format(job.mates.map((mate) => `agent ${mate}`))}` : 'finished its own work';
+      return ofTry(before, line(`Agent 1 ${what}`, null, event.done.why, event.done.proof));
+    }
+    case 'mate-joined':
+      return line(`lgtm joined the work of agent ${event.mate}`);
+    case 'mate-clashed':
+      return line(`lgtm can't join the work of agent ${event.mate}, so agent 1 does it`, null, event.why);
+    case 'join-stuck':
+      return line('lgtm could not join the work of the agents, so the task stopped', null, event.why);
     case 'left-alone':
       return line(`The other attempts ended, so attempt ${after.contest!.letter} goes on alone`);
     case 'abandoned':
