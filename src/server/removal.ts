@@ -97,10 +97,18 @@ export function createRemoval({ store, files, copies, worksOn, backUp, cleanUp }
           throw new NotAllowed(`Task ${id} stays, because its copy could not be deleted. ${(error as Error).message}`);
         }
       }
-      store.inOneGo(() => {
-        refuseOther(id, seen);
-        store.cleaning.remove(id, Date.now());
-      });
+      try {
+        store.inOneGo(() => {
+          refuseOther(id, seen);
+          store.cleaning.remove(id, Date.now());
+        });
+      } catch (error) {
+        if (seen.copy === null) throw error;
+        // Git takes a moment, and the task can change meanwhile.
+        const isOther = error instanceof FileChanged;
+        const why = `${isOther ? `Something changed in task ${id} while lgtm deleted its copy` : (error as Error).message}. The copy ${seen.copy.folder} is gone, and the task stayed. Look at it once more`;
+        throw isOther ? new FileChanged(why) : new NotAllowed(why);
+      }
       cleanUp();
       return { backup: name, left: store.cleaning.waiting().some(({ task: one }) => one === id) };
     },

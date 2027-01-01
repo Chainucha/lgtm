@@ -491,6 +491,27 @@ test('a copy that could not be deleted keeps the task', async () => {
   copies.remove = remove;
 });
 
+test('when something changes while the copy is deleted, the page says that the copy is gone and the task stayed', async () => {
+  const { remove } = copies;
+  const changes = [
+    [(id: number) => void store.comment(id, null, 'One more'), (id: number) => `Something changed in task ${id} while lgtm deleted its copy`],
+    [(id: number) => void works.push(id), (id: number) => `lgtm still ends its work on task ${id}. Try again in a moment`],
+  ] as const;
+  for (const [change, why] of changes) {
+    const id = ended(3);
+    copy = { folder: 'C:/copy', risk: null, unsaved: [], own: [] };
+    const asked = await askedFor(id);
+    copies.remove = async (task, agreed) => {
+      await remove(task, agreed);
+      change(id);
+    };
+    const said = await database.remove(id, asked).then(() => '', (error: Error) => error.message);
+    expect(said).toBe(`${why(id)}. The copy C:/copy is gone, and the task stayed. Look at it once more`);
+    expect([store.hasTask(id), removedCopies.at(-1)]).toEqual([true, id]);
+  }
+  copies.remove = remove;
+});
+
 test('the files of a removed task go at the next start when lgtm stopped before that, and never those of a task that is there', async () => {
   const [id, other] = [ended(3), ended(3)];
   for (const task of [id, other]) proof(task, '1/now-1-phone.png', '1/1-tests.log');
