@@ -1,4 +1,4 @@
-import { landingOf, LGTM, type Loop, YOU } from './loop.ts';
+import { landingOf, LGTM, type Loop, MAIN, YOU } from './loop.ts';
 import { type HistoryRow, type LineKind, oldKind, type PathLine } from './path.ts';
 
 /**
@@ -22,7 +22,7 @@ export const sumOf = ({ steps }: Times, part: Exclude<keyof StepTime, 'step'>) =
 type Span = [from: number, to: number];
 
 /** After these lines nobody works on the step until it starts again. */
-const ENDS_WORK: LineKind[] = ['passed', 'remarked', 'failed', 'broke', 'misnamed', 'limit-hit', 'place-failed', 'sent-away', 'overtaken', 'closed', 'abandoned'];
+const ENDS_WORK: LineKind[] = ['passed', 'remarked', 'failed', 'broke', 'misnamed', 'limit-hit', 'place-failed', 'sent-away', 'overtaken', 'closed', 'join-stuck', 'abandoned'];
 
 /** From each line that opens to the next one that closes. What is still open lasts until `end`. */
 function between(history: HistoryRow[], end: number, opens: (line: HistoryRow, i: number) => boolean, ...closes: LineKind[]): Span[] {
@@ -35,10 +35,10 @@ export const untilEnd = (history: HistoryRow[]): HistoryRow[] => history.slice(0
 
 /** The time between two lines of a history, and who had the task then. It belongs to the step of the later line. */
 export type Stretch = { step: string; from: number; to: number; part: Exclude<keyof StepTime, 'step'> };
-type Now = { open: boolean; /** The task waits for you to try again. */ stopped: boolean };
+type Now = { open: boolean; /** The task waits for you to try again. */ stopped: boolean; /** The agent of the step waits for an answer of yours. */ asking: boolean };
 
 /** `stretches` has one for each line, with the time before it. An open task has one more, until now. `lines` are those of the history, each with its kind when lgtm knows it. */
-export function stretchesOf(loop: Loop, history: HistoryRow[], path: PathLine[], { open, stopped }: Now, now: number): { lines: HistoryRow[]; stretches: Stretch[] } {
+export function stretchesOf(loop: Loop, history: HistoryRow[], path: PathLine[], { open, stopped, asking }: Now, now: number): { lines: HistoryRow[]; stretches: Stretch[] } {
   const start = history[0]?.at ?? now;
   const end = open ? now : (history.at(-1)?.at ?? now);
   const whoOf = new Map(loop.steps.map((step) => [step.id, step]));
@@ -57,11 +57,21 @@ export function stretchesOf(loop: Loop, history: HistoryRow[], path: PathLine[],
   if (open && last) pieces.push({ step: path.at(-1)?.go?.step ?? last.step, from: last.at, to: end, atWork });
 
   const checks: Span[] = path.flatMap(({ go }) => (go && whoOf.get(go.step)?.who === YOU && (go.went !== 'now' || open) ? [[go.from, go.went === 'now' ? end : go.to]] : []));
-  // Your chat can also go on without your answer, and then the question waits for nobody any more.
-  const questions = [...between(lines, end, ({ kind }) => kind === 'asked', 'decided', ...ENDS_WORK), ...between(lines, end, ({ kind }) => kind === 'agent-asked', 'answered', 'went-ahead')];
+  // Your chat can also go on without your answer, and then the question waits for nobody any more. It can ask while an agent works or while the task is in the queue, and that goes on without you.
+  const ofChat = between(lines, end, ({ kind }) => kind === 'asked', 'decided', ...ENDS_WORK);
+  // An agent can ask several things at once, and it goes on when it has all answers. In a swarm the later ones can be for another agent, and no line has a number that says so.
+  const isSwarm = lines.some(({ kind }) => kind === 'split');
+  const ofAgents = lines.flatMap(({ kind, at }, i): Span[] => {
+    if (kind !== 'agent-asked') return [];
+    const later = lines.slice(i + 1);
+    const until = later.findIndex((line) => line.kind === 'agent-asked' || (line.kind && ENDS_WORK.includes(line.kind)));
+    if (until < 0 && asking) return [[at, end]];
+    const heard = (until < 0 ? later : later.slice(0, until)).filter((line) => line.kind === 'answered' || line.kind === 'went-ahead');
+    return [[at, ((isSwarm ? heard[0] : heard.at(-1)) ?? later[until])?.at ?? end]];
+  });
   // A stop has no line of its own. It is a failure after which nothing started until you asked for another try, or gave the task up.
   const isStop = ({ kind }: HistoryRow, i: number) => {
-    if (kind !== 'failed' && kind !== 'broke' && kind !== 'place-failed') return false;
+    if (kind !== 'failed' && kind !== 'broke' && kind !== 'place-failed' && kind !== 'join-stuck') return false;
     const next = lines.slice(i + 1).find((later) => later.kind === 'started' || later.kind === 'over-limit' || later.kind === 'retried' || later.kind === 'abandoned' || later.kind === 'place-ready');
     return next ? next.kind === 'retried' || next.kind === 'abandoned' : stopped;
   };
@@ -73,11 +83,12 @@ export function stretchesOf(loop: Loop, history: HistoryRow[], path: PathLine[],
   const youMerge = landing?.kind === 'branch' || (landing?.kind === 'pull-request' && landing.then === 'you');
   const atOrigin = between(lines, end, ({ kind }) => kind === 'looked' || (kind === 'sent-away' && youMerge), 'passed', 'failed', 'overtaken', 'closed', 'retried', 'abandoned');
   // Each of these begins and ends at a line, so a piece is in one of them as a whole or not at all.
-  const yours = [...checks, ...questions, ...choices, ...stops, ...overLimit, ...atOrigin];
+  const yours = [...checks, ...ofAgents, ...choices, ...stops, ...overLimit, ...atOrigin];
 
   const stretches = pieces.map(({ step, from, to, atWork }): Stretch => {
     const who = whoOf.get(step)?.who;
-    return { step, from, to, part: who === YOU || yours.some(([a, b]) => a <= from && to <= b) ? 'you' : !atWork ? 'waits' : who === LGTM ? 'checks' : 'agent' };
+    const isIn = ([a, b]: Span) => a <= from && to <= b;
+    return { step, from, to, part: who === YOU || yours.some(isIn) || (who === MAIN && atWork && ofChat.some(isIn)) ? 'you' : !atWork ? 'waits' : who === LGTM ? 'checks' : 'agent' };
   });
   return { lines, stretches };
 }

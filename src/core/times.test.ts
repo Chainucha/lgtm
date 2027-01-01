@@ -3,7 +3,7 @@ import type { Landing } from './landing.ts';
 import { quick, withMerge } from './loop.ts';
 import { type HistoryRow, pathOf } from './path.ts';
 import { READY_MADE } from './ready-made.ts';
-import { apply, createTask, describe, isOpen, type TaskEvent } from './task.ts';
+import { apply, createTask, describe, isOpen, type TaskEvent, waitsForAnswer } from './task.ts';
 import { sumOf, type Times, timesOf } from './times.ts';
 
 const MINUTE = 60_000;
@@ -36,7 +36,7 @@ function timesAt(events: Events, now: number, { old = false, landing = null as L
     task = after;
   }
   const lines = old ? history.map((line) => ({ ...line, kind: null })) : history;
-  return inMinutes(timesOf(task.loop, lines, pathOf(task, lines, 'now'), { open: isOpen(task), stopped: task.state.kind === 'needs-you' }, now * MINUTE));
+  return inMinutes(timesOf(task.loop, lines, pathOf(task, lines, 'now'), { open: isOpen(task), stopped: task.state.kind === 'needs-you', asking: waitsForAnswer(task) }, now * MINUTE));
 }
 
 /** A quick loop has no plan, so this task is at Do, then Check, then your check. */
@@ -79,6 +79,24 @@ test('a question of an agent counts until you answer it, and other words of your
   expect(timesAt([...asks, [15, { kind: 'answered', question: 1, text: 'Today' }]], 20, { team: READY_MADE.research! })).toMatchObject({ you: 10 });
 });
 
+test('an agent that asked several things waits until you answered the last one', () => {
+  const question = (text: string) => ({ question: text });
+  const asks = (...more: Events): Events => [[0, start], [1, { kind: 'launched', run: 1, agent: { id: 'a1', chat: 'c1' } }], [5, { kind: 'agent-asked', run: 1, questions: [question('Which date?'), question('Which place?')] }], [10, { kind: 'answered', question: 1, text: 'Today' }], ...more];
+  const both = asks([70, { kind: 'answered', question: 2, text: 'Here' }]);
+  const research = { team: READY_MADE.research! };
+  expect(timesAt([...both, [75, 'passed']], 75, research).steps.do).toEqual({ agent: 10, you: 65 });
+  expect(timesAt(both, 80, research).steps.do).toEqual({ agent: 15, you: 65 });
+  expect(timesAt(asks(), 40, research).steps.do).toEqual({ agent: 5, you: 35 });
+  // What it asks later is a wait of its own.
+  const later: Events = [[80, { kind: 'given', run: 1, heard: 2 }], [90, { kind: 'agent-asked', run: 1, questions: [question('Which colour?')] }], [95, { kind: 'answered', question: 3, text: 'Green' }], [99, 'passed']];
+  expect(timesAt([...both, ...later], 99, research).steps.do).toEqual({ agent: 29, you: 70 });
+});
+
+test('a question of an agent ends with its try, so the next one works', () => {
+  const asks: Events = [[0, start], [1, { kind: 'launched', run: 1, agent: { id: 'a1', chat: 'c1' } }], [5, { kind: 'agent-asked', run: 1, questions: [{ question: 'Which date?' }] }]];
+  expect(timesAt([...asks, [8, 'broke'], [9, start], [49, 'passed']], 49, { team: READY_MADE.research! }).steps.do).toEqual({ agent: 45, you: 3, waits: 1 });
+});
+
 test('a stop counts until you try again, a failure that lgtm repeats does not', () => {
   const failsTwice: Parameters<typeof timesAt>[0] = [[0, start], [1, 'passed'], [1, start], [2, 'failed'], [2, start], [3, 'passed'], [3, start], [4, 'failed']];
   expect(timesAt(failsTwice, 24)).toMatchObject({ you: 20 });
@@ -93,7 +111,7 @@ test('a choice about what a review found counts until you make it', () => {
     { at: 1 * MINUTE, kind: 'started', step: 'review', what: '', went: null, why: '', proof: [] },
     { at: 5 * MINUTE, kind: 'remarked', step: 'review', what: '', went: 'well', why: '', proof: [] },
   ];
-  const timesOn = (more: HistoryRow[]) => inMinutes(timesOf(READY_MADE.build!, [...history, ...more], [], { open: true, stopped: false }, 40 * MINUTE)).you;
+  const timesOn = (more: HistoryRow[]) => inMinutes(timesOf(READY_MADE.build!, [...history, ...more], [], { open: true, stopped: false, asking: false }, 40 * MINUTE)).you;
   expect(timesOn([])).toBe(35);
   expect(timesOn([{ at: 9 * MINUTE, kind: 'went-on', step: 'review', what: '', went: null, why: '', proof: [] }])).toBe(4);
   expect(timesOn([{ at: 8 * MINUTE, kind: 'changes-requested', step: 'review', what: '', went: 'badly', why: '', proof: [] }])).toBe(3);
@@ -138,7 +156,7 @@ test('old lines without a kind give the same times', () => {
 
 test('what lgtm writes down after the end took no time of the task', () => {
   const history: HistoryRow[] = [[0, 'created'], [1, 'started'], [5, 'abandoned'], [700, 'mate-cleaned']].map(([at, kind]) => ({ at: Number(at) * MINUTE, kind: kind as HistoryRow['kind'], step: 'do', what: '', went: null, why: '', proof: [] }));
-  expect(inMinutes(timesOf(READY_MADE.build!, history, [], { open: false, stopped: false }, 999 * MINUTE)).all).toBe(5);
+  expect(inMinutes(timesOf(READY_MADE.build!, history, [], { open: false, stopped: false, asking: false }, 999 * MINUTE)).all).toBe(5);
 });
 
 test('waiting for your merge on GitHub is your time, and waiting for its checks is nobody\'s', () => {

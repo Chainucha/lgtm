@@ -110,17 +110,46 @@ describe('the time', () => {
     expect(worksOf({ ...night, history: lines([0, 'created'], [0, 'started'], [700, 'broke'], [700, 'started'], [705, 'passed']) }).plan).toMatchObject({ ms: 5, tries: 1, cut: 1 });
   });
 
-  it('of agents who share the work counts once, as one try', () => {
-    const mate = (event: MateEvent): TaskEvent => ({ kind: 'mate', mate: 2, event });
-    const done = { why: '', proof: [], notDone: [], shows: [], outside: [] };
-    const task = play([
-      [0, { kind: 'swarm-set', most: 3 }], [0, start], [5, 'passed'],
-      [5, { kind: 'split', from: 'c', first: { parts: ['p1'], files: ['a/'] }, mates: [{ parts: ['p2'], files: ['b/'], place: place('b') }] }],
-      [5, start], [5, { kind: 'launched', run: 2, agent: { id: 'a1', chat: 'c1' } }], [5, mate({ kind: 'place-ready' })], [5, mate({ kind: 'started' })], [5, mate({ kind: 'launched', run: 3, agent: { id: 'a2', chat: 'c2' } })],
-      [15, { kind: 'own-done', run: 2, done }], [25, { kind: 'mate-done', mate: 2, run: 3, tip: 't', done }],
-      [26, { kind: 'mate-joined', mate: 2 }], [26, { kind: 'passed', run: 2, why: '', proof: [] }], [26, { kind: 'abandoned', why: '' }],
-    ], { parts: ['p1', 'p2'] });
-    expect(worksOf(task).do).toEqual(good(21));
+  it('with a question of your chat is yours only while your chat works', () => {
+    const question: TaskEvent = { kind: 'asked', question: 'Which date?' };
+    const answered: TaskEvent = { kind: 'decided', text: 'Today' };
+    const planned = play([[0, start], [5, question], [25, answered], [30, 'passed'], [30, { kind: 'abandoned', why: '' }]]);
+    expect([worksOf(planned).plan, waitsOf(planned)]).toEqual([good(30), {}]);
+    const queued = play([[5, question], [500, { kind: 'let-in', place: { kind: 'normal', folder: 'C:/shop' } }], [500, start], [510, answered], [520, 'passed'], [520, start], [521, 'passed'], [522, yes]], { loop: quick(READY_MADE.build!), turn: 1 });
+    expect([worksOf(queued).do, waitsOf(queued)]).toEqual([good(10), { queue: 500, answer: 10, check: 1 }]);
+  });
+});
+
+describe('the time of a swarm', () => {
+  const mate = (event: MateEvent): TaskEvent => ({ kind: 'mate', mate: 2, event });
+  const done = { why: '', proof: [], notDone: [], shows: [], outside: [] };
+  const own = (run: number): TaskEvent => ({ kind: 'own-done', run, done });
+  const mateDone: TaskEvent = { kind: 'mate-done', mate: 2, run: 3, tip: 't', done };
+  const joined: TaskEvent = { kind: 'mate-joined', mate: 2 };
+  const all = (run: number): TaskEvent => ({ kind: 'passed', run, why: '', proof: [] });
+  const over: TaskEvent = { kind: 'abandoned', why: '' };
+  /** Two agents begin with Do at minute 5. */
+  const swarm = (...events: Events) => play([
+    [0, { kind: 'swarm-set', most: 3 }], [0, start], [5, 'passed'],
+    [5, { kind: 'split', from: 'c', first: { parts: ['p1'], files: ['a/'] }, mates: [{ parts: ['p2'], files: ['b/'], place: place('b') }] }],
+    [5, start], [5, { kind: 'launched', run: 2, agent: { id: 'a1', chat: 'c1' } }], [5, mate({ kind: 'place-ready' })], [5, mate({ kind: 'started' })], [5, mate({ kind: 'launched', run: 3, agent: { id: 'a2', chat: 'c2' } })],
+    ...events,
+  ], { parts: ['p1', 'p2'] });
+
+  it('counts once, as one try', () => {
+    expect(worksOf(swarm([15, own(2)], [25, mateDone], [26, joined], [26, all(2)], [26, over])).do).toEqual(good(21));
+  });
+
+  it('is yours after lgtm could not join the work, until you ask for another try', () => {
+    const task = swarm([30, own(2)], [40, mateDone], [41, { kind: 'join-stuck', why: 'The folder is gone' }], [341, { kind: 'retried', why: '' }], [341, joined], [341, all(2)], [341, over]);
+    expect(worksOf(task).do).toMatchObject({ ms: 36, tries: 1 });
+    expect(waitsOf(task)).toEqual({ answer: 300 });
+  });
+
+  it('with a question of the first agent ends at its own answer, and not at one for another agent', () => {
+    const asks = (run: number): MateEvent & TaskEvent => ({ kind: 'agent-asked', run, questions: [{ question: 'Which date?' }] });
+    const task = swarm([10, asks(2)], [30, { kind: 'answered', question: 1, text: 'Today' }], [35, mate(asks(3))], [50, { kind: 'answered', question: 2, text: 'Today' }], [60, own(2)], [60, mateDone], [60, joined], [60, all(2)], [60, over]);
+    expect([worksOf(task).do, waitsOf(task)]).toEqual([good(35), { answer: 20 }]);
   });
 });
 

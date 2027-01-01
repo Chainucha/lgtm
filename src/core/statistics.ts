@@ -46,7 +46,7 @@ export function doneBy({ loop, state, ...task }: Pick<Task, 'loop' | 'rounds' | 
   const history = untilEnd(all);
   const path = pathOf({ loop, state, ...task }, history, '');
   const end = history.at(-1)?.at ?? 0;
-  const { lines, stretches } = stretchesOf(loop, history, path, { open: false, stopped: false }, end);
+  const { lines, stretches } = stretchesOf(loop, history, path, { open: false, stopped: false, asking: false }, end);
   const works: Done['works'] = {};
   const waits: Waits = { check: 0, answer: 0, queue: 0, other: 0 };
   const kinds = new Map(lines.map(({ step }) => [step, kindOf(loop, step)]));
