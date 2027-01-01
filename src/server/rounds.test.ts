@@ -1166,7 +1166,66 @@ test('a verdict holds only for the files that the judge saw', async () => {
   version = 'v2';
   await judged(SAYS_MET);
   expect(roundsSeen()).toEqual(['1 lgtm:judge: Files changed after the checks']);
-  expect(task().judged).toMatchObject({ version: 'v1' });
+  expect(task().judged!.version).not.toBe('v2');
+});
+
+test.each<[string, () => Promise<void>]>([
+  ['changed before it began and changed back', async () => { version = 'v2'; await until('code-reviewer'); version = 'v1'; }],
+  ['changed while it looked and changed back', async () => {
+    await until('code-reviewer');
+    version = 'v2';
+    later(60_000);
+    await round();
+    version = 'v1';
+    connect();
+  }],
+])('a verdict about files that %s does not reach the goal', async (_name, looks) => {
+  await start('--decision', NEXT_STEP);
+  await tries();
+  await looks();
+  await judged(SAYS_MET);
+  expect(roundsSeen()).toEqual(['1 lgtm:judge: Files changed before or while the agent judged']);
+  await tries();
+  await judged(SAYS_MET);
+  await reviewed(CLEAN);
+  expect(task().state.kind).toBe('your-turn');
+});
+
+test('a verdict is gone when somebody else was to judge the decision meanwhile', async () => {
+  await start('--decision', NEXT_STEP);
+  await tries();
+  await judged(SAYS_MET);
+  await until('code-reviewer');
+  await lgtm('decide', '1', NEXT_STEP.replace('judge', 'mine'));
+  await lgtm('decide', '1', NEXT_STEP);
+  await reviewed(CLEAN);
+  expect(task().rounds).toMatchObject([{ step: 'review', failed: [{ kind: 'criterion', says: 'No agent judged it yet' }] }]);
+});
+
+test('when the last criterion goes away while the judge works, no later round has a judge', async () => {
+  await start('--decision', NEXT_STEP);
+  await tries();
+  await until('code-reviewer');
+  await lgtm('decide', '1', NEXT_STEP.replace('judge', 'mine'));
+  await judged('Nothing to say');
+  expect(task().step).toBe('review');
+  expect(task().loop.steps.map(({ id }) => id)).not.toContain('lgtm:judge');
+  await reviewed(FAULT);
+  await tries();
+  expect(await until('code-reviewer')).not.toContain('You judge whether');
+  expect(task().step).toBe('review');
+});
+
+test('a judge that did not begin yet does not start when the last criterion goes away', async () => {
+  await start('--decision', NEXT_STEP);
+  await until('builder');
+  orca.says(WORKED);
+  await round();
+  while (task().step !== 'lgtm:judge') await round();
+  expect(task().state.kind).toBe('ready');
+  await lgtm('decide', '1', NEXT_STEP.replace('judge', 'mine'));
+  expect(await until('code-reviewer')).not.toContain('You judge whether');
+  expect(task().step).toBe('review');
 });
 
 test('a judge that only waits for a command is not done before all of its lines are there', async () => {

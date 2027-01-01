@@ -42,12 +42,18 @@ export function readRulings(text: string, decisions: Decision[]): { rulings: Rul
   return { rulings, found, problems };
 }
 
-/** The criteria that no agent found met, each by its number and name, so that two rounds can be compared. */
-export function notMet(decisions: Decision[], judgement: Judgement | undefined): Failure[] {
-  return criteriaIn(decisions).flatMap(({ number, decision }): Failure[] => {
+/**
+ * The criteria that no agent found met, each by its number and name, so that two rounds can be compared.
+ * A judgement holds only for the files it saw, and `version` names those that the goal is decided for.
+ */
+export function notMet(decisions: Decision[], judgement: Judgement | undefined, version: string): Failure[] {
+  const criteria = criteriaIn(decisions);
+  const isOld = criteria.length > 0 && judgement !== undefined && judgement.version !== version;
+  const open = criteria.flatMap(({ number, decision }): Failure[] => {
     const ruling = judgement?.rulings.find((one) => one.decision === decision.id);
     if (ruling?.verdict === 'met') return [];
     const says = !ruling ? 'No agent judged it yet' : ruling.verdict === 'not met' ? `Not met. ${ruling.says}` : `The agent could not tell. ${ruling.says}`;
     return [{ kind: 'criterion', name: `${number}. ${decision.text.split('\n')[0]}`, says }];
   });
+  return isOld ? [...open, { kind: 'folder', name: 'Files changed before or while the agent judged' }] : open;
 }

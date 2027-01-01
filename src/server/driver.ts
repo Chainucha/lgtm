@@ -11,7 +11,7 @@ import { readNotDone } from '../core/not-done.ts';
 import { leftOutOf } from '../core/parts.ts';
 import { type Evidence, whatFailed } from '../core/proof.ts';
 import { failedWords, missing } from '../core/rounds.ts';
-import { notMet, readRulings, RULING_FORMS } from '../core/rulings.ts';
+import { criteriaIn, notMet, readRulings, RULING_FORMS } from '../core/rulings.ts';
 import { readShows } from '../core/shows.ts';
 import type { TestChange } from '../core/test-list.ts';
 import { isWaiting, type Limits, waitsFor, waitsForTasks, waitsToGoOn } from '../core/schedule.ts';
@@ -76,6 +76,7 @@ const MISSES_BEFORE_YOU = 10;
 const TRIES_TO_TELL = 5;
 
 const MOST_NAMED = 30;
+const NOTHING_TO_JUDGE = 'No criterion is left to judge';
 
 const AGAIN = 'Send the whole result again, and not in a quote or a code block. Start with "LGTM: passed - why" or "LGTM: failed - why".';
 
@@ -183,7 +184,9 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
     const evidence = store.evidence(id);
     const version = await versionOf(place.folder);
     const { decisions, judged } = store.task(id);
-    return [...(evidence ? missing(decisions, evidence, version) : []), ...notMet(decisions, judged)];
+    const all = [...(evidence ? missing(decisions, evidence, version) : []), ...notMet(decisions, judged, version)];
+    // One change of the files is one failure, whoever looked at the older ones.
+    return all.filter((one, i) => one.kind !== 'folder' || all.findIndex(({ kind }) => kind === 'folder') === i);
   }
 
   /** Its evidence goes into the history only. The page shows the one you approved. */
@@ -280,6 +283,8 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
   async function launch(task: Task, run: number): Promise<void> {
     const { who, name, does } = stepOf(task);
     const { folder } = task.place;
+    // You took the last criterion away while this step waited.
+    if (does === 'judge' && !criteriaIn(task.decisions).length) return void store.record(task.id, { kind: 'passed', run, why: NOTHING_TO_JUDGE, proof: [] });
     const version = await versionOf(folder);
     const known = knownFor(task);
     // A step that began before lgtm knew models has none.
@@ -301,6 +306,16 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
     if (ran) store.record(id, { kind: 'ran', run, model: ran });
   }
 
+  /** The files can change and change back while an agent judges them. Then the run keeps both versions, and its verdict fits no files any more. */
+  async function watchJudged(task: Task, run: number, agent: Agent): Promise<void> {
+    const key = `${task.id}/${run}/files`;
+    if (Date.now() - (readAt.get(key) ?? 0) < WATCH_EVERY_MS) return;
+    readAt.set(key, Date.now());
+    const now = await versionOf(task.place.folder).catch(() => null);
+    const began = task.state.kind === 'running' ? task.state.version : undefined;
+    if (now !== null && began !== undefined && now !== began && began === store.evidence(task.id)?.version) store.record(task.id, { kind: 'launched', run, agent, version: `${began} to ${now}` });
+  }
+
   /** Only the lines about the criteria count. Whatever else the agent says, also "passed", changes nothing. */
   async function finishJudge(task: Task, run: number, agent: Agent, text: string): Promise<void> {
     const until = limitEnds(text, Date.now());
@@ -314,16 +329,18 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
       return host.tellAgent(agent, `${problems.join('\n')}\nSend all lines again, one for each criterion, and not in a quote or a code block, in these forms:\n${RULING_FORMS.join('\n')}`);
     }
     reminded.delete(key);
+    readAt.delete(`${task.id}/${run}/files`);
     await keepModel(task.id, run, agent);
     if (until !== null) store.record(task.id, { kind: 'limit-hit', run, until });
     // An error of Claude has no such line either, so a fresh agent gets one more try before it costs a round.
     else if (tooFull || !text || (!found && !isIdle && task.state.kind === 'running' && !task.state.again)) store.record(task.id, { kind: 'broke', run, why: tooFull ? `${stepOf(task).who}: ${TOO_FULL}` : `${stepOf(task).who} judged no criterion`, proof: [text] });
     else {
-      const version = (task.state.kind === 'running' && task.state.version) || (await versionOf(task.place.folder));
+      const { state } = store.task(task.id);
+      const version = (state.kind === 'running' && state.version) || (await versionOf(task.place.folder));
       store.record(task.id, { kind: 'judged', run, version, rulings });
       const failures = await stillMissing(task);
       if (failures.length) store.record(task.id, { kind: 'failed', run, why: `Failed: ${failedWords(failures, MOST_NAMED)}`, proof: [text], failures, ...(await roundEnded(task)) });
-      else store.record(task.id, { kind: 'passed', run, why: isIdle ? 'No criterion is left to judge' : `An agent found ${rulings.length === 1 ? 'the criterion' : `all ${rulings.length} criteria`} met`, proof: [text] });
+      else store.record(task.id, { kind: 'passed', run, why: isIdle ? NOTHING_TO_JUDGE : `An agent found ${rulings.length === 1 ? 'the criterion' : `all ${rulings.length} criteria`} met`, proof: [text] });
     }
     await host.stopAgent(agent).catch(() => {});
   }
@@ -468,6 +485,7 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
       return;
     }
     store.heard(task.id, state === 'waiting');
+    if (stepOf(task).does === 'judge') await watchJudged(task, run, agent);
     const isWhole = (text: string) => stepOf(task).does === 'judge' ? !readRulings(text, store.task(task.id).decisions).problems.length : readResult(text) !== null || questionsIn(task, text).length > 0;
     const answer = await answerOf(host, agent, state, isWhole);
     const key = `${task.id}/${run}`;

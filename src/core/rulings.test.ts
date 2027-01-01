@@ -32,11 +32,18 @@ test.each<[string, string, Ruling['verdict'], string, boolean?]>([
 test('only a criterion that is met does not fail the round, and the failure has its number and name', () => {
   const { rulings } = readRulings('NOT MET: 2 | no next step\nCANNOT TELL: 3 | no list', decisions);
   const judgement = { run: 1, at: 0, version: 'v1', rulings };
-  expect(notMet(decisions, judgement)).toEqual([
+  expect(notMet(decisions, judgement, 'v1')).toEqual([
     { kind: 'criterion', name: '2. The error says what to do next', says: 'Not met. no next step' },
     { kind: 'criterion', name: '3. The names fit', says: 'The agent could not tell. no list' },
   ]);
-  expect(notMet(decisions, { ...judgement, rulings: readRulings(`MET: 2 | errors.ts:12\n${THIRD}`, decisions).rulings })).toEqual([]);
-  expect(notMet(decisions, undefined).map(({ says }) => says)).toEqual(['No agent judged it yet', 'No agent judged it yet']);
-  expect(notMet([decisions[0]!], undefined)).toEqual([]);
+  expect(notMet(decisions, { ...judgement, rulings: readRulings(`MET: 2 | errors.ts:12\n${THIRD}`, decisions).rulings }, 'v1')).toEqual([]);
+  expect(notMet(decisions, undefined, 'v1').map(({ says }) => says)).toEqual(['No agent judged it yet', 'No agent judged it yet']);
+  expect(notMet([decisions[0]!], undefined, 'v1')).toEqual([]);
+});
+
+test('what an agent found met in other files is not met in these', () => {
+  const judgement = { run: 1, at: 0, version: 'v2', rulings: readRulings(`MET: 2 | errors.ts:12\n${THIRD}`, decisions).rulings };
+  expect(notMet(decisions, judgement, 'v1')).toEqual([{ kind: 'folder', name: 'Files changed before or while the agent judged' }]);
+  // Nothing is left to judge, so nobody needs to look again.
+  expect(notMet([decisions[0]!], judgement, 'v1')).toEqual([]);
 });

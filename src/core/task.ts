@@ -431,7 +431,9 @@ const roundsFromOne = (task: Task): Task => (task.rounds ? { ...task, roundsBefo
 function enter(task: Task, id: string): Task {
   const yours = stepOf(task, id).who === YOU;
   const comesBack = isBeforeYou(task.loop, id) && !isBeforeYou(task.loop, task.step);
-  return { ...withoutAdvice(comesBack ? roundsFromOne(task) : task), step: id, state: yours ? { kind: 'your-turn', approved: [] } : { kind: 'ready' } };
+  // The last criterion can go away while an agent judges it, and then no later round needs one.
+  const loop = task.decisions.some(({ judge }) => judge) ? task.loop : withoutJudge(task.loop, id);
+  return { ...withoutAdvice(comesBack ? roundsFromOne(task) : task), loop, step: id, state: yours ? { kind: 'your-turn', approved: [] } : { kind: 'ready' } };
 }
 
 function finishStep(task: Task): Task {
@@ -583,7 +585,8 @@ function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answe
   const after = under === undefined ? undefined : decisions[under - 1]!.id;
   const old = decisions[known];
   const change = { ...(after !== undefined && { after }), ...(mine && { mine }), ...(judge && { judge }) };
-  const changes = !!old && ((after !== undefined && old.after !== after) || (!!mine && !old.mine) || (!!judge && !old.judge));
+  const isOthersNow = !!old && ((!!mine && !old.mine) || (!!judge && !old.judge));
+  const changes = isOthersNow || (!!old && after !== undefined && old.after !== after);
   // Only words that name no question of the agent can be about the one of your chat.
   const ofChat = answers === undefined ? task.question : undefined;
   // Only the command or the page knows that. A requirement that came in between must not pass for an answer, because that one needs no proof.
@@ -599,6 +602,8 @@ function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answe
     ...(ofChat === undefined ? task : rest),
     ...(!old ? { decisions: [...decisions, { id: `d${number}`, text, ...change, ...(answered !== undefined && { answers: answered }), at }] } : changes && { decisions: decisions.with(known, { ...(mine || judge ? withoutMarks(old) : old), ...change }) }),
   };
+  // What an agent found before somebody else was to judge it counts no more, also when it comes back to an agent.
+  if (isOthersNow && task.judged) next.judged = { ...task.judged, rulings: task.judged.rulings.filter(({ decision }) => decision !== old.id) };
   if (judge) next.loop = withJudge(task.loop);
   else if (old?.judge && !next.decisions.some((one) => one.judge)) next.loop = withoutJudge(task.loop, task.step);
   if (state.kind !== 'running' || !state.asks || (old && answers === undefined && ofChat === undefined)) return next;
