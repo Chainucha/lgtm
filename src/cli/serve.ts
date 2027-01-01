@@ -7,14 +7,17 @@ import { notOpened, openPage } from './browser.ts';
 import { fillEnvironment } from './environment.ts';
 import { holdPort, portTrouble } from './held-port.ts';
 
+/** It takes seconds, and longer on a busy computer. A build that hangs must not keep the port for ever. */
+const BUILD_MS = 5 * 60_000;
 /** Only `npm start` has it. */
 const opens = process.argv.includes('--open');
 
-/** Without waiting in between, because the held port must go on answering. */
-async function buildPage(root: string): Promise<void> {
-  const build = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'error'], { stdio: 'inherit', windowsHide: true });
-  const [code] = await once(build, 'exit');
-  if (code) throw new Error('The page of lgtm could not be built');
+/** Gives back why it failed, or null. It blocks nothing meanwhile, because the held port must go on answering. */
+export async function buildPage(root: string, within = BUILD_MS): Promise<string | null> {
+  const build = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'error'], { stdio: 'inherit', windowsHide: true, timeout: within });
+  const [code, signal] = await once(build, 'exit');
+  if (code === 0) return null;
+  return signal ? `The build of its page was ended, as lgtm does after ${BUILD_MS / 60_000} minutes.` : 'Its page could not be built.';
 }
 
 /** For `npm start`, and for a program that starts lgtm. */
@@ -30,7 +33,15 @@ export async function serve(): Promise<void> {
     if (at !== 'off') return giveWay(at);
   }
   // A page in another folder is built already.
-  if (!process.env.LGTM_WEB) await buildPage(root);
+  if (!process.env.LGTM_WEB) {
+    console.log('lgtm builds its page first.');
+    const trouble = await buildPage(root);
+    if (trouble) {
+      console.error(`lgtm did not start. ${trouble}`);
+      // At once, because the held port would keep this going.
+      process.exit(1);
+    }
+  }
   await import('../server/main.ts');
 }
 
