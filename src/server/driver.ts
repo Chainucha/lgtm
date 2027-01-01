@@ -679,6 +679,9 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
       }));
     },
 
+    /** lgtm runs checks or a merge now. */
+    isChecking: () => checking.size > 0,
+
     /** Ends the work on a step that no longer counts. Without this an agent or a test run would go on unseen. */
     async stop({ id, state }: Task): Promise<void> {
       checking.get(id)?.abort();

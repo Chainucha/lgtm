@@ -42,6 +42,10 @@ const teamBody = versionBody.extend({ team: z.unknown() });
 const generalBody = versionBody.extend({ settings: z.unknown() });
 const projectBody = z.object({ version: z.string(), project: z.unknown() });
 const lessonBody = z.object({ state: z.enum(['in use', 'rejected']) });
+const pruneBody = z.object({
+  pictures: z.array(z.object({ task: z.int().positive(), pictures: z.int().positive() })).max(10_000),
+  lessons: z.array(z.object({ id: z.int().positive(), state: z.enum(['in use', 'out of date', 'rejected']) })).max(10_000),
+});
 const tokenLimitBody = z.object({ limit: tokenLimit.nullable() });
 const retryBody = z.object({ why: z.string().trim().max(10_000) });
 
@@ -156,6 +160,7 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
   app.use('/api/database/*', onlyFromPage());
   app.get('/api/database', (c) => c.json(service().database.read()));
   app.post('/api/database/backup', (c) => c.json(service().database.backup()));
+  app.post('/api/database/prune', async (c) => c.json(service().database.prune(await readBody(c, pruneBody))));
 
   app.use('/api/lessons/*', onlyFromPage());
   app.get('/api/lessons', (c) => c.json(service().adviser.lessons()));

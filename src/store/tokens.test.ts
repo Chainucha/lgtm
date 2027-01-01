@@ -177,7 +177,7 @@ test('a task from before lgtm counted is never complete, and one that had not be
   store.record(old, { kind: 'launched', run: 1, agent }, 10);
   store.close();
   const db = new DatabaseSync(file);
-  db.exec('DROP TABLE numbers; DROP TABLE token_spans; DROP TABLE token_messages; DROP TABLE token_files; PRAGMA user_version = 13');
+  db.exec('DROP TABLE cleared; DROP TABLE numbers; DROP TABLE token_spans; DROP TABLE token_messages; DROP TABLE token_files; PRAGMA user_version = 13');
   db.close();
   open();
   expect([store.tokens.of(old), store.tokens.of(fresh)]).toEqual([{ rows: [], missing: true }, null]);

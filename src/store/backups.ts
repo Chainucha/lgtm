@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { closeSync, type Dirent, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -38,6 +38,9 @@ export function createBackups(db: DatabaseSync, folder: string) {
     const { mtimeMs, size } = statSync(join(folder, name));
     return { name, at: mtimeMs, bytes: size };
   };
+  /** Without a folder there are none. Making one says what is wrong with it. */
+  const filesIn = (): Dirent[] => (statSync(folder, { throwIfNoEntry: false })?.isDirectory() ? readdirSync(folder, { withFileTypes: true }).filter((one) => one.isFile()) : []);
+
   return {
     folder,
 
@@ -64,9 +67,9 @@ export function createBackups(db: DatabaseSync, folder: string) {
     },
 
     /** All that is in the folder, also what lgtm did not make. */
-    bytes: (): number => (existsSync(folder) ? readdirSync(folder, { withFileTypes: true }).reduce((sum, one) => sum + (one.isFile() ? statSync(join(folder, one.name)).size : 0), 0) : 0),
+    bytes: (): number => filesIn().reduce((sum, { name }) => sum + read(name).bytes, 0),
 
     /** The newest first. */
-    list: (): Backup[] => (existsSync(folder) ? readdirSync(folder).filter((name) => NAME.test(name)).map(read).sort((a, b) => b.at - a.at) : []),
+    list: (): Backup[] => filesIn().flatMap(({ name }) => (NAME.test(name) ? [read(name)] : [])).sort((a, b) => b.at - a.at),
   };
 }

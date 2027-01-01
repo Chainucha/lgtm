@@ -25,7 +25,7 @@ const sessions = { list: async () => ({ sessions: [], outsideRead: true, orcaPro
 
 const places: unknown[] = [];
 const asked: unknown[][] = [];
-const database = { read: () => ({}), backup: () => (asked.push(['backup']), {}) };
+const database = { read: () => ({}), backup: () => (asked.push(['backup']), {}), prune: (chosen: unknown) => (asked.push(['prune', chosen]), {}) };
 const queued: unknown[] = [];
 /** What asks for a message, and how the last one ends. */
 const heard: { id: string; signal: AbortSignal; answers: (text: string | null) => void }[] = [];
@@ -306,6 +306,7 @@ test('over Tailscale you can decide on the page, but not send commands', async (
 
 test.each([
   ['/api/database/backup', {}, ['backup']],
+  ['/api/database/prune', { pictures: [{ task: 3, pictures: 2 }], lessons: [] }, ['prune', { pictures: [{ task: 3, pictures: 2 }], lessons: [] }]],
 ])('only the page can send %s, and an agent with the right token can not', async (path, body, does) => {
   asked.length = 0;
   const send = (headers: Record<string, string>) => app.request(`http://${headers.host}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });

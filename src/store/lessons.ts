@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import type { KeptLesson } from '../core/prune.ts';
 import type { EndedTask, Learned, Lesson, LessonState, Line } from '../core/lesson.ts';
 import { type Errand, NotAllowed, type Task } from '../core/task.ts';
 import type { createNumbers } from './numbers.ts';
@@ -85,12 +86,19 @@ export function createLessonStore(db: DatabaseSync, { inOneGo, parse, clean, num
   );
   const lines = db.prepare('SELECT id, step, what, went, why, proof FROM history WHERE task_id = ? ORDER BY id');
   const add = db.prepare('INSERT INTO lessons (id, project, kind, text, cause, task_id, line_id, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-  const correct = db.prepare("UPDATE lessons SET text = ?, cause = ?, task_id = ?, line_id = ?, at = ?, told = NULL, removed_tasks = 0, removed_reworked = 0, removed_at = NULL WHERE id = ? AND state = 'in use'");
+  const correct = db.prepare("UPDATE lessons SET text = ?, cause = ?, task_id = ?, line_id = ?, at = ?, told = iif(told IS NULL, NULL, 'other words'), removed_tasks = 0, removed_reworked = 0, removed_at = NULL WHERE id = ? AND state = 'in use'");
   const retire = db.prepare("UPDATE lessons SET state = 'out of date' WHERE id = ? AND state = 'in use'");
   const markRead = db.prepare('INSERT OR IGNORE INTO tasks_read (task_id, at) VALUES (?, ?)');
   const setState = db.prepare('UPDATE lessons SET state = ? WHERE id = ?');
   // A lesson the wiki never got doesn't have to be taken out again.
-  const untold = db.prepare(`SELECT ${COLUMNS} FROM lessons WHERE state IS NOT told AND (told IS NOT NULL OR state = 'in use') ORDER BY id`);
+  const UNTOLD = "(state IS NOT told AND (told IS NOT NULL OR state = 'in use'))";
+  const untold = db.prepare(`SELECT ${COLUMNS} FROM lessons WHERE ${UNTOLD} ORDER BY id`);
+  const kept = db.prepare(`SELECT ${COLUMNS}, ${UNTOLD} AS untold, nullif(max(coalesce(removed_at, 0), coalesce((SELECT max(g.at) FROM lessons_given g WHERE g.lesson_id = lessons.id), 0)), 0) AS lastGiven FROM lessons ORDER BY id`);
+  const firstGiven = db.prepare('SELECT min(at) AS at FROM lessons_given');
+  const started = db.prepare(`SELECT count(*) AS n FROM tasks t WHERE t.project = ? AND json_extract(t.body, '$.runs') > 0
+    AND (SELECT min(h.at) FROM history h WHERE h.task_id = t.id) >= ?`);
+  const dropUses = db.prepare('DELETE FROM lessons_given WHERE lesson_id = ?');
+  const dropLesson = db.prepare('DELETE FROM lessons WHERE id = ?');
   const setTold = db.prepare('UPDATE lessons SET told = ? WHERE id = ?');
   const readLearning = db.prepare('SELECT body FROM learning WHERE id = 1');
   const saveLearning = db.prepare('INSERT INTO learning (id, body) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET body = excluded.body');
@@ -147,6 +155,17 @@ export function createLessonStore(db: DatabaseSync, { inOneGo, parse, clean, num
     /** You can reject a lesson, and take that back. */
     choose(id: number, state: 'in use' | 'rejected'): void {
       if (!setState.run(state, id).changes) throw new NotAllowed('That lesson does not exist');
+    },
+
+    /** All of them, with what says whether they are still of use. */
+    kept: (): KeptLesson[] => kept.all().map((row) => ({ ...row, untold: row.untold === 1 }) as KeptLesson),
+    firstGiven: () => firstGiven.get()!.at as number | null,
+    started: (project: string, since: number) => started.get(project, since)!.n as number,
+
+    /** For good. The caller has a transaction open. */
+    drop(lesson: number): void {
+      dropUses.run(lesson);
+      dropLesson.run(lesson);
     },
 
     /** Before a task is removed. Its lessons stay, and so do the counts of those that it got. The caller has a transaction open, and still has the history. */

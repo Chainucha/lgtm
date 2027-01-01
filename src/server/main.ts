@@ -253,6 +253,9 @@ function start(): Service {
     },
   });
   const messages = createMessages({ phones: store.phones, keys: loadSenderKeys(HOME), list: reviews.list });
+  const database = createDatabase({ home: HOME, store, wiki, isChecking: driver.isChecking });
+  // lgtm can have stopped after it forgot something and before its files were gone.
+  database.deleteFiles();
   setInterval(driver.round, ROUND_MS);
   setInterval(() => void driver.watchOrigin().catch((error: Error) => console.error(`Origin: ${error.message}`)), ROUND_MS);
   // On its own, because the driver leaves a task alone while its checks run, and those take minutes.
@@ -281,7 +284,7 @@ function start(): Service {
     settings: createSettings(HOME, settings.now),
     messages,
     reviews,
-    database: createDatabase({ home: HOME, store }),
+    database,
   };
 }
 

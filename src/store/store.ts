@@ -15,6 +15,7 @@ import type { Evidence } from '../core/proof.ts';
 import { AGENT_SCHEMA, createAgentStore } from './agents.ts';
 import { createBackups } from './backups.ts';
 import { BOARD_SCHEMA, createBoardStore } from './board.ts';
+import { CLEARED_SCHEMA, createCleaning } from './cleaning.ts';
 import { createLessonStore, GIVEN_SCHEMA, LESSON_SCHEMA, LESSONS_ALONE } from './lessons.ts';
 import { createLookStore, LOOK_AGAIN, LOOK_SCHEMA } from './looks.ts';
 import { createNumbers, NUMBER_SCHEMA } from './numbers.ts';
@@ -91,6 +92,7 @@ const SCHEMA = [
   'SELECT 1;',
   NUMBER_SCHEMA,
   LESSONS_ALONE,
+  CLEARED_SCHEMA,
 ];
 
 // An open task, or one that an open task comes after.
@@ -334,6 +336,14 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     });
   }
 
+  const lessons = createLessonStore(db, { inOneGo, parse, numbers, clean: (project, text) => blankOut(text, secretsOf(project)) });
+  const cleaning = createCleaning(db, {
+    parse,
+    saveBody: (one) => void saveBody.run(JSON.stringify(one), one.id),
+    unlink: (one, from, at) => void change(one, { kind: 'unlinked', after: [from] }, at),
+    letGoOfLessons: lessons.letGo,
+  });
+
   return {
     agents: createAgentStore(db),
     backups: createBackups(db, join(dirname(file), 'backup')),
@@ -342,7 +352,10 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     phones: createPhoneStore(db),
     space: createSpace(db, file),
     tokens,
-    lessons: createLessonStore(db, { inOneGo, parse, numbers, clean: (project, text) => blankOut(text, secretsOf(project)) }),
+    lessons,
+    cleaning,
+    /** All of it or nothing. An error in `work` leaves everything as it was. */
+    inOneGo,
     task,
     /** False for a number that no task has, such as one of a removed task. */
     hasTask: (id: number): boolean => oneTask.get(id) !== undefined,
