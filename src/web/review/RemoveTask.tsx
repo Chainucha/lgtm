@@ -45,11 +45,11 @@ function Question({ id, removal, again, onClose }: { id: number; removal: Remova
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState('');
   const own = ownOf(removal);
-  const { lines, comments, pictures, files, copy, after } = removal;
+  const { lines, comments, pictures, files, copy, others, after } = removal;
   const remove = async () => {
     setBusy(true);
     try {
-      const { left } = (await (await ask(`/api/database/tasks/${id}/remove`, post({ lines, comments, pictures, files, copy, after }))).json()) as Removed;
+      const { left } = (await (await ask(`/api/database/tasks/${id}/remove`, post({ lines, comments, pictures, files, copy, others, after }))).json()) as Removed;
       toast(`Task ${id} is removed.${left ? ' Some of its files are busy in another program and go when lgtm starts again.' : ''}`);
       // Back would open a page that is gone.
       location.replace('#/');
@@ -64,7 +64,7 @@ function Question({ id, removal, again, onClose }: { id: number; removal: Remova
       <div className="space-y-4">
         <p className="break-words">{removal.title}</p>
         <Lines title={`This goes, ${bytesText(removal.bytes)} of files`} lines={goesOf(removal)} />
-        {own.length > 0 && <Lines isWarning title={`This goes too, and only this copy has ${own.length === 1 ? 'it' : 'them'}`} lines={own} />}
+        {own.length > 0 && <Lines isWarning title={`This goes too, and only ${others ? 'these copies have' : 'this copy has'} ${own.length === 1 ? 'it' : 'them'}`} lines={own} />}
         <Lines title="This stays" lines={staysOf(id, removal)} />
         {after.length > 0 && <p className="break-words text-amber">{afterWords(after)}</p>}
         <p className="text-small text-soft">lgtm makes a backup of the database first. It holds no pictures and no other files.</p>

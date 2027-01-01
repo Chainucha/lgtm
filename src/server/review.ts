@@ -19,6 +19,8 @@ import { type Summary, summaryOf } from '../core/summary.ts';
 import { answerText, asksOf, doneWords, fixStep, isOpen, NotAllowed, type Part, type PartWork, type PullRequest, questionOf, retryStep, roundOf, roundsNow, stepOf, stoppedTerminal, type Task, tryAgain, waitsForAnswer } from '../core/task.ts';
 import { failedWords, helpOf, type Round } from '../core/rounds.ts';
 import type { TestChange } from '../core/test-list.ts';
+import { agentsNow, type SwarmView, swarmView, swarmWords } from '../core/swarm-view.ts';
+import { swarmNeedsBuilder, switchProblem } from '../core/swarm.ts';
 import { type Times, timesOf } from '../core/times.ts';
 import type { MergeTrouble } from '../folders/merge.ts';
 import { answerWords, type MessageView, viewMessage, waitsForChat, whyUntold } from '../core/message.ts';
@@ -70,6 +72,8 @@ export type TaskLine = {
   round?: { number: number; of: Rounds };
   /** When the agent on this step last gave a sign of life. Null when no agent works on it. */
   heardAt: number | null;
+  /** Only while several agents share its step. */
+  agents?: { of: number; atWork: number };
   /** How many decisions lgtm had proof for when it last checked, or null before the first check. */
   proven: number | null;
   decisions: number;
@@ -185,6 +189,8 @@ export type Review = Omit<TaskLine, 'decisions'> & {
   pausedUntil: number | null;
   /** The next step can't start yet, for example because of another task. */
   waits: boolean;
+  /** Only when several agents may do the work, or when you can still say so. */
+  swarm: SwarmView | null;
   /** An open task that this one could wait for, as an example in the command. */
   couldWaitFor: number | null;
 };
@@ -218,6 +224,8 @@ type Options = {
   tokens: Pick<TokenCounter, 'of'>;
   /** Ends the agent or the checks of a task that no longer goes on. */
   stopWork: (task: Task) => Promise<void>;
+  /** Whether Claude finds the agent that does the work of your chat in a swarm. */
+  hasBuilder: (folder: string) => boolean;
 };
 
 /** The page asks for the list every few seconds. Git doesn't have to answer each time. */
@@ -231,7 +239,7 @@ export type Reviews = ReturnType<typeof createReviews>;
 /** Two requests of one window can arrive in the wrong order when it closes. The numbers of a window only go up. */
 type Order = { window: string; number: number };
 
-export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, changesBetween, testsOf, targetOf, mainOf, mergeStateOf, newestCommit, leftOut, mergeTrouble, goesAlong, models, tokens, stopWork }: Options) {
+export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, changesBetween, testsOf, targetOf, mainOf, mergeStateOf, newestCommit, leftOut, mergeTrouble, goesAlong, models, tokens, stopWork, hasBuilder }: Options) {
   /** The newest choice of a model for each step of a task. */
   const newest = new Map<string, Order>();
   const foundIn = createFoundIn({ projectOf, changesSince, changesBetween });
@@ -281,10 +289,12 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         if (stoppedTerminal(task)) return stoppedTerminal(task)!;
         if (asksOf(task) && !state.waiting) return goesOnWords(task, store.tasksInPlay(), limits);
         if (waitsForChat(task)) return `${step.name} waits until your chat is free`;
+        if (!state.waiting && swarmWords(task)) return swarmWords(task)!;
         return state.waiting ? `${step.who} asks for a permission in the terminal` : `${step.name}, done by ${step.who === 'main' ? 'your terminal' : step.who}`;
       case 'paused':
       case 'ready': {
         const all = store.tasksInPlay();
+        if (swarmWords(task)) return swarmWords(task)!;
         if (state.kind === 'paused' && state.why === undefined && state.until > Date.now() && !waitsForTasks(task, all)) {
           return `Waits for the usage limit until ${new Date(state.until).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
         }
@@ -379,6 +389,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       ...queueIn(task),
       steps: task.loop.steps.map(({ name, who, does }, i) => ({ name, who, ...(does && { does }), state: task.state.kind === 'done' || i < at ? 'past' : i === at ? 'now' : 'next' })),
       ...(round && { round }),
+      ...(isOpen(task) && agentsNow(task) && { agents: agentsNow(task)! }),
       heardAt: task.state.kind === 'running' ? (task.state.heardAt ?? null) : null,
       proven: evidence && judge(task.decisions, evidence, evidence.version).filter(({ verdict }) => verdict === 'proven').length,
       decisions: task.decisions.length,
@@ -639,6 +650,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         path,
         pausedUntil: waits && task.state.kind === 'paused' && task.state.why === undefined && task.state.until > Date.now() ? task.state.until : null,
         waits,
+        swarm: swarmView(task, store.tasksInPlay(), limits, Date.now(), projectOf(task.project).checks.length > 0),
         couldWaitFor: couldWaitFor(task),
       };
     },
@@ -717,6 +729,16 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       if (model !== null && !(isModelName(model) && models.list().includes(model))) throw new NotAllowed(`"${model}" is not on the list of models in Settings. Load the page again`);
       store.record(id, { kind: 'model-chosen', step, model });
       if (order) newest.set(key, order);
+    },
+
+    /** Until the work begins. Null turns it off. */
+    setSwarm(id: number, most: number | null): void {
+      const task = store.task(id);
+      const { loop, place, placeReady, project } = task;
+      const problem = most === null ? null : switchProblem(task, projectOf(project).checks.length > 0);
+      if (problem) throw new NotAllowed(`${problem}. Nothing changed.`);
+      if (most !== null && swarmNeedsBuilder(loop) && !hasBuilder(placeReady ? place.folder : projectOf(project).folder)) throw new NotAllowed('The agent "builder" is not installed, and it does the work of your chat then. Run "npm run setup" in the folder of lgtm');
+      store.record(id, { kind: 'swarm-set', most });
     },
 
     /** Only for this task, in weighted tokens. Null removes the limit. */

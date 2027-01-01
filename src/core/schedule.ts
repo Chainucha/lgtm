@@ -1,7 +1,8 @@
 import { entryOf, oneEach } from './contest.ts';
 import { HELP } from './help.ts';
 import { isAgent, LGTM } from './loop.ts';
-import { asksOf, errandsOf, helpersAtWork, isOpen, namesOf, rungOf, stepOf, type Task, waitsForAnswer } from './task.ts';
+import { agentOf, teamAtWork, waitsForMates } from './swarm.ts';
+import { asksOf, errandsOf, helpersAtWork, isOpen, lanesOf, namesOf, rungOf, stepOf, type Task, waitsForAnswer } from './task.ts';
 
 export type Limits = {
   agentsAtOnce: number;
@@ -13,13 +14,16 @@ export type Limits = {
 const agentAtWork = (task: Task) => task.state.kind === 'running' && isAgent(stepOf(task)) && !asksOf(task);
 /** Its agent has all your answers coming, so it keeps the next place for an agent. */
 const goesOn = (task: Task) => !!asksOf(task) && !waitsForAnswer(task);
+const goingOn = (task: Task) => lanesOf(task).filter(goesOn).length;
 
 /** Only a loop goes on by itself after advice. The agents that help it get the next places, because other tasks could take every one before them. */
 const nextHelpers = ({ state, advice }: Task): number => (state.kind === 'ready' ? errandsOf(advice).filter(({ errand }) => !errand.agent).length : 0);
 const countOf = (all: Task[], of: (task: Task) => number) => all.reduce((sum, task) => sum + of(task), 0);
 const helping = (task: Task) => helpersAtWork(task).length;
+/** The agents of one step that work now. In a swarm these are several. */
+const atWorkIn = (task: Task) => lanesOf(task).filter(agentAtWork).length;
 export const agentsAtWork = (all: Task[], { otherAgents }: Limits) =>
-  all.filter(agentAtWork).length + countOf(all, helping) + (otherAgents?.() ?? 0);
+  countOf(all, atWorkIn) + countOf(all, helping) + (otherAgents?.() ?? 0);
 
 /** What the next round of a loop waits for, or null. Help that takes too long is not waited for. */
 function waitsForHelp(task: Task, all: Task[], limits: Limits, at: number): string | null {
@@ -39,7 +43,7 @@ export const waitsToGoOn = (all: Task[], limits: Limits, telling = 0): string | 
 export function goesOnWords(task: Task, all: Task[], limits: Limits): string {
   const { who, name } = stepOf(task);
   const wait = waitsForAnswer(task) ? 'your answer' : waitsToGoOn(all, limits);
-  return wait ? `${name} waits for ${wait}` : `${who} gets your answer now`;
+  return wait ? `${name} waits for ${wait}` : `${teamAtWork(task) ? `Agent ${agentOf(task)}` : who} gets your answer now`;
 }
 
 export const isWaiting = ({ state }: Task) => state.kind === 'queued' || state.kind === 'ready' || state.kind === 'paused';
@@ -76,6 +80,8 @@ export function waitsFor(task: Task, all: Task[], limits: Limits, at: number): s
 
   const help = waitsForHelp(task, all, limits, at);
   if (help) return help;
+  const mates = task.mate === undefined ? waitsForMates(task) : null;
+  if (mates) return mates;
 
   const since = task.databaseSince;
   if (since !== undefined) {
@@ -99,7 +105,29 @@ export function waitsFor(task: Task, all: Task[], limits: Limits, at: number): s
   }
 
   // The agents that help it end when the step begins.
-  return isAgent(stepOf(task)) ? isFull(agentsAtWork(all, limits) + all.filter(goesOn).length + countOf(all, nextHelpers) - helping(task), limits) : null;
+  return isAgent(stepOf(task)) ? isFull(agentsAtWork(all, limits) + countOf(all, goingOn) + countOf(all, nextHelpers) - helping(task), limits) : null;
+}
+
+/** An agent could start on this task at once if there was a place for it. */
+const wantsPlace = (task: Task, all: Task[], limits: Limits, at: number) =>
+  isWaiting(task) && isAgent(stepOf(task)) && waitsFor(task, all, { ...limits, agentsAtOnce: Infinity }, at) === null;
+
+const SETTING = '"Agents at once" in Settings';
+/**
+ * Why one of the other agents of a swarm can't start now, or null when it can. `lane` is the view of the task for that agent.
+ * A place goes to the next step of any task first, so a swarm never keeps the others waiting. A swarm without any agent at work has the same right as they have, so it never waits for ever either.
+ */
+export function mateWaits(lane: Task, all: Task[], limits: Limits, at: number): string | null {
+  const { state } = lane;
+  if (state.kind === 'paused' && state.until > at) return state.why === undefined ? `the usage limit, until ${new Date(state.until).toISOString()}` : `a second try in half a minute. ${state.why}`;
+  const task = all.find(({ id }) => id === lane.id);
+  if (!task || task.state.kind === 'needs-you') return 'you, because the task stopped';
+  const team = teamAtWork(task);
+  if (team && !team.job && !team.did.length) return 'agent 1, which begins first';
+  const full = isFull(agentsAtWork(all, limits) + countOf(all, goingOn) + countOf(all, nextHelpers), limits);
+  if (full) return `${full}. ${SETTING} says how many may work`;
+  const first = atWorkIn(task) ? all.find((other) => wantsPlace(other, all, limits, at)) : undefined;
+  return first ? `${first.id === task.id ? 'agent 1' : `task ${first.id}`}, which gets the next free place. ${SETTING} says how many may work` : null;
 }
 
 /** The first of these tasks that can't go on before the queue does. It is in the queue, or it waits for one that is. */

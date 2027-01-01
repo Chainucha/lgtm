@@ -35,6 +35,8 @@ export function pathOf(task: Task, history: HistoryRow[], now: string): PathLine
   let rounds = 0;
   let started: PathLine | null = null;
   let arrived = history[0]?.at ?? 0;
+  /** The first agent of a swarm finished a piece, and the step goes on until all of them are done. */
+  let isShared = false;
   let bad: Extract<Go, { back: string | null }> | null = null;
   const reach = (id: string) => {
     if (bad && bad.step !== id && placeOf(id) < placeOf(bad.step)) bad.back = id;
@@ -51,13 +53,17 @@ export function pathOf(task: Task, history: HistoryRow[], now: string): PathLine
       if (started) Object.assign(started, { ...own, at: started.at, go });
       else path.push({ ...own, go });
       started = null;
+      isShared = false;
       arrived = at;
     };
     switch (kind) {
       case 'started':
         path.push(own);
-        started = own;
+        if (!isShared) started = own;
         return;
+      case 'own-done':
+        isShared = true;
+        break;
       case 'passed':
       case 'remarked':
         fails.delete(step);
@@ -101,7 +107,7 @@ export function pathOf(task: Task, history: HistoryRow[], now: string): PathLine
   reach(task.step);
 
   if (task.state.kind === 'abandoned') return path;
-  const running = task.state.kind === 'running' || task.state.kind === 'away' ? (started as PathLine | null) : null;
+  const running = task.state.kind === 'running' || task.state.kind === 'away' || (isShared && task.state.kind === 'ready') ? (started as PathLine | null) : null;
   const from = running?.at ?? arrived;
   return [...path.filter((line) => line !== running), { at: from, what: now, why: '', proof: [], go: { step: task.step, from, went: 'now' } }];
 }

@@ -16,6 +16,7 @@ import { CHECK, fakeGithub } from '../host/fake-github.ts';
 import { createGithub, type Github } from '../host/github.ts';
 import { openStore, type Store } from '../store/store.ts';
 import { createDriver } from './driver.ts';
+import { fakeSwarmFolders } from './fake-swarm.ts';
 import { createFacts } from './facts.ts';
 import { createLandings, type Landings } from './landings.ts';
 import { createModels } from './models.ts';
@@ -89,7 +90,7 @@ function drive(landing: Landing) {
   const orca = fakeHost();
   orca.opens('t');
   const passes = (run: number): Evidence => ({ run, at: 0, version: 'v1', steady: true, checks: [], shows: [] });
-  const { round } = createDriver({
+  const { round } = createDriver({ swarm: fakeSwarmFolders(),
     store: saved, host: orca.host, chats: orca.chats, post: createPost({ store: saved, runs: orca.runs }), limits, letIn: async () => {}, makePlace: async () => {}, proofOf: () => 'C:/proof', factsOf: createFacts(() => ({ name: 'Shop', folder: 'C:/shop' })), isInstalled: () => true, knownFor: () => NOTHING_KNOWN, testsOf: async () => null, leftOut: async () => [],
     versionOf: async () => 'v1', commitOf: async () => at(project, 'main'), baseOf: async (_, base) => base, check: async (_, run) => passes(run),
     async testTogether(task, commit, run) {
@@ -179,6 +180,13 @@ test('push: unsaved work in the way is found before the push, so nothing is half
   expect(await landings.land(task, task.testedCommit, YES, NOTHING)).toMatchObject({ state: 'in the way', files: ['work.txt'] });
   expect(at(server, 'main')).toBe(before);
   expect(readFileSync(join(project, 'work.txt'), 'utf8')).toBe('mine');
+});
+
+test('push: an empty folder in the place of a new file is not in the way', async () => {
+  const task = await tested(PUSH);
+  mkdirSync(join(project, 'work.txt'));
+  expect(await landings.land(task, task.testedCommit, YES, NOTHING)).toMatchObject({ state: 'merged' });
+  expect(at(server, 'main')).toBe(task.testedCommit);
 });
 
 test('push: a bisect of main here is found before the push', async () => {

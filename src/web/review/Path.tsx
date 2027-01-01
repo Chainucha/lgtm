@@ -13,6 +13,7 @@ import { useWidth } from '../shell/useWidth.ts';
 import { lasted, timeOf, whoIs } from '../words.ts';
 import { Marked } from './Advice.tsx';
 import { Models } from './Models.tsx';
+import { SwarmAgents } from './Swarm.tsx';
 import { TimesLine } from './Since.tsx';
 import { WaitHint } from './WaitHint.tsx';
 import { cameTo, sayLine, sayModel, sayStep, stateOf, triesOf, wentBack, whyAgain } from './story.ts';
@@ -32,6 +33,7 @@ export function StepsSheet({ review, choices, onClose }: { review: Review; choic
           <TimesLine times={review.times} open={review.open} />
           {review.couldWaitFor !== null && <WaitHint command={linkCommand(review.id, review.couldWaitFor)} />}
         </div>
+        <SwarmAgents review={review} />
         <Models review={review} choices={choices} />
         <StepTimes review={review} />
         <section className="space-y-2">

@@ -1,11 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { beforeEach, expect, test } from 'vitest';
+import { basename, dirname, join } from 'node:path';
+import { beforeEach, describe, expect, test } from 'vitest';
 import { NeedsYou } from '../core/landing.ts';
 import { mergeStateOf } from './copy.ts';
-import { backToTarget, baseOf, branchHere, mergeTrouble, moveTarget, newestTarget, picturesCopy, picturesFolder, putTogether, removeEnvFiles, startOf, type Together, togetherFolder } from './merge.ts';
+import { backToTarget, baseOf, branchHere, joinWork, mergeTrouble, moveTarget, newestTarget, picturesCopy, picturesFolder, putTogether, removeEnvFiles, startOf, type Together, togetherFolder } from './merge.ts';
 
 const HERE = { kind: 'here' } as const;
 let project: string;
@@ -120,6 +120,267 @@ test('a file that Git ignores in your folder is never replaced by one with the s
   expect(await moveTarget(project, 'main', ready(await together(at('lgtm/task-1'))).commit)).toMatchObject({ state: 'in the way', files: ['own.json'] });
   expect(read('own.json')).toBe('my own values');
   expect(work).not.toBe(at('main'));
+});
+
+/** Git ignores `own` and `*.local` in your folder, and a branch has this file all the same. */
+function ignoredHere(mine: string, theirs: string): string {
+  writeFileSync(join(project, '.gitignore'), 'own\n*.local\n');
+  git(project, 'add', '.');
+  git(project, 'commit', '-qm', 'ignore');
+  git(project, 'switch', '-qc', 'lgtm/task-1-2');
+  mkdirSync(dirname(join(project, theirs)), { recursive: true });
+  writeFileSync(join(project, theirs), 'theirs');
+  git(project, 'add', '-f', theirs);
+  git(project, 'commit', '-qm', 'theirs');
+  git(project, 'switch', '-q', 'main');
+  mkdirSync(dirname(join(project, mine)), { recursive: true });
+  writeFileSync(join(project, mine), 'the only copy');
+  return at('lgtm/task-1-2');
+}
+const SHAPES = [['the same file', 'seed.local', 'seed.local'], ['a file where the other one has a folder', 'own', 'own/a.txt'], ['a folder where the other one has a file', 'own/a.txt', 'own']];
+
+test.each(SHAPES)('ignored files survive when your folder moves on or goes back to the target: %s', async (_, mine, theirs) => {
+  const tip = ignoredHere(mine, theirs);
+  const { commit } = ready(await together(tip));
+  expect(await moveTarget(project, 'main', commit)).toMatchObject({ state: 'in the way', files: [theirs.startsWith(mine) ? mine : theirs] });
+  git(project, 'switch', '-qc', 'lgtm/task-1');
+  await backToTarget(project, 'lgtm/task-1', 'lgtm/task-1-2');
+  expect([git(project, 'branch', '--show-current'), read(mine)]).toEqual(['lgtm/task-1', 'the only copy']);
+});
+
+test.each(SHAPES)('ignored files survive when lgtm joins the work of another agent, also when both clash: %s', async (_, mine, theirs) => {
+  const tip = ignoredHere(mine, theirs);
+  const refused = { state: 'clash', files: [], why: expect.stringContaining(theirs.startsWith(mine) ? mine : theirs) };
+  expect(await joinWork(project, 'main', tip, 'm')).toMatchObject(refused);
+  expect(read(mine)).toBe('the only copy');
+
+  const clashing = commitOn('lgtm/task-1-2', 'page.txt', 'theirs\n');
+  writeFileSync(join(project, 'page.txt'), 'mine\n');
+  git(project, 'commit', '-qam', 'mine');
+  expect(await joinWork(project, 'main', clashing, 'm')).toMatchObject(refused);
+  expect([read(mine), git(project, 'status', '--porcelain')]).toEqual(['the only copy', '']);
+});
+
+/** A branch has the file `src/list` in the place of a folder. */
+function fileForFolder(): string {
+  git(project, 'switch', '-qc', 'lgtm/task-1-2');
+  rmSync(join(project, 'src/list'), { recursive: true, force: true });
+  mkdirSync(join(project, 'src'), { recursive: true });
+  writeFileSync(join(project, 'src/list'), 'now a file');
+  git(project, 'add', '-A');
+  git(project, 'commit', '-qm', 'a file');
+  git(project, 'switch', '-q', 'main');
+  return at('lgtm/task-1-2');
+}
+/** Your folder has `src/list/`, and Git ignores each `.local` file. */
+function folderHere(): void {
+  mkdirSync(join(project, 'src/list'), { recursive: true });
+  writeFileSync(join(project, 'src/list/a.ts'), 'a');
+  writeFileSync(join(project, '.gitignore'), '*.local\n');
+  git(project, 'add', '.');
+  git(project, 'commit', '-qm', 'a folder');
+}
+
+test.each([['the folder is in a commit', folderHere], ['the folder is empty', () => {}]])('a folder in which every file is in a commit is not in the way of a file: %s', async (_, before) => {
+  before();
+  const tip = fileForFolder();
+  mkdirSync(join(project, 'src/list/nothing/here'), { recursive: true });
+  expect(await mergeTrouble(project, tip, 'main', HERE)).toBeNull();
+  const { commit } = ready(await together(tip));
+  expect(await joinWork(project, 'main', tip, 'm')).toEqual({ state: 'joined' });
+  expect(read('src/list')).toBe('now a file');
+
+  git(project, 'reset', '-q', '--hard', 'HEAD^1');
+  expect(await moveTarget(project, 'main', commit)).toMatchObject({ state: 'merged' });
+  expect(read('src/list')).toBe('now a file');
+});
+
+test.each(['src/list/seed.local', 'src/list/deep/seed.local', 'src/list/new.ts'])('a folder with a file that is in no commit stays in the way: %s', async (mine) => {
+  folderHere();
+  const tip = fileForFolder();
+  mkdirSync(dirname(join(project, mine)), { recursive: true });
+  writeFileSync(join(project, mine), 'the only copy');
+  expect((await mergeTrouble(project, tip, 'main', HERE))?.unsaved).toContain('src/list');
+  expect(await joinWork(project, 'main', tip, 'm')).toMatchObject({ state: 'clash', why: expect.stringContaining('src/list') });
+  expect(read(mine)).toBe('the only copy');
+});
+
+test.runIf(process.platform === 'win32')('that holds also where the folder has its name in other letters', async () => {
+  folderHere();
+  git(project, 'mv', 'src/list', 'src/other');
+  git(project, 'commit', '-qm', 'gone');
+  const tip = fileForFolder();
+  mkdirSync(join(project, 'src/LIST'));
+  writeFileSync(join(project, 'src/LIST/seed.local'), 'the only copy');
+  expect(await joinWork(project, 'main', tip, 'm')).toMatchObject({ state: 'clash', why: expect.stringContaining('src/list') });
+  expect(read('src/LIST/seed.local')).toBe('the only copy');
+});
+
+test.each(['src/list', 'src/list/inner'])('a file in a repository inside stays in the way, because Git does not look in there: %s', async (inner) => {
+  const [list, aside] = [join(project, inner), join(dirname(project), `${basename(project)}-aside`)];
+  mkdirSync(list, { recursive: true });
+  git(list, 'init', '-q');
+  git(list, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'inside', '--allow-empty');
+  git(project, 'add', inner);
+  git(project, 'commit', '-qm', 'a repository inside');
+  renameSync(list, aside);
+  const tip = fileForFolder();
+  rmSync(list, { recursive: true, force: true });
+  renameSync(aside, list);
+  writeFileSync(join(list, '.git/info/exclude'), '*.local\n');
+  writeFileSync(join(list, 'seed.local'), 'the only copy');
+  expect(git(project, 'status', '--porcelain')).toBe('');
+  expect((await mergeTrouble(project, tip, 'main', HERE))?.unsaved).toContain('src/list');
+  expect(await joinWork(project, 'main', tip, 'm')).toMatchObject({ state: 'clash', why: expect.stringContaining('src/list') });
+  const { commit } = ready(await together(tip));
+  expect(await moveTarget(project, 'main', commit)).toMatchObject({ state: 'in the way', files: ['src/list'] });
+  expect(read(`${inner}/seed.local`)).toBe('the only copy');
+  // Once it is empty, nothing can get lost.
+  rmSync(list, { recursive: true, force: true });
+  mkdirSync(list);
+  expect(await joinWork(project, 'main', tip, 'm')).toEqual({ state: 'joined' });
+});
+
+test('a repository inside that only moves to another commit is not in the way', async () => {
+  const list = join(project, 'src/list');
+  mkdirSync(list, { recursive: true });
+  git(list, 'init', '-q');
+  const commitInside = () => git(list, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'inside', '--allow-empty');
+  commitInside();
+  git(project, 'add', 'src/list');
+  git(project, 'commit', '-qm', 'a repository inside');
+  const first = git(list, 'rev-parse', 'HEAD');
+  git(project, 'switch', '-qc', 'lgtm/task-1-2');
+  commitInside();
+  git(project, 'add', 'src/list');
+  git(project, 'commit', '-qm', 'its next commit');
+  git(project, 'switch', '-q', 'main');
+  git(list, 'checkout', '-q', first);
+  expect(await joinWork(project, 'main', at('lgtm/task-1-2'), 'm')).toEqual({ state: 'joined' });
+});
+
+/** A repository in `src/list` with two commits. The project has the first one, and a branch for each later step. */
+function repositoryInside(): { list: string; first: string } {
+  const list = join(project, 'src/list');
+  mkdirSync(list, { recursive: true });
+  git(list, 'init', '-q');
+  const commitInside = () => git(list, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'inside', '--allow-empty');
+  commitInside();
+  git(project, 'add', 'src/list');
+  git(project, 'commit', '-qm', 'a repository inside');
+  const first = git(list, 'rev-parse', 'HEAD');
+  for (const step of ['one', 'two']) {
+    git(project, 'switch', '-qc', step);
+    commitInside();
+    git(project, 'add', 'src/list');
+    git(project, 'commit', '-qm', step);
+  }
+  git(project, 'switch', '-q', 'main');
+  git(list, 'checkout', '-q', first);
+  return { list, first };
+}
+
+test('a merge here goes on where Git loses nothing: a repository inside moves on for the second time', async () => {
+  const { list, first } = repositoryInside();
+  for (const step of ['one', 'two']) expect(await moveTarget(project, 'main', ready(await together(at(step))).commit)).toMatchObject({ state: 'merged' });
+  // Git never moves the folder of such a repository, so it still shows as changed.
+  expect(git(list, 'rev-parse', 'HEAD')).toBe(first);
+});
+
+test('a merge here goes on where Git loses nothing: you have the same files staged already, or deleted one that goes away', async () => {
+  folderHere();
+  git(project, 'switch', '-qc', 'lgtm/task-1');
+  rmSync(join(project, 'src/list/a.ts'));
+  writeFileSync(join(project, 'page.txt'), 'of the task\n');
+  git(project, 'commit', '-qam', 'work');
+  git(project, 'switch', '-q', 'main');
+  const { commit } = ready(await together(at('lgtm/task-1')));
+  git(project, 'checkout', 'lgtm/task-1', '--', 'page.txt');
+  rmSync(join(project, 'src/list/a.ts'));
+  expect(await moveTarget(project, 'main', commit)).toMatchObject({ state: 'merged' });
+  expect(git(project, 'status', '--porcelain')).toBe('');
+});
+
+describe('where Git makes real links', () => {
+  /** A commit has `other`, a link to the folder `src`. */
+  beforeEach(() => {
+    git(project, 'config', 'core.symlinks', 'true');
+    folderHere();
+    symlinkSync(join(project, 'src'), join(project, 'other'), 'junction');
+    const link = execFileSync('git', ['-C', project, 'hash-object', '-w', '--stdin'], { encoding: 'utf8', input: 'src' }).trim();
+    git(project, 'update-index', '--add', '--cacheinfo', `120000,${link},other`);
+    git(project, 'commit', '-qm', 'a link');
+  });
+
+  test('a join keeps a link that is in a commit', async () => {
+    const tip = commitOn('lgtm/task-1-2', 'mail.txt', 'mail');
+    expect(await joinWork(project, 'main', tip, 'm')).toEqual({ state: 'joined' });
+    expect(lstatSync(join(project, 'other')).isSymbolicLink()).toBe(true);
+  });
+
+  test('a link that becomes a real folder is not in the way, and nothing behind it is touched', async () => {
+    git(project, 'switch', '-qc', 'lgtm/task-1');
+    unlinkSync(join(project, 'other'));
+    mkdirSync(join(project, 'other/list'), { recursive: true });
+    writeFileSync(join(project, 'other/list/a.ts'), 'of the task');
+    git(project, 'add', '-A');
+    git(project, 'commit', '-qm', 'a folder');
+    git(project, 'switch', '-q', 'main');
+    const { commit } = ready(await together(at('lgtm/task-1')));
+    expect(await moveTarget(project, 'main', commit)).toMatchObject({ state: 'merged' });
+    expect([read('other/list/a.ts'), read('src/list/a.ts')]).toEqual(['of the task', 'a']);
+  });
+});
+
+test.runIf(process.platform === 'win32')('a staged file in a folder with its name in other letters stays in the way', async () => {
+  folderHere();
+  git(project, 'mv', 'src/list', 'src/other');
+  git(project, 'commit', '-qm', 'gone');
+  const tip = fileForFolder();
+  mkdirSync(join(project, 'src/LIST'));
+  writeFileSync(join(project, 'src/LIST/new.ts'), 'the only copy');
+  git(project, 'add', '.');
+  expect((await mergeTrouble(project, tip, 'main', HERE))?.unsaved).toContain('src/list');
+  const { commit } = ready(await together(tip));
+  expect(await moveTarget(project, 'main', commit)).toMatchObject({ state: 'in the way', files: expect.arrayContaining(['src/list']) });
+  expect(read('src/LIST/new.ts')).toBe('the only copy');
+});
+
+test.runIf(process.platform === 'win32')('an umlaut in other letters is the same folder too', async () => {
+  folderHere();
+  git(project, 'switch', '-qc', 'lgtm/task-1-2');
+  writeFileSync(join(project, 'src/l\u00e4den'), 'now a file');
+  git(project, 'add', '-A');
+  git(project, 'commit', '-qm', 'a file');
+  git(project, 'switch', '-q', 'main');
+  mkdirSync(join(project, 'src/L\u00c4DEN'));
+  writeFileSync(join(project, 'src/L\u00c4DEN/seed.local'), 'the only copy');
+  expect(await joinWork(project, 'main', at('lgtm/task-1-2'), 'm')).toMatchObject({ state: 'clash', why: expect.stringContaining('src/l\u00e4den') });
+  expect(read('src/L\u00c4DEN/seed.local')).toBe('the only copy');
+});
+
+test('a file that one agent took out of Git and kept is in the way of nobody', async () => {
+  git(project, 'switch', '-qc', 'lgtm/task-1-2');
+  writeFileSync(join(project, 'other.txt'), 'x');
+  git(project, 'add', '.');
+  git(project, 'commit', '-qm', 'other');
+  git(project, 'switch', '-q', 'main');
+  git(project, 'rm', '-q', '--cached', 'page.txt');
+  writeFileSync(join(project, '.gitignore'), 'page.txt\n');
+  git(project, 'add', '.');
+  git(project, 'commit', '-qm', 'page.txt is only mine');
+  expect(await joinWork(project, 'main', at('lgtm/task-1-2'), 'm')).toEqual({ state: 'joined' });
+  expect([read('page.txt'), read('other.txt')]).toEqual(['first\n', 'x']);
+});
+
+test('work that is in the branch already counts as joined, also when somebody left another merge open there', async () => {
+  const tip = commitOn('lgtm/task-1-2', 'other.txt', 'x');
+  git(project, 'merge', '-q', '--no-ff', '-m', 'm', tip);
+  const open = commitOn('lgtm/task-1-3', 'page.txt', 'theirs\n');
+  git(project, 'merge', '-q', '--no-ff', '--no-commit', open);
+  expect(await joinWork(project, 'main', tip, 'm')).toEqual({ state: 'joined' });
+  expect(at('MERGE_HEAD')).toBe(open);
+  expect(await joinWork(project, 'main', open, 'm')).toMatchObject({ state: 'clash' });
 });
 
 test('before the yes you can see which unsaved files a merge would overwrite', async () => {

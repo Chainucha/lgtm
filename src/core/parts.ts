@@ -124,7 +124,7 @@ function isLikePart(line: string): boolean {
 /** Whether any other line sets a high risk apart with a "|", such as the row of a table. The name of a file, such as "database.ts", is no risk. */
 const isLikeRisk = (line: string): boolean => line.includes('|') && /(?<![\p{L}\d])(?:high|database(?!(?:\.\w+)*\.(?:[cm]?[jt]sx?|css|json|md|py)\b))(?![\p{L}\d])/iu.test(line);
 /** The other lines that lgtm asks for. */
-const OTHER_LINE = /^[^\p{L}]*(?:MODEL|LGTM|SHOWS|NOT DONE|FIX FIRST)[\s*_`]*:/u;
+const OTHER_LINE = /^[^\p{L}]*(?:MODEL|FILES|SHARES|LGTM|SHOWS|NOT DONE|FIX FIRST)[\s*_`]*:/u;
 /** All that can stand between the risk and the name when lgtm knows what it means. */
 const KNOWN_WORD = /^(?:|and|database|risk|decisions?|parts?|for|after|all|none|[dp]?\d+(?:-\d+)?)$/;
 

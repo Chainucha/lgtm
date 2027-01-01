@@ -1,10 +1,11 @@
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { brief, decisionsText, judgeBrief, historyText, type Known, knownText, roundLines } from '../core/brief.ts';
 import { alsoDecided, attemptIds, contestWords, isUndecided, MOST_ATTEMPTS, unheardWords } from '../core/contest.ts';
 import { landingFor } from '../core/landing.ts';
 import { type Link, linkCommand, readLink } from '../core/links.ts';
-import { BUILDER, contested, isCheckedNext, isMaker, landingOf, looped, loopedProblem, MAIN, MOST_ROUNDS, quick, REVIEWER, type Rounds, type Team, withJudge, withMerge } from '../core/loop.ts';
+import { BUILDER, contested, isCheckedNext, isMaker, landingOf, looped, loopedProblem, MAIN, MOST_ROUNDS, quick, REVIEWER, type Rounds, type Team, withJudge, withMerge, workStep } from '../core/loop.ts';
 import { modelWords } from '../core/models.ts';
 import { readNotDone, wrongPart } from '../core/not-done.ts';
 import { isClear, PART, partFrom } from '../core/parts.ts';
@@ -13,7 +14,9 @@ import { roundTitle } from '../core/rounds.ts';
 import { readShows, SHOWS_FORMS } from '../core/shows.ts';
 import { branchOf, type Place } from '../core/place.ts';
 import { goesOnWords, isWaiting, type Limits, projectIsFull, queueWords, waitsFor, waitsForTasks } from '../core/schedule.ts';
-import { apply, asksOf, type Decision, doneWords, helpersAtWork, isOpen, NotAllowed, parentProblem, type Part, roundOf, stepOf, stoppedTerminal, type Task, type TaskEvent, tryAgain, waitsForAnswer } from '../core/task.ts';
+import { MOST_AGENTS } from '../core/split.ts';
+import { swarmNeedsBuilder, swarmProblem, teamAtWork, teamOf } from '../core/swarm.ts';
+import { apply, asksOf, type Decision, doneWords, helpersAtWork, isOpen, lanesOf, matesAtWork, NotAllowed, openQuestionsOf, parentProblem, type Part, roundOf, stepOf, stoppedTerminal, type Task, type TaskEvent, tryAgain } from '../core/task.ts';
 import { amount } from '../core/weigh.ts';
 import { namedFiles } from '../folders/copy.ts';
 import { findEnvFiles } from '../folders/env-files.ts';
@@ -53,7 +56,8 @@ type Options = {
   isInstalled: (agent: string, projectFolder: string) => boolean;
 };
 
-const USAGE = `lgtm start "title" --handover "what was rejected and why, which files matter, what the user cares about" [--decision "text"]... [--decision "under 1 | text"]... [--decision "mine | text"]... [--decision "judge | text"]... [--part "low|medium|high[, database][, for 1 2][, after 1] | name"]... [--after "3 | what it needs from task 3"]... [--quick | --loop 5 | --loop auto | --loop off | --contest [2|3] [--way "how this attempt works"]...] [--team name] [--project folder] [--into branch] [--leave]
+const USAGE = `lgtm start "title" --handover "what was rejected and why, which files matter, what the user cares about" [--decision "text"]... [--decision "under 1 | text"]... [--decision "mine | text"]... [--decision "judge | text"]... [--part "low|medium|high[, database][, for 1 2][, after 1] | name"]... [--after "3 | what it needs from task 3"]... [--quick | --loop 5 | --loop auto | --loop off | --contest [2|3] [--way "how this attempt works"]...] [--swarm [2-5]] [--team name] [--project folder] [--into branch] [--leave]
+     --swarm is worth it for large work with parts that are really apart. It can be faster, it costs more tokens, and the result is not better
 lgtm link <task> --after "3 | what it needs from task 3"...
 lgtm unlink <task> --after <task>...
 lgtm decide <task> "what the user decided"|"mine | what only the user can judge"|"judge | what an agent judges in a loop" [--under <number of an earlier decision>] [--answer [<number of the agent's question>]] [--only]
@@ -131,15 +135,17 @@ function readRounds(input: string | undefined, isQuick: boolean, team: Team): Ro
   return rounds;
 }
 
-/** Takes `--contest` or `--contest 3` out of the words, and says how many attempts there are. */
-function takeContest(args: string[]): { rest: string[]; attempts: number | null } {
-  const at = args.findIndex((arg) => arg === '--contest' || arg.startsWith('--contest='));
-  if (at < 0) return { rest: args, attempts: null };
-  const given = args[at] === '--contest' ? (/^-?\d+$/.test(args[at + 1] ?? '') ? args[at + 1]! : undefined) : args[at]!.slice('--contest='.length);
-  const attempts = given === undefined ? 2 : Number(given);
-  if (!(attempts >= 2 && attempts <= MOST_ATTEMPTS)) throw new NotAllowed(`Nothing started. A contest has 2 or ${MOST_ATTEMPTS} attempts: --contest, or --contest ${MOST_ATTEMPTS}. Not "${given}"`);
-  return { rest: args.toSpliced(at, args[at] === '--contest' && given !== undefined ? 2 : 1), attempts };
+/** Takes an option such as `--contest` or `--contest 3` out of the words. Its number can be left out, and then it is `usual`. */
+function takeCount(args: string[], option: string, usual: number, most: number, rule: string): { rest: string[]; count: number | null } {
+  const at = args.findIndex((arg) => arg === option || arg.startsWith(`${option}=`));
+  if (at < 0) return { rest: args, count: null };
+  const given = args[at] === option ? (/^-?\d+$/.test(args[at + 1] ?? '') ? args[at + 1]! : undefined) : args[at]!.slice(option.length + 1);
+  const count = given === undefined ? usual : Number(given);
+  if (!(Number.isInteger(count) && count >= 2 && count <= most)) throw new NotAllowed(`Nothing started. ${rule}: ${option}, or ${option} ${most}. Not "${given}"`);
+  return { rest: args.toSpliced(at, args[at] === option && given !== undefined ? 2 : 1), count };
 }
+const takeContest = (args: string[]) => takeCount(args, '--contest', 2, MOST_ATTEMPTS, `A contest has 2 or ${MOST_ATTEMPTS} attempts`);
+const takeSwarm = (args: string[]) => takeCount(args, '--swarm', MOST_AGENTS, MOST_AGENTS, `A swarm has from 2 up to ${MOST_AGENTS} agents`);
 
 /** Takes an option such as `--under 2` out of the words. Everything else belongs to the decision, also words that look like an option. */
 function takeNumber(args: string[], option: '--under' | '--answer', what: string): { words: string[]; number?: number } {
@@ -191,9 +197,12 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
   /** The other attempts of a contest, while you did not pick one. */
   const rivalsOf = (task: Task): Task[] => (isUndecided(task) ? store.attemptsOf(task.id).filter((one) => one.id !== task.id && isOpen(one)) : []);
 
+  /** The task as the agent in this chat sees it, when it works on it now. */
+  const laneWith = (task: Task, chat: string | undefined): Task | undefined => lanesOf(task).find(({ state }) => state.kind === 'running' && state.agent !== undefined && state.agent.chat === chat);
+
   /** An agent that lgtm started for one step can use these commands too, but it ends after that step. */
   const isOurs = (chat: string) => store.agents.all().some((agent) => agent.chat === chat) || store.openTasks().some((task) =>
-    (task.state.kind === 'running' && task.state.agent?.chat === chat) || helpersAtWork(task).some(({ agent }) => agent.chat === chat));
+    laneWith(task, chat) !== undefined || helpersAtWork(task).some(({ agent }) => agent.chat === chat));
 
   /** Whether an agent of lgtm runs this command. */
   async function isOurAgent(call: Call): Promise<boolean> {
@@ -218,9 +227,9 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
 
   /** Your chat answers by the number, because other words of yours are no answer to the agent. */
   function openQuestions(task: Task): string {
-    const { open } = asksOf(task)!;
-    const { name, who } = stepOf(task);
-    return `${name} waits for the user to answer ${who}. ${open.map(({ number, question, options }) =>
+    const open = openQuestionsOf(task);
+    const { name } = stepOf(task);
+    return `${name} waits for the user to answer ${[...new Set(open.map(({ asker }) => asker))].join(' and ')}. ${open.map(({ number, question, options }) =>
       `Question ${number}: ${question}${options ? ` (${options.join(' / ')})` : ''}`).join(' ')} To save an answer, run lgtm decide ${task.id} "the answer" --answer ${open[0]!.number}, with the number of its question`;
   }
 
@@ -231,11 +240,12 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       case 'queued':
         return lower(queueWords(task, store.tasksInPlay()));
       case 'running':
-        if (waitsForAnswer(task)) return openQuestions(task);
+        if (openQuestionsOf(task).length) return openQuestions(task);
         if (asksOf(task)) return goesOnWords(task, store.tasksInPlay(), limits);
-        return stoppedTerminal(task) ?? `${step.name} is being done by ${step.who === MAIN ? 'the main terminal' : step.who}${state.model ? ` (${modelWords(state.model)})` : ''}${state.waiting ? ', which waits for you in its terminal' : ''}`;
+        return stoppedTerminal(task) ?? `${step.name} is being done by ${step.who === MAIN ? 'the main terminal' : matesAtWork(task).length ? `${matesAtWork(task).length + 1} agents` : step.who}${state.model ? ` (${modelWords(state.model)})` : ''}${state.waiting ? ', which waits for you in its terminal' : ''}`;
       case 'ready':
       case 'paused': {
+        if (openQuestionsOf(task).length) return openQuestions(task);
         const wait = waitsFor(task, store.tasksInPlay(), limits, Date.now());
         return wait ? `${step.name} waits for ${wait}` : `${step.name} starts next`;
       }
@@ -263,7 +273,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
   async function change(task: Task, event: TaskEvent, said: string, forRivals: { id: number; event: TaskEvent }[] = []): Promise<string> {
     const changes = apply(task, event, Date.now()) !== task;
     const after = store.recordAll([{ id: task.id, event }, ...forRivals]);
-    if (task.state.kind === 'running' && after.state.kind !== 'running') await stopWork(task);
+    if ((task.state.kind === 'running' && after.state.kind !== 'running') || (matesAtWork(task).length && !isOpen(after))) await stopWork(task);
     return `${changes ? said : 'Nothing changed.'} Task ${task.id}: ${where(after)}.`;
   }
 
@@ -312,7 +322,8 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
 
   const commands: Record<string, (args: string[], call: Call) => Promise<string> | string> = {
     async start(args, call) {
-      const { rest, attempts } = takeContest(args);
+      const { rest: words, count: attempts } = takeContest(args);
+      const { rest, count: swarm } = takeSwarm(words);
       const { values, positionals } = parseArgs({
         args: rest, allowPositionals: true, options: { way: texts, decision: texts, part: texts, after: texts, quick: flag, loop: text, team: text, project: text, into: text, handover: text, leave: flag },
       });
@@ -324,6 +335,8 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
         throw new NotAllowed(`Nothing started. Use --contest or ${values.quick ? '--quick' : '--loop'}, not both. ${values.quick ? 'In a contest each attempt plans for itself, and quick has no plan' : 'A contest with rounds would cost the tokens of several loops'}`);
       }
       if (attempts !== null && ways.length > attempts) throw new NotAllowed(`Nothing started. There are ${ways.length} ways for ${attempts} attempts. Give --way once for each attempt, and leave out what should stay as usual`);
+      if (swarm !== null && attempts !== null) throw new NotAllowed('Nothing started. Use --swarm or --contest, not both. The attempts of a contest already work side by side, and each of them with a swarm would be too many agents');
+      if (swarm !== null && values.quick) throw new NotAllowed('Nothing started. Use --swarm or --quick, not both. Quick has no plan, and only a plan can say which parts are far enough apart');
       const handover = values.handover?.trim();
       if (!handover) throw new NotAllowed(`Nothing started. Add --handover "text" with what this chat knows and the decisions don't say: ${WHAT_BELONGS_IN}. Plan and Do get it. It stays in the database of lgtm, in no file and no commit`);
       const chat = await post.callerOf(call);
@@ -344,9 +357,12 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       if (attempts !== null && parts.some(({ changesDatabase }) => changesDatabase)) throw new NotAllowed('Nothing started. A part changes the database, and attempts can not do that side by side. Start it without --contest');
       const problem = rounds === null ? null : loopedProblem(team);
       if (problem) throw new NotAllowed(`Nothing started. The team ${team.name} can't work in a loop: ${problem}`);
+      const unfit = swarm === null ? null : swarmProblem(team);
+      if (unfit) throw new NotAllowed(`Nothing started. The team ${team.name} can't work as a swarm: ${unfit}`);
       const loop = values.quick ? quick(team) : attempts !== null ? contested(team) : rounds === null ? { adviser: team.adviser, steps: team.steps } : looped(team, rounds);
-      if ((rounds !== null || attempts !== null) && loop.steps.some(({ who }) => who === BUILDER) && !isInstalled(BUILDER, project.folder)) {
-        throw new NotAllowed(`Nothing started. In a ${attempts === null ? 'loop' : 'contest'} the agent ${BUILDER} does the work of this chat, and Claude does not find it. Copy ${templateOf(BUILDER)} to .claude/agents in your user folder, and then start the task again`);
+      const needsBuilder = swarm !== null ? swarmNeedsBuilder(loop) : (rounds !== null || attempts !== null) && loop.steps.some(({ who }) => who === BUILDER);
+      if (needsBuilder && !isInstalled(BUILDER, project.folder)) {
+        throw new NotAllowed(`Nothing started. In a ${attempts !== null ? 'contest' : rounds !== null ? 'loop' : 'swarm'} the agent ${BUILDER} does the work of this chat, and Claude does not find it. Copy ${templateOf(BUILDER)} to .claude/agents in your user folder, and then start the task again`);
       }
       const isJudged = decisions.some(({ judge }) => judge);
       if (isJudged && rounds === null) throw new NotAllowed('Nothing started. Only a loop has an agent that judges. Without a loop the user looks at every decision anyway, so leave out "judge |"');
@@ -370,6 +386,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
         loop: withMerge(isJudged ? withJudge(loop) : loop, landing),
         chat,
         place: places[0]!.place,
+        ...(swarm !== null && { mostAgents: swarm }),
         ...(attempts !== null && { attempts: places.map(({ place }, i) => ({ place, way: ways[i] ?? '' })) }),
         projectFolder: project.folder,
       });
@@ -392,6 +409,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
         ...(await workLeftOut(task, after)),
         leaves.length ? `Not in this task, because it is in no commit: ${namedFiles(leaves)}.` : '',
         rounds === null ? '' : loopWords(rounds),
+        swarm === null ? '' : `It may work as a swarm of up to ${swarm} agents. After the plan lgtm looks whether the parts are far enough apart. If they are, several agents do ${workStep(task.loop)!.name} at the same time, and otherwise one does it. This chat does none of it, and the page says which and why. The user can turn it off there until that step begins.`,
         ...(task.contest ? startedContest(task) : []),
         `Steps: ${task.loop.steps.map((step) => `${step.name}${modelOf(step.id)}`).join(', ')}.`,
         isNew ? `Checks: ${project.checks.map((check) => check.name).join(', ') || 'none found'}. They are in ${join(home, 'projects', `${projectId}.yaml`)}.` : '',
@@ -435,7 +453,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       const event = question !== undefined ? { kind: 'answered' as const, question, ...said } : { kind: 'decided' as const, ...said, ...(bare >= 0 && { answers: true as const }) };
       // All attempts need the same facts, but what one of their agents writes down is its own.
       const rivals = isOnly || (isUndecided(task) && (await isOurAgent(call))) ? [] : rivalsOf(task);
-      const isNoAnswer = question === undefined && waitsForAnswer(task) && task.question === undefined;
+      const isNoAnswer = question === undefined && openQuestionsOf(task).length > 0 && task.question === undefined;
       const unheard = unheardWords(rivals.map((one) => ({ letter: one.contest!.letter, state: one.state.kind })));
       const also = rivals.length ? ` Also for ${rivals.map((one) => `attempt ${one.contest!.letter}`).join(' and ')}.${unheard && ` ${unheard}`}` : '';
       return change(task, event, `${isNoAnswer ? 'Saved as a decision, and not as an answer to the agent.' : 'Saved.'}${also}`, rivals.map((one) => ({ id: one.id, event: alsoDecided(task, event, one) })));
@@ -445,10 +463,10 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       const { values, positionals: [id, ...words] } = parseArgs({ args, allowPositionals: true, options: { option: texts } });
       const question = words.join(' ').trim();
       if (!question) throw new NotAllowed('Write the question: lgtm ask 3 "question"');
-      const { loop, step, state } = taskFrom(id);
       if (isUndecided(taskFrom(id))) throw new NotAllowed(`Nothing was saved. Task ${Number(id)} is an attempt of a contest, and its agent asks the user itself. Ask here, and save the answer with lgtm decide ${Number(id)} "text"`);
       // Else the answer would go to the chat of the user.
-      if (isMaker(loop, step) && state.kind === 'running' && state.agent && (await post.callerOf(call))?.id === state.agent.chat) {
+      const lane = laneWith(taskFrom(id), (await post.callerOf(call))?.id);
+      if (lane && isMaker(lane.loop, lane.step)) {
         throw new NotAllowed('Nothing was saved. lgtm started you for one step, so end your turn with the line that the brief names: LGTM: asks - the question');
       }
       const options = [...new Set(values.option?.map((one) => one.trim()).filter(Boolean))];
@@ -521,6 +539,9 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       }
       // What was cut for the agent of a step or for the adviser, whose texts have a limit.
       if (values.whole && task.state.kind === 'running' && stepOf(task).does === 'judge') return judgeBrief(task, store.evidence(task.id), undefined, Infinity);
+      // Each agent of a swarm has a text of its own.
+      const own = values.whole && teamAtWork(task) ? laneWith(task, (await post.callerOf(call))?.id) : undefined;
+      if (own) return brief(own, history, knownFor(task), [], null, Infinity);
       if (values.whole) return task.state.kind === 'running' ? brief(task, history, knownFor(task), [], null, Infinity) : history.map(({ what, why, proof }) => [what, why, ...proof].filter(Boolean).join('\n')).join('\n\n');
       if (values.all) return `Task ${task.id}: ${task.title}\n${historyText(history, Infinity)}`;
       if (task.state.kind === 'running' && stepOf(task).who === MAIN) {
@@ -556,7 +577,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       if (task.state.kind === 'abandoned') return `Nothing changed. Task ${task.id} is already abandoned.`;
       if (isUndecided(task) && (await isOurAgent(call))) throw new NotAllowed('Nothing changed. lgtm started you for one step, and only the user ends an attempt of a contest');
       if (!values.why?.trim()) throw new NotAllowed('Say why, so the history keeps the reason: --why "text"');
-      return change(task, { kind: 'abandoned', why: values.why }, task.state.kind === 'queued' ? 'Removed from the queue.' : 'Abandoned. Its branch and folder are kept.');
+      return change(task, { kind: 'abandoned', why: values.why }, task.state.kind === 'queued' ? 'Removed from the queue.' : `Abandoned. Its branch and folder are kept.${teamAtWork(task) ? ' The folders of its other agents go, and a branch of theirs stays when it has work that was not joined.' : ''}`);
     },
 
     async remove(args) {
@@ -564,12 +585,14 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       if (isOpen(task)) throw new NotAllowed(`Task ${task.id} is still open: ${where(task)}`);
       if (task.place.kind === 'none') return `Task ${task.id} never left the queue, so it has no folder to remove.`;
       if (task.place.kind === 'normal') return `Task ${task.id} used your normal folder, so there is nothing to remove.`;
+      const others = (teamOf(task)?.mates ?? []).filter(({ place }) => place.kind === 'copy' && existsSync(place.folder));
       try {
+        for (const { place } of others) await removeCopy({ ...task, place });
         await removeCopy(task);
       } catch (error) {
         throw new NotAllowed((error as Error).message);
       }
-      return `The folder ${task.place.folder} is gone. Its branch ${task.place.branch} is kept.`;
+      return `The folder ${task.place.folder} is gone${others.length ? `, and so ${others.length === 1 ? 'is the one of another agent' : `are ${others.length} of other agents`}` : ''}. Its branch ${task.place.branch} is kept.`;
     },
 
     advice(args) {
@@ -584,8 +607,8 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
 
     async ports() {
       const rows = await Promise.all(
-        store.openTasks().map(async ({ id, title, place }) => {
-          const head = `${id}  ${title}`;
+        store.openTasks().flatMap((task) => lanesOf(task).filter(({ mate, placeReady }) => mate === undefined || placeReady)).map(async ({ id, title, place, mate }) => {
+          const head = `${id}  ${title}${mate === undefined ? '' : `, agent ${mate}`}`;
           if (place.kind === 'none') return `${head}\n   in the queue, so it has no address or folder yet`;
           if (place.kind === 'normal') return `${head}\n   your normal address and ports\n   ${place.folder}`;
           const free = await Promise.all(Array.from({ length: 10 }, (_, i) => portIsFree(place.firstPort + i)));

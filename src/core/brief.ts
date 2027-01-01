@@ -9,9 +9,12 @@ import type { Evidence } from './proof.ts';
 import { failedWords, helpOf, roundName } from './rounds.ts';
 import { criteriaIn, RULING_FORMS } from './rulings.ts';
 import { isWorkersFile, SAYS_RULE, SHOWS_FORMS } from './shows.ts';
-import { type HistoryLine, NEW_TRY, roundOf, saidByYou, stepOf, type Task } from './task.ts';
+import type { Group } from './split.ts';
+import { agentOf, agentsIn, outsideFiles, teamAtWork, teamOf } from './swarm.ts';
+import { type HistoryLine, NEW_TRY, type Part, roundOf, saidByYou, stepOf, type Task } from './task.ts';
 import type { TestChange } from './test-list.ts';
 
+const LIST = new Intl.ListFormat('en-GB');
 const LAST_LINES = 12;
 const LONGEST_WHY = 300;
 const LONGEST_HANDOVER = 20_000;
@@ -77,8 +80,6 @@ export function historyText(history: HistoryLine[], most = LAST_LINES): string {
   return list(older > 0 ? [`(${older} older lines left out)`, ...lines] : lines);
 }
 
-const numbered = (items: string[]) => (items.length ? items.map((item, i) => `${i + 1}. ${item}`).join('\n') : '- none');
-
 /** One text for each decision, in the order of their numbers. */
 export const decisionsText = ({ decisions }: Pick<Task, 'decisions'>) =>
   decisions.map(({ text, after, mine, judge }) => {
@@ -88,6 +89,12 @@ export const decisionsText = ({ decisions }: Pick<Task, 'decisions'>) =>
   });
 
 const placesOf = (ids: string[], all: { id: string }[]) => ids.map((id) => all.findIndex((one) => one.id === id) + 1).join(' ');
+
+/** The items with the numbers that they have in the whole list. */
+const numberedOf = (items: string[], isOwn: (i: number) => boolean) => {
+  const lines = items.flatMap((item, i) => (isOwn(i) ? [`${i + 1}. ${item}`] : []));
+  return lines.length ? lines.join('\n') : '- none';
+};
 
 const parts = (task: Task) =>
   task.parts.map(({ name, risk, changesDatabase, decisions, after }) => {
@@ -121,10 +128,10 @@ function handedOver(task: Task, history: HistoryLine[], most: number): string[] 
   return sections.map((section) => `\n${cut(section, Math.floor(most / sections.length), cutNote(task))}\n`);
 }
 
-function place({ place: where, target, base }: Task): string {
+function place({ id, mate, place: where, target, base }: Task): string {
   if (where.kind !== 'copy') return `Folder: ${where.folder}`;
   return `Folder: ${where.folder}
-This task has its own copy of the project on branch ${where.branch}, so another task's work stays untouched.${target === undefined ? '' : ` It merges into ${target}.`}${base === undefined ? '' : ` Its own changes start at commit ${base}.`}
+${mate !== undefined ? `You have your own copy of the project on branch ${where.branch}. lgtm joins it into ${branchOf(id)}.` : `This task has its own copy of the project on branch ${where.branch}, so another task's work stays untouched.`}${mate !== undefined || target === undefined ? '' : ` It merges into ${target}.`}${base === undefined ? '' : ` Its own changes start at commit ${base}.`}
 Its site runs on http://${where.address}:${where.firstPort}. Start it with PORT=${where.firstPort} (Vite needs --port ${where.firstPort} --strictPort). Ports ${where.firstPort} to ${where.firstPort + 9} belong to this task. The .env files may be missing on purpose. Follow the project's own rules for servers and databases.`;
 }
 
@@ -151,9 +158,12 @@ function commitRule({ id, place: { kind } }: Task, intoCopy: string): string {
   return `${move} Commit the work on that branch, and only files that belong to this task. Don't merge it into another branch, and don't push.`;
 }
 
-const partRule = ({ id, parts }: Task) => parts.length
-  ? `\nShow the user which part you work on: lgtm part ${id} 1 when you begin part 1, and lgtm part ${id} 1 --done when it is finished, also when a helper did it. ${markRule(id)}`
-  : '';
+const partRule = (task: Task) => {
+  const { id, parts } = task;
+  const own = ownGroup(task)?.parts[0];
+  const first = own === undefined ? 1 : parts.findIndex((part) => part.id === own) + 1;
+  return parts.length ? `\nShow the user which part you work on: lgtm part ${id} ${first} when you begin part ${first}, and lgtm part ${id} ${first} --done when it is finished, also when a helper did it. ${markRule(id)}` : '';
+};
 
 function forMain(task: Task, run: number): string {
   const checked = isCheckedNext(task.loop, task.step);
@@ -187,7 +197,7 @@ PART: high, database | name of a part that changes the database` : ''}
 
 /** For an agent that makes the work. lgtm gives it the answers in the same conversation. */
 const makerRule = (task: Task) => `
-${commitRule(task, `Work in the task's folder, on the branch ${branchOf(task.id)}.`)} What is in no commit is not in the result.${partRule(task)}
+${commitRule(task, `Work in the task's folder, on the branch ${task.place.kind === 'copy' ? task.place.branch : branchOf(task.id)}.`)} What is in no commit is not in the result.${partRule(task)}
 
 A wrong guess costs more than a question. When the decisions leave something open that changes the result, and the project does not answer it, ask the user. End your turn, and start your last message with these lines in place of passed or failed:
 LGTM: asks - the question
@@ -196,6 +206,88 @@ OPTION: another answer
 The user sees only these lines, often on a phone. So the question must say all they need to choose. Leave the options out when there are no clear ones. For a second question, write another LGTM line with its own options below it.
 You get the answers here and go on with the step. Don't use lgtm ask, because that answer would not reach you.
 `;
+
+/** Only for a swarm, because these lines cost the planner work that nobody else needs. `hasPlan` means that the plan is there and only these lines are missing. */
+export function filesRule({ swarm, parts: known, loop, step }: Task, hasPlan = false): string {
+  if (!swarm || swarm.split || !isPlanner(loop, step)) return '';
+  return `
+The user wants up to ${swarm.most} agents to do the work of this plan at the same time, each in a copy of its own. lgtm decides by fixed rules whether the parts are far enough apart, and it needs these lines for that. Use the numbers of the parts${known.length ? ' above' : ', counted from the first PART line'}.
+One line for each part, with every file and folder that it may change or make. Tests and texts count too. Paths begin at the top of the project, and a folder ends with "/":
+FILES: 1 | src/export.ts, src/export.test.ts
+FILES: 2 | src/web/list/
+One line for everything that parts share, such as a name, a signature or the shape of data that one makes and another uses:
+SHARES: 1 2 | the type Order, which part 1 makes and part 2 reads
+Or this line when they share nothing:
+SHARES: nothing
+${hasPlan ? '' : `Cut the work into parts that are really apart where that is natural, and say what you don't know. `}Parts that share a file, or wait for each other, go to one agent. That is fine too, and a wrong line here costs more than a missing one. Say the name, the signature or the shape of everything that is shared exactly, because nobody can ask the others later.
+`;
+}
+
+const MOST_OUTSIDE = 30;
+const forgetful = (text: string) => text.replace(/\.$/, '');
+const agentName = (number: number) => `Agent ${number}`;
+/** What one agent builds, in one sentence for the others. */
+const buildsText = (task: Task, number: number, { parts: ids, files }: Group) =>
+  `${agentName(number)} builds ${LIST.format(ids.map((id) => `"${task.parts.find((part) => part.id === id)?.name ?? id}"`))}, in ${files.join(', ') || 'the whole project'}.`;
+
+/** The parts that this agent works on now, or null when it does all of them. */
+function ownGroup(task: Task): Group | null {
+  const team = teamAtWork(task);
+  if (!team) return null;
+  if (task.mate !== undefined) return team.mates.find(({ number }) => number === task.mate) ?? null;
+  if (team.job?.kind !== 'rest') return team.job?.kind === 'clash' ? null : team.first;
+  const { mates } = team.job;
+  const taken = team.mates.filter(({ number }) => mates.includes(number));
+  return { parts: taken.flatMap((mate) => mate.parts), files: taken.flatMap((mate) => mate.files) };
+}
+/** A decision that no part names can be about all of them, so everybody gets it. */
+function isOwnDecision(task: Task, group: Group): (i: number) => boolean {
+  const named = (ids: Part[]) => new Set(ids.flatMap(({ decisions = [] }) => decisions));
+  const [all, own] = [named(task.parts), named(task.parts.filter(({ id }) => group.parts.includes(id)))];
+  const needed = new Set<string>();
+  // What a decision follows from explains it.
+  for (const one of task.decisions.toReversed()) if (needed.has(one.id) || own.has(one.id) || !all.has(one.id)) for (const id of [one.id, one.after]) if (id !== undefined) needed.add(id);
+  return (i) => needed.has(task.decisions[i]!.id);
+}
+
+/** What an agent of a swarm must know about the others, and about the one job that it has now. */
+function swarmRule(task: Task): string {
+  const team = teamOf(task);
+  if (!team || workStep(task.loop)?.id !== task.step) return '';
+  const branch = (place: Task['place']) => (place.kind === 'copy' ? place.branch : '');
+  if (team.over) {
+    const left = team.mates.filter((mate) => mate.state.kind === 'left' && mate.cleaned?.kept !== undefined);
+    return left.length ? `\nEarlier, several agents did this step at the same time. This work of them was never joined. Look at it, and take over what is good:\n${list(left.map((mate) => `${branch(mate.place)}: ${forgetful(buildsText(task, mate.number, mate))}`))}\n` : '';
+  }
+  const number = agentOf(task);
+  const { job } = team;
+  if (number === 1 && job?.kind === 'clash') {
+    const mate = team.mates.find((one) => one.number === job.mate)!;
+    const { files, why } = mate.state.kind === 'clash' ? mate.state : { files: [], why: '' };
+    return `
+Several agents did this step at the same time. lgtm could not join the work of agent ${mate.number} with Git${files.length ? `, because both sides change the same lines in ${files.join(', ')}` : ''}. This is your only job:
+${buildsText(task, mate.number, mate)}
+${files.length || !why ? '' : `Look at this first, because it stopped lgtm: ${forgetful(why)}. Git does not warn you before it replaces a file that it ignores, so keep what somebody needs of it.\n`}\
+1. Run "git merge ${branch(mate.place)}" in the task's folder.
+2. Solve each clash so that both sides still do what they were made for. Read the decisions, and never just take one side.
+3. Run the tests of the project, fix what does not fit together, and commit the merge.
+lgtm looks whether the newest commit of ${branch(mate.place)} is in this branch then. Change nothing else. If it can't be done, take the merge back with "git merge --abort" and end with "LGTM: failed".
+`;
+  }
+  const isRest = number === 1 && job?.kind === 'rest';
+  const taken = isRest ? team.mates.filter((mate) => job.mates.includes(mate.number)) : [];
+  const others = [{ number: 1, group: team.first }, ...team.mates.map((mate) => ({ number: mate.number, group: mate }))].filter((one) => one.number !== number && !taken.some((mate) => mate.number === one.number));
+  const own = ownGroup(task)!;
+  return `
+${agentsIn(team)} agents do this step at the same time, and you are agent ${number}. Each one works in a copy and on a branch of its own, and all began at commit ${team.from}. lgtm joins the branches with Git when they are done.
+${isRest ? `Your own parts are done. ${LIST.format(taken.map((mate) => agentName(mate.number)))} stopped, so these parts are yours now too:
+${list(taken.map((mate) => `${buildsText(task, mate.number, mate)} It stopped because: ${forgetful(mate.state.kind === 'failed' ? mate.state.why : '')}. What it committed is on the branch ${branch(mate.place)}, see "git log -p ${team.from}..${branch(mate.place)}". Its folder is ${mate.place.folder}. Look there first, take over what is good, and change nothing in that folder`))}
+` : ''}Do only the parts below. The files that the plan names for them: ${own.files.join(', ') || 'the whole project'}. If your parts need a change in another file, keep it small, and name that file and the reason in your last message.
+${others.length ? `The others build this, so don't build it too:\n${list(others.map((one) => buildsText(task, one.number, one.group)))}\nYou don't see their work, and you don't wait for it. Where your parts use something of theirs, build on the exact name and shape in the plan. Don't look for their folders or branches.\n` : ''}`;
+}
+
+/** It makes nothing new, so there is nothing to show. */
+export const isClashJob = (task: Task) => task.mate === undefined && teamAtWork(task)?.job?.kind === 'clash';
 
 function forAgent(task: Task, models: string[]): string {
   const planning = !task.parts.length && task.loop.steps[0]!.id === task.step
@@ -211,7 +303,7 @@ If the whole will likely change more than ${LARGE_TASK} lines and some parts are
 Keep it under 7,000 characters. Start it with exactly one of these lines, and not in a quote or a code block:
 LGTM: passed - why, in one sentence
 LGTM: failed - why, in one sentence
-${isMaker(task.loop, task.step) ? makerRule(task) : ''}${planning}${modelRule(task, models)}${isCheckedNext(task.loop, task.step) ? `\nThen one line for each decision you can show:\nSHOWS: 1 | test | title of the test\nSHOWS: 2 | page | /path | what is different now, and where to look\n${showsRule(task)}\n` : ''}${workStep(task.loop)?.id === task.step ? `
+${isMaker(task.loop, task.step) ? makerRule(task) : ''}${planning}${filesRule(task)}${modelRule(task, models)}${isCheckedNext(task.loop, task.step) && !isClashJob(task) ? `\nThen one line for each decision you can show:\nSHOWS: 1 | test | title of the test\nSHOWS: 2 | page | /path | what is different now, and where to look\n${showsRule(task)}\n` : ''}${workStep(task.loop)?.id === task.step ? `
 At the end, one line for each thing you left out or did differently${task.parts.length ? ', with the number of a part when it is about one' : ''}. The user reads it as it is:
 NOT DONE: what, and why${task.parts.length ? '\nNOT DONE: 1 | why part 1 is not finished' : ''}
 Or this line when nothing is left:
@@ -299,6 +391,19 @@ Code review of this task failed before. Say first for each fault below whether i
 `, ...reviews.flatMap((review) => ['\n', ...flexible([review]), '\n'])] : []);
 
 const MOST_TESTS = 30;
+/** The list of files is no lock, so the one who reads the code looks at what lies outside of it. */
+function outsideText(task: Task): string {
+  const { steps } = task.loop;
+  const at = (id: string | undefined) => steps.findIndex((step) => step.id === id);
+  const team = teamOf(task);
+  if (!team || at(task.step) <= at(workStep(task.loop)?.id) || stepOf(task).does || isMaker(task.loop, task.step)) return '';
+  const outside = outsideFiles(team);
+  if (!outside.length) return '';
+  const named = outside.slice(0, MOST_OUTSIDE).map(({ file, agent }) => `${file} (agent ${agent})`);
+  if (outside.length > MOST_OUTSIDE) named.push(`and ${outside.length - MOST_OUTSIDE} more`);
+  return `\n${agentsIn(team)} agents did ${steps[at(workStep(task.loop)?.id)]!.name} at the same time, and the plan named the files of each. They also changed these. That is allowed, so look whether two of them did the same thing in different ways here:\n${list(named)}\n`;
+}
+
 /** Before your yes nobody else would notice, because the checks pass without these tests. */
 function lostTests(change: TestChange | null): string {
   const names = (words: string, all: string[]) => (all.length ? `${words}:\n${list([...all.slice(0, MOST_TESTS), ...(all.length > MOST_TESTS ? [`and ${all.length - MOST_TESTS} more`] : [])])}\n` : '');
@@ -329,19 +434,20 @@ export function brief(task: Task, history: HistoryLine[], known = NOTHING_KNOWN,
   const longest = most === Infinity ? Infinity : LONGEST_HANDOVER;
   if (task.state.kind !== 'running') throw new Error(`Task ${task.id} has no running step`);
   const { run } = task.state;
+  const group = ownGroup(task);
   return fitRounds(task, (rounds) => [`lgtm task ${task.id}: ${task.title}
 Step: ${step.name}. Hand over: ${step.hands_over}
 ${step.extra ? `Also: ${step.extra}\n` : ''}${place(task)}
 
 Decided by the user:
-${numbered(decisionsText(task))}
+${numberedOf(decisionsText(task), group ? isOwnDecision(task, group) : () => true)}
 
 Parts:
-${numbered(parts(task))}
-${contestRule(task)}`, ...fromChat(task, longest), `
+${numberedOf(parts(task), (i) => !group || group.parts.includes(task.parts[i]!.id))}
+${swarmRule(task)}${contestRule(task)}`, ...fromChat(task, longest), `
 What happened so far:
 `, ...flexible([historyText(history)], 'end'), '\n', ...flexible(handedOver(task, history, longest)), ...loopRule(task, rounds), ...reviewsText(earlierReviews(task, history)),
-    judgesRound(task.loop, task.step) ? lostTests(tests) : '', ...flexible(knownPieces(known)), `${fromOrigin(task)}
+    judgesRound(task.loop, task.step) ? lostTests(tests) : '', outsideText(task), ...flexible(knownPieces(known)), `${fromOrigin(task)}
 ${step.who === MAIN ? forMain(task, run) : forAgent(task, models)}`], most);
 }
 

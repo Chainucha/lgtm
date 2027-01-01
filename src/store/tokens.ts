@@ -76,7 +76,7 @@ export function createTokenStore(db: DatabaseSync, inOneGo: (work: () => void) =
   const missing = db.prepare('SELECT max(missing OR lost) AS missing FROM token_spans WHERE task_id = ?');
   const lastAgents = db.prepare(`SELECT EXISTS (SELECT 1 FROM token_messages m WHERE m.chat = s.chat) AS counted
     FROM token_spans s WHERE s.task_id = ? AND s.who = 'agent' AND s.chat IS NOT NULL
-      AND EXISTS (SELECT 1 FROM history h WHERE h.task_id = s.task_id AND h.step = s.step AND h.at = s.to_at AND h.kind IN ('passed', 'failed'))
+      AND EXISTS (SELECT 1 FROM history h WHERE h.task_id = s.task_id AND h.step = s.step AND h.at = s.to_at AND h.kind IN ('passed', 'failed', 'own-done', 'mate-done'))
     ORDER BY s.id DESC LIMIT 2`);
   // A message of your chat can belong to steps of two tasks at once. Then each gets its part of it.
   const count = db.prepare(`WITH mine AS (

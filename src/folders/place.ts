@@ -5,9 +5,9 @@ export const FIRST_PORT = 4600;
 export const PORTS_EACH = 10;
 const LAST_START = 5990;
 
-/** Every task gets a copy of its own, so nothing touches the branch and the unsaved work in your folder. */
+/** Every task gets a copy of its own, so nothing touches the branch and the unsaved work in your folder. Another `agent` of a swarm gets one beside it. */
 export async function choosePlace(
-  task: { id: number; projectFolder: string },
+  task: { id: number; projectFolder: string; agent?: number },
   taken: { place: Place }[],
   isFree: (port: number) => Promise<boolean> = portIsFree,
 ): Promise<Place> {
@@ -16,7 +16,7 @@ export async function choosePlace(
     if (used.has(firstPort)) continue;
     const ports = Array.from({ length: PORTS_EACH }, (_, i) => firstPort + i);
     if (!(await Promise.all(ports.map(isFree))).every(Boolean)) continue;
-    const name = `task-${task.id}`;
+    const name = `task-${task.id}${task.agent === undefined ? '' : `-${task.agent}`}`;
     return {
       kind: 'copy',
       // Beside the project, because test runners such as Vitest would find the tests of a copy inside it.

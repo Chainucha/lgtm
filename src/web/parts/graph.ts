@@ -4,7 +4,7 @@ import type { Review, SessionLine } from '../api.ts';
 import { agentWorkers, doStep, helperWorkers, type SeenHelper, seenHelpers, type State, terminalState, terminalWorker, type Worker } from './workers.ts';
 
 type Part = Review['parts'][number];
-type Seen = Pick<Review, 'id' | 'parts' | 'steps' | 'loop' | 'path' | 'state' | 'open' | 'yourTurn' | 'alert' | 'question' | 'inShort'>;
+type Seen = Pick<Review, 'id' | 'parts' | 'steps' | 'loop' | 'path' | 'state' | 'open' | 'yourTurn' | 'alert' | 'question' | 'inShort'> & Partial<Pick<Review, 'agents' | 'swarm'>>;
 /** `after` holds the numbers of the parts it comes after. `notes` say why it is in this state. */
 export type PartCard = { id: string; number: number; name: string; state: State; after: number[]; notes: string[]; high: boolean; changesDatabase: boolean; workers: Worker[] };
 /** `lit`: somebody works on the part it leads to. */
@@ -32,7 +32,8 @@ export function partGraphOf(review: Seen, sessions: SessionLine[] | null, now: n
   const helpers = helpersOf<SeenHelper>({ id: task, parts }, chats);
 
   const work = doStep(review);
-  const isAtWork = state === 'running' && steps.findIndex((step) => step.state === 'now') === loop.findIndex((step) => step === work);
+  // The others of a swarm go on while the first agent is done.
+  const isAtWork = (state === 'running' || !!review.agents?.atWork) && steps.findIndex((step) => step.state === 'now') === loop.findIndex((step) => step === work);
   const isTerminals = isAtWork && work?.who === MAIN;
   const agent = work && isAgent(work) ? work.who : undefined;
   // Whoever does the step itself: your terminal, or an agent in its place.
@@ -75,7 +76,8 @@ export function partGraphOf(review: Seen, sessions: SessionLine[] | null, now: n
       needs: 'Waits for its own yes from you.',
       waiting: isBegun(part) ? 'Begun, not finished yet.' : before.length ? `Needs ${partsWords(before)} first.` : '',
       unknown: 'The worker did not say if it is finished.',
-      done: isKnown || areGone || sessions === null ? '' : 'lgtm no longer knows who worked on it.',
+      // The line of each agent of a swarm names its parts.
+      done: isKnown || areGone || sessions === null || review.swarm?.agents.length ? '' : 'lgtm no longer knows who worked on it.',
     };
     return [why[state] ?? '', left.length && !['done', 'working'].includes(state) ? `The worker left this out: ${left.join('; ')}` : ''].filter(Boolean);
   }

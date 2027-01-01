@@ -3,15 +3,16 @@ import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import { attemptIds, attemptsFrom, type Contest, entryOf, isUndecided, MOST_ATTEMPTS } from '../core/contest.ts';
 import { circleProblem, type Link } from '../core/links.ts';
-import { heldByQueue, type Limits, nextInQueue, projectIsFull, queueOf, waitsFor } from '../core/schedule.ts';
+import { heldByQueue, type Limits, mateWaits, nextInQueue, projectIsFull, queueOf, waitsFor } from '../core/schedule.ts';
 import {
-  answerText, apply, type ChatRef, createTask, describe, type HistoryLine, isOpen, type Message, type NewTask, NotAllowed, stepOf, type Task, type TaskEvent,
+  answerText, apply, type ChatRef, createTask, describe, type HistoryLine, isOpen, type MateEvent, type Message, type NewTask, NotAllowed, stepOf, type Task, type TaskEvent,
 } from '../core/task.ts';
 import { MAIN } from '../core/loop.ts';
 import type { Words } from '../core/message.ts';
 import type { HistoryRow, LineKind } from '../core/path.ts';
 import type { Place } from '../core/place.ts';
 import type { Evidence } from '../core/proof.ts';
+import { type Done, laneOf, withMate } from '../core/swarm.ts';
 import { AGENT_SCHEMA, createAgentStore } from './agents.ts';
 import { createBackups } from './backups.ts';
 import { BOARD_SCHEMA, createBoardStore } from './board.ts';
@@ -93,6 +94,8 @@ const SCHEMA = [
   NUMBER_SCHEMA,
   LESSONS_ALONE,
   CLEARED_SCHEMA,
+  // Nothing changes in the tables. An older lgtm knows no swarm, and would take the work of its first agent for all of the work, so it must not open this.
+  'SELECT 1;',
 ];
 
 // An open task, or one that an open task comes after.
@@ -110,8 +113,29 @@ function cleanTask(input: NewTask & Pick<Task, 'contest'>, clean: (text: string)
   };
 }
 
+function cleanDone(done: Done, clean: (text: string) => string): Done {
+  return {
+    ...done, why: clean(done.why), proof: done.proof.map(clean), notDone: done.notDone && done.notDone.map((one) => ({ ...one, text: clean(one.text) })),
+    shows: done.shows.map((shows) => ({ ...shows, what: clean(shows.what), ...(shows.name && { name: clean(shows.name) }) })),
+  };
+}
+
 function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEvent {
   switch (event.kind) {
+    case 'mate':
+      return { ...event, event: cleanEvent(event.event, clean) as MateEvent };
+    case 'mate-done':
+      return { ...event, done: cleanDone(event.done, clean) };
+    case 'own-done':
+      return { ...event, done: cleanDone(event.done, clean), ...(event.unsolved !== undefined && { unsolved: clean(event.unsolved) }) };
+    case 'files-planned':
+      return { ...event, planned: { ...event.planned, shares: event.planned.shares.map((one) => ({ ...one, what: clean(one.what) })), ...(event.planned.problem !== undefined && { problem: clean(event.planned.problem) }) } };
+    case 'not-split':
+    case 'mate-clashed':
+    case 'join-stuck':
+      return { ...event, why: clean(event.why) };
+    case 'mate-joined':
+      return { ...event, ...(event.notInstalled !== undefined && { notInstalled: clean(event.notInstalled) }) };
     case 'passed':
       return { ...event, why: clean(event.why), proof: event.proof.map(clean), ...(event.notDone && { notDone: event.notDone.map((one) => ({ ...one, text: clean(one.text) })) }) };
     case 'remarked':
@@ -178,6 +202,9 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
     case 'advice-asked':
     case 'advice-moved':
     case 'left-alone':
+    case 'swarm-set':
+    case 'split':
+    case 'mate-cleaned':
       return event;
   }
 }
@@ -215,6 +242,8 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
 
   const oneTask = db.prepare('SELECT body FROM tasks WHERE id = ?');
   const allOpen = db.prepare('SELECT body FROM tasks WHERE open = 1 ORDER BY id');
+  // Only few tasks have a swarm, and lgtm asks this once.
+  const allSwarms = db.prepare("SELECT body FROM tasks WHERE json_extract(body, '$.swarm.split.mates') IS NOT NULL ORDER BY id");
   const allInPlay = db.prepare(`SELECT body FROM tasks WHERE ${IN_PLAY} ORDER BY id`);
   const saveTask = db.prepare(
     `INSERT INTO tasks (id, project, open, body, changed_at) VALUES (?, ?, ?, ?, ?)
@@ -319,6 +348,11 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
       const wait = waitsFor(before, tasksInPlay(), limits, at);
       if (wait) throw new NotAllowed(`Task ${id} waits for ${wait}`);
     }
+    if (clean.kind === 'mate' && clean.event.kind === 'started') {
+      const lane = laneOf(before, clean.mate);
+      const wait = lane && mateWaits(lane, tasksInPlay(), limits, at);
+      if (wait) throw new NotAllowed(`Agent ${clean.mate} of task ${id} waits for ${wait}`);
+    }
     if (clean.kind === 'linked') {
       clean.after = clean.after.map(standsFor);
       const circle = linkProblem(before, clean.after.map((link) => link.task));
@@ -367,6 +401,8 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     /** False for a number that no task has, such as one of a removed task. */
     hasTask: (id: number): boolean => oneTask.get(id) !== undefined,
     openTasks,
+    /** Every task whose work several agents shared, also those that ended. */
+    swarms: () => allSwarms.all().map(parse),
     /** Open tasks, and the ended ones that an open task comes after. */
     tasksInPlay,
     nextId: () => numbers.next('task'),
@@ -381,9 +417,9 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
 
     /**
      * In a full project the task goes into the queue, and so does one that waits for the queue, because it would take up no room. Then its place is not used, because another one can be free when its turn comes.
-     * With `attempts` it makes a contest with one task for each of them, all or none, and gives back the first.
+     * With `attempts` it makes a contest with one task for each of them, all or none, and gives back the first. `mostAgents` is how many agents may do the work at the same time.
      */
-    create({ after = [], projectFolder, attempts, ...input }: NewTask & { after?: Link[]; projectFolder?: string; attempts?: { way: string; place: Place }[] }, at = Date.now()): Task {
+    create({ after = [], projectFolder, attempts, mostAgents, ...input }: NewTask & { after?: Link[]; projectFolder?: string; attempts?: { way: string; place: Place }[]; mostAgents?: number }, at = Date.now()): Task {
       const secrets = secretsOf(input.project);
       const clean = cleanTask(input, (text) => blankOut(text, secrets));
       return inOneGo(() => {
@@ -402,7 +438,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
           const created = createTask(id, wanted, at, turn);
           save(created, at);
           log(id, at, 'created', { step: created.step, what: `Task created${own.contest ? ` as attempt ${own.contest.letter} of ${own.contest.of}` : ''}${waits ? ' in the queue' : ''}: ${created.title}`, went: null, why: waits ?? '', proof: [] });
-          return change(created, { kind: 'linked', after }, at);
+          return change(mostAgents === undefined ? created : change(created, { kind: 'swarm-set', most: mostAgents }, at), { kind: 'linked', after }, at);
         });
         return first!;
       });
@@ -487,10 +523,15 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
 
     dropMessage: (id: number, seen: Message) => withSame(id, seen, ({ message: _, ...rest }) => rest),
 
-    /** A sign of life from the agent on this step. It changes no history. */
-    heard(id: number, waiting = false, at = Date.now()): void {
+    /** A sign of life from the agent on this step, or from another one of its swarm. It changes no history. */
+    heard(id: number, waiting = false, at = Date.now(), mate?: number): void {
       inOneGo(() => {
         const current = task(id);
+        if (mate !== undefined) {
+          const { state } = laneOf(current, mate) ?? {};
+          if (state?.kind === 'running') save(withMate(current, mate, (one) => ({ ...one, state: { ...state, heardAt: at, waiting } })), at);
+          return;
+        }
         if (current.state.kind === 'running') save({ ...current, state: { ...current.state, heardAt: at, waiting } }, at);
       });
     },

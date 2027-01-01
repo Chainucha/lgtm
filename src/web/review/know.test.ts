@@ -36,3 +36,10 @@ test('commits that go to origin with the work are named, and they do not stop yo
   expect(troubleIn(all)).toBeUndefined();
   expect(thingsToKnow({ ...nothing, goesAlong: ['a1b2c3 Fix the menu'] })[0]!.text).toBe('1 commit of your main branch is not at origin yet, and it goes there with this work: a1b2c3 Fix the menu.');
 });
+
+test('files that the agents of a swarm changed beside the plan are good to know, and stop nothing', () => {
+  const swarm = { step: 'do', most: 5, offers: 5, locked: 'over', agents: [], kept: [], outside: [{ file: 'package.json', agent: 2 }] };
+  const [one] = thingsToKnow({ ...nothing, swarm });
+  expect([one!.short, one!.text, one!.ask]).toEqual(['1 file was not in the plan of an agent', 'An agent changed a file that the plan did not name for it: package.json, by agent 2.', null]);
+  expect(troubleIn([one!])).toBeUndefined();
+});

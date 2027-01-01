@@ -16,6 +16,7 @@ import { othersOf } from '../web/review/Question.tsx';
 import { createApp, type Service } from './app.ts';
 import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
+import { fakeSwarmFolders } from './fake-swarm.ts';
 import { createModels } from './models.ts';
 import { createPost } from './post.ts';
 import { createQueue } from './queue.ts';
@@ -51,7 +52,7 @@ function connect() {
   const models = createModels({ task: store.task, list: () => FIRST_MODELS, inFile: () => null, newestCommit: async () => null, foundIn: async () => [] });
   const tokens = { over: async () => null, limitOf: () => null };
   queue = createQueue({ store, limits, folderOf: () => 'C:/shop', choosePlace: place, oneAtATime: (work) => work() });
-  const driver = createDriver({
+  const driver = createDriver({ swarm: fakeSwarmFolders(),
     store, host: orca.host, post, chats: orca.chats, limits, letIn: queue.letIn, makePlace: async () => {}, check: async (task, run) => seen(run, await versionOf(task.place.folder)), versionOf, commitOf: async () => 'c1',
     baseOf: async (_, base) => base, origin: { look: async () => ({ state: 'merged' }), mergeThere: async () => ({ state: 'merged' }), follow: async () => '', leave: async () => {} },
     testTogether: async (_task, _commit, run) => ({ state: 'tested', into: 'main', commit: 'm1', evidence: seen(run, 'v1') }), merge: async () => ({ state: 'merged', into: 'main' }), proofOf: () => 'C:/proof', factsOf: () => ({ failure: '', versions: [] }),
@@ -63,7 +64,7 @@ function connect() {
     findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: 'lgtm' as const, pull_request: { then: 'you' as const, how: 'merge' as const }, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
     choosePlace: place, knownFor: () => NOTHING_KNOWN, askAdviser: store.task, readTasks: () => '', models, tokens, isInstalled: (agent) => agent !== 'builder' || hasBuilder,
   });
-  reviews = createReviews({
+  reviews = createReviews({ hasBuilder: () => hasBuilder,
     proofFolder: join(home, 'proof'), store, limits, silentAfterMs: () => 600_000, teamOf: () => 'Build', stopWork: driver.stop,
     projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave', merge: 'lgtm', pull_request: { then: 'you', how: 'merge' }, open_tasks_per_project: most, silent_minutes: 10 }),
     versionOf, changesSince: async (folder) => ({ version: await versionOf(folder), files: [] }), changesBetween: async () => [], testsOf: async () => null,

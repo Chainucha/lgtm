@@ -36,6 +36,7 @@ import { HintSheet, RetryBar, Stopped, useRetry } from './Stopped.tsx';
 import { stateOf } from './story.ts';
 import { StopView } from './Stops.tsx';
 import { TokensRow, TokensSheet } from './Tokens.tsx';
+import { SwarmAgents, SwarmSwitch } from './Swarm.tsx';
 import { useModelChoices } from './useModelChoices.ts';
 import { useSending } from './useSending.ts';
 import { useWalk } from './useWalk.ts';
@@ -134,7 +135,9 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
   const more = { review, sending, reload, onAsk: setOpen };
   const parts = useParts(review.id, inParts);
   const isUnderWay = !review.yourTurn && !review.question && !review.canRetry && !review.remarks;
-  const showsWork = review.state === 'running' && !review.question;
+  const showsWork = (review.state === 'running' || !!review.agents?.atWork) && !review.question;
+  // Before and after the work, the steps have it.
+  const isAtSwarm = review.swarm !== null && review.loop[now]?.id === review.swarm.step && !review.yourTurn && review.open;
   // What you said has the last place in the bar. Where a button needs it, the page itself says what became of your answer.
   const showsSaid = !review.isAway && !review.question && !review.canRetry && !review.remarks && !(review.yourTurn && stop);
   // Until something is handed over or checked, all four lines would say so.
@@ -152,7 +155,9 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
       {!review.yourTurn && !review.question && <Stands review={review} standing={standingOf(review, !!asker, Date.now())} tasks={tasks} asker={asker} hasTerminal={hasTerminal} />}
       {/* Right after what you said the bar says it, when it can. A message that arrived needs no line. */}
       {review.message && review.message.state !== 'read' && !review.question && !(said && showsSaid && saysMessage(review, said)) && <p role="status" className="break-words text-soft"><MessageWords message={review.message} /></p>}
+      {isAtSwarm && <SwarmAgents review={review} sessions={sessions} />}
       {showsWork && <AtWork review={review} tasks={tasks} sessions={sessions} missing={missing} asks={!!asker} />}
+      {!review.question && <SwarmSwitch review={review} reload={reload} />}
       {review.remarks && <Remarks remarks={review.remarks} />}
       {!desk && isUnderWay && inBrief}
       {review.canRetry && <Stopped review={review} retry={retry} sending={sending} reload={reload} over={over} />}

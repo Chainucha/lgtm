@@ -171,6 +171,46 @@ Attempts can't change one database side by side. lgtm does not start a contest w
 
 lgtm stops an attempt only for a change that its plan names. A change that one of your [risky changes](settings.md#risky-changes) finds in the code shows on the page of the contest, and you say yes to it on its own.
 
+## Let several agents share the work
+
+In a swarm up to five agents build different parts of one task at the same time. Type `/lgtm swarm`, or start with `lgtm start ... --swarm`. `--swarm 3` allows three at most for this task. Until the work begins you can also turn it on and off with the switch **Swarm** on the page of the task.
+
+It is worth it for large work with parts that are really apart, such as a page, an import and a mail that hardly share a file. Then it can be faster. It costs more tokens, because each agent reads the project for itself, and the result is not better than that of one agent. For small work, or for parts that build on each other, leave it off.
+
+You don't have to know whether the work can be split. The plan names the files of each part, and after it lgtm decides by fixed rules. One agent does all of the work when:
+
+- the plan does not name the files of every part, or lgtm can't read it
+- parts change the same files or wait for each other, so that only one group is left
+- the parts share something, such as a name or a shape of data, so that only one group is left
+- one part changes a file of packages or settings that the other parts need, such as `package.json`
+- a part changes the database
+- the other parts are too small to be worth a copy and an agent of their own
+- the project has no checks, because then nothing would show that the joined work fits together
+
+lgtm never stops to ask you about this. The page and the history say how many agents work, or why it is only one. When that is sure before the work begins, you can't turn the swarm on any more, and the switch says why.
+
+### While they work
+
+Agent 1 works in the copy of the task. Each other agent gets a copy and a branch of its own, such as `lgtm/task-7-2`, and all begin at the same commit. The page shows a line for each: its parts, what it does now, and when it was done. Each of them can ask you something, and the page says which one asks.
+
+All of them count in **Agents at once** in [Settings](settings.md). With fewer free places the others begin later, and the next step of another task goes first. Their tokens all count for the task and its limit.
+
+### How the work comes together
+
+When agent 1 is done, lgtm joins the finished branches one after the other with Git. When two agents changed the same lines, lgtm takes that merge back and gives it to an agent, which solves it and runs the tests. lgtm never changes the text itself. After two tries that did not solve it the task stops, and the work of each agent is still on its branch. Solve it yourself in the folder of the task and press **Try again**, or let an agent try once more.
+
+After that everything goes on as with one agent: the checks, your yes, the code review. When something has to be changed later, one agent does it. In a loop only the first round is a swarm.
+
+When an agent fails or can't start, agent 1 does its parts after its own. It reads what the other one committed and takes over what is good. In a team where **Do** goes back to **Plan** when it fails, a failed **Do** of agent 1 ends the swarm: work that is not joined stays on its branches, and the next agent is told where.
+
+The files in the plan are no lock. When an agent had to change another file, the page names it before your yes, and a code review after that gets the list too.
+
+### What lgtm cleans up
+
+The copy and the branch of an agent go away when its work is joined, and when you abandon the task. lgtm keeps a copy with files that are in no commit, and a branch with work that is not in the task. The page says so and names them.
+
+A swarm does not go together with `--contest` or `--quick`.
+
 ## The model of each step
 
 Each step that an agent does can have a model of its own, so simple work costs less. lgtm takes the first of these that exists:

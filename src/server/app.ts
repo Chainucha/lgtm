@@ -5,6 +5,7 @@ import { compress } from 'hono/compress';
 import { etag } from 'hono/etag';
 import { secureHeaders } from 'hono/secure-headers';
 import { z } from 'zod';
+import { MOST_AGENTS } from '../core/split.ts';
 import { NotAllowed, type Task } from '../core/task.ts';
 import { HostError } from '../host/host.ts';
 import { FileMistake, tokenLimit } from '../store/files.ts';
@@ -47,7 +48,9 @@ const pruneBody = z.object({
   lessons: z.array(z.object({ id: z.int().positive(), state: z.enum(['in use', 'out of date', 'rejected']) })).max(10_000),
 });
 const howMany = z.int().nonnegative();
-const removalBody = z.object({ lines: howMany, comments: howMany, pictures: howMany, files: howMany, copy: z.object({ folder: z.string(), own: z.array(z.object({ name: z.string(), bytes: howMany, files: howMany.optional(), largest: z.array(z.string()).optional(), mark: z.string().optional() })) }).nullable(), after: z.array(z.int().positive()) });
+const copyToGo = z.object({ folder: z.string(), own: z.array(z.object({ name: z.string(), bytes: howMany, files: howMany.optional(), largest: z.array(z.string()).optional(), mark: z.string().optional() })) });
+const removalBody = z.object({ lines: howMany, comments: howMany, pictures: howMany, files: howMany, copy: copyToGo.nullable(), others: z.array(copyToGo).optional(), after: z.array(z.int().positive()) });
+const swarmBody = z.object({ most: z.number().int().min(2).max(MOST_AGENTS).nullable() });
 const tokenLimitBody = z.object({ limit: tokenLimit.nullable() });
 const retryBody = z.object({ why: z.string().trim().max(10_000) });
 
@@ -251,6 +254,10 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
   app.post('/api/tasks/:id{[0-9]+}/model', async (c) => {
     const { step, model, order } = await readBody(c, modelBody);
     service().reviews.chooseModel(idOf(c), step, model, order);
+    return c.body(null, 204);
+  });
+  app.post('/api/tasks/:id{[0-9]+}/swarm', async (c) => {
+    service().reviews.setSwarm(idOf(c), (await readBody(c, swarmBody)).most);
     return c.body(null, 204);
   });
   app.post('/api/tasks/:id{[0-9]+}/token-limit', async (c) => {

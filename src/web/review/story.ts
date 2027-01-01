@@ -8,7 +8,7 @@ import { ago, timeOf } from '../words.ts';
 import type { Chosen } from './useModelChoices.ts';
 
 /** The part of a review that the drawing of its steps needs. */
-export type Route = Pick<Review, 'path' | 'loop' | 'state' | 'steps' | 'waits' | 'pausedUntil' | 'rounds'>;
+export type Route = Pick<Review, 'path' | 'loop' | 'state' | 'steps' | 'waits' | 'pausedUntil' | 'rounds'> & Partial<Pick<Review, 'agents'>>;
 type Tone = 'text-red' | 'text-amber' | 'text-text' | 'text-dim';
 
 const goesOf = (path: PathLine[]) => path.flatMap(({ go }) => (go ? [go] : []));
@@ -37,7 +37,7 @@ export function whyAgain({ path, loop }: Pick<Route, 'path' | 'loop'>): string {
 }
 
 /** How far a step is. `text` is empty for a step that needs no word: done once, or still to come. */
-export function stateOf({ path, loop, state, steps, waits, pausedUntil }: Route, i: number, now: number): { text: string; tone: Tone } {
+export function stateOf({ path, loop, state, steps, waits, pausedUntil, agents }: Route, i: number, now: number): { text: string; tone: Tone } {
   const step = loop[i]!;
   const goes = goesOf(path).filter((go) => go.step === step.id);
   if (steps[i]!.state === 'next') return { text: '', tone: 'text-dim' };
@@ -61,6 +61,7 @@ export function stateOf({ path, loop, state, steps, waits, pausedUntil }: Route,
       return word('In the queue');
     case 'ready':
     case 'paused':
+      if (agents?.atWork) return word('Now');
       return word(pausedUntil ? `Paused until ${timeOf(pausedUntil, now)}` : waits ? 'Waits' : 'Starts next');
     default: {
       const since = goes.at(-1);

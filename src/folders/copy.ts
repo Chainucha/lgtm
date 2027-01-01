@@ -113,7 +113,9 @@ export async function installPackages(copy: string): Promise<void> {
       if (basename(link) !== 'node_modules') continue;
       if (link === join(cwd, 'node_modules') || !committed.includes(nameIn(copy, link)) || !(await staysInside(copy, link))) await unlink(link);
     }
-    await runShell(command, { cwd, maxBuffer: LOTS, windowsHide: true });
+    await runShell(command, { cwd, maxBuffer: LOTS, windowsHide: true }).catch((error: Error) => {
+      throw new Error(`The packages of ${lock} could not be installed. ${error.message}`);
+    });
   }
   writeFileSync(ready, locks);
 }
@@ -152,7 +154,7 @@ export async function mergeStateOf(project: string, branch: string, target: stri
   if (state) return { state, into: target };
   // Often a branch is deleted because it was merged, and the work went along.
   const having = (await git(project, 'for-each-ref', '--format=%(refname)', '--contains', tip, 'refs/heads', 'refs/remotes')).split(/\r?\n/).filter(Boolean);
-  const other = having.map((ref) => ref.replace(/^refs\/(heads|remotes)\//, '')).find((name) => !/(^|\/)lgtm\/task-\d+$/i.test(name));
+  const other = having.map((ref) => ref.replace(/^refs\/(heads|remotes)\//, '')).find((name) => !/(^|\/)lgtm\/task-\d+(?:-\d+)?$/i.test(name));
   if (other) return { state: 'merged', into: other };
   const main = await sureMain(project);
   return main && (await stateIn(main)) === 'merged' ? { state: 'merged', into: main } : { state: 'no-target', into: target };
@@ -163,7 +165,7 @@ const isHere = async (folder: string, name: string) => samePath(await realpath(j
 
 type Inside = { files: string[]; links: string[] };
 /** All files and links in a folder. Of a folder with one of these names it gives only the Git repositories in it. It goes through no link, and on Windows a junction is one too. */
-async function lookIn(folder: string, leaveOut: string[] = [], found: Inside = { files: [], links: [] }, isLeftOut = false): Promise<Inside> {
+export async function lookIn(folder: string, leaveOut: string[] = [], found: Inside = { files: [], links: [] }, isLeftOut = false): Promise<Inside> {
   for (const entry of await readdir(folder, { withFileTypes: true })) {
     const path = join(folder, entry.name);
     // Windows also calls a file a link that only waits in a cloud, so what it really is decides.
@@ -183,7 +185,7 @@ async function staysInside(folder: string, link: string): Promise<boolean> {
 }
 
 const LINK_MODE = '120000';
-const committedLinks = async (folder: string): Promise<string[]> =>
+export const committedLinks = async (folder: string): Promise<string[]> =>
   (await git(folder, 'ls-files', '--stage', '-z')).split('\0').filter((line) => line.startsWith(LINK_MODE)).map((line) => line.slice(line.indexOf('\t') + 1));
 
 /**

@@ -17,3 +17,10 @@ test('the question names what goes and what stays, and nothing that is not there
   expect(staysOf(7, all).slice(0, 2)).toEqual(['The branch lgtm/task-7 with all commits', '1 lesson from it']);
   expect([afterWords([8]), afterWords([8, 9, 12])]).toEqual(['Task 8 comes after this one, and no longer waits for it.', 'Tasks 8, 9 and 12 come after this one, and no longer wait for it.']);
 });
+
+test('the copies of the other agents of a swarm go too, and their branches with work stay', () => {
+  const all = { ...removal, others: [{ folder: 'C:/shop.worktrees/task-7-2', own: [{ name: 'notes.txt', bytes: 0 }] }], branch: 'lgtm/task-7', otherBranches: ['lgtm/task-7-2'] };
+  expect(goesOf(all).at(-1)).toBe('The copy of another agent in C:/shop.worktrees/task-7-2');
+  expect(ownOf(all)).toEqual(['notes.txt, empty, in C:/shop.worktrees/task-7-2']);
+  expect(staysOf(7, all).slice(0, 2)).toEqual(['The branch lgtm/task-7 with all commits', 'The branch lgtm/task-7-2 of another agent']);
+});

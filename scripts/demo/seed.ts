@@ -13,7 +13,8 @@ import { contested, isAgent, looped, quick, withMerge } from '../../src/core/loo
 import { FIRST_MODELS, modelFor, type Models, riskIn } from '../../src/core/models.ts';
 import type { Against, Shows, ShowsResult } from '../../src/core/proof.ts';
 import { READY_MADE } from '../../src/core/ready-made.ts';
-import { type Decision, type NotDone, type Part, type Risk, stepOf, type Task, type TaskEvent } from '../../src/core/task.ts';
+import type { Group } from '../../src/core/split.ts';
+import { type Decision, type MateEvent, type NotDone, type Part, type Risk, stepOf, type Task, type TaskEvent } from '../../src/core/task.ts';
 import { addReadyMadeTeams, readTeam } from '../../src/store/files.ts';
 import { openStore, type Store } from '../../src/store/store.ts';
 import { readTeamFiles, saveTeam } from '../../src/store/teams.ts';
@@ -117,6 +118,8 @@ type NewTask = {
   quickly?: boolean;
   /** So many rounds on its own. */
   rounds?: number;
+  /** So many agents may share its work. */
+  swarm?: number;
   ago: number;
   /** Another branch than main. The demo makes it. */
   target?: string;
@@ -286,6 +289,29 @@ function goOn({ store, lists, home, id, root, folder, shoot }: Ground, { project
       starts();
       record({ kind: 'given', run });
     },
+    /** The work is split into these groups of parts. The first one belongs to the agent of the task itself. */
+    splits(groups: Group[]) {
+      const [first, ...others] = groups;
+      const from = tip();
+      const mates = others.map((group, i) => {
+        const name = `task-${id}-${i + 2}`;
+        git(root, 'worktree', 'add', '-q', '-b', `lgtm/${name}`, `${root}.worktrees/${name}`, from);
+        return { ...group, place: { kind: 'copy' as const, folder: `${root}.worktrees/${name}`, branch: `lgtm/${name}`, address: `${name}.localhost`, firstPort: 4600 + id * 10 + (i + 1) * 10 } };
+      });
+      record({ kind: 'split', from, first: first!, mates });
+    },
+    /** Another agent of the swarm works on it now. */
+    mateWorks(mate: number) {
+      const of = (event: MateEvent) => record({ kind: 'mate', mate, event });
+      of({ kind: 'place-ready' });
+      of({ kind: 'started', model: { by: 'default' } });
+      of({ kind: 'launched', run: ++run, agent: { id: `a${id}-${mate}`, chat: `s-task-${id}-${mate}` } });
+      store.heard(id, false, now, mate);
+      return run;
+    },
+    mateFinishes(mate: number, own: number, why: string, outside: string[] = []) {
+      record({ kind: 'mate-done', mate, run: own, tip: tip(), done: { why, proof: [], notDone: [], shows: [], outside } });
+    },
     begins: (part: number) => record({ kind: 'part-worked', part, done: false }),
     finishes: (part: number) => record({ kind: 'part-worked', part, done: true }),
     merge() {
@@ -325,7 +351,7 @@ export async function seed(demo: string) {
     return { kind: 'copy', folder, branch: `lgtm/task-${id}`, address: `task-${id}.localhost`, firstPort: 4600 + id * 10 };
   }
   function task(one: NewTask, attempts?: Attempt[]): number {
-    const { project, title, decisions, parts = [], team = 'build', quickly = false, rounds, ago, target, after = [], then } = one;
+    const { project, title, decisions, parts = [], team = 'build', quickly = false, rounds, swarm, ago, target, after = [], then } = one;
     const id = store.nextId();
     const root = folders[project]!;
     if (target) git(root, 'branch', target, 'main');
@@ -336,7 +362,7 @@ export async function seed(demo: string) {
       decisions: decisions.map((text, i): Decision => (typeof text === 'string' ? { id: `d${i + 1}`, text } : { id: `d${i + 1}`, text: text[1], after: `d${text[0]}` })),
       parts: parts.map(([risk, name, more], i): Part => ({ id: `p${i + 1}`, name, risk, changesDatabase: false, ...more })),
       loop: withMerge(attempts ? contested({ adviser, steps }) : rounds ? looped({ adviser, steps }, rounds) : quickly ? quick({ adviser, steps }) : { adviser, steps }),
-      place: places[0]!, ...(attempts && { attempts: attempts.map(({ way }, i) => ({ way, place: places[i]! })) }),
+      place: places[0]!, ...(swarm && { mostAgents: swarm }), ...(attempts && { attempts: attempts.map(({ way }, i) => ({ way, place: places[i]! })) }),
     }, now - ago);
     places.forEach(({ folder }, i) => {
       const own = attempts?.[i];
@@ -748,6 +774,25 @@ export async function seed(demo: string) {
       go.pass(25, 'The page is dark');
       await go.check();
       go.record({ kind: 'abandoned', why: 'The brand wants one light page' });
+    },
+  });
+  // 27 is the work of four agents at the same time.
+  task({
+    project: 'gamerank', title: 'Players can follow a game', ago: 38 * MINUTE, swarm: 4,
+    decisions: ['A game has a button to follow it', 'A mail tells about news of the games you follow', 'Your profile lists the games you follow', 'The help explains it'],
+    parts: [
+      ['medium', 'The button on a game', { decisions: ['d1'] }], ['medium', 'The mail with the news', { decisions: ['d2'] }], ['low', 'The list in the profile', { decisions: ['d3'] }], ['low', 'The page in the help', { decisions: ['d4'] }],
+    ],
+    then(go) {
+      go.pass(6, 'Four parts that hardly share a file');
+      go.splits([{ parts: ['p1'], files: ['src/follow/'] }, { parts: ['p2'], files: ['src/mail/'] }, { parts: ['p3'], files: ['profile.html'] }, { parts: ['p4'], files: ['help.html'] }]);
+      go.agentWorks();
+      const own = go.mateWorks(2);
+      go.mateWorks(3);
+      go.begins(1);
+      go.begins(3);
+      go.wait(13);
+      go.mateFinishes(2, own, 'The mail names each game with its news');
     },
   });
   await Promise.all(running);

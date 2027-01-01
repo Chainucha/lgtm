@@ -22,6 +22,7 @@ What the user added: $ARGUMENTS
    - Add `--quick` when the user says quick. Quick has no plan, so add the parts yourself: `--part "low, for 1 | name"`, `--part "high, database, for 2 3 | name"`. The numbers after `for` are the decisions the part makes true, so the user sees their proof with the part. Add `after 1` when the part can only start after part 1: `--part "low, for 2, after 1 | name"`. A part that changes the database is always high.
    - Add `--loop 5` when the user says loop, and first agree on the goal as [In a loop](#in-a-loop) describes.
    - Add `--contest` when the user says contest, as [In a contest](#in-a-contest) describes.
+   - Add `--swarm` when the user says swarm, as [In a swarm](#in-a-swarm) describes.
    - Add `--after "3 | what it needs from task 3"` only when this work can't start without the result of task 3. Write the reason in your own words, because the user reads it on the card. Being related, or touching the same files, is no reason. Tasks without a link run side by side.
    - Add `--team name` when the user names a team, and `--project folder` when the project is not the current folder.
    - When the project has no room for another task, the answer says that the task is in the queue, and at which place. That is no error. Don't run the command again and don't abandon another task. Tell the user the place, and that lgtm starts the task by itself when there is room. They change the order on the page Queue.
@@ -64,6 +65,17 @@ The user says something like `/lgtm contest`: two agents solve the same task wit
 The agent `builder` does the work, so this chat has no step until the user picked one. Never do the work of an attempt here, and never say which attempt is better unless the user asks you to compare them.
 
 When the user decides something more, `lgtm decide 3 "text"` tells every attempt. Add `--only` when it is meant for just this one. An answer to the question of one attempt works the same way: name the task of the attempt that asked. When lgtm says that an attempt is ready and can't hear it, tell the user. Only the user picks, on the page of the contest. After that, the picked attempt is an ordinary task, and the others have ended.
+
+## In a swarm
+
+The user says something like `/lgtm swarm`: several agents build different parts of this one task at the same time. Five are the most, and `/lgtm swarm 3` allows three.
+
+1. Collect the decisions as for any task, and run `lgtm start ... --swarm`, or `--swarm 3`.
+2. It is worth it for large work with parts that are really apart. It can be faster, it costs more tokens, and the result is not better. Say that once when the work is small or its parts build on each other, and do what the user then says. Never add `--swarm` on your own.
+3. Don't split the work yourself. The planner names the files of each part, and lgtm decides by fixed rules how many agents work. When the parts are too close to each other, one agent does all of it. lgtm asks nobody about that, and `lgtm history 3` says why.
+4. A swarm does not go together with `--contest` or `--quick`. With `--loop` only the first round is a swarm.
+
+The agent `builder` does the work, also when one agent does all of it, so this chat has no step in it. Each of them can ask the user something, and `lgtm history 3` names it as "agent 2 asks you question 1". Never do the parts of an agent here, and never merge its branch.
 
 ## When lgtm wakes you
 

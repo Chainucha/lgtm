@@ -18,6 +18,7 @@ import { readTeamFiles, saveTeam } from '../store/teams.ts';
 import { createAdviser } from './adviser.ts';
 import { createCommands } from './commands.ts';
 import { createDriver, type TestedTogether } from './driver.ts';
+import { fakeSwarmFolders } from './fake-swarm.ts';
 import { createFacts } from './facts.ts';
 import { createModels } from './models.ts';
 import { createPost } from './post.ts';
@@ -73,7 +74,7 @@ function connect() {
   const knownFor = () => NOTHING_KNOWN;
   tokens = createTokens({ store, folders: () => [home], limit: () => inSettings });
   const adviser = createAdviser({ store, tokens: { over: (id) => countTokens(id) }, host: orca.host, limits, knowledge: { for: knownFor }, wiki: () => null, lessonsAfter: () => null, factsOf: createFacts(() => ({ name: 'Shop', folder: 'C:/shop' })), folderOf: () => 'C:/shop' });
-  const driver = createDriver({
+  const driver = createDriver({ swarm: fakeSwarmFolders(),
     store, host: orca.host, post, chats: orca.chats, limits, letIn: async () => {}, makePlace: async () => {}, check: async (task, run) => seen(run, task), versionOf: async () => version, commitOf: async () => `c${store.task(1).runs}`,
     baseOf: async (_, base) => base, origin: { look: async () => ({ state: 'merged' }), mergeThere: async () => ({ state: 'merged' }), follow: async () => '', leave: async () => {} },
     testTogether: async (_task, _commit, run) => testTogether(run), merge: async () => ({ state: 'merged', into: 'main' }), proofOf: () => 'C:/proof', factsOf: createFacts(() => ({ name: 'Shop', folder: 'C:/shop' })), isInstalled: (agent) => !absent.includes(agent), knownFor, leftOut: async () => [], testsOf: async () => testChange, models, tokens: { over: (id) => (over ? Promise.resolve(over) : tokens.over(id)), limitOf: tokens.limitOf },
