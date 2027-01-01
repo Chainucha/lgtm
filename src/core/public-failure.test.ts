@@ -176,6 +176,26 @@ test('a rule that is not one of ESLint or of a public plugin can be one of the p
   expect(read('  3:10  error  Do not import this  no-globex-import\n  4:1  error  Ask first  globex/no-import')).toBe('');
 });
 
+test.each([
+  ['a private package inside a public one', 'Error: no\n    at run (C:/x/node_modules/zod/node_modules/@globex/rates/secret.js:1:2)', ''],
+  ['a path that leaves a public package', 'Error: no\n    at run (C:/x/node_modules/zod/../../src/globex/secret.ts:1:2)', ''],
+  ['a module that Node does not have', "Error: Cannot find module 'node:globex'", "The program says:\nCannot find module '...'"],
+  ['a code of npm that does not exist', 'npm error code EGLOBEX', ''],
+  ['a rule that somebody added to a public plugin', '  3:1  error  No  react-hooks/no-globex', 'These rules of eslint failed:\na rule of eslint-plugin-react-hooks'],
+])('%s is not named', (_name, output, kept) => {
+  expect(read(output)).toBe(kept);
+});
+
+test.each([
+  ['a known code with the project first in the stack', 'Error [ERR_REQUIRE_ESM]: require() of ES Module C:/x/globex.js not supported\n    at run (C:/x/src/globex.ts:1:2)', 'The program says:\nError [ERR_REQUIRE_ESM]'],
+  ['what a package does not export', "Error [ERR_PACKAGE_PATH_NOT_EXPORTED]: Package subpath './globex' is not defined by \"exports\" in C:/x/node_modules/zod/package.json\n    at run (node:internal/modules:1:2)", 'The program says:\nError [ERR_PACKAGE_PATH_NOT_EXPORTED]'],
+  ['a module of Node', "Error: Cannot find module 'node:sqlite'", "The program says:\nCannot find module 'node:sqlite'"],
+  ['a rule about the format', '  3:1  error  Missing semicolon  semi', 'These rules of eslint failed:\nsemi'],
+  ['a package inside another one', 'Error: no\n    at run (C:/x/node_modules/@globex/rates/node_modules/zod/index.js:1:2)', 'The program says:\nError\n  at node_modules/zod/index.js:1:2'],
+])('%s is something to look up', (_name, output, kept) => {
+  expect(read(output)).toBe(kept);
+});
+
 test('a short name is left out only as a word of its own', () => {
   const short: Own = { ...own, names: ['zo'] };
   expect(publicFailure('Error: no\n    at run (node_modules/zod/zo.js:1:1)', short)).toBe('The program says:\nError\n  at node_modules/zod/....js:1:1');
