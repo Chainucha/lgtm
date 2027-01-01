@@ -12,7 +12,7 @@ const BUILD_MS = 5 * 60_000;
 /** Only `npm start` has it. */
 const opens = process.argv.includes('--open');
 
-/** Gives back why it failed, or null. It blocks nothing meanwhile, because the held port must go on answering. */
+/** Gives back why it failed, or null. */
 export async function buildPage(root: string, within = BUILD_MS): Promise<string | null> {
   const build = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'error'], { stdio: 'inherit', windowsHide: true, timeout: within });
   const [code, signal] = await once(build, 'exit');
@@ -24,14 +24,14 @@ export async function buildPage(root: string, within = BUILD_MS): Promise<string
 export async function serve(): Promise<void> {
   const root = join(import.meta.dirname, '../..');
   process.chdir(root);
-  // A terminal has its variables, and one that is missing there can be missing on purpose.
-  if (process.platform === 'win32' && !opens) fillEnvironment();
-  // The sign-in, Orca and a terminal can start lgtm at the same moment. The port decides before the page is built, because two builds delete each other's files.
+  // The sign-in, Orca and a terminal can start lgtm at the same moment. The port decides first, because two builds delete each other's files. From then on nothing may block, so that it goes on answering.
   while (!(await holdPort())) {
     const at = await whoHasPort();
     // Otherwise the one that had it just ended.
     if (at !== 'off') return giveWay(at);
   }
+  // A terminal has its variables, and one that is missing there can be missing on purpose.
+  if (process.platform === 'win32' && !opens) await fillEnvironment();
   // A page in another folder is built already.
   if (!process.env.LGTM_WEB) {
     console.log('lgtm builds its page first.');
