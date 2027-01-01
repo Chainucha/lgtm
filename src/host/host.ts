@@ -142,6 +142,8 @@ export const agentTitle = (task: number, does: string) => `lgtm ${task} ${does}`
 export const LESSONS_TITLE = 'lgtm lessons';
 
 export class HostError extends Error {}
+/** Claude does not have this agent any more, so nobody can tell it anything. */
+export class AgentGone extends HostError {}
 /** Only you can change this, so another try would not help. */
 export class NotTrusted extends HostError {
   constructor(folder: string) {

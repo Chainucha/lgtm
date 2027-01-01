@@ -246,7 +246,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         return 'Ready for you to check';
       case 'running':
         if (stoppedTerminal(task)) return stoppedTerminal(task)!;
-        if (asksOf(task)) return goesOnWords(task, store.tasksInPlay(), limits);
+        if (asksOf(task) && !state.waiting) return goesOnWords(task, store.tasksInPlay(), limits);
         if (waitsForChat(task)) return `${step.name} waits until your chat is free`;
         return state.waiting ? `${step.who} asks for a permission in the terminal` : `${step.name}, done by ${step.who === 'main' ? 'your terminal' : step.who}`;
       case 'paused':

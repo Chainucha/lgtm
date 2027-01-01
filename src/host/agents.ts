@@ -6,7 +6,7 @@ import { delimiter, join } from 'node:path';
 import { z } from 'zod';
 import { isModelName } from '../core/models.ts';
 import { transcripts } from './claude.ts';
-import { type Agent, type Agents, type AgentState, HostError, NotTrusted, type StartedAgents } from './host.ts';
+import { type Agent, AgentGone, type Agents, type AgentState, HostError, NotTrusted, type StartedAgents } from './host.ts';
 import { claudeFolder, ownConfigFolder } from './roles.ts';
 
 /** Claude writes its notes and mistakes on the second channel. */
@@ -302,7 +302,7 @@ export function claudeAgents({
 
     async tellAgent({ id, chat }, text) {
       const row = id ? await find(id) : undefined;
-      if (!row) throw new HostError('The agent is gone');
+      if (!row) throw new AgentGone('The agent is gone');
       resting.ends(id);
       idle.ends(id);
       // Claude makes a copy of a conversation that still runs. A stopped one goes on with the options of its start, also with its model.

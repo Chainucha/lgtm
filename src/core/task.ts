@@ -209,7 +209,8 @@ export type TaskEvent =
   /** You chose a model for a step, or took your choice back with null. */
   | { kind: 'model-chosen'; step: string; model: string | null }
   | { kind: 'launched'; run: number; agent: AgentRef; version?: string }
-  | { kind: 'given'; run: number }
+  /** `heard` is how many of your words the agent got, when it waited for them. */
+  | { kind: 'given'; run: number; heard?: number }
   | { kind: 'watched'; run: number; watch: Watch }
   /** `notDone` is null when the worker did not say what it left out, and missing for a step that is not asked. */
   | ({ kind: 'passed'; run: number; testedCommit?: string; pullRequest?: PullRequest; notDone?: NotDone[] | null } & Outcome)
@@ -250,6 +251,8 @@ export type TaskEvent =
   | { kind: 'asked'; question: string; options?: string[] }
   /** The agent of the step ended its turn with these questions, and waits for you. */
   | { kind: 'agent-asked'; run: number; questions: Question[] }
+  /** The agent ended its work although you did not answer here, for example because you wrote in its terminal. */
+  | { kind: 'went-ahead'; run: number }
   /** `under` is the number of the decision this one follows from. It answers the question of your chat, if there is one. */
   | { kind: 'decided'; text: string; under?: number }
   /** A decision that answers a question of the agent, by the number of that question. */
@@ -418,6 +421,11 @@ function approve(task: Task, already: string[], { parts: ids, commit, found = []
   return all ? finishStep({ ...rest, ...(commit && { approvedCommit: commit }), ...(along.length && { alongSeen: along }) }) : { ...task, state: { kind: 'your-turn', approved, ...(commit && { commit }) } };
 }
 
+/** An agent without an open question that heard all of your words simply goes on. */
+function withAsks({ asks: _, ...rest }: Extract<TaskState, { asks: Asks }>, asks: Asks): TaskState {
+  return asks.open.length || asks.heard.length ? { ...rest, asks } : rest;
+}
+
 /** An answer such as "No" says nothing without its question. */
 export const answerText = (text: string, question: string) => `${text}\nYour answer to: ${question}`;
 
@@ -541,13 +549,20 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
     }
     case 'model-chosen':
       return isOpen(task) ? chooseModel(task, event) : refuse();
-    case 'launched':
-    case 'given': {
+    case 'launched': {
       if (state.kind !== 'running' || state.run !== event.run) return task;
-      const { asks, ...rest } = state;
-      if (event.kind === 'given') return { ...task, state: { ...rest, given: true, ...(asks && { heardAt: at }) } };
+      const { asks: _, ...rest } = state;
       return { ...task, state: { ...rest, given: true, agent: event.agent, ...(event.version && { version: event.version }) } };
     }
+    case 'given': {
+      if (state.kind !== 'running' || state.run !== event.run) return task;
+      if (!state.asks) return { ...task, state: { ...state, given: true } };
+      // You can decide more while the agent is told.
+      return { ...task, state: withAsks({ ...state, waiting: false, heardAt: at }, { ...state.asks, heard: state.asks.heard.slice(event.heard) }) };
+    }
+    case 'went-ahead':
+      if (state.kind !== 'running' || state.run !== event.run || !state.asks?.open.length) return task;
+      return { ...task, state: withAsks({ ...state, heardAt: at }, { ...state.asks, open: [] }) };
     case 'watched':
       return state.kind === 'running' && state.run === event.run ? { ...task, state: { ...state, watch: event.watch } } : task;
     case 'passed':
@@ -639,11 +654,14 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
     }
     case 'agent-asked': {
       if (event.run > task.runs || !isMaker(task.loop, task.step) || !event.questions.length) return refuse();
-      if (state.kind !== 'running' || state.run !== event.run || state.asks) return task;
+      if (state.kind !== 'running' || state.run !== event.run) return task;
       if (!state.agent) return refuse();
+      const { asks } = state;
+      // The same message again, or you answered all of it and the agent hears that first.
+      if (asks && (!asks.open.length || asks.open.some((one) => event.questions.some(({ question }) => question === one.question)))) return task;
       const { questions = 0 } = task;
       const open = event.questions.map((one, i) => ({ ...one, number: questions + i + 1 }));
-      return { ...task, questions: questions + open.length, state: { ...state, agent: state.agent, waiting: false, asks: { open, heard: [] } } };
+      return { ...task, questions: questions + open.length, state: { ...state, agent: state.agent, waiting: false, asks: { open, heard: asks?.heard ?? [] } } };
     }
     case 'decided':
     case 'answered':
@@ -706,6 +724,8 @@ export function doneWords({ loop, testedCommit }: Task): string {
 
 /** `model` is there on the lines of a try that an agent did. */
 export type HistoryLine = { step: string; what: string; went: 'well' | 'badly' | null; why: string; proof: string[]; model?: StepModel };
+
+const openOf = (task: Task) => (asksOf(task)?.open ?? []).map(({ number, question }) => `question ${number}: ${question}`).join(' / ');
 
 export const NEW_TRY = 'You asked for another try';
 /** Your own words need no other proof. */
@@ -785,7 +805,9 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'asked':
       return line(`Question for you: ${event.question}`);
     case 'agent-asked':
-      return line(`${step.who} asks you ${(asksOf(after)?.open ?? []).map(({ number, question }) => `question ${number}: ${question}`).join(' / ')}`);
+      return line(`${step.who} asks you ${openOf(after)}`);
+    case 'went-ahead':
+      return line(`${step.who} went on without your answer to ${openOf(before)}`);
     case 'decided':
     case 'answered': {
       const text = decisionText(before, event);
