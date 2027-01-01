@@ -13,7 +13,7 @@ import type { Place } from '../core/place.ts';
 import type { Evidence } from '../core/proof.ts';
 import { AGENT_SCHEMA, createAgentStore } from './agents.ts';
 import { BOARD_SCHEMA, createBoardStore } from './board.ts';
-import { createLessonStore, GIVEN_SCHEMA, LESSON_SCHEMA } from './lessons.ts';
+import { createLessonStore, GIVEN_SCHEMA, LESSON_SCHEMA, LESSONS_ALONE } from './lessons.ts';
 import { createLookStore, LOOK_AGAIN, LOOK_SCHEMA } from './looks.ts';
 import { createNumbers, NUMBER_SCHEMA } from './numbers.ts';
 import { createPhoneStore, PHONE_SCHEMA } from './phones.ts';
@@ -87,6 +87,7 @@ const SCHEMA = [
   // Nothing changes in the tables. An older lgtm knows no contest, and would merge every attempt that you say yes to, so it must not open this.
   'SELECT 1;',
   NUMBER_SCHEMA,
+  LESSONS_ALONE,
 ];
 
 // An open task, or one that an open task comes after.
@@ -185,7 +186,8 @@ export type Store = ReturnType<typeof openStore>;
 
 export function openStore(file: string, { limits, secretsOf }: Options) {
   const db = new DatabaseSync(file);
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
+  // Some changes of the tables replace one that others name. SQLite takes no change of this inside a transaction.
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = OFF;');
 
   const inOneGo = <T>(work: () => T): T => {
     db.exec('BEGIN IMMEDIATE');
@@ -204,6 +206,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
   if (version < SCHEMA.length) {
     inOneGo(() => db.exec(`${SCHEMA.slice(version).join('\n')}; PRAGMA user_version = ${SCHEMA.length}`));
   }
+  db.exec('PRAGMA foreign_keys = ON');
 
   const oneTask = db.prepare('SELECT body FROM tasks WHERE id = ?');
   const allOpen = db.prepare('SELECT body FROM tasks WHERE open = 1 ORDER BY id');
@@ -336,6 +339,8 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     tokens,
     lessons: createLessonStore(db, { inOneGo, parse, numbers, clean: (project, text) => blankOut(text, secretsOf(project)) }),
     task,
+    /** False for a number that no task has, such as one of a removed task. */
+    hasTask: (id: number): boolean => oneTask.get(id) !== undefined,
     openTasks,
     /** Open tasks, and the ended ones that an open task comes after. */
     tasksInPlay,

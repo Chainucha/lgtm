@@ -142,3 +142,21 @@ test('a corrected lesson has new words, so its count starts again', () => {
   later.getsLesson();
   expect(uses()).toEqual({ tasks: 1, reworked: 0 });
 });
+
+test('the counts of a lesson stay as numbers when the tasks that got it are let go, and a correction begins them again', () => {
+  const [good, bad] = [newTask(), newTask()];
+  good.getsLesson();
+  bad.getsLesson();
+  bad.ends('failed');
+  expect(uses()).toEqual({ tasks: 2, reworked: 1 });
+  store.lessons.letGo(bad.id);
+  expect(uses()).toEqual({ tasks: 2, reworked: 1 });
+  store.lessons.letGo(good.id);
+  // Nothing is counted twice when lgtm stopped in between and does it again.
+  store.lessons.letGo(good.id);
+  expect(uses()).toEqual({ tasks: 2, reworked: 1 });
+  newTask().getsLesson();
+  expect(uses()).toEqual({ tasks: 3, reworked: 1 });
+  store.lessons.learned([store.task(1)], { lessons: [], changes: [{ lesson: 1, text: 'In other words', cause: null, task: 1, line: null }] }, 1_000);
+  expect(uses()).toBeUndefined();
+});

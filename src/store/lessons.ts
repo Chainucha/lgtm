@@ -37,6 +37,31 @@ export const GIVEN_SCHEMA = `CREATE TABLE lessons_given (
    ) STRICT, WITHOUT ROWID;
    CREATE INDEX lessons_given_by_lesson ON lessons_given (lesson_id, task_id);`;
 
+/**
+ * A lesson stays when its task is removed, so nothing ties it to the task or the history any more. The numbers of both stay in it.
+ * The `removed_` columns hold what the removed tasks that got the lesson count for, and when the last of them got it.
+ * Other tables name this one, so this runs only while foreign keys are off.
+ */
+export const LESSONS_ALONE = `CREATE TABLE new_lessons (
+     id INTEGER PRIMARY KEY,
+     project TEXT NOT NULL,
+     kind TEXT NOT NULL CHECK (kind IN ('keep', 'avoid')),
+     text TEXT NOT NULL,
+     cause TEXT,
+     task_id INTEGER NOT NULL,
+     line_id INTEGER,
+     at INTEGER NOT NULL,
+     state TEXT NOT NULL DEFAULT 'in use' CHECK (state IN ('in use', 'out of date', 'rejected')),
+     told TEXT,
+     removed_tasks INTEGER NOT NULL DEFAULT 0,
+     removed_reworked INTEGER NOT NULL DEFAULT 0,
+     removed_at INTEGER
+   ) STRICT;
+   INSERT INTO new_lessons (id, project, kind, text, cause, task_id, line_id, at, state, told)
+     SELECT id, project, kind, text, cause, task_id, line_id, at, state, told FROM lessons;
+   DROP TABLE lessons;
+   ALTER TABLE new_lessons RENAME TO lessons;`;
+
 /** How many tasks got a lesson, and how many of them needed rework after that. */
 export type Uses = { tasks: number; reworked: number };
 
@@ -60,7 +85,7 @@ export function createLessonStore(db: DatabaseSync, { inOneGo, parse, clean, num
   );
   const lines = db.prepare('SELECT id, step, what, went, why, proof FROM history WHERE task_id = ? ORDER BY id');
   const add = db.prepare('INSERT INTO lessons (id, project, kind, text, cause, task_id, line_id, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-  const correct = db.prepare("UPDATE lessons SET text = ?, cause = ?, task_id = ?, line_id = ?, at = ?, told = NULL WHERE id = ? AND state = 'in use'");
+  const correct = db.prepare("UPDATE lessons SET text = ?, cause = ?, task_id = ?, line_id = ?, at = ?, told = NULL, removed_tasks = 0, removed_reworked = 0, removed_at = NULL WHERE id = ? AND state = 'in use'");
   const retire = db.prepare("UPDATE lessons SET state = 'out of date' WHERE id = ? AND state = 'in use'");
   const markRead = db.prepare('INSERT OR IGNORE INTO tasks_read (task_id, at) VALUES (?, ?)');
   const setState = db.prepare('UPDATE lessons SET state = ? WHERE id = ?');
@@ -72,16 +97,25 @@ export function createLessonStore(db: DatabaseSync, { inOneGo, parse, clean, num
   const dropLearning = db.prepare('DELETE FROM learning');
   const give = db.prepare('INSERT OR IGNORE INTO lessons_given (task_id, run, lesson_id, step, at) VALUES (?, ?, ?, ?, ?)');
   // A corrected lesson has new words, so what came before them doesn't count. A merge that the main branch overtook is no failure, see task.ts.
-  const countUses = db.prepare(
-    `WITH first AS (
-       SELECT g.lesson_id, g.task_id, min(g.at) AS at FROM lessons_given g JOIN lessons l ON l.id = g.lesson_id
+  const USES = `WITH first AS (
+       SELECT g.lesson_id, g.task_id, min(g.at) AS at, max(g.at) AS last FROM lessons_given g JOIN lessons l ON l.id = g.lesson_id
        WHERE g.at >= l.at GROUP BY g.lesson_id, g.task_id
-     )
-     SELECT lesson_id AS lesson, count(*) AS tasks, count(*) FILTER (WHERE EXISTS (
-       SELECT 1 FROM history h
-       WHERE h.task_id = first.task_id AND h.at > first.at AND h.kind IN ('failed', 'changes-requested')
-     )) AS reworked FROM first GROUP BY lesson_id`,
+     ), uses AS (
+       SELECT lesson_id, task_id, last, EXISTS (
+         SELECT 1 FROM history h
+         WHERE h.task_id = first.task_id AND h.at > first.at AND h.kind IN ('failed', 'changes-requested')
+       ) AS reworked FROM first
+     )`;
+  const countUses = db.prepare(
+    `${USES} SELECT l.id AS lesson, l.removed_tasks + count(u.task_id) AS tasks, l.removed_reworked + coalesce(sum(u.reworked), 0) AS reworked
+     FROM lessons l LEFT JOIN uses u ON u.lesson_id = l.id GROUP BY l.id HAVING tasks > 0`,
   );
+  const keepUses = db.prepare(
+    `${USES} UPDATE lessons SET removed_tasks = removed_tasks + 1, removed_reworked = removed_reworked + u.reworked, removed_at = max(coalesce(removed_at, 0), u.last)
+     FROM uses u WHERE u.task_id = ? AND u.lesson_id = lessons.id`,
+  );
+  const dropGiven = db.prepare('DELETE FROM lessons_given WHERE task_id = ?');
+  const dropRead = db.prepare('DELETE FROM tasks_read WHERE task_id = ?');
 
   return {
     all: () => all.all() as Lesson[],
@@ -113,6 +147,13 @@ export function createLessonStore(db: DatabaseSync, { inOneGo, parse, clean, num
     /** You can reject a lesson, and take that back. */
     choose(id: number, state: 'in use' | 'rejected'): void {
       if (!setState.run(state, id).changes) throw new NotAllowed('That lesson does not exist');
+    },
+
+    /** Before a task is removed. Its lessons stay, and so do the counts of those that it got. The caller has a transaction open, and still has the history. */
+    letGo(task: number): void {
+      keepUses.run(task);
+      dropGiven.run(task);
+      dropRead.run(task);
     },
 
     untold: () => untold.all() as Lesson[],

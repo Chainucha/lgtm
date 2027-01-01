@@ -8,6 +8,7 @@ import { READY_MADE } from '../core/ready-made.ts';
 import type { NewTask } from '../core/task.ts';
 import { addReadyMadeTeams, FileMistake, readProjects, readSettings, readTeam } from './files.ts';
 import { readSecrets } from './secrets.ts';
+import { LESSON_SCHEMA } from './lessons.ts';
 import { openStore, type Store } from './store.ts';
 
 const limits = { agentsAtOnce: 2, openTasksPerProject: () => 3 };
@@ -434,13 +435,13 @@ test('an older lgtm does not open the tasks any more, because it would not know 
   store.close();
   const db = new DatabaseSync(join(home, 'lgtm.db'));
   const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
-  expect(user_version).toBe(20);
+  expect(user_version).toBe(21);
   db.exec('DROP TABLE numbers; DROP TABLE token_spans; DROP TABLE token_messages; DROP TABLE token_files; DROP TABLE agents; DROP TABLE lessons_given; ALTER TABLE history DROP COLUMN model; PRAGMA user_version = 8');
   db.close();
   store = open();
   store.close();
   const after = new DatabaseSync(join(home, 'lgtm.db'));
-  expect(after.prepare('PRAGMA user_version').get()).toEqual({ user_version: 20 });
+  expect(after.prepare('PRAGMA user_version').get()).toEqual({ user_version: 21 });
   after.close();
   store = open();
 });
@@ -483,4 +484,37 @@ test('an attempt of a contest and a queued task use up their numbers too', () =>
   store.tasksUpTo(7);
   store.tasksUpTo(2);
   expect(store.create(input).id).toBe(8);
+});
+
+test('a database of the version before keeps every lesson, its number and what it was given to', () => {
+  const [{ id }, other] = [store.create(input), store.create(input)];
+  store.record(id, { kind: 'started' });
+  store.record(id, { kind: 'failed', run: 1, why: 'no answer', proof: ['log line'] });
+  const line = store.lessons.withLines(store.task(id)).lines.at(-1)!.id;
+  const lesson = (kind: 'keep' | 'avoid', text: string, cause: string | null, at: number | null) => ({ kind, text, cause, task: id, line: at });
+  store.lessons.learned([store.task(id)], { lessons: [lesson('keep', 'One', null, null), lesson('avoid', 'Two', 'because', line), lesson('keep', 'Three', null, line)], changes: [] }, 5);
+  store.lessons.told([{ lesson: 2, state: 'in use' }]);
+  store.lessons.choose(2, 'rejected');
+  store.lessons.given({ task: other.id, run: 1, step: 'plan' }, store.lessons.all(), 6);
+  const [lessons, uses, untold] = [store.lessons.all(), store.lessons.uses(), store.lessons.untold()];
+
+  // The table as it was, with its ties to the tasks and the history.
+  const columns = 'id, project, kind, text, cause, task_id, line_id, at, state, told';
+  without(`PRAGMA foreign_keys = OFF; DELETE FROM lessons WHERE id = 1; UPDATE numbers SET last = 7 WHERE kind = 'lesson'; ALTER TABLE lessons RENAME TO newer;
+    ${LESSON_SCHEMA.split(';')[0]}; INSERT INTO lessons (${columns}) SELECT ${columns} FROM newer; DROP TABLE newer;
+    DROP TABLE lessons_given; CREATE TABLE lessons_given (task_id INTEGER NOT NULL REFERENCES tasks (id), run INTEGER NOT NULL, lesson_id INTEGER NOT NULL REFERENCES lessons (id), step TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (task_id, run, lesson_id)) STRICT, WITHOUT ROWID;
+    INSERT INTO lessons_given VALUES (2, 1, 2, 'plan', 6), (2, 1, 3, 'plan', 6);
+    PRAGMA user_version = 20`);
+
+  expect(store.lessons.all()).toEqual(lessons.filter((one) => one.id !== 1));
+  expect(store.lessons.uses()).toEqual(new Map([...uses].filter(([one]) => one !== 1)));
+  expect(store.lessons.untold()).toEqual(untold.filter((one) => one.id !== 1));
+  store.lessons.learned([store.task(id)], { lessons: [lesson('keep', 'Four', null, null)], changes: [] });
+  expect(store.lessons.all()[0]!.id).toBe(8);
+  // The table of what was given still belongs to the lessons, and the lessons no longer to a task.
+  const db = new DatabaseSync(join(home, 'lgtm.db'));
+  const tiesOf = (table: string) => db.prepare('SELECT "table" FROM pragma_foreign_key_list(?) ORDER BY 1').all(table).map((row) => row.table);
+  expect([tiesOf('lessons'), tiesOf('lessons_given'), db.prepare('PRAGMA foreign_key_check').all()]).toEqual([[], ['lessons', 'tasks'], []]);
+  db.close();
+  expect(() => store.lessons.given({ task: 2, run: 9, step: 'plan' }, [{ ...lessons[0]!, id: 99 }])).toThrow('FOREIGN KEY');
 });
