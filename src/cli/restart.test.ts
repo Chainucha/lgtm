@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { type AddressInfo, createServer as createSilent, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { APP_HEADER, lgtmAt } from '../address.ts';
+import { endOfLog } from '../start-server.ts';
 import { hiddenStart, open, restart } from './restart.ts';
 
 let port: number;
@@ -144,9 +145,9 @@ test('a start that fails says why, without the token, and the log of the run bef
   const { home, lgtm, log } = computer();
   mkdirSync(home);
   writeFileSync(join(home, 'token'), 'secret-token');
-  writeFileSync(join(home, 'server.log'), 'it crashed here\n');
-  const old = new Date(Date.now() - 3_600_000);
-  utimesSync(join(home, 'server.log'), old, old);
+  // It started an hour ago and printed until now.
+  const crash = `--- lgtm starts, ${new Date(Date.now() - 3_600_000).toISOString()}\nit crashed here\n`;
+  writeFileSync(join(home, 'server.log'), crash);
   // A mistake in the settings stops a start, and Node prints the line.
   writeFileSync(join(home, 'settings.yaml'), 'secret-token: 1\n');
   const { code, said } = await lgtm('restart');
@@ -154,12 +155,23 @@ test('a start that fails says why, without the token, and the log of the run bef
   expect(said).toMatch(/^lgtm did not start\. The end of .+server\.log:\n/);
   expect(said).toContain('[token]');
   expect(said).not.toContain('secret-token');
-  expect(readFileSync(join(home, 'server.log.1'), 'utf8')).toBe('it crashed here\n');
+  expect(readFileSync(join(home, 'server.log.1'), 'utf8')).toBe(crash);
   // The next try comes at once, and both stay in one file.
   await lgtm('open');
   expect(log().match(/lgtm starts, /g)).toHaveLength(2);
-  expect(readFileSync(join(home, 'server.log.1'), 'utf8')).toBe('it crashed here\n');
+  expect(readFileSync(join(home, 'server.log.1'), 'utf8')).toBe(crash);
 }, 60_000);
+
+test('the end of the log is the real reason, also when a start beside it only found lgtm running', () => {
+  const home = mkdtempSync(join(tmpdir(), 'lgtm-log-'));
+  const line = `--- lgtm starts, ${new Date().toISOString()}\n`;
+  const write = (...starts: string[]) => writeFileSync(join(home, 'server.log'), starts.map((said) => line + said).join(''));
+  write('an old one\n', 'the page is broken\n', 'lgtm is already running.\n');
+  expect(endOfLog(home)).toBe('the page is broken');
+  // Both print into one file, so the reason can stand behind the line of the other.
+  write('lgtm builds its page first.\n', 'lgtm is already running.\nthe page is broken\n');
+  expect(endOfLog(home)).toContain('the page is broken');
+});
 
 test('a start says which other program has the port', async () => {
   await answers({}, port);

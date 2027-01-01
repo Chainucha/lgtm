@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { join } from 'node:path';
 import { type At, becomes } from '../address.ts';
 import { HOME, PORT } from '../config.ts';
+import { RUNS } from '../start-server.ts';
 import { notOpened, openPage } from './browser.ts';
 import { fillEnvironment } from './environment.ts';
 import { holdPort, portTrouble } from './held-port.ts';
@@ -51,7 +52,7 @@ export const whoHasPort = () => becomes(['live', 'starting', 'other', 'off'], 10
 /** What a start does when something else has the port. */
 export async function giveWay(at: At): Promise<void> {
   if (at === 'live' || at === 'starting') {
-    console.log('lgtm is already running.');
+    console.log(RUNS);
     return showPage();
   }
   console.error(await portTrouble(at));

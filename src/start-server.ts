@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
@@ -23,14 +23,23 @@ export function serverEnvironment(env: NodeJS.ProcessEnv, orca = process.execPat
 
 const START_LINE = '--- lgtm starts, ';
 const LAST_LINES = 25;
+/** What a start prints that finds lgtm running. */
+export const RUNS = 'lgtm is already running.';
+
+/** The time in the last of those lines. An old log has none, and then it is no number. */
+function lastStart(file: string): number {
+  // Not as one text, because a log can be longer than Node allows for that.
+  const log = readFileSync(file);
+  const at = log.lastIndexOf(START_LINE) + START_LINE.length;
+  return Date.parse(log.toString('utf8', at, at + new Date().toISOString().length));
+}
 
 /** Opens the file that gets what lgtm prints. The one of the last run stays as server.log.1, because it can say why lgtm crashed. */
 function openLog(home: string): number {
   mkdirSync(home, { recursive: true });
   const file = join(home, 'server.log');
-  const last = statSync(file, { throwIfNoEntry: false });
-  // A young one can belong to a start beside this one, or to a crash that two quick tries must not push out.
-  if (last?.size && Date.now() - last.mtimeMs > START_MS) {
+  // A start within the last minute can go on beside this one, or be a crash that two quick tries must not push out.
+  if (existsSync(file) && !(Date.now() - lastStart(file) <= START_MS)) {
     try {
       renameSync(file, `${file}.1`);
     } catch {
@@ -42,14 +51,14 @@ function openLog(home: string): number {
   return log;
 }
 
-/** What the last start printed at the end, without the token. */
+/** What the last start printed at the end, without the token. One that only found another start says nothing about why that one failed. */
 export function endOfLog(home: string): string {
   const read = (name: string) => (existsSync(join(home, name)) ? readFileSync(join(home, name), 'utf8') : '');
-  const last = read('server.log').split(START_LINE).at(-1)!;
   const token = read('token').trim();
-  const shown = stripVTControlCharacters(token ? last.replaceAll(token, '[token]') : last);
-  // The first line is the time of the start.
-  return shown.trim().split(/\r?\n/).slice(1).slice(-LAST_LINES).join('\n');
+  const log = stripVTControlCharacters(token ? read('server.log').replaceAll(token, '[token]') : read('server.log'));
+  // The first line of each is the time of the start.
+  const starts = log.split(START_LINE).slice(1).map((start) => start.trim().split(/\r?\n/).slice(1).slice(-LAST_LINES).join('\n'));
+  return starts.findLast((said) => said !== RUNS) ?? '';
 }
 
 /**
