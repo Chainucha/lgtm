@@ -77,7 +77,7 @@ const TRIES_TO_TELL = 5;
 
 const MOST_NAMED = 30;
 
-const AGAIN = 'Send the whole result again. Start with "LGTM: passed - why" or "LGTM: failed - why".';
+const AGAIN = 'Send the whole result again, and not in a quote or a code block. Start with "LGTM: passed - why" or "LGTM: failed - why".';
 
 /** Short lines for the history. The whole output is in the log. */
 const checkLines = ({ checks, shows }: Evidence) => [
@@ -311,7 +311,7 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
     const key = `${task.id}/${run}/rulings`;
     if (until === null && problems.length && !tooFull && !reminded.has(key)) {
       reminded.add(key);
-      return host.tellAgent(agent, `${problems.join('\n')}\nSend all lines again, one for each criterion, in these forms:\n${RULING_FORMS.join('\n')}`);
+      return host.tellAgent(agent, `${problems.join('\n')}\nSend all lines again, one for each criterion, and not in a quote or a code block, in these forms:\n${RULING_FORMS.join('\n')}`);
     }
     reminded.delete(key);
     await keepModel(task.id, run, agent);

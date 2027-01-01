@@ -2793,7 +2793,7 @@ test('a planner and a reviewer can not ask, and nothing in their brief changed',
   expect(orca.newest().told[0]).not.toMatch(/LGTM: asks|lgtm part|don't push/);
   orca.says('LGTM: asks - Which colour?');
   await round();
-  expect(toldLast()).toBe('Your last message has no LGTM line. Send the whole result again. Start with "LGTM: passed - why" or "LGTM: failed - why".');
+  expect(toldLast()).toBe('Your last message has no LGTM line. Send the whole result again, and not in a quote or a code block. Start with "LGTM: passed - why" or "LGTM: failed - why".');
   expect(shown()).toBeNull();
 });
 

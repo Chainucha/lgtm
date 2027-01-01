@@ -1,3 +1,4 @@
+import { ownWords } from './own-words.ts';
 import type { Judgement, Ruling } from './proof.ts';
 import type { Failure } from './rounds.ts';
 import type { Decision } from './task.ts';
@@ -9,7 +10,7 @@ export const RULING_FORMS = [
   'CANNOT TELL: 2 | why',
 ];
 
-const LINE = /^[\s*_`>#-]*(NOT MET|CANNOT TELL|MET)[*_`]*:[*_`\s]*(\d+)[*_`\s]*(?:\|[ \t]*(.*?))?[\s*_`]*$/gim;
+const LINE = /^[\s*_`>#-]*(NOT MET|CANNOT TELL|MET)[*_`]*:[*_` \t]*(\d+)[*_` \t]*(?:\|[ \t]*(.*?))?[\s*_`]*$/gim;
 /** Words that stand in the place of a proof and are none. The form itself is one, when it comes back unchanged. */
 const EMPTY = /^(nothing|none|n\/a|what shows it(, with the file, test or page)?)?\W*$/i;
 /** Two lines about one criterion can't both be right, so the worse one counts. */
@@ -26,7 +27,7 @@ export const criteriaIn = (decisions: Decision[]): { number: number; decision: D
  * `found` is how many criteria it wrote a line about. `problems` are to ask it once more, and a line with a wrong number is about nothing.
  */
 export function readRulings(text: string, decisions: Decision[]): { rulings: Ruling[]; found: number; problems: string[] } {
-  const lines = [...text.matchAll(LINE)].map(([, verdict, number, says = '']) => ({ verdict: verdict!.toLowerCase() as Ruling['verdict'], number: Number(number), says: says.trim() }));
+  const lines = [...ownWords(text).matchAll(LINE)].map(([, verdict, number, says = '']) => ({ verdict: verdict!.toLowerCase() as Ruling['verdict'], number: Number(number), says: says.trim() }));
   const problems: string[] = [];
   let found = 0;
   const rulings = criteriaIn(decisions).map(({ number, decision }): Ruling => {

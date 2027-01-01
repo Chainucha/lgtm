@@ -207,7 +207,7 @@ PART: high, database, for 1 3, after 1 2 | name of a part that changes the datab
 If the whole will likely change more than ${LARGE_TASK} lines and some parts are of use alone, say in the plan which of them could be a task of their own. The next worker asks the user.\n`
     : '';
   return `Do only this step. Don't change the project's files unless the step says so. The next worker reads your last message, so put the whole result in it.
-Keep it under 7,000 characters. Start it with exactly one of these lines:
+Keep it under 7,000 characters. Start it with exactly one of these lines, and not in a quote or a code block:
 LGTM: passed - why, in one sentence
 LGTM: failed - why, in one sentence
 ${isMaker(task.loop, task.step) ? makerRule(task) : ''}${planning}${modelRule(task, models)}${isCheckedNext(task.loop, task.step) ? `\nThen one line for each decision you can show:\nSHOWS: 1 | test | title of the test\nSHOWS: 2 | page | /path | what is different now, and where to look\n${showsRule(task)}\n` : ''}${workStep(task.loop)?.id === task.step ? `
@@ -364,7 +364,7 @@ What lgtm saw:
 Judge each criterion by its own words, from what you see yourself. Read the code, run things, and look at the pages and the pictures. Look first for what would prove that it is not met.
 Change nothing in the folder and commit nothing. Your verdict counts only when the files stay as they are, so keep your own scripts in a temporary folder outside it. Don't ask lgtm for the history of the task, because the worker's words are in it.
 
-Your last message has one line for each criterion, with its number, in one of these forms:
+Your last message has one line for each criterion, with its number, in one of these forms. lgtm does not read lines in a quote or a code block:
 ${RULING_FORMS.map((form) => form.replace('2', String(one?.number ?? 2))).join('\n')}
 Write MET only when something shows it, and name that. When you are not sure, write CANNOT TELL. Everything else that you notice goes below these lines, and it changes nothing about them.
 `], most, '(cut)');

@@ -1,4 +1,5 @@
 import { type FixFirst, readFixFirst } from './fix-first.ts';
+import { ownWords } from './own-words.ts';
 import { type PartLines, readParts } from './parts.ts';
 import type { Question } from './task.ts';
 
@@ -16,7 +17,8 @@ const OPTION = /^[\s*_`>#-]*OPTION:\s*(.+?)[\s*_`]*$/i;
 const NOT_DONE = /^[\s*_`>#-]*NOT DONE:[*_` \t]*(\S.*?)[\s*_`]*$/gim;
 
 /** The questions at the end of a message, each with the options below it. A result that comes after a question counts more, because the agent went on. */
-export function readQuestions(text: string): Question[] {
+export function readQuestions(message: string): Question[] {
+  const text = ownWords(message);
   const result = [...text.matchAll(RESULT)].at(-1);
   const questions: { question: string; options: string[] }[] = [];
   for (const line of text.slice(result ? result.index + result[0].length : 0).split('\n')) {
@@ -30,8 +32,10 @@ export function readQuestions(text: string): Question[] {
 
 /** Reads the result line an agent was asked for, or null when it is missing. `models` are the names in Settings. */
 export function readResult(text: string, models?: string[]): Answer | null {
-  const last = [...text.matchAll(RESULT)].at(-1);
+  const own = ownWords(text);
+  const last = [...own.matchAll(RESULT)].at(-1);
   if (!last) return null;
-  const linesOf = (pattern: RegExp) => [...text.matchAll(pattern)].map(([, line]) => line!);
+  const linesOf = (pattern: RegExp) => [...own.matchAll(pattern)].map(([, line]) => line!);
+  // A fault or a part that gets lost is worse than one too many, so these two are read in the whole message.
   return { passed: last[1]!.toLowerCase() === 'passed', why: last[2] || 'No reason given', ...readParts(text, models), models: linesOf(MODEL), shows: linesOf(SHOWS), notDone: linesOf(NOT_DONE), fixFirst: readFixFirst(text) };
 }
