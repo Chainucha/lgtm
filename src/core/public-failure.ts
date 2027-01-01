@@ -27,10 +27,10 @@ const PLUGIN_RULES = new Set([
 ]);
 /** A class of the project can extend one of a package, so every other kind is only an "Error". */
 const ERROR_KINDS = new Set(['Error', 'TypeError', 'ReferenceError', 'SyntaxError', 'RangeError', 'AggregateError', 'URIError', 'EvalError', 'DOMException', 'AssertionError']);
-const CODE = /^error\[E\d{4}\]|\berror (?:CS|MSB|NU)\d{4}\b|^npm (?:ERR!|error) code (?:E(?:RESOLVE|LIFECYCLE|USAGE|BADENGINE|BADPLATFORM|TARGET|INTEGRITY|JSONPARSE|OTP|NEEDAUTH|INVALIDTAGNAME|UNSUPPORTEDPROTOCOL|PEERINVALID|NOENT|ACCES|PERM|EXIST|CONNREFUSED|CONNRESET|TIMEDOUT|NOTFOUND|4\d\d|5\d\d))$/;
+const CODE = /^error\[E\d{4}\]|\berror (?:CS|MSB|NU)\d{4}\b|^npm (?:ERR!|error) code (?:E(?:RESOLVE|LIFECYCLE|USAGE|BADENGINE|BADPLATFORM|TARGET|INTEGRITY|JSONPARSE|OTP|NEEDAUTH|INVALIDTAGNAME|UNSUPPORTEDPROTOCOL|PEERINVALID|NOENT|ACCES|PERM|EXIST|BUSY|NOTEMPTY|CONNREFUSED|CONNRESET|TIMEDOUT|NOTFOUND|4\d\d|5\d\d))$/;
 const THROWN = /^\s*(?:Uncaught |Caused by: )?([A-Z]\w*(?:Error|Exception)|Error)(?: \[(ERR_[A-Z\d_]+)\])?: (.*)$/;
 const FRAME = /^\s*(?:at|❯) /;
-const IN_PACKAGE = /node_modules[\\/]((?:@[\w.-]+[\\/])?[\w.-]+)((?:[\\/](?!node_modules[\\/])[\w@+.-]+)*)((?::\d+){0,2})/g;
+const IN_PACKAGE = /(?<![^\\/\s(])node_modules[\\/]((?:@[\w.-]+[\\/])?[\w.-]+)((?:[\\/](?!node_modules[\\/])[\w@+.-]+)*)((?::\d+){0,2})/gi;
 /** Frames that say nothing about whose code it is. */
 const NOBODYS = /<anonymous>|\(native\)|\(index \d+\)/;
 const OF_NODE = /(?:^|[\s(])node:[\w/]+/;
@@ -103,7 +103,7 @@ function withoutOwn(message: string, own: Own): string | null {
 type Frame = { of: 'nobody' | 'project' | 'public'; path?: string };
 function frameIn(line: string, { isPublic }: Own): Frame {
   // A path that goes up again ends in a file of the project.
-  if (/node_modules.*[\\/]\.\.(?:[\\/]|$)/.test(line)) return { of: 'project' };
+  if (/node_modules.*[\\/]\.\.(?:[\\/]|$)/i.test(line)) return { of: 'project' };
   const [, name, rest = '', at = ''] = [...line.matchAll(IN_PACKAGE)].at(-1) ?? [];
   if (name) return isPublic(name.replaceAll('\\', '/')) ? { of: 'public', path: `node_modules/${name}${rest}${at}`.replaceAll('\\', '/') } : { of: 'project' };
   return { of: NOBODYS.test(line) ? 'nobody' : OF_NODE.test(line) ? 'public' : 'project' };
@@ -118,7 +118,7 @@ function framesAfter(lines: string[], own: Own): Frame[] {
 /** What an engine or a bundler says in a line, with the kind of error. */
 function sentenceIn(line: string, own: Own): string | null {
   const [said] = SENTENCES.flatMap((sentence) => sentence.exec(line)?.[0] ?? []);
-  const plain = said === undefined ? null : withoutOwn(said, own);
+  const plain = said === undefined ? null : withoutOwn(said.replace(/(access|named) '[^']*'/, `$1 '${LEFT_OUT}'`), own);
   if (!plain) return null;
   const kind = ENGINE.exec(line)?.[0];
   return `${kind ? `${kind}: ` : ''}${plain.startsWith('is not') ? `${LEFT_OUT} ` : ''}${plain}`;
@@ -126,6 +126,8 @@ function sentenceIn(line: string, own: Own): string | null {
 
 /** The public packages that a message of TypeScript names. Its other words are in the list of its errors, and names of the project can stand anywhere between them. */
 function packagesIn(message: string, { isPublic }: Own): string {
+  // Elsewhere a name in quotes is one of the project, even when a package has the same.
+  if (!/\b(?:module|package|declaration file)\b/i.test(message)) return '';
   const names = [...message.matchAll(/'((?:@[\w.-]+\/)?[\w.-]+)(?:\/[\w./-]+)?'/g)].map(([, name]) => name!).filter((name) => isPublic(name));
   return names.length ? ` about ${[...new Set(names)].join(', ')}` : '';
 }

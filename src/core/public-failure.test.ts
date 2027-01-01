@@ -178,6 +178,10 @@ test('a rule that is not one of ESLint or of a public plugin can be one of the p
 
 test.each([
   ['a private package inside a public one', 'Error: no\n    at run (C:/x/node_modules/zod/node_modules/@globex/rates/secret.js:1:2)', ''],
+  ['a private package in a folder with capitals', 'Error: no\n    at run (C:/x/node_modules/zod/Node_Modules/@globex/rates/secret.js:1:2)', ''],
+  ['a folder that only ends like node_modules', 'Error: no\n    at run (C:/x/globex_node_modules/zod/secret.ts:1:2)', ''],
+  ['a property with the name of a package', "src/a.ts(1,1): error TS2339: Property 'zod' does not exist on type 'Globex'.", 'typescript says:\nerror TS2339'],
+  ['a variable with the name of a package', "ReferenceError: Cannot access 'zod' before initialization", "The program says:\nReferenceError: Cannot access '...' before initialization"],
   ['a path that leaves a public package', 'Error: no\n    at run (C:/x/node_modules/zod/../../src/globex/secret.ts:1:2)', ''],
   ['a module that Node does not have', "Error: Cannot find module 'node:globex'", "The program says:\nCannot find module '...'"],
   ['a code of npm that does not exist', 'npm error code EGLOBEX', ''],
@@ -190,6 +194,7 @@ test.each([
   ['a known code with the project first in the stack', 'Error [ERR_REQUIRE_ESM]: require() of ES Module C:/x/globex.js not supported\n    at run (C:/x/src/globex.ts:1:2)', 'The program says:\nError [ERR_REQUIRE_ESM]'],
   ['what a package does not export', "Error [ERR_PACKAGE_PATH_NOT_EXPORTED]: Package subpath './globex' is not defined by \"exports\" in C:/x/node_modules/zod/package.json\n    at run (node:internal/modules:1:2)", 'The program says:\nError [ERR_PACKAGE_PATH_NOT_EXPORTED]'],
   ['a module of Node', "Error: Cannot find module 'node:sqlite'", "The program says:\nCannot find module 'node:sqlite'"],
+  ['a busy file of npm', 'npm error code EBUSY', 'The program says:\nnpm error code EBUSY'],
   ['a rule about the format', '  3:1  error  Missing semicolon  semi', 'These rules of eslint failed:\nsemi'],
   ['a package inside another one', 'Error: no\n    at run (C:/x/node_modules/@globex/rates/node_modules/zod/index.js:1:2)', 'The program says:\nError\n  at node_modules/zod/index.js:1:2'],
 ])('%s is something to look up', (_name, output, kept) => {
