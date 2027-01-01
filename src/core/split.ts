@@ -1,3 +1,5 @@
+import type { Answer } from './answer.ts';
+import { databaseParts } from './parts.ts';
 import type { Part, Risk } from './task.ts';
 
 export const MOST_AGENTS = 5;
@@ -71,6 +73,17 @@ export function readPlannedFiles(files: string[], shares: string[], parts: Pick<
     read.shares.push({ parts: ids, what });
   }
   return read;
+}
+
+/** What a plan says about its files, read from its lines. Parts that lgtm can't read, or whose numbers it can't, may change anything or wait for anything. `known` means that the task had its parts before this plan. */
+export function plannedIn({ files, shares, parts: own, unread, unclear }: Pick<Answer, 'files' | 'shares' | 'parts' | 'unread' | 'unclear'>, parts: Part[], known: boolean): PlannedFiles {
+  const read = readPlannedFiles(files, shares, parts);
+  const odd = known ? undefined : (unread[0] ?? unclear[0]);
+  const lost = known ? undefined : own.find(({ after = [] }, i) => after.some((id) => !own.slice(0, i).some((part) => part.id === id)));
+  const database = databaseParts({ parts: own, unread })[0];
+  const problem = odd !== undefined ? cantRead(odd) : lost ? `"${lost.name}" waits for a part that does not come before it`
+    : database && !parts.some(({ changesDatabase }) => changesDatabase) ? `"${database.name}" in the plan changes the database, and only one agent may do that` : read.problem;
+  return { ...read, ...(problem !== undefined && { problem }) };
 }
 
 /** Git on Windows takes `Src\A.ts` and `src/a.ts` for one file, so two agents on them would clash. */
