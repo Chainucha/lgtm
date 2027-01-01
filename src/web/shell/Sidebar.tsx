@@ -9,7 +9,7 @@ import { graphOf, heldBy } from '../graph/links.ts';
 import { heldWords, HowMany } from '../Needs.tsx';
 import { Opens, Time, WHOLE } from '../SessionRow.tsx';
 import { ago, ALERT_TEXT } from '../words.ts';
-import { groupWork } from '../work.ts';
+import { attemptsLine, contestIn, groupWork, idsOf } from '../work.ts';
 import { Count } from './Count.tsx';
 import { IconButton } from './IconButton.tsx';
 import { currentOf, type Page, type Quiet, SETTINGS, TABS } from './pages.ts';
@@ -26,7 +26,7 @@ type Props = {
   quiet: Quiet;
   tasks: TaskLine[];
   sessions: SessionLine[];
-  /** The task whose page is open. */
+  /** The task or contest whose page is open. */
   task: number | null;
   /** When it is closed it is a narrow row of icons, without your work. */
   open: boolean;
@@ -89,7 +89,7 @@ function YourWork({ tasks, sessions, task, onWork, byKey }: Pick<Props, 'tasks' 
   const graph = graphOf(tasks);
   const row = (card: Card) => {
     const held = card.item.kind === 'task' && card.group === 'needsYou' ? heldWords(heldBy(graph, card.item.task.id).length) : '';
-    return <Row key={card.key} card={card} now={now} held={held} isOpen={card.key === `task ${task}`} />;
+    return <Row key={card.key} card={card} now={now} held={held} isOpen={card.item.kind === 'task' && task !== null && [card.item.task.id, ...idsOf(card.item.task)].includes(task)} />;
   };
   return (
     <nav ref={list} aria-label="Your work" className="mt-3 min-h-0 flex-1 overflow-y-auto border-t border-line px-2 pb-4">
@@ -111,6 +111,7 @@ function Row({ card, now, held, isOpen }: { card: Card; now: number; held: strin
   const { item, title, alert, mark, status } = card;
   const Icon = ICON[mark];
   const isQueued = item.kind === 'task' && item.task.queue;
+  const contest = item.kind === 'task' && !isQueued && contestIn(item.task);
   return (
     <li data-row={card.key} aria-current={isOpen ? 'true' : undefined} className={`relative flex gap-2 rounded-md px-2 py-1.5 ${isOpen ? 'bg-frame-lift' : 'hover:bg-frame-lift/60'}`}>
       <span className={`flex h-4.5 w-4 shrink-0 items-center ${ALERT_TEXT[alert]}`}>{Icon && <Icon aria-hidden className="size-3.5" />}</span>
@@ -120,6 +121,7 @@ function Row({ card, now, held, isOpen }: { card: Card; now: number; held: strin
           <Time at={item.at} now={now} />
         </div>
         <p className="truncate text-small text-soft">{item.project}{(saysStatus(card) || isQueued) && <span className={`ml-1.5 ${ALERT_TEXT[alert]}`}>{status}</span>}</p>
+        {contest && <p className="truncate text-small text-soft">{attemptsLine(contest)}</p>}
         {held && <p className="truncate text-small text-soft">{held}</p>}
       </div>
     </li>

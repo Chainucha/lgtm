@@ -1,10 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Problem } from '../core/loop.ts';
 import type { Picture } from '../server/pictures.ts';
-import type { Review, Shown, TaskLine } from '../server/review.ts';
+import type { ContestReview, Review, Shown, TaskLine } from '../server/review.ts';
 import type { SessionLine, SessionList } from '../server/sessions.ts';
 
-export type { Picture, Review, SessionLine, Shown, TaskLine };
+export type { ContestReview, Picture, Review, SessionLine, Shown, TaskLine };
 
 const TASKS_EVERY_MS = 3_000;
 const SESSIONS_EVERY_MS = 6_000;
@@ -101,31 +101,39 @@ export function useSessions(): Loaded<SessionLine[]> & { outsideRead: boolean } 
 
 /** One task with its proof. It loads again when the task changes, when you come back, and when lgtm is back. */
 export function useReview(id: number, changedAt: number | undefined) {
+  const { value: review, ...rest } = useChanging<Review>(`/api/tasks/${id}`, changedAt);
+  return { review, ...rest };
+}
+
+/** All attempts of a contest at once. `changedAt` changes when one of them does. */
+export const useContest = (id: number, changedAt: string | undefined) => useChanging<ContestReview>(`/api/contests/${id}`, changedAt);
+
+function useChanging<T>(path: string, changedAt: unknown) {
   const offline = useOffline();
-  const [review, setReview] = useState<Review | null>(null);
+  const [value, setValue] = useState<T | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const asked = useRef(0);
   const shown = useRef(0);
   const load = useCallback(async () => {
     const at = ++asked.current;
     try {
-      const now = (await (await ask(`/api/tasks/${id}`)).json()) as Review;
+      const now = (await (await ask(path)).json()) as T;
       // An answer to an earlier question can come last, and it would bring back what you just changed.
       if (at < shown.current) return;
       shown.current = at;
-      setReview(now);
+      setValue(now);
       setProblem(null);
     } catch (error) {
       if (!(error instanceof Offline) && at > shown.current) setProblem(messageOf(error));
     }
-  }, [id]);
+  }, [path]);
   useEffect(() => void (offline || load()), [load, changedAt, offline]);
   useEffect(() => {
     const back = () => document.visibilityState === 'visible' && void load();
     window.addEventListener('focus', back);
     return () => window.removeEventListener('focus', back);
   }, [load]);
-  return { review, problem, load };
+  return { value, problem, load };
 }
 
 export function readKept<T>(key: string, first: T): T {

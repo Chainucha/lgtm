@@ -1,4 +1,5 @@
 import type { Card } from './board/cards.ts';
+import { contestIn } from './work.ts';
 
 /** Only the computer can do something about it: an answer in a terminal, or a merge by hand. */
 export const isOnlyThere = ({ item, mark }: Card) => item.kind === 'session' || mark === 'merge' || (mark === 'asks' && !item.task.asks);
@@ -6,7 +7,7 @@ export const isOnlyThere = ({ item, mark }: Card) => item.kind === 'session' || 
 /** The words on the large button. Never "Try again", because that would be a yes without a look. */
 export function buttonOf({ item, mark }: Card): string {
   if (item.kind === 'session') return 'Read it';
-  if (mark === 'ready') return 'Review';
+  if (mark === 'ready') return contestIn(item.task) ? 'Compare' : 'Review';
   if (mark === 'stopped') return 'See what failed';
   if (mark === 'silent' || mark === 'halfway') return 'See what happened';
   if (mark === 'asks') return item.task.asks ? 'Answer' : 'Read it';

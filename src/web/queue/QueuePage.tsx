@@ -10,6 +10,7 @@ import { IconButton } from '../shell/IconButton.tsx';
 import { useToast } from '../shell/Toasts.tsx';
 import { useRowMotion } from '../shell/useRowMotion.ts';
 import { ago, count } from '../words.ts';
+import { addressOf, contestIn } from '../work.ts';
 import { movedBy, type ProjectQueue, type Queued, queuesOf, sortedBy } from './queue.ts';
 
 type Tasks = Loaded<TaskLine[]> & { load: () => Promise<void> };
@@ -133,6 +134,7 @@ function Row({ task, place, last, now, byId, goesNext, onMove, onRemove }: RowPr
   const { id, title, team, queue, asks, after } = task;
   const offline = useOffline();
   const waiting = waitingOf(task, byId);
+  const contest = contestIn(task);
   const gone = after.filter((one) => byId.get(one)?.state === 'abandoned');
   const long = ago(queue.since, now);
   // At the ends and while lgtm does not answer they keep the focus, so you can go on pressing.
@@ -145,8 +147,8 @@ function Row({ task, place, last, now, byId, goesNext, onMove, onRemove }: RowPr
     <li data-row={id} className="relative flex flex-wrap items-start gap-x-4 gap-y-2 rounded-lg bg-raised p-4 hover:bg-lift">
       <span className="w-5 shrink-0 font-medium text-soft tabular-nums"><span className="sr-only">Place </span>{place}</span>
       <div className="min-w-0 flex-1 basis-56">
-        <p className="font-medium break-words"><a href={`#/task/${id}`} className={WHOLE}>{title}</a></p>
-        <p className="text-label text-soft">{team}, {long === 'now' ? 'just added' : `waits for ${long}`}</p>
+        <p className="font-medium break-words"><a href={addressOf(task)} className={WHOLE}>{title}</a></p>
+        <p className="text-label text-soft">{contest && `Contest of ${contest.attempts.length} attempts, `}{team}, {long === 'now' ? 'just added' : `waits for ${long}`}</p>
         {asks && <p className="mt-1 text-label text-amber">It has a question for you.</p>}
         <p className={`mt-1 text-label break-words ${waiting?.never ? 'text-amber' : 'text-soft'}`}>
           {waiting?.never ? `${waiting.text}, so this task never starts.` : waiting ? (waiting.about ?? waiting.text) : goesNext ? 'Goes next, when there is room.' : 'Waits for room.'}

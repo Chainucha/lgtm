@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { SessionLine, TaskLine } from './api.ts';
-import { groupWork, howToFind, keepOrder, lineOf, missingChats, readable } from './work.ts';
+import { addressOf, attemptsLine, groupWork, howToFind, keepOrder, lineOf, missingChats, readable } from './work.ts';
 
 const NOW = 100 * 24 * 3_600_000;
 const task = (id: number, more: Partial<TaskLine> = {}): TaskLine => ({ id, title: `t${id}`, project: 'shop', now: '', alert: 'grey', open: true, changedAt: NOW - id, team: 'Build', state: 'running', steps: [], heardAt: null, asks: false, untold: false, proven: null, decisions: 0, after: [], picture: null, wide: null, ...more });
@@ -81,4 +81,18 @@ test('the page says which chats are missing', () => {
   expect(missingChats({ problem: null, at: 5, outsideRead: true })).toEqual([]);
   expect(missingChats({ problem: silent, at: 0, outsideRead: false })).toEqual(['Orca does not answer, so its chats are missing here. Is Orca open?', "lgtm can't look for chats outside Orca right now."]);
   expect(missingChats({ problem: silent, at: 5, outsideRead: true })[0]).toContain('as they were at');
+});
+
+test('a contest is one piece of work with the chats of all its attempts, until you picked one', () => {
+  const attempt = (id: number, letter: 'A' | 'B') => ({ id, letter, says: id === 1 ? 'Ready' : 'Do', alert: 'grey' as const, state: 'running' as const, changedAt: 0 });
+  const contest = { id: 1, letter: 'B' as const, way: '', alone: false, attempts: [attempt(1, 'A'), attempt(2, 'B')] };
+  const chats = [chat('a', { task: 1, state: 'working' }), chat('b', { task: 2, state: 'waiting' })];
+  const undecided = task(1, { contest });
+  const { needsYou, working } = groupWork([undecided], chats, NOW);
+  expect([needsYou.map((item) => [item.key, item.kind === 'task' && item.session?.id]), working]).toEqual([[['task 1', 'b']], []]);
+  expect([addressOf(undecided), attemptsLine(contest)]).toEqual(['#/contest/1', 'A: Ready. B: Do']);
+  const picked = task(2, { contest: { ...contest, alone: true } });
+  expect(addressOf(picked)).toBe('#/task/2');
+  // The chat of the attempt that you did not pick works on nothing any more.
+  expect(groupWork([picked], [chat('a', { task: 1 }), chats[1]!], NOW).needsYou.map(({ key }) => key)).toEqual(['task 2']);
 });

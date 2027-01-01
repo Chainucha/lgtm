@@ -2,7 +2,7 @@ import { Eye } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import { CopyFolder, FindChat } from '../FindChat.tsx';
 import { ShowSessionTerminal, ShowTaskTerminal } from '../ShowTerminal.tsx';
-import { canShow, offersTerminal } from '../work.ts';
+import { addressOf, canShow, contestIn, offersTerminal } from '../work.ts';
 import type { Card } from './cards.ts';
 
 /** With `brief` there is no room for sentences. */
@@ -18,10 +18,10 @@ export function Actions({ card: { key, item, mark }, loud = true, both = true, b
   const terminalFirst = mark === 'asks' && terminal;
   const open = (
     <Button key="open" asChild {...look(!terminalFirst)}>
-      <a href={`#/task/${item.task.id}`}>{mark === 'ready' && <Eye aria-hidden />}{mark === 'ready' ? 'Open review' : 'Open task'}</a>
+      <a href={addressOf(item.task)}>{mark === 'ready' && <Eye aria-hidden />}{contestIn(item.task) ? 'Open contest' : mark === 'ready' ? 'Open review' : 'Open task'}</a>
     </Button>
   );
-  const show = terminal && <ShowTaskTerminal key="show" task={item.task.id} {...look(!!terminalFirst)} />;
+  const show = terminal && <ShowTaskTerminal key="show" task={item.session?.task ?? item.task.id} {...look(!!terminalFirst)} />;
   const [first, second] = terminalFirst ? [show, open] : [open, show];
   return <>{first}{both && second}</>;
 }

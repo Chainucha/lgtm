@@ -10,6 +10,8 @@ import { heardFrom } from '../words.ts';
 import { agentsOfCard } from '../agents/agents.ts';
 import { CardHelpers } from '../agents/ChatDrawing.tsx';
 import { useSteady } from '../agents/useSteady.ts';
+import { Attempts } from '../contest/Attempts.tsx';
+import { attemptsLine, contestIn } from '../work.ts';
 import { Actions } from './Actions.tsx';
 import { besideStatus, type Card, isPrivate, whereOf } from './cards.ts';
 
@@ -24,6 +26,7 @@ export function Details({ card, now, anchor, height, onClose, onClosed, onMove }
   const { view, gone, handlers } = useSteady(agentsOfCard(card));
   const { item, status, title, mark, alert } = card;
   const task = item.kind === 'task' ? item.task : null;
+  const contest = task && contestIn(task);
   const session = item.kind === 'session' ? item.session : null;
   return (
     <Popover open onOpenChange={(open) => !open && onClose()}>
@@ -54,8 +57,8 @@ export function Details({ card, now, anchor, height, onClose, onClosed, onMove }
         <h2 className="text-title break-words">{title}</h2>
         {task && (
           <>
-            <p className="break-words text-soft">{besideStatus(card)}</p>
-            <Steps task={steppedOf(card)!} room={ROOM} />
+            {!(contest && card.about === attemptsLine(contest)) && <p className="break-words text-soft">{besideStatus(card)}</p>}
+            {contest ? <Attempts contest={contest} /> : <Steps task={steppedOf(card)!} room={ROOM} />}
             <p className="text-small text-soft">
               {[`${whereOf(item)}, task ${task.id}, ${task.team}`, task.open && task.heardAt ? heardFrom(task.heardAt, now) : ''].filter(Boolean).join(', ')}
             </p>

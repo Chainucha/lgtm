@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button.tsx';
 import { wordsFor } from '../../core/landing.ts';
 import { isAgent } from '../../core/loop.ts';
 import { type Review, send, type TaskLine } from '../api.ts';
+import { addressOf, contestIn } from '../work.ts';
 import { sendChanges } from './Comments.tsx';
 import { saveAsk } from './HeadsUp.tsx';
 import { troubleIn } from './know.ts';
@@ -76,7 +77,7 @@ export function WalkBar({ review, walk, stop, sending, changes, known, looks, on
       case 'next':
         return <Button key="next" size="lg" variant={isMain ? 'default' : 'outline'} className={PLAIN} onClick={walk.goOn}>{act.to.shows === 'decision' ? 'Next decision' : 'Next'}</Button>;
       case 'approve': {
-        const words = trouble ? 'Approve anyway' : !act.last ? 'Approve this part' : wordsFor(review.landing).yes;
+        const words = trouble ? 'Approve anyway' : !act.last ? 'Approve this part' : contestIn(review) ? `Pick attempt ${review.contest!.letter}` : wordsFor(review.landing).yes;
         const name = stop.shows === 'part' ? `${words}: ${partOf(review, stop.part)}` : undefined;
         return <ActButton key="approve" size="lg" busy={busy} aria-label={name} variant={trouble ? 'outline' : 'default'} className={trouble ? 'px-3' : PLAIN} onClick={() => approve(act.parts, act.last)}>{words}</ActButton>;
       }
@@ -122,7 +123,7 @@ export const SaidBar = ({ review, said, next }: { review: Review; said: Said; ne
   <section aria-label="What you said" data-bar="action" className="@container sticky bottom-0 z-20 shrink-0 border-t border-line bg-header pb-[env(safe-area-inset-bottom)]">
     <div className="mx-auto max-w-180 space-y-3 px-4 py-3 @2xl:px-6">
       <p role="status" className="break-words">{review.message && saysMessage(review, said) ? <MessageWords message={review.message} /> : sinceThen(review, said)}{!next && ' Nothing else needs you.'}</p>
-      <Button asChild size="lg" className="w-full"><a href={next ? `#/task/${next.id}` : '#/'}><span className="truncate">{next ? `Next: ${next.title}` : 'Work'}</span></a></Button>
+      <Button asChild size="lg" className="w-full"><a href={next ? addressOf(next) : '#/'}><span className="truncate">{next ? `Next: ${next.title}` : 'Work'}</span></a></Button>
     </div>
   </section>
 );

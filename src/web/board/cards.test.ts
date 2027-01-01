@@ -219,3 +219,13 @@ test('work at origin says that it waits there, and for you only when it does', (
   expect(mine).toMatchObject({ group: 'needsYou', mark: 'waiting', status: 'Waits for you', about: 'Pull request #12 waits until you merge it on GitHub' });
   expect(theirs).toMatchObject({ group: 'working', status: 'Waits for GitHub', about: 'Pull request #13 waits for one check on GitHub' });
 });
+
+test('the card of a contest says how many attempts are ready, and what each does', () => {
+  const contest = (says: string[]): TaskLine['contest'] => ({ id: 1, letter: 'A', way: '', alone: false, attempts: says.map((one, i) => ({ id: i + 1, letter: (['A', 'B', 'C'] as const)[i]!, says: one, alert: 'grey', state: 'running', changedAt: 0 })) });
+  const cardOf = (more: Partial<TaskLine>) => cardsOf(groupWork([task(1, more)], [], NOW))[0]!;
+  expect(cardOf({ now: '1 of 2 attempts is ready', contest: contest(['Ready', 'Do'])! })).toMatchObject({ mark: 'working', status: '1 of 2 attempts is ready', short: '1 of 2 ready', about: 'A: Ready. B: Do' });
+  expect(cardOf({ now: 'Ready for you to pick one', alert: 'amber', state: 'your-turn', contest: contest(['Ready', 'Ready'])! })).toMatchObject({ group: 'needsYou', mark: 'ready', status: 'Ready for you to pick one', short: 'Pick one' });
+  expect(cardOf({ now: 'Both attempts stopped', alert: 'red', state: 'needs-you', contest: contest(['Stopped at Do', 'Stopped at Check'])! })).toMatchObject({ mark: 'stopped', status: 'Both attempts stopped' });
+  expect(cardOf({ now: 'Attempt B: builder asks you: Newest first?', alert: 'amber', asks: true, contest: contest(['Do', 'Asks you'])! })).toMatchObject({ mark: 'asks', status: 'Question', about: 'Attempt B: builder asks you: Newest first?' });
+  expect(cardOf({ now: 'You picked none of the attempts', open: false, state: 'abandoned', contest: contest(['Ended', 'Ended'])! })).toMatchObject({ group: 'older', status: 'Abandoned', about: 'You picked none of the attempts' });
+});

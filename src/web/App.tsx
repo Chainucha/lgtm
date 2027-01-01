@@ -1,9 +1,10 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Offline, OfflineContext, useKept, useSessions, useTasks } from './api.ts';
+import { Offline, OfflineContext, type TaskLine, useKept, useSessions, useTasks } from './api.ts';
 import { graphOf } from './graph/links.ts';
 import { atWorkIn, freshChats } from './agents/agents.ts';
 import { AgentsPage } from './agents/AgentsPage.tsx';
 import { Choice } from './components/Choice.tsx';
+import { ContestPage } from './contest/ContestPage.tsx';
 import { Loading } from './components/Loading.tsx';
 import { AppHeader } from './shell/AppHeader.tsx';
 import { later } from './shell/later.tsx';
@@ -19,7 +20,7 @@ import { QueuePage } from './queue/QueuePage.tsx';
 import { ReviewPage } from './review/ReviewPage.tsx';
 import { tabTitle, WorkList } from './WorkList.tsx';
 import { useLook } from './board/view.ts';
-import { chatOf, groupWork, type Item, missingChats, titleOf } from './work.ts';
+import { chatOf, contestIn, groupWork, idsOf, type Item, missingChats, titleOf } from './work.ts';
 import { timeOf } from './words.ts';
 
 const BoardPage = later(() => import('./board/Board.tsx').then((file) => file.BoardPage));
@@ -29,10 +30,16 @@ const TeamsPage = later(() => import('./teams/TeamsPage.tsx').then((file) => fil
 
 type Open = Exclude<Page, 'task'> | number;
 const CANVAS: Open[] = ['board', 'graph', 'teams', 'settings'];
+/** The number of the contest in the address. Any of its attempts names it. */
+const inContest = (): number | null => Number(/^#\/contest\/(\d+)$/.exec(location.hash)?.[1] ?? 0) || null;
 /** Null when the address names no page, as when lgtm has just opened. */
-const pageInAddress = (): Open | null => Number(/^#\/task\/(\d+)(\/parts)?$/.exec(location.hash)?.[1] ?? 0) || (location.hash === '#/list' ? 'list' : location.hash === '#/queue' ? 'queue' : location.hash === '#/agents' ? 'agents' : location.hash === '#/lessons' ? 'lessons' : /^#\/graph(\/|$)/.test(location.hash) ? 'graph' : /^#\/teams(\/|$)/.test(location.hash) ? 'teams' : /^#\/settings(\/|$)/.test(location.hash) ? 'settings' : location.hash ? 'board' : null);
+const pageInAddress = (): Open | null => Number(/^#\/task\/(\d+)(\/parts)?$/.exec(location.hash)?.[1] ?? 0) || (inContest() !== null ? 'contest' : location.hash === '#/list' ? 'list' : location.hash === '#/queue' ? 'queue' : location.hash === '#/agents' ? 'agents' : location.hash === '#/lessons' ? 'lessons' : /^#\/graph(\/|$)/.test(location.hash) ? 'graph' : /^#\/teams(\/|$)/.test(location.hash) ? 'teams' : /^#\/settings(\/|$)/.test(location.hash) ? 'settings' : location.hash ? 'board' : null);
 const partsInAddress = () => /^#\/task\/\d+\/parts$/.test(location.hash);
 const isForm = (open: Open | Page): open is Form => open in FORMS;
+
+/** An attempt has no line of its own before you picked one, and none at all when you picked another. */
+const changedAtOf = (tasks: TaskLine[], id: number) =>
+  tasks.find((task) => task.id === id && !contestIn(task))?.changedAt ?? tasks.flatMap(({ contest }) => contest?.attempts ?? []).find((one) => one.id === id)?.changedAt;
 
 /** Says once that something new needs you, for people who hear the page. */
 function useNews(needsYou: Item[], loaded: boolean) {
@@ -53,15 +60,20 @@ export function App() {
   const sessions = useSessions();
   const [address, setAddress] = useState(pageInAddress);
   const [inParts, setInParts] = useState(partsInAddress);
+  const [contest, setContest] = useState(inContest);
   useEffect(() => {
     let last = pageInAddress();
+    let lastContest = inContest();
     const change = () => {
       const next = pageInAddress();
       setAddress(next);
       setInParts(partsInAddress());
+      const nextContest = inContest();
+      setContest(nextContest);
       // The parts of a task open on its own page, and closing them must not lose your place.
-      if (next !== last) window.scrollTo(0, 0);
+      if (next !== last || nextContest !== lastContest) window.scrollTo(0, 0);
       last = next;
+      lastContest = nextContest;
     };
     window.addEventListener('hashchange', change);
     return () => window.removeEventListener('hashchange', change);
@@ -104,7 +116,10 @@ export function App() {
 
   const page = typeof open === 'number' ? 'task' : open;
   const offline = tasks.problem instanceof Offline;
-  const next = tasks.value?.filter((task) => task.id !== open && task.alert !== 'grey').sort((a, b) => Number(b.alert === 'red') - Number(a.alert === 'red') || a.changedAt - b.changedAt)[0];
+  /** The task or contest whose page is open. */
+  const at = typeof open === 'number' ? open : contest;
+  const isShown = (task: TaskLine) => at !== null && [task.id, ...idsOf(task)].includes(at);
+  const next = tasks.value?.filter((task) => !isShown(task) && task.alert !== 'grey').sort((a, b) => Number(b.alert === 'red') - Number(a.alert === 'red') || a.changedAt - b.changedAt)[0];
   const showsList = roomy && listed;
   const forms: Form[] = [page === 'list' ? 'list' : 'board', 'graph'];
   const content = (
@@ -123,7 +138,12 @@ export function App() {
       {open === 'list' && <WorkList tasks={tasks} sessions={sessions} desk={desk} />}
       {typeof open === 'number' && (
         <div className={desk ? 'flex min-h-0 flex-1' : 'contents'}>
-          <ReviewPage key={open} id={open} changedAt={tasks.value?.find((task) => task.id === open)?.changedAt} next={next ?? null} tasks={tasks.value ?? []} chat={chatOf(sessions.value ?? [], open)} sessions={sessions.value} missing={tasks.problem ? [] : missingChats(sessions)} inParts={inParts} />
+          <ReviewPage key={open} id={open} changedAt={changedAtOf(tasks.value ?? [], open)} next={next ?? null} tasks={tasks.value ?? []} chat={chatOf(sessions.value ?? [], [open])} sessions={sessions.value} missing={tasks.problem ? [] : missingChats(sessions)} inParts={inParts} />
+        </div>
+      )}
+      {open === 'contest' && contest !== null && (
+        <div className={desk ? 'flex min-h-0 flex-1 flex-col' : 'contents'}>
+          <ContestPage key={contest} id={contest} changedAt={tasks.value?.find((task) => task.contest?.attempts.some(({ id }) => id === contest))?.contest!.attempts.map(({ changedAt }) => changedAt).join()} next={next ?? null} desk={desk} />
         </div>
       )}
     </>
@@ -136,11 +156,11 @@ export function App() {
       {/* One tree for every width, so a page keeps its state when the window gets wider or a tablet turns. */}
       <div className={desk ? 'flex h-dvh overflow-hidden bg-frame' : `flex flex-col pt-[env(safe-area-inset-top)] ${CANVAS.includes(open) ? 'h-dvh overflow-hidden' : 'min-h-dvh'}`}>
         {desk
-          ? <Sidebar page={page} pageHasAll={page === 'list' || (page === 'board' && look === 'importance')} work={FORMS[form].to} needs={needs} alert={alert} quiet={quiet} tasks={tasks.value ?? []} sessions={sessions.value ?? []} task={typeof open === 'number' ? open : null} open={showsList} onOpen={roomy ? setListed : null} />
+          ? <Sidebar page={page} pageHasAll={page === 'list' || (page === 'board' && look === 'importance')} work={FORMS[form].to} needs={needs} alert={alert} quiet={quiet} tasks={tasks.value ?? []} sessions={sessions.value ?? []} task={at} open={showsList} onOpen={roomy ? setListed : null} />
           : <AppHeader page={page} needs={needs} alert={alert} quiet={quiet} />}
         <div className={desk ? 'my-1.5 mr-1.5 flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-page' : 'contents'}>
           {/* The tools of a page. A task has them beside its tabs, and a page without any has no row. */}
-          {desk && page !== 'task' && (
+          {desk && page !== 'task' && page !== 'contest' && (
             <div className="hidden h-11 shrink-0 items-center gap-2 border-b border-line px-3 has-[button]:flex">
               {isForm(page) && (linked || page === 'graph'
                 ? <Choice label="Show work as" value={page} options={forms.map((value) => ({ value, text: FORMS[value].text }))} onChange={(to) => void (location.hash = FORMS[to].to)} />
@@ -149,7 +169,7 @@ export function App() {
             </div>
           )}
           {/* With a key, every page begins at its top. */}
-          <div key={page} className={desk ? `flex min-h-0 flex-1 flex-col ${page === 'task' || CANVAS.includes(open) ? 'overflow-hidden' : 'overflow-y-auto'}` : 'contents'}>{content}</div>
+          <div key={page} className={desk ? `flex min-h-0 flex-1 flex-col ${page === 'task' || page === 'contest' || CANVAS.includes(open) ? 'overflow-hidden' : 'overflow-y-auto'}` : 'contents'}>{content}</div>
         </div>
         {!desk && <TabBar page={page} needs={needs} alert={alert} />}
       </div>
