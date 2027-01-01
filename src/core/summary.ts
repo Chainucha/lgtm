@@ -1,6 +1,6 @@
 import type { Alert } from './alert.ts';
 import { workStep, YOU } from './loop.ts';
-import { type Evidence, judge, whatFailed } from './proof.ts';
+import { type Evidence, isUnproven, judge, type Judged, whatFailed } from './proof.ts';
 import { isOpen, type NotDone, questionOf, stepOf, type Task } from './task.ts';
 
 /** A task in four lines. Each `text` can be read alone, and the rest says where it comes from. */
@@ -37,10 +37,11 @@ function checkedOf({ task, evidence, version }: Known): Summary['checked'] {
   const failed = whatFailed(evidence);
   const tests = evidence.checks.reduce((sum, check) => sum + (check.tests?.passed ?? 0), 0);
   const passed = evidence.checks.length ? `All checks passed${tests ? `, with ${tests} tests` : ''}` : 'The project file lists no checks';
-  const verdicts = judge(task.decisions, evidence, version).map(({ verdict }) => verdict);
+  const verdicts = judge(task.decisions, evidence, version, task.judged).map(({ verdict }) => verdict);
   const count = (wanted: string) => verdicts.filter((verdict) => verdict === wanted).length;
   const yours = count('yours to judge');
-  const proof = verdicts.length > 0 && `${count('proven')} of ${verdicts.length} decisions proven${yours ? `, ${yours} for you to judge` : ''}`;
+  const met = count('met');
+  const proof = verdicts.length > 0 && `${count('proven')} of ${verdicts.length} decisions proven${met ? `, ${met} met as an agent judged` : ''}${yours ? `, ${yours} for you to judge` : ''}`;
   // The folder of an ended task can hold other work by now.
   const changed = isOpen(task) && (!evidence.steady || evidence.version !== version);
   return { text: sentences(failed ?? passed, proof, changed && 'The code changed after that'), went: failed ? 'badly' : 'well' };
@@ -50,12 +51,16 @@ function notDoneOf({ task, said, evidence, version }: Known): Summary['notDone']
   const { steps } = task.loop;
   // Before the check nobody can say what has no proof.
   const isPastCheck = evidence !== null || steps.indexOf(stepOf(task)) >= steps.findIndex(({ who }) => who === YOU);
-  const unproven = isPastCheck ? judge(task.decisions, evidence, version).filter(({ verdict }) => verdict === 'claim only' || verdict === 'check failed').map(({ decision }) => decision.id) : [];
-  const numbers = unproven.map((id) => String(task.decisions.findIndex((decision) => decision.id === id) + 1));
+  const open = isPastCheck ? judge(task.decisions, evidence, version, task.judged).filter(({ verdict }) => isUnproven(verdict)) : [];
+  const unproven = open.map(({ decision }) => decision.id);
+  // An agent looks at these only after the checks.
+  const isOfAgent = ({ verdict }: Judged) => verdict !== 'claim only' && verdict !== 'check failed';
+  const numbersOf = (some: Judged[]) => some.map(({ decision }) => String(task.decisions.indexOf(decision) + 1));
+  const [numbers, notMet] = [numbersOf(open.filter((one) => !isOfAgent(one))), numbersOf(open.filter(isOfAgent))];
   const list = task.notDone?.map(({ part, text }) => (part ? `${task.parts.find(({ id }) => id === part)?.name ?? 'A part'}: ${text}` : text));
-  const words = !said ? 'Nothing handed over yet' : !list ? 'The worker did not say' : list.join('; ') || (!numbers.length && 'Nothing, the worker says');
+  const words = !said ? 'Nothing handed over yet' : !list ? 'The worker did not say' : list.join('; ') || (!unproven.length && 'Nothing, the worker says');
   return {
-    text: sentences(words, numbers.length > 0 && `No proof for ${numbers.length === 1 ? 'decision' : 'decisions'} ${LIST.format(numbers)}`),
+    text: sentences(words, numbers.length > 0 && `No proof for ${numbers.length === 1 ? 'decision' : 'decisions'} ${LIST.format(numbers)}`, notMet.length > 0 && `No agent found ${notMet.length === 1 ? 'decision' : 'decisions'} ${LIST.format(notMet)} met`),
     said: task.notDone ?? null,
     unproven,
   };

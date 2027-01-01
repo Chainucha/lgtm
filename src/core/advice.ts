@@ -1,8 +1,8 @@
 import type { HistoryLine, Task } from './task.ts';
-import { cut, decisionsText, fitRounds, flexible, historyText, type Known, knownPieces } from './brief.ts';
+import { cut, decisionsText, fitRounds, flexible, goalWords, historyText, type Known, knownPieces } from './brief.ts';
 import { LONGEST_TEXT } from './fit.ts';
 import { ANGLES, HELP, type Rung } from './help.ts';
-import { isAgent, judgesRound } from './loop.ts';
+import { judgesRound } from './loop.ts';
 import { FAILS_BEFORE_ADVICE, roundsNow, stepOf } from './task.ts';
 
 const LONGEST_PROOF = 6_000;
@@ -54,7 +54,6 @@ The worker of the next round reads your last message, so stay under 300 words. $
 }
 
 function proposalRequest(task: Task, history: HistoryLine[], helper: number): string {
-  const hasReview = task.loop.steps.some((step) => isAgent(step) && judgesRound(task.loop, step.id));
   return fitRounds(task, (rounds) => [`lgtm asks for one proposal. Task ${task.id} tries its work round after round, and comes no further. Two other agents are asked too. You don't see what they say, and each looks at it in another way.
 Don't change any file and write no code. Use the terminal only to read, and for checks that change nothing.
 
@@ -63,7 +62,7 @@ Your way: ${ANGLES[helper]!.task}
 Task: ${task.title}
 Folder: ${task.place.folder}
 
-The goal: all checks pass, lgtm sees something that shows each decision${hasReview ? ', and code review finds no fault' : ''}.
+The goal: ${goalWords(task)}.
 Decided by the user:
 ${decisionsText(task).map((text, i) => `${i + 1}. ${text}`).join('\n') || '- none'}
 

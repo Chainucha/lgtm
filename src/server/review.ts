@@ -12,7 +12,7 @@ import { type HistoryRow, type PathLine, pathOf } from '../core/path.ts';
 import { isModelName } from '../core/models.ts';
 import type { Found } from '../core/risky.ts';
 import type { OverLimit } from '../core/weigh.ts';
-import { type Against, type CheckResult, type Difference, type Evidence, judge, type Judged, type ShowsResult } from '../core/proof.ts';
+import { type Against, type CheckResult, type Difference, type Evidence, isUnproven, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { goesOnWords, isWaiting, type Limits, neverReady, placeInQueue, queueWords, takingRoom, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { type Summary, summaryOf } from '../core/summary.ts';
 import { answerText, asksOf, doneWords, fixStep, isOpen, NotAllowed, type Part, type PartWork, type PullRequest, questionOf, retryStep, roundOf, roundsNow, stepOf, stoppedTerminal, type Task, tryAgain, waitsForAnswer } from '../core/task.ts';
@@ -434,7 +434,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
   }
 
   /** A test that passes again is the same proof. When nothing shows a decision, only the code can, so every change of the code counts. */
-  function lookOf(task: Task, { decision, verdict, outOfDate, shows }: Judged, run: number | undefined, comments: Comment[], version: string): string {
+  function lookOf(task: Task, { decision, verdict, outOfDate, shows, ruling }: Judged, run: number | undefined, comments: Comment[], version: string): string {
     const pictureOf = (file: string) => {
       const path = join(proofFolder, String(task.id), String(run), file);
       return existsSync(path) ? createHash('sha256').update(readFileSync(path)).digest('hex') : 'gone';
@@ -442,8 +442,8 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     const seen = shows.map(({ kind, what, name, says, result, note, pictures }) => [kind, what, name, says?.text, result, note, pictures.map(pictureOf)]);
     const said = comments.filter((comment) => comment.sent && comment.decision === decision.id).length;
     // Without proof of this code you can only judge the code itself, so other code is something else to look at.
-    const code = outOfDate || verdict === 'claim only' ? version : '';
-    return createHash('sha256').update(JSON.stringify([decision.text, verdict, seen, said, code])).digest('hex');
+    const code = outOfDate || verdict === 'claim only' || verdict === 'not judged' ? version : '';
+    return createHash('sha256').update(JSON.stringify([decision.text, verdict, seen, said, code, ...(ruling ? [ruling.says] : [])])).digest('hex');
   }
 
   return {
@@ -499,7 +499,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         options: asked?.options ?? [],
         version,
         run: evidence?.run ?? null,
-        decisions: judge(task.decisions, evidence, version).map((judged) => {
+        decisions: judge(task.decisions, evidence, version, task.judged).map((judged) => {
           const look = lookOf(task, judged, evidence?.run, comments, version);
           const seen = looks.get(judged.decision.id);
           const isThis = seen?.proof === look;
@@ -580,8 +580,8 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const landing = landingOf(task.loop);
       const along = landing ? await goesAlong(task, landing).catch(() => []) : [];
       if (along.some((line) => !seen.goesAlong.includes(line))) throw new NotAllowed('Other commits of your main branch would go to origin with this work now. Load the page again to see them');
-      const unproven = judge(task.decisions, store.evidence(id), version)
-        .filter(({ verdict, outOfDate }) => outOfDate || verdict === 'claim only' || verdict === 'check failed')
+      const unproven = judge(task.decisions, store.evidence(id), version, task.judged)
+        .filter(({ verdict, outOfDate }) => outOfDate || isUnproven(verdict))
         .map(({ decision }) => decision.text);
       store.record(id, { kind: 'approved', parts, unproven, found: await foundIn(task, commit), ...(along.length && { along }), ...(commit && { commit }) });
     },

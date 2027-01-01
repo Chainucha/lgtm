@@ -96,3 +96,13 @@ test('when the work goes back to the worker, the summary says that it is about t
   expect(short(atYou()).again).toBe(false);
   expect(short(apply(atYou(), { kind: 'changes-requested', why: 'bigger' }, 0)).again).toBe(true);
 });
+
+test('what an agent judged is counted on its own, and never as proven', () => {
+  const task = atYou([]);
+  const judged = (verdict: 'met' | 'not met'): Task => ({
+    ...task, decisions: task.decisions.map((one) => (one.id === 'd3' ? { ...one, judge: true } : one)),
+    judged: { run: 3, at: 0, version: 'v1', rulings: [{ decision: 'd3', verdict, says: 'a.ts:1' }] },
+  });
+  expect(short(judged('met'))).toMatchObject({ checked: { text: 'All checks passed, with 48 tests. 2 of 3 decisions proven, 1 met as an agent judged' }, notDone: { text: 'Nothing, the worker says', unproven: [] } });
+  expect(short(judged('not met')).notDone).toEqual({ text: 'No agent found decision 3 met', said: [], unproven: ['d3'] });
+});

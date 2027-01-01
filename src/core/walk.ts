@@ -30,7 +30,7 @@ const answers = (run: number): Answer[] => [
 function canAnswer(task: Task, answer: Answer): boolean {
   const step = stepOf(task);
   // Only what lgtm does after your yes can meet something that you have to solve first.
-  if (answer.kind === 'broke' && answer.stop) return step.does !== undefined;
+  if (answer.kind === 'broke' && answer.stop) return step.does !== undefined && step.does !== 'judge';
   if (answer.kind === 'remarked') return looksAfterYou(task.loop, task.step);
   return answer.kind !== 'misnamed' || (step.who === LGTM && mayAskForNames(task));
 }

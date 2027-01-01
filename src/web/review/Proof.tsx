@@ -1,4 +1,4 @@
-import { CircleCheck, CircleDashed, Eye, OctagonAlert } from 'lucide-react';
+import { Bot, CircleCheck, CircleDashed, Eye, OctagonAlert } from 'lucide-react';
 import { useState } from 'react';
 import { ActButton } from '@/components/ActButton.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -9,6 +9,7 @@ import { looksOfNow, placeOf } from './evidence.ts';
 import { type Comparison, comparisons, isPick, pickedIn } from './look.ts';
 import { Page, Steps, Versions } from './Pictures.tsx';
 import type { Sending } from './useSending.ts';
+import { VerdictText } from './Verdict.tsx';
 
 export type Judged = Review['decisions'][number];
 const ASK = 'Show proof for this: a test, or a picture of the page.';
@@ -44,6 +45,20 @@ export type ProofProps = {
 /** The task does not need you now, so nothing about it is an alarm. */
 export const isCalm = ({ yourTurn, canRetry }: Review) => !yourTurn && !canRetry;
 
+/** What a fresh agent wrote about a decision that no test can show. It is an opinion with a reason, so nothing here calls it proof. */
+export function Ruled({ judged: { verdict, outOfDate, ruling }, calm, within = false }: { judged: Judged; calm: boolean; within?: boolean }) {
+  return (
+    <section aria-label="What an agent judged" data-proof className={`flex gap-3 ${within ? '' : 'rounded-lg bg-raised px-4 py-3'}`}>
+      <Bot aria-hidden className="mt-0.5 size-5 shrink-0 text-soft" />
+      <div className="min-w-0 flex-1 space-y-1">
+        <p><VerdictText verdict={verdict} outOfDate={outOfDate} calm={calm} /></p>
+        {ruling && <p className="break-words whitespace-pre-wrap">{ruling.says}</p>}
+        <p className="text-small text-soft">{ruling ? 'A fresh agent looked at the finished work and wrote this. lgtm did not prove it.' : 'A fresh agent looks at it after the checks.'}</p>
+      </div>
+    </section>
+  );
+}
+
 /** What lgtm saw for one decision: pictures first, because they say the most. `within`: it stands in a block already. */
 export function Proof({ within = false, ...props }: ProofProps & { within?: boolean }) {
   const { review, judged, sending } = props;
@@ -57,11 +72,13 @@ export function Proof({ within = false, ...props }: ProofProps & { within?: bool
       </div>
     );
   }
+  if (judged.decision.judge && !judged.shows.length) return <Ruled judged={judged} calm={calm} within={within} />;
   if (!judged.shows.length) return <NoProof review={review} judged={judged} calm={calm} sending={sending} />;
 
   const tests = judged.shows.filter(({ kind }) => kind === 'test');
   return (
     <div className="space-y-6">
+      {judged.decision.judge && <Ruled judged={judged} calm={calm} within={within} />}
       {judged.outOfDate && <p className={calm ? 'text-soft' : 'text-amber'}>The code changed after lgtm looked at this.</p>}
       <Comparisons {...props} shown={comparisons(judged.shows)} />
       {tests.length > 0 && <Tests tests={tests} calm={calm} within={within} />}

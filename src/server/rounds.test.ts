@@ -47,7 +47,7 @@ let typeErrors: ErrorLines | null;
 let version: string;
 let steady: boolean;
 let hasBuilder: boolean;
-/** The agents that help and are not installed. */
+/** The agents other than the builder that are not installed. */
 let absent: string[];
 let testChange: TestChange | null;
 let over: { used: number; limit: number } | null;
@@ -72,13 +72,13 @@ function connect() {
   const driver = createDriver({
     store, host: orca.host, post, chats: orca.chats, limits, letIn: async () => {}, makePlace: async () => {}, check: async (task, run) => seen(run, task), versionOf: async () => version, commitOf: async () => `c${store.task(1).runs}`,
     baseOf: async (_, base) => base, origin: { look: async () => ({ state: 'merged' }), mergeThere: async () => ({ state: 'merged' }), follow: async () => '', leave: async () => {} },
-    testTogether: async (_task, _commit, run) => testTogether(run), merge: async () => ({ state: 'merged', into: 'main' }), isInstalled: (agent) => !absent.includes(agent), knownFor, leftOut: async () => [], testsOf: async () => testChange, models, tokens: { over: (id) => (over ? Promise.resolve(over) : tokens.over(id)), limitOf: tokens.limitOf },
+    testTogether: async (_task, _commit, run) => testTogether(run), merge: async () => ({ state: 'merged', into: 'main' }), proofOf: () => 'C:/proof', isInstalled: (agent) => !absent.includes(agent), knownFor, leftOut: async () => [], testsOf: async () => testChange, models, tokens: { over: (id) => (over ? Promise.resolve(over) : tokens.over(id)), limitOf: tokens.limitOf },
   });
   const command = createCommands({
     home, store, post, limits, stopWork: driver.stop, versionOf: async () => version, leftOut: async () => [], removeCopy: async () => {},
     startFrom: async () => ({ into: 'main', main: 'main', leaves: [] }), targetOf: async () => 'main',
     findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: 'lgtm' as const, pull_request: { then: 'you' as const, how: 'merge' as const }, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
-    choosePlace: async () => ({ kind: 'normal', folder: 'C:/shop' }), knownFor, askAdviser: adviser.ask, readTasks: adviser.readTasks, models, tokens, isInstalled: () => hasBuilder,
+    choosePlace: async () => ({ kind: 'normal', folder: 'C:/shop' }), knownFor, askAdviser: adviser.ask, readTasks: adviser.readTasks, models, tokens, isInstalled: (agent) => (agent === 'builder' ? hasBuilder : !absent.includes(agent)),
   });
   lgtm = (...args) => command({ args: args[0] === 'start' && !args.includes('--handover') ? [...args, '--handover', 'Nothing was rejected'] : args, cwd: 'C:/shop', terminal: 'main-1', claude: orca.pidIn('main-1') });
   driverOnly = driver.round;
@@ -1069,4 +1069,150 @@ test('a team on auto starts nothing before the user agreed on the goal and knows
   expect(store.openTasks()).toEqual([]);
   await lgtm('start', 'One', '--loop', 'auto');
   expect(task().loop.rounds).toBe('auto');
+});
+
+const NEXT_STEP = 'judge | The error says what to do next';
+const SAYS_MET = 'MET: 2 | errors.ts:12 names the button';
+/** The judge gives this answer. The code reviewer has the same role and another brief. */
+async function judged(answer: string): Promise<string> {
+  const told = await until('code-reviewer');
+  expect(task().step).toBe('lgtm:judge');
+  orca.says(answer);
+  await round();
+  return told;
+}
+
+test('a decision that no test can show is judged by a fresh agent after the checks, and it never hears what the worker said', async () => {
+  const said = await start('--decision', NEXT_STEP, '--decision', 'judge, under 2 | Also on the phone');
+  expect(said).toContain('Check, Judge (');
+  const worker = await tries();
+  expect(worker).toContain('2. The error says what to do next (an agent judges it)');
+  expect(worker).toContain('except one that only the user can judge, one that a fresh agent judges after the checks: 2, 3.');
+  expect(worker).toContain('a fresh agent finds each criterion met that no test can show, and code review finds no fault');
+  const told = await judged(`${SAYS_MET}\nMET: 3 | the picture of /list on a phone\nOne more idea: a shorter title.`);
+  expect(told).toContain('2. The error says what to do next\n3. Also on the phone\n   It follows from: The error says what to do next\n');
+  expect(told).toContain('The check Tests passed, with 3 tests that passed. Command: npm test');
+  expect(told).toContain('the test "keeps the filter": passed');
+  for (const own of ['it filters', 'LGTM:', 'Nothing was rejected', '1. Keep the filter']) expect(told).not.toContain(own);
+  expect(task()).toMatchObject({ step: 'review', judged: { version: 'v1', rulings: [{ decision: 'd2', verdict: 'met', says: 'errors.ts:12 names the button' }, { decision: 'd3', verdict: 'met' }] } });
+  expect(await lgtm('history', '1')).toContain('2. The error says what to do next (an agent judges it): met (an agent says: errors.ts:12 names the button)');
+  const reviewer = await reviewed(CLEAN);
+  expect(reviewer).not.toBe(told);
+  expect(task()).toMatchObject({ step: 'you', state: { kind: 'your-turn' } });
+  expect(task().rounds).toBeUndefined();
+  expect(orca.agents().filter(({ role }) => role === 'code-reviewer')).toHaveLength(2);
+});
+
+test('a criterion that is not met fails the round by its number and name, and the same one again asks the adviser', async () => {
+  await start('--decision', NEXT_STEP);
+  await tries();
+  await judged('NOT MET: 2 | it only says "failed"');
+  expect(task()).toMatchObject({ step: 'do', rounds: [{ step: 'lgtm:judge', failed: [{ kind: 'criterion', name: '2. The error says what to do next', says: 'Not met. it only says "failed"' }] }] });
+  expect(await tries()).toContain('Judge failed: criterion 2. The error says what to do next: Not met. it only says "failed"');
+  // Other words about the same criterion are the same failure.
+  await judged('CANNOT TELL: 2 | the page needs a login');
+  await advised();
+  await tries();
+  await judged(SAYS_MET);
+  await reviewed(CLEAN);
+  expect(task().state.kind).toBe('your-turn');
+  expect(roundsSeen()).toEqual(['1 lgtm:judge: 2. The error says what to do next', '2 lgtm:judge: 2. The error says what to do next']);
+});
+
+test('the judge does not run while a check fails or another decision has no proof', async () => {
+  await start('--decision', NEXT_STEP, '--decision', 'Sort by name');
+  await tries('sorts');
+  await tries();
+  expect(roundsSeen()).toEqual(['1 check: sorts, 3. Sort by name', '2 check: 3. Sort by name']);
+  expect(orca.agents().map(({ role }) => role)).not.toContain('code-reviewer');
+});
+
+test.each([
+  ['"passed" without a line', 'LGTM: passed - all is fine', 'There is no line about criterion 2: The error says what to do next'],
+  ['met without what shows it', 'MET: 2 |', 'The line about criterion 2 does not say what shows it'],
+  ['a wrong number', 'MET: 9 | errors.ts:12\nCANNOT TELL: 1 | x', 'There is no line about criterion 2'],
+])('wrong lines are asked for once more: %s', async (_name, wrong, asked) => {
+  await start('--decision', NEXT_STEP);
+  await tries();
+  await until('code-reviewer');
+  const agent = orca.newest();
+  orca.says(wrong);
+  await round();
+  expect(agent.told[1]).toContain(asked);
+  expect(agent.told[1]).toContain('NOT MET: 2 | what is missing');
+  orca.says(SAYS_MET);
+  await round();
+  expect(task().step).toBe('review');
+});
+
+test('a criterion without a good line counts as not met after that, and an agent that wrote no line at all gets a fresh one first', async () => {
+  await start('--decision', NEXT_STEP, '--decision', 'judge | The names fit');
+  await tries();
+  for (let i = 0; i < 2; i++) await judged(SAYS_MET);
+  expect(roundsSeen()).toEqual(['1 lgtm:judge: 3. The names fit']);
+  await tries();
+  for (let i = 0; i < 2; i++) await judged('API Error: 529');
+  expect(task()).toMatchObject({ step: 'lgtm:judge', state: { kind: 'paused' } });
+  later(RETRY_AFTER_MS + 1_000);
+  for (let i = 0; i < 2; i++) await judged('I am not sure.');
+  expect(task().rounds![1]).toMatchObject({ step: 'lgtm:judge', failed: [{ name: '2. The error says what to do next', says: 'The agent could not tell. The agent wrote no line about it' }, {}] });
+});
+
+test('a verdict holds only for the files that the judge saw', async () => {
+  await start('--decision', NEXT_STEP);
+  await tries();
+  await until('code-reviewer');
+  version = 'v2';
+  await judged(SAYS_MET);
+  expect(roundsSeen()).toEqual(['1 lgtm:judge: Files changed after the checks']);
+  expect(task().judged).toMatchObject({ version: 'v1' });
+});
+
+test('a judge that only waits for a command is not done before all of its lines are there', async () => {
+  await start('--decision', NEXT_STEP, '--decision', 'judge | The names fit');
+  await tries();
+  await until('code-reviewer');
+  orca.rests(SAYS_MET);
+  await round();
+  expect(task()).toMatchObject({ step: 'lgtm:judge', state: { kind: 'running' } });
+  orca.rests(`${SAYS_MET}\nNOT MET: 3 | names.ts:4`);
+  await round();
+  expect(roundsSeen()).toEqual(['1 lgtm:judge: 3. The names fit']);
+});
+
+test('a decision for the judge can come while the loop runs, also during code review', async () => {
+  await start();
+  await tries();
+  await until('code-reviewer');
+  expect(task().step).toBe('review');
+  await lgtm('decide', '1', NEXT_STEP);
+  expect(task().loop.steps.map(({ id }) => id)).toContain('lgtm:judge');
+  await reviewed(CLEAN);
+  expect(task().rounds).toMatchObject([{ step: 'review', failed: [{ kind: 'criterion', says: 'No agent judged it yet' }] }]);
+  await tries();
+  await judged(SAYS_MET);
+  await reviewed(CLEAN);
+  expect(task().state.kind).toBe('your-turn');
+  expect(store.history(1).map(({ what }) => what)).toContain('You decided, and an agent judges it: The error says what to do next');
+});
+
+test('only the user can hand a decision to the judge, and only in a loop with its agent', async () => {
+  await expect(lgtm('start', 'One', '--decision', NEXT_STEP)).rejects.toThrow('Nothing started. Only a loop has an agent that judges.');
+  await expect(lgtm('start', 'One', '--quick', '--decision', NEXT_STEP)).rejects.toThrow('Only a loop has an agent that judges');
+  await expect(lgtm('start', 'One', '--loop', '3', '--decision', 'mine, judge | x')).rejects.toThrow('"mine" or "judge" and not both');
+  absent = ['code-reviewer'];
+  await expect(lgtm('start', 'One', '--loop', '3', '--decision', NEXT_STEP)).rejects.toThrow(/The agent code-reviewer judges.*templates.agents.code-reviewer\.md to \.claude\/agents/);
+  expect(store.openTasks()).toEqual([]);
+  await start();
+  await expect(lgtm('decide', '1', NEXT_STEP)).rejects.toThrow('Nothing was saved. The agent code-reviewer judges');
+  absent = [];
+  await until('builder');
+  const agent = orca.opens('agent-terminal', `chat of agent-${orca.agents().length}`);
+  const main = orca.pidIn;
+  orca.pidIn = () => agent;
+  await expect(lgtm('decide', '1', NEXT_STEP)).rejects.toThrow('only the user can say what needs no proof or who judges it');
+  orca.pidIn = main;
+  await lgtm('start', 'Two');
+  await expect(lgtm('decide', '2', NEXT_STEP)).rejects.toThrow('Task 2 works in no loop');
+  expect(store.task(2).loop.steps.map(({ id }) => id)).not.toContain('lgtm:judge');
 });

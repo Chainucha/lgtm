@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { alertOf, mayOfferToStopAsking } from './alert.ts';
 import { ADVICE_LATE_MS, HELP, type Rung } from './help.ts';
-import { looped, loopedProblem, loopProblems, quick, savingProblems, withMerge } from './loop.ts';
+import { looped, loopedProblem, loopProblems, quick, savingProblems, withJudge, withMerge } from './loop.ts';
 import { READY_MADE } from './ready-made.ts';
 import { nextInQueue, projectIsFull, queueOf, queueWords, waitsFor } from './schedule.ts';
 import { apply, createTask, NotAllowed, RETRY_AFTER_MS, type NewTask, type Part, roundOf, roundsNow, type Task, type TaskEvent } from './task.ts';
@@ -219,6 +219,7 @@ const loops = {
   'a custom loop': custom,
   'build, in a loop': withMerge(looped(build, 3)),
   'build, in a loop without the adviser': looped({ ...build, adviser: false }, 3),
+  'build, in a loop with a judge': withJudge(looped(build, 3)),
   'research, in a loop': looped(READY_MADE.research!, 2),
 };
 
@@ -375,6 +376,30 @@ test('an adviser that a loop waits for gets the next place before the steps of o
   expect(waitsFor(wanted, [wanted, other, busy], one, 0)).toBe('the adviser, which waits for one of the 1 agents at work to finish');
   expect(waitsFor(other, [wanted, other], one, 0)).toContain('agents at work');
   expect(waitsFor(other, [wanted, other], limits, 0)).toBeNull();
+});
+
+test('the step Judge comes between the checks and code review, only in a loop, and only once', () => {
+  const ids = ({ steps }: Pick<typeof build, 'steps'>) => steps.map(({ id }) => id);
+  const loop = withJudge(looped(build, 3));
+  expect(ids(loop)).toEqual(['plan', 'do', 'check', 'lgtm:judge', 'review', 'you']);
+  expect(withJudge(loop)).toBe(loop);
+  expect(ids(withJudge(looped(READY_MADE.research!, 3)))).toEqual(['plan', 'do', 'check', 'lgtm:judge', 'you', 'review']);
+  expect(withJudge(build)).toBe(build);
+});
+
+test('a decision that an agent judges brings the step Judge with it, and only a loop can have one', () => {
+  const judged = (text: string) => ({ kind: 'decided', text, judge: true }) as const;
+  const task = play(inLoop(), { kind: 'decided', text: 'It is fast' }, judged('The error helps'));
+  expect(task.loop.steps.map(({ id }) => id)).toContain('lgtm:judge');
+  expect(task.decisions.at(-1)).toMatchObject({ text: 'The error helps', judge: true });
+  // The same words again with another mark say who judges it now.
+  expect(play(task, judged('It is fast')).decisions[0]).toMatchObject({ judge: true });
+  const mine = play(task, { kind: 'decided', text: 'The error helps', mine: true });
+  expect(mine.decisions.at(-1)).toMatchObject({ mine: true });
+  expect(mine.decisions.at(-1)).not.toHaveProperty('judge');
+  // Nothing is left for the judge.
+  expect(mine.loop.steps).toEqual(inLoop().loop.steps);
+  expect(() => play(make(1), judged('The error helps'))).toThrow('works in no loop, so no agent judges its decisions');
 });
 
 /** The same test fails until lgtm asks this. */

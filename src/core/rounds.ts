@@ -6,10 +6,10 @@ import type { Decision } from './task.ts';
 
 /**
  * One thing that kept a round from its goal. The names are compared with those of other rounds, and never the whole output.
- * `errors` is what the output of a check says, when it names no test. `says` is the reason of a code review in one sentence.
+ * `errors` is what the output of a check says, when it names no test. `says` is the reason of a code review in one sentence, or what the agent found that judged a criterion.
  * `folder` means that the files changed after the checks, or while they ran, so nobody saw one and the same version.
  */
-export type Failure = { kind: 'check' | 'test' | 'picture' | 'decision' | 'review' | 'folder'; name: string; says?: string; errors?: ErrorLines };
+export type Failure = { kind: 'check' | 'test' | 'picture' | 'decision' | 'criterion' | 'review' | 'folder'; name: string; says?: string; errors?: ErrorLines };
 
 /**
  * A round that failed. `number` counts from 1, and again from 1 after you looked. `step` is the one that failed, and `did` is what the worker said it did.
@@ -121,6 +121,7 @@ const WORDS: Record<Failure['kind'], (name: string, says?: string) => string> = 
   test: (name) => `the test "${name}"`,
   picture: (name) => name,
   decision: (name) => `no proof for decision ${name}`,
+  criterion: (name, says) => `criterion ${name}${says ? `: ${says}` : ''}`,
   review: (name, says) => (says ? `${name}: ${says}` : name),
   folder: (name) => name.toLowerCase(),
 };

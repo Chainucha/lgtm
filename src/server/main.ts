@@ -189,6 +189,7 @@ function start(): Service {
     testsOf,
     models,
     isInstalled,
+    proofOf,
   });
   const command = createCommands({
     home: HOME,

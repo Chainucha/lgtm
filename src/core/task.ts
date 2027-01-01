@@ -2,10 +2,10 @@ import { errorLinesOf } from './error-lines.ts';
 import { type Answer, type Help, HELP, helperName, helpersOf, leftOutWords, namesOfRungs, type Rung } from './help.ts';
 import { isAtOrigin, wordsFor } from './landing.ts';
 import type { Link } from './links.ts';
-import { changeStep, isAgent, isBeforeYou, isMaker, judgesRound, landingOf, LGTM, type Loop, MAIN, ofStep, planned, type Rounds, type Step, usesTokens, workStep, YOU } from './loop.ts';
+import { changeStep, isAgent, isBeforeYou, isMaker, judgesRound, landingOf, LGTM, type Loop, MAIN, ofStep, planned, type Rounds, type Step, usesTokens, withJudge, withoutJudge, workStep, YOU } from './loop.ts';
 import { type Models, modelWords, type StepModel } from './models.ts';
 import type { Place } from './place.ts';
-import type { Shows } from './proof.ts';
+import type { Judgement, Ruling, Shows } from './proof.ts';
 import { type After, afterRound, type Failure, failedWords, isRung, MOST_ON_AUTO, type Next, type Round, roundName } from './rounds.ts';
 import { amount, type OverLimit, overWords } from './weigh.ts';
 
@@ -19,9 +19,10 @@ export type PartWork = { startedAt?: number; doneAt?: number };
 /**
  * `after` is the id of the earlier decision this one follows from. `at` is when it was saved.
  * Decisions saved before lgtm kept these have neither. `mine` means that only you can judge it, so no check has to show it.
+ * `judge` means that no check can show it and a fresh agent judges it. No decision has both.
  * `answers` is the question that you answered with it, in its own words. An answer only clears something up, so no check has to show it either.
  */
-export type Decision = { id: string; text: string; after?: string; at?: number; mine?: true; answers?: string };
+export type Decision = { id: string; text: string; after?: string; at?: number; mine?: true; judge?: true; answers?: string };
 
 /** An agent, in the words of the host. The core only keeps it. An older one ran in a terminal and has neither, and then the host says that it is gone. */
 export type AgentRef = { id: string; chat: string };
@@ -151,6 +152,8 @@ export type Task = {
   roundsBefore?: number;
   /** What the worker of this round said it did. It stays when only the code review is tried again. */
   did?: string;
+  /** What an agent found about the decisions that it judges, the last time. */
+  judged?: Judgement;
   /** Your own limit for this task in weighted tokens, or null for none. Without one the limit in Settings counts. */
   tokenLimit?: number | null;
   /** You let one more step run over the limit. It stays until that step has a result of its own, so the usage limit or a crash does not use it up. */
@@ -261,15 +264,17 @@ export type TaskEvent =
   /** Your terminal began a part, or finished it. `part` is its number. */
   | { kind: 'part-worked'; part: number; done: boolean }
   | { kind: 'shows-set'; shows: Shows[] }
+  /** `version` is what the agent saw when it began. */
+  | { kind: 'judged'; run: number; version: string; rulings: Ruling[] }
   | { kind: 'asked'; question: string; options?: string[] }
   /** The agent of the step ended its turn with these questions, and waits for you. */
   | { kind: 'agent-asked'; run: number; questions: Question[] }
   /** The agent ended its work although you did not answer here, for example because you wrote in its terminal. */
   | { kind: 'went-ahead'; run: number }
-  /** `under` is the number of the decision this one follows from, and `mine` means that only you can judge it. It closes the question of your chat, if there is one. `answers` says that it is the answer to it, and no decision of its own. */
-  | { kind: 'decided'; text: string; under?: number; mine?: true; answers?: true }
+  /** `under` is the number of the decision this one follows from, `mine` means that only you can judge it, and `judge` that an agent does. It closes the question of your chat, if there is one. `answers` says that it is the answer to it, and no decision of its own. */
+  | { kind: 'decided'; text: string; under?: number; mine?: true; judge?: true; answers?: true }
   /** A decision that answers a question of the agent, by the number of that question. */
-  | { kind: 'answered'; question: number; text: string; under?: number; mine?: true }
+  | { kind: 'answered'; question: number; text: string; under?: number; mine?: true; judge?: true }
   /** A link that is there already gets the new reason. */
   | { kind: 'linked'; after: Link[] }
   | { kind: 'unlinked'; after: number[] }
@@ -552,7 +557,8 @@ function decisionText(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 
 
 function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answered' }>, at: number): Task {
   const { decisions, state } = task;
-  const { under, mine } = event;
+  const { under, mine, judge } = event;
+  if (judge && task.loop.rounds === undefined) throw new NotAllowed(`Task ${task.id} works in no loop, so no agent judges its decisions. The user looks at them anyway. Nothing changed.`);
   const text = decisionText(task, event);
   const open = asksOf(task)?.open ?? [];
   const answers = event.kind === 'answered' ? event.question : undefined;
@@ -576,8 +582,8 @@ function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answe
   }
   const after = under === undefined ? undefined : decisions[under - 1]!.id;
   const old = decisions[known];
-  const change = { ...(after !== undefined && { after }), ...(mine && { mine }) };
-  const changes = !!old && ((after !== undefined && old.after !== after) || (!!mine && !old.mine));
+  const change = { ...(after !== undefined && { after }), ...(mine && { mine }), ...(judge && { judge }) };
+  const changes = !!old && ((after !== undefined && old.after !== after) || (!!mine && !old.mine) || (!!judge && !old.judge));
   // Only words that name no question of the agent can be about the one of your chat.
   const ofChat = answers === undefined ? task.question : undefined;
   // Only the command or the page knows that. A requirement that came in between must not pass for an answer, because that one needs no proof.
@@ -588,10 +594,13 @@ function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answe
   const answered = asked ?? (isAnswer ? ofChat : undefined);
   if (old && !changes && answers === undefined && ofChat === undefined) return task;
   const { question: _, options: __, ...rest } = task;
+  const withoutMarks = ({ mine: _, judge: __, ...decision }: Decision): Decision => decision;
   const next: Task = {
     ...(ofChat === undefined ? task : rest),
-    ...(!old ? { decisions: [...decisions, { id: `d${number}`, text, ...change, ...(answered !== undefined && { answers: answered }), at }] } : changes && { decisions: decisions.with(known, { ...old, ...change }) }),
+    ...(!old ? { decisions: [...decisions, { id: `d${number}`, text, ...change, ...(answered !== undefined && { answers: answered }), at }] } : changes && { decisions: decisions.with(known, { ...(mine || judge ? withoutMarks(old) : old), ...change }) }),
   };
+  if (judge) next.loop = withJudge(task.loop);
+  else if (old?.judge && !next.decisions.some((one) => one.judge)) next.loop = withoutJudge(task.loop, task.step);
   if (state.kind !== 'running' || !state.asks || (old && answers === undefined && ofChat === undefined)) return next;
   const heard: Heard = { decision: number, text: ofChat === undefined ? text : withQuestion(text, ofChat), ...(answers !== undefined && { answers }), ...(asked !== undefined && { question: asked }) };
   return { ...next, state: { ...state, asks: { open: open.filter((one) => one.number !== answers), heard: [...state.asks.heard, heard] } } };
@@ -775,6 +784,9 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       return workOnPart(task, event, at);
     case 'shows-set':
       return isOpen(task) ? { ...task, shows: event.shows } : refuse();
+    case 'judged':
+      if (state.kind !== 'running' || state.run !== event.run || stepOf(task).does !== 'judge') return task;
+      return { ...task, judged: { run: event.run, at, version: event.version, rulings: event.rulings } };
     case 'asked': {
       if (!isOpen(task)) return refuse();
       if (task.question === event.question && String(task.options) === String(event.options)) return task;
@@ -890,6 +902,7 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'pushing':
     case 'pushed':
     case 'shows-set':
+    case 'judged':
     case 'part-worked':
     case 'advice-moved':
       return null;
@@ -955,7 +968,7 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'decided':
     case 'answered': {
       const text = decisionText(before, event);
-      return line(`${['You decided', ...(event.under === undefined ? [] : [`following from ${event.under}`]), ...(event.mine ? ['and only you can judge it'] : [])].join(', ')}: ${text}`);
+      return line(`${['You decided', ...(event.under === undefined ? [] : [`following from ${event.under}`]), ...(event.mine ? ['and only you can judge it'] : event.judge ? ['and an agent judges it'] : [])].join(', ')}: ${text}`);
     }
     case 'linked': {
       const changed = after.after.filter((id) => after.afterWhy?.[id] !== before.afterWhy?.[id]);

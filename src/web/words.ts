@@ -1,5 +1,5 @@
 import type { Alert } from '../core/alert.ts';
-import type { Judged, Verdict } from '../core/proof.ts';
+import { isUnproven, type Judged, type Verdict } from '../core/proof.ts';
 import type { Uses } from '../store/lessons.ts';
 
 export const ALERT_TEXT: Record<Alert, string> = { red: 'text-red', amber: 'text-amber', grey: 'text-soft' };
@@ -9,16 +9,20 @@ export const VERDICT: Record<Verdict, { label: string; tone: string }> = {
   'yours to judge': { label: 'Yours to judge', tone: 'text-text' },
   'claim only': { label: 'Claim only, no proof', tone: 'text-amber' },
   'check failed': { label: 'Check failed', tone: 'text-red' },
+  met: { label: 'Met, as an agent judged', tone: 'text-text' },
+  'not met': { label: 'Not met, as an agent judged', tone: 'text-red' },
+  'cannot tell': { label: 'An agent could not tell', tone: 'text-amber' },
+  'not judged': { label: 'No agent judged it yet', tone: 'text-amber' },
 };
 
 type Verdictish = Pick<Judged, 'verdict' | 'outOfDate'>;
 
 /** What needs your eyes most comes first. */
-const ORDER: Verdict[] = ['check failed', 'claim only', 'yours to judge', 'proven'];
+const ORDER: Verdict[] = ['check failed', 'not met', 'claim only', 'cannot tell', 'not judged', 'yours to judge', 'met', 'proven'];
 export const byNeed = <T extends Verdictish>(decisions: T[]) =>
   [...decisions].sort((a, b) => ORDER.indexOf(a.verdict) - ORDER.indexOf(b.verdict) || Number(b.outOfDate) - Number(a.outOfDate));
 
-export const lacksProof = ({ verdict, outOfDate }: Verdictish) => outOfDate || verdict === 'claim only' || verdict === 'check failed';
+export const lacksProof = ({ verdict, outOfDate }: Verdictish) => outOfDate || isUnproven(verdict);
 export const isProven = ({ verdict, outOfDate }: Verdictish) => verdict === 'proven' && !outOfDate;
 
 export function provenLine(decisions: Verdictish[]): string {
