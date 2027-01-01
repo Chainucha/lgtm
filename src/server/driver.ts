@@ -141,6 +141,8 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
   /** When lgtm last read the words of an agent that waits for your answer. */
   const readAt = new Map<string, number>();
   const checking = new Map<number, AbortController>();
+  /** The tasks whose work arrives from origin at this moment. */
+  const arriving = new Set<number>();
   let lastChecks: Promise<unknown> = Promise.resolve();
   let watchedAt = 0;
   /** What lgtm remembers of its looks at origin, by task and run. A new server simply looks again. */
@@ -625,7 +627,16 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
   /** In the queue of the checks, because it moves the main branch that they test with. */
   async function arrive(id: number, run: number): Promise<void> {
     if (!isStillAway(id, run)) return;
-    const task = store.task(id);
+    arriving.add(id);
+    try {
+      await finishArrival(store.task(id), run);
+    } finally {
+      arriving.delete(id);
+    }
+  }
+
+  async function finishArrival(task: Task, run: number): Promise<void> {
+    const { id } = task;
     const { look, mergeThere, follow } = origin;
     const seen = landingOf(task.loop)?.kind === 'pull-request' ? await mergeThere(task, () => isStillAway(id, run)) : await look(task);
     if (seen.state === 'moved') return void store.record(id, { kind: 'overtaken', run, why: `${seen.into} got other commits after the test, so lgtm tests again before it merges` });
@@ -679,8 +690,8 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
       }));
     },
 
-    /** Also when you ended the task a moment ago, and its checks still stop. */
-    worksOn: (task: number) => busy.has(task) || checking.has(task),
+    /** Also when you ended the task a moment ago, and its checks still stop or its merge at origin is not over. */
+    worksOn: (task: number) => busy.has(task) || checking.has(task) || arriving.has(task),
 
     /** lgtm runs checks or a merge now. */
     isChecking: () => checking.size > 0,
