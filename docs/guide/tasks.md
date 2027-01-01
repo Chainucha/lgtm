@@ -76,7 +76,7 @@ The plan comes first, once. Then each round has these steps:
 
 1. **Do.** The agent `builder` does the work, a fresh one in each round. If you don't have it, lgtm does not start the loop and says how to [install it](agents.md#install-them). Where a team has another agent for this step, that one stays.
 2. **Check.** lgtm runs the checks, the tests and the pages. Every decision needs proof. What the worker says is not enough.
-3. **Judge.** Only when a decision is marked `judge`. A fresh `code-reviewer` gets your words, the change and what lgtm saw, and not what the worker said. It changes nothing and says for each one: met, not met, or cannot tell. Only "met" with what shows it counts. lgtm does not start such a loop without this agent.
+3. **Judge.** Only when a decision is marked `judge`. A fresh `code-reviewer` gets your words, the change and what lgtm saw, and not what the worker said. It changes nothing and says for each one: met, not met, or cannot tell. Only "met" with what shows it counts, and only when the files stay the same while it looks. lgtm does not start such a loop without this agent.
 4. **Code review.** It comes before your check, and not again after your yes. From its second look on, the reviewer first says whether the earlier faults are gone. The reviewer also hears which tests are gone or skipped since the task began, and that is a fault unless a decision asks for it. A team without `code-reviewer` has none in a loop either.
 
 **The goal is reached** when all of this passes for the same files. Then the task is ready for you, as any other. Decisions that only you can judge wait for you and never cost a round. What you answer to a question needs no proof either. Anything else that you decide while the loop runs does, and `lgtm decide 3 "mine | text"` marks one that only you can judge. With `"judge | text"` an agent judges it.
@@ -108,7 +108,15 @@ Each time the same thing fails again, lgtm asks the next of these, and the next 
 
 Something new that fails begins with the adviser again. Help that is late or fails is not asked again for the same failure, and the next one gets its turn. The time begins when the agent starts. When all places for agents are taken, these agents get the next free ones.
 
-The researcher hears about the failure, and not about your goal or decisions. lgtm tells it to put nothing of you or the project into a search.
+The researcher searches the web, so lgtm tells it only this about a check that failed:
+
+- The errors of TypeScript and ESLint, and what Node, Vite, npm and public packages say when something breaks. Words in quotes, values, paths, addresses, your user name and the names of the project are replaced with `...`. Only the name of a file stays, and the path inside a public package.
+- The versions of the packages that these errors name. They come from `package-lock.json`, and only for packages of the public npm registry.
+- Whether it was a test of the project or another check.
+
+Everything else is left out, such as your goal and decisions, the names of your tests, your source, and errors that your own code throws. lgtm also tells it not to read the files of the project, to put nothing of you or the project into a search or an address, and to open only public pages. But it works in the folder of the task, so it can still open the files there. If you don't want that, don't install this agent.
+
+Often nothing is left to look up, for example when a test only compares two values, or when only a decision or a picture failed. Then lgtm skips the researcher, and the page says so.
 
 An agent that is not [installed](agents.md#install-them) is left out. The page of the task shows with each round who was asked, what came, or why nothing did. A team without the adviser gets none of this help.
 
