@@ -93,7 +93,7 @@ There are two more teams. **Design** plans with `ux-ui-designer`, and **Research
 
 ## Let it work alone
 
-Type `/lgtm loop 5` to let lgtm work for up to 5 rounds without you. Claude first agrees with you on a goal that lgtm can check. Then an agent does the work, lgtm runs the checks, and another agent reviews the code. If something fails, the next round starts with a fresh agent that knows what the earlier rounds tried. You look when the goal is reached or the rounds are used up. See [Let a task work in a loop](docs/guide/tasks.md#let-a-task-work-in-a-loop).
+Type `/lgtm loop 5` to let lgtm work for up to 5 rounds without you. Claude first agrees with you on a goal that lgtm can check. Then an agent does the work, lgtm runs the checks, and another agent reviews the code. If something fails, the next round starts with a fresh agent that knows what the earlier rounds tried. You look when the goal is reached or the rounds are used up. With `/lgtm loop auto` you give no number of rounds: the work goes on until the goal is reached, it comes no further, or it reaches a limit of tokens. See [Let a task work in a loop](docs/guide/tasks.md#let-a-task-work-in-a-loop).
 
 ## Commands you may need
 

@@ -28,17 +28,19 @@ What the user added: $ARGUMENTS
 
 ## In a loop
 
-The user says something like `/lgtm loop 5`: lgtm works alone for up to 5 rounds and comes back when the goal is reached or the rounds are used up. Without a number, ask how many rounds, from 1 to 20. Nobody can ask the user in between, so agree on the goal before you start:
+The user says something like `/lgtm loop 5`: lgtm works alone for up to 5 rounds and comes back when the goal is reached or the rounds are used up. With `/lgtm loop auto` no number of rounds is set: lgtm goes on until the goal is reached, it comes no further, or the task is over its limit of tokens. Without either, ask whether they want a number of rounds, from 1 to 20, or auto. Nobody can ask the user in between, so agree on the goal before you start:
 
 1. Read this chat and the project first. Ask only for what they don't answer, and ask it all in one message.
 2. Write each decision so that lgtm can see it: a test that passes, a page that shows it, or a step of a flow. "It is fast" can't be checked. "The list of 1,000 games opens in less than 200 ms, shown by a test" can.
 3. Mark what only the user can judge, such as how something looks or feels: `--decision "mine | The page feels calm"`, or `"mine, under 1 | text"`. It never costs a round, and the page asks the user about it. Don't mark something only because its test is hard to write.
 4. Write what must stay as it is as a decision too, for example "The old links still open". Write what is not part of the goal in `--handover`.
-5. Show the user the whole goal: the decisions, which of them are theirs to judge, what is not part of it, and the number of rounds. Run `lgtm start ... --loop 5` only after their yes.
+5. Show the user the whole goal: the decisions, which of them are theirs to judge, what is not part of it, and the number of rounds. On auto, run `lgtm limit` first and tell them the limit of tokens that it prints, because that stands in the place of the number. Run `lgtm start ... --loop 5`, or `--loop auto`, only after their yes.
 
-An agent, `builder`, does the work of each round, so this chat has no step until the user answers. When `lgtm start` says that `builder` is not installed, tell the user what it says and install nothing yourself. `--loop` and `--quick` don't go together. A team can have rounds of its own on the page Teams. Then `lgtm start` without `--loop` starts nothing and says how many rounds the team has. Agree on the goal as above and start with `--loop` and that number, or with `--loop off` when the user wants a normal task.
+An agent, `builder`, does the work of each round, so this chat has no step until the user answers. When `lgtm start` says that `builder` is not installed, tell the user what it says and install nothing yourself. `--loop` and `--quick` don't go together. A team can have rounds of its own on the page Teams. Then `lgtm start` without `--loop` starts nothing and says how many rounds the team has. Agree on the goal as above and start with `--loop` and what it says, a number or `auto`, or with `--loop off` when the user wants a normal task.
 
 When the user decides something more while the loop runs, save it with `lgtm decide 3 "text"`. It then needs proof like the others, so write `lgtm decide 3 "mine | text"` when only the user can judge it. An answer that is saved with `--answer` never needs proof.
+
+A loop on auto always has a limit of tokens. The user can raise it on the page of the task when the task stops there, and can't turn it off. No command changes it.
 
 When a loop stops before the goal is reached, `lgtm history 3` shows each round with what failed in it. Tell the user that in short, and let them choose how to go on.
 

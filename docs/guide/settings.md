@@ -206,10 +206,10 @@ A small size has a price. The agent forgets details, and Claude stops an agent t
 
 ## Limit the tokens of a task
 
-A task can go round many times and use a lot of tokens before you notice. To stop that, turn on **Limit the tokens of each task** under **General**. The page suggests 15 million weighted tokens. [What a task used](tasks.md#what-a-task-used) says what weighted means. The limit is off until you turn it on. In `settings.yaml` it looks like this:
+A task can go round many times and use a lot of tokens before you notice. To stop that, turn on **Limit the tokens of each task** under **General**. The page suggests 15 million weighted tokens. [What a task used](tasks.md#what-a-task-used) says what weighted means. The limit is off until you turn it on. A [loop on auto](tasks.md#a-loop-on-auto) always has one, and without yours it gets 15 million. In `settings.yaml` it looks like this:
 
 ```yaml
-token_limit: 15000000   # weighted tokens for each task, from 100000 to 1000000000. Leave this out for no limit
+token_limit: 15000000   # weighted tokens for each task, from 100000 to 1000000000. Leave this out for no limit, except in a loop on auto
 ```
 
 A change counts at once, also for tasks that have begun. A task over its limit [stops and asks you](tasks.md#a-task-is-over-its-limit-of-tokens) before its next step. A step that runs is never cut off, so a task can use more than its limit.
