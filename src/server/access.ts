@@ -20,7 +20,7 @@ export function requireToken({ token, port, tailscale }: Options) {
 
   return createMiddleware(async (c, next) => {
     c.header(APP_HEADER, '1');
-    const denied = () => c.text('lgtm needs its token. Run npm start to open it.', 403);
+    const denied = () => c.text('lgtm needs its token. Run lgtm open to open it.', 403);
 
     const host = c.req.header('host');
     if (isFar(c)) {

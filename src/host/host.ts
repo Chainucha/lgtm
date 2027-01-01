@@ -127,7 +127,6 @@ export type Agents = {
 
 /** What Orca does: its list of chats and its terminals. */
 export type Terminals = {
-  openTab(url: string): Promise<void>;
   sessions(): Promise<Session[]>;
   /** Brings a terminal to the front. */
   show(terminal: string): Promise<void>;

@@ -31,7 +31,6 @@ export function fakeHost() {
   const shown: { agent: string; beside: string | undefined }[] = [];
 
   const host: Host = {
-    async openTab() {},
     async sessions() {
       works();
       return sessions;

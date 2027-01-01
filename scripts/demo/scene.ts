@@ -73,7 +73,6 @@ export function chatOf(task: number): ChatRef {
 }
 
 export const orcaHost = (): Terminals => ({
-  openTab: nothing,
   sessions: async () =>
     inOrca.map(({ ago, helpers = [], project, doing = '', ...line }) => ({ ...line, doing, project, folder: folderOf(project), workspace: project, branch: 'main', since: start - ago, helperIds: helpers.map(({ id }) => id) })),
   show: nothing,

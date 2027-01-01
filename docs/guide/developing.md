@@ -23,7 +23,17 @@ npm run paths        # shows every move that a loop can make
 npm test -- walk     # proves on every path that only what you approved is merged
 ```
 
-After a change of the code, run `lgtm restart` to use it.
+After a change of the code, run `lgtm restart` to use it. Or run `lgtm stop` and then `npm start`, which keeps lgtm in your terminal and shows there what it prints.
+
+To try lgtm without touching your own tasks, set these variables before you start it:
+
+| Variable | What it does |
+|---|---|
+| `LGTM_HOME` | The folder for its tasks and settings, in place of `.lgtm` |
+| `LGTM_PORT` | Its port, in place of 4517 |
+| `LGTM_BROWSER` | A JavaScript file that Node runs with the address, in place of your browser. The address holds the token |
+
+`lgtm restart`, `lgtm open` and `--with-computer` give the home and the port to the lgtm that they start.
 
 ## Use the demo
 

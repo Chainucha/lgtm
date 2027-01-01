@@ -8,8 +8,7 @@
     "node": ">=26"
   },
   "scripts": {
-    "prestart": "npm run build",
-    "start": "node src/server/main.ts",
+    "start": "node src/cli/main.ts serve --open",
     "build": "vite build",
     "typecheck": "tsc",
     "test": "vitest run",

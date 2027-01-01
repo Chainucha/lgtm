@@ -1,7 +1,9 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { serve } from '@hono/node-server';
-import { lgtmIsRunning, pageHost, pageUrl } from '../address.ts';
+import { pageHost } from '../address.ts';
+import { freePort } from '../cli/held-port.ts';
+import { giveWay, showPage, whoHasPort } from '../cli/serve.ts';
 import { runChecks } from '../checks/checks.ts';
 import { HOME, PORT } from '../config.ts';
 import { findCopy, makeCopy, mergeStateOf, type OwnFile, removeCopy, sureMain, targetOf } from '../folders/copy.ts';
@@ -56,7 +58,6 @@ const PROOF = join(HOME, 'proof');
 const proofFolder = (task: number, run: number) => join(PROOF, String(task), String(run));
 
 const token = loadToken(HOME);
-const orca = orcaHost();
 const settings = followSettings(HOME);
 
 let model: string | undefined;
@@ -83,7 +84,7 @@ function start(): Service {
   };
   const projects = createProjects(HOME, () => store.openTasks(), settings.now);
   const store = openStore(join(HOME, 'lgtm.db'), { limits, secretsOf: projects.secretsOf });
-  const host = { ...orca, ...claudeAgents({ started: store.agents, inUse: () => agentsInUse(store), compactAt: () => settings.now().compact_at }) };
+  const host = { ...orcaHost(), ...claudeAgents({ started: store.agents, inUse: () => agentsInUse(store), compactAt: () => settings.now().compact_at }) };
   const wiki = () => settings.now().wiki ?? null;
   const knowledge = createKnowledge({ store, wiki, projects: projects.all, proofFolder });
   const tokens = createTokens({ store, folders: configFolders, limit: () => settings.now().token_limit });
@@ -311,6 +312,7 @@ const app = createApp({
   service: () => (service ??= start()),
 });
 
+await freePort();
 const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: PORT }, async () => {
   service ??= start();
   console.log(`lgtm is running on http://${pageHost(PORT)}. Press Ctrl+C to stop it.`);
@@ -319,21 +321,5 @@ const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: PORT }, as
 
 server.on('error', async (error: NodeJS.ErrnoException) => {
   if (error.code !== 'EADDRINUSE') throw error;
-  if (await lgtmIsRunning()) {
-    console.log('lgtm is already running.');
-    await showPage();
-  } else {
-    console.error(`Port ${PORT} is used by another program. Close it and start lgtm again.`);
-    process.exitCode = 1;
-  }
+  await giveWay(await whoHasPort());
 });
-
-async function showPage(): Promise<void> {
-  if (process.argv[2] === 'serve') return;
-  try {
-    await orca.openTab(pageUrl(token));
-  } catch (error) {
-    console.error(`The page did not open in Orca. ${(error as Error).message.replaceAll(token, '[token]')}`);
-    console.error('Run npm start again to retry.');
-  }
-}
