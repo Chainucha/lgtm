@@ -13,6 +13,7 @@ import { openStore, type Store } from '../store/store.ts';
 import { createAdviser } from './adviser.ts';
 import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
+import { createFacts } from './facts.ts';
 import { createPost } from './post.ts';
 import { createKnowledge } from './knowledge.ts';
 import { createModels } from './models.ts';
@@ -57,14 +58,14 @@ function connect() {
   } };
   store = openStore(join(home, 'lgtm.db'), { limits, secretsOf: () => ['s3cret'] });
   const knowledge = createKnowledge({ store, wiki: () => wikiNow, projects: () => ({}), proofFolder: () => '' });
-  adviser = createAdviser({ store, tokens: { over: async () => over }, host: orca.host, limits, knowledge, wiki: () => wikiNow, lessonsAfter: () => lessonsAfter, folderOf: () => 'C:/shop' });
+  adviser = createAdviser({ store, tokens: { over: async () => over }, host: orca.host, limits, knowledge, wiki: () => wikiNow, lessonsAfter: () => lessonsAfter, factsOf: createFacts(() => ({ name: 'Shop', folder: 'C:/shop' })), folderOf: () => 'C:/shop' });
   const check = async (_: unknown, run: number): Promise<Evidence> => ({
     run, at: 0, version: 'v1', steady: true, shows: [],
     checks: [{ name: 'Tests', command: 'npm test', ok: testsPass, seconds: 1, log: '', end: testsPass ? '' : 'expected 1, got 2' }],
   });
   const post = createPost({ store, runs: orca.runs });
   const models = createModels({ task: store.task, list: () => FIRST_MODELS, inFile: () => null, newestCommit: async () => null, foundIn: async () => [] });
-  driver = createDriver({ store, host: orca.host, post, chats: orca.chats, limits, letIn: async () => {}, makePlace: async () => {}, check, versionOf: async () => 'v1', commitOf: async () => 'c1', baseOf: async (_, base) => base, origin: { look: async () => ({ state: 'merged' }), mergeThere: async () => ({ state: 'merged' }), follow: async () => '', leave: async () => {} }, testTogether: async () => ({ state: 'nothing', into: 'main' }), merge: async () => ({ state: 'merged', into: 'main' }), knownFor: knowledge.for, testsOf: async () => null, leftOut: async () => [], models, tokens: { over: async () => null, limitOf: () => null } });
+  driver = createDriver({ store, host: orca.host, post, chats: orca.chats, limits, letIn: async () => {}, makePlace: async () => {}, check, versionOf: async () => 'v1', commitOf: async () => 'c1', baseOf: async (_, base) => base, origin: { look: async () => ({ state: 'merged' }), mergeThere: async () => ({ state: 'merged' }), follow: async () => '', leave: async () => {} }, testTogether: async () => ({ state: 'nothing', into: 'main' }), merge: async () => ({ state: 'merged', into: 'main' }), knownFor: knowledge.for, testsOf: async () => null, leftOut: async () => [], proofOf: () => 'C:/proof', factsOf: createFacts(() => ({ name: 'Shop', folder: 'C:/shop' })), isInstalled: () => true, models, tokens: { over: async () => null, limitOf: () => null } });
   const command = createCommands({
     home, store, post, limits, stopWork: driver.stop, versionOf: async () => 'v1', leftOut: async () => [], removeCopy: async () => {},
     startFrom: async () => ({ into: 'main', main: 'main', leaves: [] }), targetOf: async () => 'main',

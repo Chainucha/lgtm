@@ -18,6 +18,11 @@ test('the raw counts, the steps and the models all come from the same rows, and 
   expect(models).toEqual([{ name: 'claude-opus-5-6', used: 50 }, { name: 'claude-haiku-5-5', used: 10 }]);
 });
 
+test('the other agents that help a loop have a row of their own', () => {
+  const helper = (step: string) => row(step, 'claude-opus-5-6', 5, { who: 'adviser' });
+  expect(readTokens(tokens({ rows: [helper('help:researcher'), helper('help:brainstorm')] }), loop).steps.map(({ name }) => name)).toEqual(['Researcher', 'Brainstorm']);
+});
+
 test('the line never says 0 or a number as if it were all of it', () => {
   const line = (more: Partial<NonNullable<Review['tokens']>>) => usedLine(tokens(more));
   expect(line({ used: 16_200_000 })).toBe('16.2 million');

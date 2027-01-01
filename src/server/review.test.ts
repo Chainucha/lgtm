@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { readPatch, sameLines } from '../core/changes.ts';
 import type { Landing } from '../core/landing.ts';
-import { type Loop, looped, quick, withMerge } from '../core/loop.ts';
+import { type Loop, looped, quick, withJudge, withMerge } from '../core/loop.ts';
 import { stepWords } from '../core/message.ts';
 import { FIRST_MODELS } from '../core/models.ts';
 import type { Difference, Evidence } from '../core/proof.ts';
@@ -142,6 +142,32 @@ test('an approval without proof is recorded as approved without evidence', async
   const id = toYourTurn([], false);
   await reviews.approve(id, [], { version: 'v1', commit, goesAlong: [] });
   expect(store.history(id).at(-1)).toMatchObject({ what: 'You approved the result, without evidence', why: 'Nothing showed: in the link' });
+});
+
+test('the page shows what an agent judged, and a yes to something that it did not find met is without evidence', async () => {
+  const judged = (verdict: 'met' | 'cannot tell') => {
+    const { id } = store.create({
+      project: 'shop', title: 'Filter', decisions: [{ id: 'd1', text: 'in the link', judge: true }], parts: [], chat: { id: 'mine', pid: 7 },
+      loop: withJudge(looped(READY_MADE.build!, 3)), place: { kind: 'normal', folder: 'C:/shop' },
+    });
+    store.setBase(id, 'c1');
+    for (let run = 1; store.task(id).step !== 'you'; run++) {
+      const { step } = store.record(id, { kind: 'started' });
+      if (step === 'check') store.saveEvidence(id, { run, at: 0, version: 'v1', steady: true, checks: [], shows: [] });
+      if (step === 'lgtm:judge') store.record(id, { kind: 'judged', run, version: 'v1', rulings: [{ decision: 'd1', verdict, says: 'link.ts:4 has s3cret' }] });
+      store.record(id, { kind: 'passed', run, why: 'ok', proof: [] });
+    }
+    return id;
+  };
+  const met = judged('met');
+  const { decisions, inShort } = await reviews.read(met);
+  expect(decisions).toMatchObject([{ verdict: 'met', outOfDate: false, ruling: { says: 'link.ts:4 has [hidden]' } }]);
+  expect(inShort.checked.text).toContain('0 of 1 decisions proven, 1 met as an agent judged');
+  await reviews.approve(met, [], { version: 'v1', commit, goesAlong: [] });
+  expect(store.history(met).at(-1)).toMatchObject({ what: 'You approved the result' });
+  const unsure = judged('cannot tell');
+  await reviews.approve(unsure, [], { version: 'v1', commit, goesAlong: [] });
+  expect(store.history(unsure).at(-1)).toMatchObject({ what: 'You approved the result, without evidence' });
 });
 
 test('a risky change that nobody planned needs a yes of its own, and the last yes waits for it', async () => {

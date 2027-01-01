@@ -44,6 +44,8 @@ The hook of lgtm starts in every Claude chat. It tells lgtm the id of the chat, 
 
 It never opens the `.key` files there. It hides values from your `.env` files in everything that it shows.
 
+When a loop is stuck, an agent can search the web for it. What it gets names neither you nor the project. [The guide says what that is](tasks.md#when-a-loop-is-stuck).
+
 ### Private chats
 
 | Chat | What the page gets |

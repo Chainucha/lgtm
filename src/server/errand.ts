@@ -16,6 +16,8 @@ export type ErrandWork = {
   model?: string;
   /** Tells a whole answer from a note such as "I wait for the tests". */
   isWhole?: (text: string) => boolean;
+  /** Stops it earlier than any other, because something waits for it. */
+  mostMs?: number;
 };
 export type ErrandNews =
   | { kind: 'moved'; errand: Errand }
@@ -33,12 +35,12 @@ export async function answerOf(host: Host, agent: Agent, state: AgentState, isWh
  * Moves one piece of work for an agent on by one step, or answers null when nothing changed.
  * The caller saves the news, so a new server goes on where the old one stopped.
  */
-export async function moveErrand(host: Host, errand: Errand, { role, folder, title, text, model, isWhole }: ErrandWork): Promise<ErrandNews | null> {
+export async function moveErrand(host: Host, errand: Errand, { role, folder, title, text, model, isWhole, mostMs = ERRAND_MOST_MS }: ErrandWork): Promise<ErrandNews | null> {
   const moved = (change: Partial<Errand>): ErrandNews => ({ kind: 'moved', errand: { ...errand, ...change } });
   const waits = (waiting: boolean) => (waiting === !!errand.waiting ? null : moved({ waiting }));
   // Waiting for a free place is no work, so the time counts only with an agent.
-  const isLate = !!errand.agent && Date.now() - errand.at > ERRAND_MOST_MS;
-  const tooLate: ErrandNews = { kind: 'failed', why: `No answer in ${ERRAND_MOST_MS / 60_000} minutes` };
+  const isLate = !!errand.agent && Date.now() - errand.at > mostMs;
+  const tooLate: ErrandNews = { kind: 'failed', why: `No answer in ${mostMs / 60_000} minutes` };
   try {
     if (isLate && !errand.given) return tooLate;
     if (!errand.agent) return moved({ agent: await host.startAgent({ role, folder, title, text: text(), ...(model && { model }) }), given: true, at: Date.now() });
@@ -48,7 +50,7 @@ export async function moveErrand(host: Host, errand: Errand, { role, folder, tit
       return moved({ given: true, waiting: false });
     }
     const state = await host.look(errand.agent);
-    if (state === 'gone') return { kind: 'failed', why: 'The adviser stopped before it answered' };
+    if (state === 'gone') return { kind: 'failed', why: `The ${role} stopped before it answered` };
     // At the end, what a resting agent said last is better than nothing.
     const answer = await answerOf(host, errand.agent, isLate && state === 'resting' ? 'idle' : state, isWhole);
     if (answer === null) return isLate ? tooLate : waits(state === 'waiting');

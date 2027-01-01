@@ -28,6 +28,7 @@ import { createAdviser } from './adviser.ts';
 import { createApp, type Service } from './app.ts';
 import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
+import { createFacts } from './facts.ts';
 import { createFoundIn } from './found.ts';
 import { createKnowledge } from './knowledge.ts';
 import { createLandings } from './landings.ts';
@@ -84,10 +85,12 @@ function start(): Service {
   const wiki = () => settings.now().wiki ?? null;
   const knowledge = createKnowledge({ store, wiki, projects: projects.all, proofFolder });
   const tokens = createTokens({ store, folders: configFolders, limit: () => settings.now().token_limit });
+  const factsOf = createFacts(projects.get);
   const adviser = createAdviser({
     store, tokens, host, limits, knowledge, wiki,
     lessonsAfter: () => settings.now().lessons_after ?? null,
     folderOf: (project) => projects.get(project).folder,
+    factsOf,
     ...(model && { model }),
   });
   const cleanFor = (task: Task) => (text: string) => blankOut(text, projects.secretsOf(task.project));
@@ -97,6 +100,7 @@ function start(): Service {
   const proofOf = (task: Task, run: number) => proofFolder(task.id, run);
   const newestCommit = (task: Task) => tipOf(projects.get(task.project).folder, branchOf(task.id));
   const claude = claudeFolder();
+  const isInstalled = (agent: string, folder: string) => hasFile(agent, { user: claude, folder });
   const models = createModels({
     task: store.task,
     list: () => settings.now().models,
@@ -187,6 +191,9 @@ function start(): Service {
     leftOut,
     testsOf,
     models,
+    isInstalled,
+    factsOf,
+    proofOf,
   });
   const command = createCommands({
     home: HOME,
@@ -207,7 +214,7 @@ function start(): Service {
     findProject: projects.find,
     choosePlace: placeFor,
     models, tokens,
-    isInstalled: (agent, folder) => hasFile(agent, { user: claude, folder }),
+    isInstalled,
   });
   const reviews = createReviews({
     proofFolder: PROOF,

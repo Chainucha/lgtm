@@ -1,4 +1,4 @@
-import { CircleCheck, CircleDashed, Eye, GitMerge, OctagonAlert } from 'lucide-react';
+import { Bot, CircleCheck, CircleDashed, Eye, GitMerge, OctagonAlert } from 'lucide-react';
 import { type Ref, useLayoutEffect, useRef, useState } from 'react';
 import { wordsFor } from '../../core/landing.ts';
 import type { Verdict } from '../../core/proof.ts';
@@ -15,7 +15,7 @@ import { EvidenceBoard } from './EvidenceBoard.tsx';
 import { sizeOf } from './files.ts';
 import { HeadsUp } from './HeadsUp.tsx';
 import { type Known, troubleIn } from './know.ts';
-import { type Judged, LiveLinks, Proof, type ProofProps, savePick, versionsOf } from './Proof.tsx';
+import { isCalm, type Judged, LiveLinks, Proof, type ProofProps, savePick, versionsOf, Ruled } from './Proof.tsx';
 import type { Stop } from './stops.ts';
 import type { Sending } from './useSending.ts';
 import type { Walk } from './useWalk.ts';
@@ -91,6 +91,7 @@ function Decision({ judged, ...props }: StopProps & { judged: Judged }) {
     <>
       {board ? (
         <>
+          {judged.decision.judge && <Ruled judged={judged} calm={isCalm(review)} />}
           <EvidenceBoard {...proofOf(props, judged)} board={board} asked={<>{heading}{more}</>} />
           <div className="flex flex-wrap gap-x-6 empty:hidden">
             {/* The button at the thumb picks a version here, so asking stands on the page. */}
@@ -145,7 +146,7 @@ function Together({ all, same, ...props }: StopProps & { all: Judged[]; same: bo
   );
 }
 
-const MARK: Record<Verdict, typeof Eye> = { proven: CircleCheck, 'yours to judge': Eye, 'claim only': CircleDashed, 'check failed': OctagonAlert };
+const MARK: Record<Verdict, typeof Eye> = { proven: CircleCheck, 'yours to judge': Eye, 'claim only': CircleDashed, 'check failed': OctagonAlert, met: Bot, 'not met': OctagonAlert, 'cannot tell': CircleDashed, 'not judged': CircleDashed };
 
 /** A yes of its own, with the proof of what the part makes true. */
 function HighRisk({ part, ...props }: StopProps & { part: Review['parts'][number] }) {

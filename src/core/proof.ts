@@ -64,11 +64,20 @@ export function lastSeen(all: Evidence[], history: { kind: string | null; at: nu
   return (answer && all.findLast(({ at }) => at <= answer.at)) ?? null;
 }
 
-export type Verdict = 'proven' | 'check failed' | 'yours to judge' | 'claim only';
-export type Judged = { decision: Decision; verdict: Verdict; outOfDate: boolean; shows: ShowsResult[] };
+/** What an agent found about a decision that it judges. `says` is what shows it, what is missing, or why it can't tell. */
+export type Ruling = { decision: string; verdict: 'met' | 'not met' | 'cannot tell'; says: string };
+/** All that one agent found. It holds only for the files it saw, and `version` names those. */
+export type Judgement = { run: number; at: number; version: string; rulings: Ruling[] };
 
-function verdictOf({ mine }: Decision, shows: ShowsResult[]): Verdict {
+/** An agent gives the last four, and lgtm the others. */
+export type Verdict = 'proven' | 'check failed' | 'yours to judge' | 'claim only' | Ruling['verdict'] | 'not judged';
+export type Judged = { decision: Decision; verdict: Verdict; outOfDate: boolean; shows: ShowsResult[]; ruling?: Ruling };
+/** Nothing that lgtm can trust says that the decision is carried out. */
+export const isUnproven = (verdict: Verdict) => verdict !== 'proven' && verdict !== 'yours to judge' && verdict !== 'met';
+
+function verdictOf({ mine, judge }: Decision, shows: ShowsResult[], ruling: Ruling | undefined): Verdict {
   if (shows.some(({ result }) => result === 'failed')) return 'check failed';
+  if (judge) return ruling?.verdict ?? 'not judged';
   if (mine) return 'yours to judge';
   const found = shows.filter(({ result }) => result === 'passed');
   if (found.some(({ kind }) => kind !== 'test')) return 'yours to judge';
@@ -76,11 +85,13 @@ function verdictOf({ mine }: Decision, shows: ShowsResult[]): Verdict {
   return found.length > 0 && found.length === shows.length ? 'proven' : 'claim only';
 }
 
-export function judge(decisions: Decision[], evidence: Evidence | null, versionNow: string): Judged[] {
-  const outOfDate = evidence !== null && (!evidence.steady || evidence.version !== versionNow);
+export function judge(decisions: Decision[], evidence: Evidence | null, versionNow: string, judgement?: Judgement): Judged[] {
+  const isOld = evidence !== null && (!evidence.steady || evidence.version !== versionNow);
   return decisions.map((decision) => {
     const shows = evidence?.shows.filter((item) => item.decision === decision.id) ?? [];
-    return { decision, verdict: verdictOf(decision, shows), outOfDate: outOfDate && shows.length > 0, shows };
+    const ruling = decision.judge ? judgement?.rulings.find((one) => one.decision === decision.id) : undefined;
+    const outOfDate = (isOld && shows.length > 0) || (!!ruling && judgement!.version !== versionNow);
+    return { decision, verdict: verdictOf(decision, shows, ruling), outOfDate, shows, ...(ruling && { ruling }) };
   });
 }
 

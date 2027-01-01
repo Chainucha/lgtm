@@ -4,7 +4,7 @@ export const MAIN = 'main';
 export const LGTM = 'lgtm';
 export const YOU = 'you';
 /** Judges the work of another step, before or after your check. */
-const REVIEWER = 'code-reviewer';
+export const REVIEWER = 'code-reviewer';
 /** Does the work of your chat in a loop, because there nobody may wait for you. */
 export const BUILDER = 'builder';
 export const MOST_ROUNDS = 20;
@@ -24,8 +24,8 @@ export type Step = {
   if_fails?: string;
   /** How many failed tries stop the task. */
   tries: number;
-  /** Only in the steps that `withMerge` adds. Any other step of lgtm runs the checks. */
-  does?: 'test-together' | 'merge';
+  /** Only in the steps that `withMerge` and `withJudge` add. Any other step of lgtm runs the checks. */
+  does?: 'test-together' | 'merge' | 'judge';
   /** Only in the step `merge`: how the work reaches its target. A task from before lgtm had more ways has none, and is merged here. */
   landing?: Landing;
 };
@@ -140,6 +140,20 @@ export function looped(team: Loop, rounds: Rounds): Loop {
     }),
   };
 }
+
+/** The step where a fresh agent judges what no test can show. It comes after the checks and before code review. A loop that has it stays as it is. */
+export function withJudge(loop: Loop): Loop {
+  const { steps } = loop;
+  const work = workStep(loop)?.id;
+  if (loop.rounds === undefined || work === undefined || steps.some(({ does }) => does === 'judge')) return loop;
+  const from = steps.findIndex(({ id }) => id === work);
+  const at = steps.findIndex(({ who }, i) => i > from && (who === REVIEWER || who === YOU));
+  const step: Step = { id: 'lgtm:judge', name: 'Judge', who: REVIEWER, does: 'judge', tries: 1, if_fails: work, hands_over: 'For each criterion, whether it is met, and what shows it' };
+  return { ...loop, steps: steps.toSpliced(at, 0, step) };
+}
+
+/** Without the step Judge, when nothing is left for it. A judge that is at work finishes first. */
+export const withoutJudge = (loop: Loop, now: string): Loop => ({ ...loop, steps: loop.steps.filter(({ id, does }) => does !== 'judge' || id === now) });
 
 export type Problem = { path: (string | number)[]; message: string };
 

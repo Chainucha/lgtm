@@ -1,13 +1,11 @@
 import type { HistoryLine, Task } from './task.ts';
-import { cut, decisionsText, fitRounds, flexible, historyText, type Known, knownPieces } from './brief.ts';
+import { cut, decisionsText, fitRounds, flexible, goalWords, historyText, type Known, knownPieces } from './brief.ts';
 import { LONGEST_TEXT } from './fit.ts';
+import { ANGLES, HELP, type Rung } from './help.ts';
 import { judgesRound } from './loop.ts';
 import { FAILS_BEFORE_ADVICE, roundsNow, stepOf } from './task.ts';
 
 const LONGEST_PROOF = 6_000;
-
-/** Whether the adviser gave its advice, in the format that the request asks for. */
-export const isAdvice = (text: string) => /^[\s*_`>#-]*Advice:/i.test(text);
 
 /** What the adviser gets when a task is stuck, or when you ask about one that waits for you. */
 export function adviceRequest(task: Task, history: HistoryLine[], known: Known): string {
@@ -29,4 +27,63 @@ ${rounds.length ? `The rounds that failed:\n${rounds.map((line) => `- ${line}`).
 `, ...flexible([historyText(history)], 'end'), '\n', ...failed.flatMap((line, i) => [...flexible([`\nFailed try ${i + 1}. ${line.why}\n${cut(line.proof.join('\n'), LONGEST_PROOF)}`]), '\n']), ...flexible(knownPieces(known)), `
 ${isForWorker ? 'What do the failed rounds have in common, and what is the one thing that the next worker should do differently? When a decision or a test itself is wrong, say so.' : stopped ? 'What do the failed tries have in common, and what should be different in the next one?' : 'What was asked, what has evidence, and what is missing?'}
 ${isForWorker ? 'The worker of the next round gets your last message, and the user does not decide about it. So write to that worker, with the files that matter.' : 'The user reads your last message beside the task and decides.'} Use your advice format, stay under 200 words, and start with "**Advice:**".`], LONGEST_TEXT);
+}
+
+/** The last round that failed, in full. */
+function failedLast(task: Task, history: HistoryLine[]): string {
+  const last = history.findLast(({ step, went }) => went === 'badly' && judgesRound(task.loop, step));
+  return last ? `${last.what}. ${last.why}\n${cut(last.proof.join('\n'), LONGEST_PROOF)}` : '';
+}
+
+const startWith = (rung: Rung) => `Start your last message with "**${HELP[rung].starts}:**".`;
+
+/** It hears nothing of the goal, because what it knows could end up in a search. */
+function factsRequest(task: Task, { failure, versions }: { failure: string; versions: string[] }): string {
+  return fitRounds(task, () => [`lgtm asks for facts. An agent tries again and again to get past a failure, and comes no further.
+Don't change or create any file, and don't solve the failure yourself. Don't read the files of the project either. All that you need is in this message.
+
+The failure, with "..." in the place of everything that belongs to the project:
+`, ...flexible([failure]), `
+
+${versions.length ? `The versions of the packages that it names:\n${versions.map((one) => `- ${one}`).join('\n')}\n\n` : ''}One question: what do the documentation, the source or the known problems of these tools say about this failure?
+
+A search and the address of a page leave this computer. So nothing in a search or in an address that you open may name the user, the project or its files, or hold code or text of the project. Search for the names and versions of public tools, and for their own error messages. Open only public pages.
+
+Answer with facts, one line for each, and a link for each that you opened. Say which version a fact is about. Leave out what you only suppose. "Nothing found" is a good answer, and then say in one line where you looked.
+The worker of the next round reads your last message, so stay under 300 words. ${startWith('researcher')}`], LONGEST_TEXT);
+}
+
+function proposalRequest(task: Task, history: HistoryLine[], helper: number): string {
+  return fitRounds(task, (rounds) => [`lgtm asks for one proposal. Task ${task.id} tries its work round after round, and comes no further. Two other agents are asked too. You don't see what they say, and each looks at it in another way.
+Don't change any file and write no code. Use the terminal only to read, and for checks that change nothing.
+
+Your way: ${ANGLES[helper]!.task}
+
+Task: ${task.title}
+Folder: ${task.place.folder}
+
+The goal: ${goalWords(task)}.
+Decided by the user:
+${decisionsText(task).map((text, i) => `${i + 1}. ${text}`).join('\n') || '- none'}
+
+The rounds that failed:
+${rounds.map((line) => `- ${line}`).join('\n')}
+
+The last failure:
+`, ...flexible([failedLast(task, history)]), `
+
+Give one proposal: what to do differently, with the files that matter, and why it gets past this failure. Then say how to prove it cheaply, before the whole work is done.
+The worker of the next round reads your last message, so stay under 200 words. ${startWith('brainstorm')}`], LONGEST_TEXT);
+}
+
+/** What an agent gets that helps a task. `facts` gives all that a researcher may hear about the last failure. */
+export function helpRequest(task: Task, history: HistoryLine[], known: Known, { rung, helper, facts }: { rung: Rung; helper: number; facts: () => { failure: string; versions: string[] } }): string {
+  switch (rung) {
+    case 'adviser':
+      return adviceRequest(task, history, known);
+    case 'researcher':
+      return factsRequest(task, facts());
+    case 'brainstorm':
+      return proposalRequest(task, history, helper);
+  }
 }

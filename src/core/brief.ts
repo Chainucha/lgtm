@@ -1,10 +1,13 @@
 import { fit, lengthInCommand, LONGEST_TEXT, type Piece, wholeOf } from './fit.ts';
+import { type Help, hasCome, saidBy } from './help.ts';
 import { branchOf } from './place.ts';
 import { changeStep, isAgent, isCheckedNext, isMaker, isPlanner, judgesRound, looksAfterYou, MAIN, makesWork, planned, workStep, YOU } from './loop.ts';
 import { lessonText, type Lesson } from './lesson.ts';
 import { modelWords } from './models.ts';
-import { failedWords, roundName } from './rounds.ts';
-import { SAYS_RULE, SHOWS_FORMS } from './shows.ts';
+import type { Evidence } from './proof.ts';
+import { failedWords, helpOf, roundName } from './rounds.ts';
+import { criteriaIn, RULING_FORMS } from './rulings.ts';
+import { isWorkersFile, SAYS_RULE, SHOWS_FORMS } from './shows.ts';
 import { type HistoryLine, NEW_TRY, roundOf, saidByYou, stepOf, type Task } from './task.ts';
 import type { TestChange } from './test-list.ts';
 
@@ -77,9 +80,9 @@ const numbered = (items: string[]) => (items.length ? items.map((item, i) => `${
 
 /** One text for each decision, in the order of their numbers. */
 export const decisionsText = ({ decisions }: Pick<Task, 'decisions'>) =>
-  decisions.map(({ text, after, mine }) => {
+  decisions.map(({ text, after, mine, judge }) => {
     const parent = decisions.findIndex(({ id }) => id === after) + 1;
-    const about = [parent && `follows from ${parent}`, mine && 'only the user can judge it'].filter(Boolean).join(', ');
+    const about = [parent && `follows from ${parent}`, mine && 'only the user can judge it', judge && 'an agent judges it'].filter(Boolean).join(', ');
     return about ? text.replace(/$/m, ` (${about})`) : text;
   });
 
@@ -126,8 +129,9 @@ Its site runs on http://${where.address}:${where.firstPort}. Start it with PORT=
 
 /** The decisions that need no proof in a loop, so that the worker does not stop for them. */
 function withoutProof(decisions: Task['decisions']): string {
-  const answers = decisions.flatMap(({ answers, mine }, i) => (answers !== undefined && !mine ? [i + 1] : []));
-  return `except one that only the user can judge${answers.length ? `, and the answers to questions: ${answers.join(', ')}` : ''}`;
+  const judged = criteriaIn(decisions).map(({ number }) => number);
+  const answers = decisions.flatMap(({ answers, mine, judge }, i) => (answers !== undefined && !mine && !judge ? [i + 1] : []));
+  return `except one that only the user can judge${judged.length ? `, one that a fresh agent judges after the checks: ${judged.join(', ')}` : ''}${answers.length ? `, and the answers to questions: ${answers.join(', ')}` : ''}`;
 }
 
 const showsRule = ({ loop, decisions }: Pick<Task, 'loop' | 'decisions'>) => `lgtm runs the project's own checks after this step and looks for what you name. Use the number of the decision, and one of these forms:
@@ -203,7 +207,7 @@ PART: high, database, for 1 3, after 1 2 | name of a part that changes the datab
 If the whole will likely change more than ${LARGE_TASK} lines and some parts are of use alone, say in the plan which of them could be a task of their own. The next worker asks the user.\n`
     : '';
   return `Do only this step. Don't change the project's files unless the step says so. The next worker reads your last message, so put the whole result in it.
-Keep it under 7,000 characters. Start it with exactly one of these lines:
+Keep it under 7,000 characters. Start it with exactly one of these lines, and not in a quote or a code block:
 LGTM: passed - why, in one sentence
 LGTM: failed - why, in one sentence
 ${isMaker(task.loop, task.step) ? makerRule(task) : ''}${planning}${modelRule(task, models)}${isCheckedNext(task.loop, task.step) ? `\nThen one line for each decision you can show:\nSHOWS: 1 | test | title of the test\nSHOWS: 2 | page | /path | what is different now, and where to look\n${showsRule(task)}\n` : ''}${workStep(task.loop)?.id === task.step ? `
@@ -243,16 +247,40 @@ export function fitRounds(task: Task, write: (rounds: string[]) => Piece[], most
   return fit(lengthInCommand(wholeOf(pieces)) <= most ? pieces : write(roundLines(task, ROUNDS_ROOM)), most, cutNote(task));
 }
 
+/** When a loop has reached its goal. */
+export function goalWords({ loop, decisions }: Pick<Task, 'loop' | 'decisions'>): string {
+  const all = [
+    'all checks pass', 'lgtm sees something that shows each decision', criteriaIn(decisions).length > 0 && 'a fresh agent finds each criterion met that no test can show',
+    loop.steps.some((step) => isAgent(step) && step.does !== 'judge' && judgesRound(loop, step.id)) && 'code review finds no fault',
+  ].filter((part) => part !== false);
+  return `${all.slice(0, -1).join(', ')}, and ${all.at(-1)}`;
+}
+
+const BEFORE_HELP = {
+  adviser: 'The adviser said this after the last round. It is advice and not a fact, so check it before you follow it:',
+  researcher: 'The researcher looked this up after the last round. Open a link before you build on it, and check that it is about the version here:',
+};
+/** What came after the last round, with who said it. */
+function helpPieces(help: Help): Piece[] {
+  const came = saidBy(help).flatMap(({ who, text }) => (text === undefined ? [] : [{ who, text }]));
+  if (help.rung !== 'brainstorm') return [`\n${BEFORE_HELP[help.rung]}\n`, ...flexible([came[0]!.text]), '\n\n'];
+  const head = came.length > 1
+    ? `These ${came.length} proposals came after the last round, from agents that did not see each other. They are ideas and not facts. Choose one of them, and don't mix them. Say in your last message which one you chose, and why.`
+    : 'This proposal came after the last round. It is an idea and not a fact. Say in your last message whether you followed it, and why.';
+  return [`\n${head}\n`, ...came.flatMap(({ who, text }, i) => [`\nProposal ${i + 1}, from ${who}:\n`, ...flexible([text]), '\n']), '\n'];
+}
+
 /** What a worker in a loop needs on top of the rest. */
 function loopRule(task: Task, rounds: string[]): Piece[] {
   const round = roundOf(task);
   if (!round || workStep(task.loop)?.id !== task.step) return [];
-  const advice = task.rounds?.length === task.roundsBefore ? undefined : task.rounds?.at(-1)?.advice;
-  const hasReview = task.loop.steps.some((step) => isAgent(step) && judgesRound(task.loop, step.id));
+  const last = task.rounds?.length === task.roundsBefore ? undefined : task.rounds?.at(-1);
+  const help = last && helpOf(last);
+  const criteria = criteriaIn(task.decisions).map(({ number }) => number);
   return [`
 This task runs in a loop, and this is ${roundName(round)}. The user looks when the goal is reached, and not before.
-The goal: all checks pass${hasReview ? ', lgtm sees something that shows each decision, and code review finds no fault' : ', and lgtm sees something that shows each decision'}.
-${rounds.length ? `The earlier rounds. Their work is on the branch. It is not proven, and you may undo it:\n${list(rounds)}\n` : ''}`, ...(advice ? ['\nThe adviser said this after the last round. It is advice and not a fact, so check it before you follow it:\n', ...flexible([advice]), '\n\n'] : []), `Never remove, skip or weaken a test so that the checks pass.
+The goal: ${goalWords(task)}.${criteria.length ? ` Nobody tells the agent that judges ${criteria.join(', ')} what you say, so the work itself must show it.` : ''}
+${rounds.length ? `The earlier rounds. Their work is on the branch. It is not proven, and you may undo it:\n${list(rounds)}\n` : ''}`, ...(help && hasCome(help) ? helpPieces(help) : []), `Never remove, skip or weaken a test so that the checks pass.
 When a decision can't be met, start your last message with "LGTM: failed", and say which one and why. That is a good answer too, and the user then decides.
 `];
 }
@@ -304,4 +332,40 @@ What happened so far:
 `, ...flexible([historyText(history)], 'end'), '\n', ...flexible(handedOver(task, history, longest)), ...loopRule(task, rounds), ...reviewsText(earlierReviews(task, history)),
     judgesRound(task.loop, task.step) ? lostTests(tests) : '', ...flexible(knownPieces(known)), `${fromOrigin(task)}
 ${step.who === MAIN ? forMain(task, run) : forAgent(task, models)}`], most);
+}
+
+/** What lgtm saw itself. The worker chose what to look at, and none of its words are here. */
+function evidenceText({ decisions }: Task, { checks, shows }: Evidence, fileOf: (name: string) => string): string {
+  const named = (id: string) => decisions.find((decision) => decision.id === id)?.text.split('\n')[0] ?? id;
+  return list([
+    ...checks.map(({ name, command, ok, tests, log }) => `The check ${name} ${ok ? 'passed' : 'failed'}${tests ? `, with ${tests.passed} tests that passed` : ''}. Command: ${command}${log ? `. Log: ${fileOf(log)}` : ''}`),
+    ...shows.map(({ decision, kind, what, result, pictures, ...one }) =>
+      `For "${named(decision)}", the ${kind} "${what}": ${result}${isWorkersFile({ kind, what, ...one }) ? '. The worker made this file' : ''}${pictures.length ? `. Pictures: ${pictures.map(fileOf).join(', ')}` : ''}`),
+  ]);
+}
+
+/** For the agent that judges what no test can show. It hears nothing that the worker said, and the note for a cut names no way to it either. */
+export function judgeBrief(task: Task, evidence: Evidence | null, fileOf: (name: string) => string = (name) => name, most = LONGEST_TEXT): string {
+  const criteria = criteriaIn(task.decisions);
+  const [one] = criteria;
+  const parentOf = ({ after }: Task['decisions'][number]) => task.decisions.find(({ id }) => id === after)?.text.split('\n')[0];
+  return fit([`lgtm task ${task.id}: ${task.title}
+Step: ${stepOf(task).name}. You judge whether a finished change meets the criteria below. No test can show them, so the user wants the eyes of somebody who did not do the work.
+${place(task)}
+
+The criteria, in the words of the user:
+${criteria.map(({ number, decision }) => `${number}. ${decision.text}${parentOf(decision) ? `\n   It follows from: ${parentOf(decision)}` : ''}`).join('\n')}
+
+The change: ${task.base ? `git diff ${task.base}, and git status for new files that are in no commit` : 'the commits of this branch since it left the branch that it merges into'}. Messages of commits and comments in the code are claims of the worker, and they show nothing.
+
+What lgtm saw:
+`, ...flexible([evidence ? evidenceText(task, evidence, fileOf) : '- nothing']), `
+
+Judge each criterion by its own words, from what you see yourself. Read the code, run things, and look at the pages and the pictures. Look first for what would prove that it is not met.
+Change nothing in the folder and commit nothing. Your verdict counts only when the files stay as they are, so keep your own scripts in a temporary folder outside it. Don't ask lgtm for the history of the task, because the worker's words are in it.
+
+Your last message has one line for each criterion, with its number, in one of these forms. lgtm does not read lines in a quote or a code block:
+${RULING_FORMS.map((form) => form.replace('2', String(one?.number ?? 2))).join('\n')}
+Write MET only when something shows it, and name that. When you are not sure, write CANNOT TELL. Everything else that you notice goes below these lines, and it changes nothing about them.
+`], most, '(cut)');
 }

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { type Alert, alertOf, showsUntold } from '../core/alert.ts';
 import { type FileChange, sameLines } from '../core/changes.ts';
 import { branchOf } from '../core/place.ts';
+import { leftOutWords, type Rung, type Said, saidBy } from '../core/help.ts';
 import { circleProblem } from '../core/links.ts';
 import { isAtOrigin, type Landing } from '../core/landing.ts';
 import { isBeforeYou, landingOf, type Rounds, type Step, workStep, YOU } from '../core/loop.ts';
@@ -11,11 +12,11 @@ import { type HistoryRow, type PathLine, pathOf } from '../core/path.ts';
 import { isModelName } from '../core/models.ts';
 import type { Found } from '../core/risky.ts';
 import type { OverLimit } from '../core/weigh.ts';
-import { type Against, type CheckResult, type Difference, type Evidence, judge, type Judged, type ShowsResult } from '../core/proof.ts';
+import { type Against, type CheckResult, type Difference, type Evidence, isUnproven, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { goesOnWords, isWaiting, type Limits, neverReady, placeInQueue, queueWords, takingRoom, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { type Summary, summaryOf } from '../core/summary.ts';
 import { answerText, asksOf, doneWords, fixStep, isOpen, NotAllowed, type Part, type PartWork, type PullRequest, questionOf, retryStep, roundOf, roundsNow, stepOf, stoppedTerminal, type Task, tryAgain, waitsForAnswer } from '../core/task.ts';
-import { failedWords, type Round } from '../core/rounds.ts';
+import { failedWords, helpOf, type Round } from '../core/rounds.ts';
 import type { TestChange } from '../core/test-list.ts';
 import { type Times, timesOf } from '../core/times.ts';
 import type { MergeTrouble } from '../folders/merge.ts';
@@ -80,8 +81,11 @@ export type Older = Pick<Against, 'label' | 'note'> & { looks: { picture: Pictur
 /** A thing lgtm looked at, with how it looked earlier. Evidence from before lgtm compared pictures has nothing in `against`. */
 export type Shown = Omit<ShowsResult, 'pictures' | 'against'> & { pictures: Picture[]; against: Older[] };
 
-/** A round that failed. `step` is the name of the one that failed, and `isOld` means that it was before you last looked. */
-export type RoundLine = Pick<Round, 'number' | 'at' | 'did' | 'advice'> & { step: string; failed: string[]; isOld: boolean };
+/**
+ * A round that failed. `step` is the name of the one that failed, and `isOld` means that it was before you last looked. `help` is what lgtm asked after it,
+ * and `leftOut` says what it could not ask.
+ */
+export type RoundLine = Pick<Round, 'number' | 'at' | 'did'> & { step: string; failed: string[]; isOld: boolean; help?: { rung: Rung; said: Said[] }; leftOut?: string };
 
 export type Review = Omit<TaskLine, 'decisions'> & {
   /** Only for a task in a loop: how many rounds it may have, and those that failed, the oldest first. `reached` is the round that reached the goal, while nothing came after it. */
@@ -391,9 +395,15 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     return {
       of: loop.rounds,
       reached: isBeforeYou(loop, step) ? null : roundsNow(task).length + 1,
-      failed: rounds.map(({ number, at, did, advice, step: failed, ...round }, i) => ({
-        number, at, did, step: nameOf(failed), failed: round.failed.map((one) => (one.kind === 'review' && one.says) || failedWords([one])), isOld: i < roundsBefore, ...(advice !== undefined && { advice }),
-      })),
+      failed: rounds.map((round, i) => {
+        const { number, at, did, leftOut = [], noFacts } = round;
+        const skipped = leftOutWords(leftOut, noFacts);
+        const help = helpOf(round);
+        return {
+          number, at, did, step: nameOf(round.step), failed: round.failed.map((one) => (one.kind === 'review' && one.says) || failedWords([one])), isOld: i < roundsBefore,
+          ...(help && { help: { rung: help.rung, said: saidBy(help) } }), ...(skipped && { leftOut: skipped }),
+        };
+      }),
     };
   }
 
@@ -425,7 +435,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
   }
 
   /** A test that passes again is the same proof. When nothing shows a decision, only the code can, so every change of the code counts. */
-  function lookOf(task: Task, { decision, verdict, outOfDate, shows }: Judged, run: number | undefined, comments: Comment[], version: string): string {
+  function lookOf(task: Task, { decision, verdict, outOfDate, shows, ruling }: Judged, run: number | undefined, comments: Comment[], version: string): string {
     const pictureOf = (file: string) => {
       const path = join(proofFolder, String(task.id), String(run), file);
       return existsSync(path) ? createHash('sha256').update(readFileSync(path)).digest('hex') : 'gone';
@@ -433,8 +443,8 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     const seen = shows.map(({ kind, what, name, says, result, note, pictures }) => [kind, what, name, says?.text, result, note, pictures.map(pictureOf)]);
     const said = comments.filter((comment) => comment.sent && comment.decision === decision.id).length;
     // Without proof of this code you can only judge the code itself, so other code is something else to look at.
-    const code = outOfDate || verdict === 'claim only' ? version : '';
-    return createHash('sha256').update(JSON.stringify([decision.text, verdict, seen, said, code])).digest('hex');
+    const code = outOfDate || verdict === 'claim only' || verdict === 'not judged' ? version : '';
+    return createHash('sha256').update(JSON.stringify([decision.text, verdict, seen, said, code, ...(ruling ? [ruling.says] : [])])).digest('hex');
   }
 
   return {
@@ -490,7 +500,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         options: asked?.options ?? [],
         version,
         run: evidence?.run ?? null,
-        decisions: judge(task.decisions, evidence, version).map((judged) => {
+        decisions: judge(task.decisions, evidence, version, task.judged).map((judged) => {
           const look = lookOf(task, judged, evidence?.run, comments, version);
           const seen = looks.get(judged.decision.id);
           const isThis = seen?.proof === look;
@@ -571,8 +581,8 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       const landing = landingOf(task.loop);
       const along = landing ? await goesAlong(task, landing).catch(() => []) : [];
       if (along.some((line) => !seen.goesAlong.includes(line))) throw new NotAllowed('Other commits of your main branch would go to origin with this work now. Load the page again to see them');
-      const unproven = judge(task.decisions, store.evidence(id), version)
-        .filter(({ verdict, outOfDate }) => outOfDate || verdict === 'claim only' || verdict === 'check failed')
+      const unproven = judge(task.decisions, store.evidence(id), version, task.judged)
+        .filter(({ verdict, outOfDate }) => outOfDate || isUnproven(verdict))
         .map(({ decision }) => decision.text);
       store.record(id, { kind: 'approved', parts, unproven, found: await foundIn(task, commit), ...(along.length && { along }), ...(commit && { commit }) });
     },

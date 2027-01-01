@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { type CheckResult, type Evidence, judge, keptResult, lastSeen, type ShowsResult, whatFailed } from './proof.ts';
+import { type CheckResult, type Evidence, judge, keptResult, lastSeen, type Ruling, type ShowsResult, whatFailed } from './proof.ts';
 
 const decisions = [{ id: 'd1', text: 'small letters' }];
 const shows = (kind: ShowsResult['kind'], result: ShowsResult['result']): ShowsResult => ({ decision: 'd1', kind, what: 'x', result, note: '', pictures: [] });
@@ -25,6 +25,18 @@ test.each<[string, ShowsResult[]]>([
   ['check failed', [shows('test', 'failed')]],
 ])('a decision that only you can judge is %s with %o', (verdict, all) => {
   expect(judge([{ ...decisions[0]!, mine: true }], evidence(...all), 'v1')[0]!.verdict).toBe(verdict);
+});
+
+test.each<[string, boolean, ShowsResult[], Ruling['verdict'] | null, string]>([
+  ['met', false, [], 'met', 'v1'],
+  ['met', true, [], 'met', 'v0'],
+  ['not met', false, [shows('test', 'passed')], 'not met', 'v1'],
+  ['cannot tell', false, [], 'cannot tell', 'v1'],
+  ['not judged', false, [shows('test', 'passed')], null, 'v1'],
+  ['check failed', false, [shows('test', 'failed')], 'met', 'v1'],
+])('a decision that an agent judges is %s, out of date: %s, with %o and %s about %s', (verdict, outOfDate, all, ruled, version) => {
+  const judgement = ruled ? { run: 1, at: 0, version, rulings: [{ decision: 'd1', verdict: ruled, says: 'a.ts:1' }] } : undefined;
+  expect(judge([{ ...decisions[0]!, judge: true }], evidence(...all), 'v1', judgement)).toMatchObject([{ verdict, outOfDate }]);
 });
 
 test('no checks yet means claim only', () => {

@@ -1,6 +1,8 @@
+import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { readQuestions, readResult } from '../core/answer.ts';
-import { brief, type Known, minuteOf } from '../core/brief.ts';
+import { brief, judgeBrief, type Known, minuteOf } from '../core/brief.ts';
+import { HELP, LADDER } from '../core/help.ts';
 import { NeedsWork, NeedsYou } from '../core/landing.ts';
 import { isBeforeYou, isCheckedNext, isMaker, isPlanner, judgesRound, landingOf, LGTM, looksAfterYou, MAIN, workStep, YOU } from '../core/loop.ts';
 import { answersFor, reminderWords, stepWords } from '../core/message.ts';
@@ -9,6 +11,7 @@ import { readNotDone } from '../core/not-done.ts';
 import { leftOutOf } from '../core/parts.ts';
 import { type Evidence, whatFailed } from '../core/proof.ts';
 import { failedWords, missing } from '../core/rounds.ts';
+import { criteriaIn, notMet, readRulings, RULING_FORMS } from '../core/rulings.ts';
 import { readShows } from '../core/shows.ts';
 import type { TestChange } from '../core/test-list.ts';
 import { isWaiting, type Limits, waitsFor, waitsForTasks, waitsToGoOn } from '../core/schedule.ts';
@@ -20,6 +23,7 @@ import { type Agent, AgentGone, agentTitle, type Chat, type Host, NotTrusted, ty
 import { isTooFull, limitEnds, TOO_FULL } from '../host/usage-limit.ts';
 import type { Store } from '../store/store.ts';
 import { answerOf } from './errand.ts';
+import type { FactsOf } from './facts.ts';
 import type { Landed, Landings, Tell } from './landings.ts';
 import type { StepModels } from './models.ts';
 import type { Post } from './post.ts';
@@ -56,6 +60,12 @@ type Options = {
   /** Which tests are gone or skipped since the task began, or null when nobody can say. */
   testsOf: (task: Task) => Promise<TestChange | null>;
   models: Pick<StepModels, 'of' | 'list'>;
+  /** Where the pictures and logs of a run of the checks are. */
+  proofOf: (task: Task, run: number) => string;
+  /** Whether Claude finds this agent when it starts in this folder. */
+  isInstalled: (agent: string, folder: string) => boolean;
+  /** What of a failure can be looked up outside. */
+  factsOf: FactsOf;
   /** Says when a task used more tokens than it may. */
   tokens: Pick<TokenCounter, 'over' | 'limitOf'>;
 };
@@ -69,8 +79,9 @@ const MISSES_BEFORE_YOU = 10;
 const TRIES_TO_TELL = 5;
 
 const MOST_NAMED = 30;
+const NOTHING_TO_JUDGE = 'No criterion is left to judge';
 
-const AGAIN = 'Send the whole result again. Start with "LGTM: passed - why" or "LGTM: failed - why".';
+const AGAIN = 'Send the whole result again, and not in a quote or a code block. Start with "LGTM: passed - why" or "LGTM: failed - why".';
 
 /** Short lines for the history. The whole output is in the log. */
 const checkLines = ({ checks, shows }: Evidence) => [
@@ -115,9 +126,11 @@ function lookAt({ chat }: Task, inOrca: Session[] | null, running: Chat[] | null
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Moves every open task on by one step at a time. It keeps nothing itself, so a new server continues from the store. */
-export function createDriver({ store, host, post, chats, limits, letIn, makePlace, check, testTogether, merge, origin, versionOf, commitOf, baseOf, knownFor, leftOut, testsOf, models, tokens }: Options) {
+export function createDriver({ store, host, post, chats, limits, letIn, makePlace, check, testTogether, merge, origin, versionOf, commitOf, baseOf, knownFor, leftOut, testsOf, models, proofOf, isInstalled, factsOf, tokens }: Options) {
   const busy = new Set<number>();
   const reminded = new Set<string>();
+  /** The runs of a judge whose files were others at the last look. */
+  const changed = new Set<string>();
   /** Since when an agent has ended its turn and said nothing. */
   const silent = new Map<string, number>();
   /** The tasks whose agent gets your answers at this moment. */
@@ -162,13 +175,23 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
     // In a loop nobody looks at a claim, so each decision needs its proof now. You may have decided more meanwhile.
     const failures = missing(store.task(task.id).decisions, evidence);
     if (!failures.length) return { kind: 'passed', run, why: `${result.why}, and every decision that lgtm can check is shown`, proof: checkLines(evidence) };
-    return { kind: 'failed', run, why: `Failed: ${failedWords(failures, MOST_NAMED)}`, proof: checkLines(evidence), failures, commit };
+    return { kind: 'failed', run, why: `Failed: ${failedWords(failures, MOST_NAMED)}`, proof: checkLines(evidence), failures, ...(!factsOf(task, evidence).failure && { nothingToLookUp: true as const }), ...(await roundEnded(task)), commit };
   }
 
-  /** What keeps the goal of a loop from being reached although its code review passed: another version than the checks saw, or a newer decision. */
+  /** What a loop can ask for only when its agent is there, and the newest commit of the round that failed. */
+  async function roundEnded({ place: { folder } }: Task) {
+    const notInstalled = LADDER.filter((rung) => !isInstalled(HELP[rung].agent, folder));
+    return { commit: await commitOf(folder), ...(notInstalled.length && { notInstalled }) };
+  }
+
+  /** What keeps the goal of a loop from being reached although its code review passed: another version than the checks saw, a criterion that is not met, or a newer decision. */
   async function stillMissing({ id, place }: Task) {
     const evidence = store.evidence(id);
-    return evidence ? missing(store.task(id).decisions, evidence, await versionOf(place.folder)) : [];
+    const version = await versionOf(place.folder);
+    const { decisions, judged } = store.task(id);
+    const all = [...(evidence ? missing(decisions, evidence, version) : []), ...notMet(decisions, judged, version)];
+    // One change of the files is one failure, whoever looked at the older ones.
+    return all.filter((one, i) => one.kind !== 'folder' || all.findIndex(({ kind }) => kind === 'folder') === i);
   }
 
   /** Its evidence goes into the history only. The page shows the one you approved. */
@@ -263,18 +286,22 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
   }
 
   async function launch(task: Task, run: number): Promise<void> {
-    const { who, name } = stepOf(task);
+    const { who, name, does } = stepOf(task);
     const { folder } = task.place;
+    // You took the last criterion away while this step waited.
+    if (does === 'judge' && !criteriaIn(task.decisions).length) return void store.record(task.id, { kind: 'passed', run, why: NOTHING_TO_JUDGE, proof: [] });
     const version = await versionOf(folder);
     const known = knownFor(task);
     // A step that began before lgtm knew models has none.
     const model = givenModel((task.state.kind === 'running' && task.state.model) || (await models.of(task.id)));
-    const tests = judgesRound(task.loop, task.step) ? await testsOf(task).catch(() => null) : null;
-    const agent = await host.startAgent({ role: who, folder, title: agentTitle(task.id, name), text: brief(task, store.history(task.id), known, models.list(), tests), ...(model && { model }) });
+    const tests = judgesRound(task.loop, task.step) && !does ? await testsOf(task).catch(() => null) : null;
+    const evidence = store.evidence(task.id);
+    const text = does === 'judge' ? judgeBrief(task, evidence, (file) => join(proofOf(task, evidence!.run), file)) : brief(task, store.history(task.id), known, models.list(), tests);
+    const agent = await host.startAgent({ role: who, folder, title: agentTitle(task.id, name), text, ...(model && { model }) });
     const { state } = store.record(task.id, { kind: 'launched', run, agent, version });
     // The task may have been abandoned while the agent was starting.
     if (state.kind !== 'running' || state.run !== run) return host.stopAgent(agent);
-    store.lessons.given({ task: task.id, run, step: task.step }, known.lessons);
+    if (does !== 'judge') store.lessons.given({ task: task.id, run, step: task.step }, known.lessons);
     store.heard(task.id);
   }
 
@@ -284,7 +311,51 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
     if (ran) store.record(id, { kind: 'ran', run, model: ran });
   }
 
+  /** The files can change and change back while an agent judges them. Then the run keeps both versions, and its verdict fits no files any more. Once is not enough, because a tool can write a file for a moment. */
+  async function watchJudged(task: Task, run: number, agent: Agent): Promise<void> {
+    const key = `${task.id}/${run}/files`;
+    if (Date.now() - (readAt.get(key) ?? 0) < WATCH_EVERY_MS) return;
+    readAt.set(key, Date.now());
+    const now = await versionOf(task.place.folder).catch(() => null);
+    const began = task.state.kind === 'running' ? task.state.version : undefined;
+    if (now === null || began === undefined) return;
+    if (now === began) return void changed.delete(key);
+    if (!changed.has(key)) return void changed.add(key);
+    if (began === store.evidence(task.id)?.version) store.record(task.id, { kind: 'launched', run, agent, version: `${began} to ${now}` });
+  }
+
+  /** Only the lines about the criteria count. Whatever else the agent says, also "passed", changes nothing. */
+  async function finishJudge(task: Task, run: number, agent: Agent, text: string): Promise<void> {
+    const until = limitEnds(text, Date.now());
+    const { rulings, found, problems } = readRulings(text, store.task(task.id).decisions);
+    // You took the last criterion away from it while it looked.
+    const isIdle = !rulings.length;
+    const tooFull = isTooFull(text);
+    const key = `${task.id}/${run}/rulings`;
+    if (until === null && problems.length && !tooFull && !reminded.has(key)) {
+      reminded.add(key);
+      return host.tellAgent(agent, `${problems.join('\n')}\nSend all lines again, one for each criterion, and not in a quote or a code block, in these forms:\n${RULING_FORMS.join('\n')}`);
+    }
+    reminded.delete(key);
+    readAt.delete(`${task.id}/${run}/files`);
+    changed.delete(`${task.id}/${run}/files`);
+    await keepModel(task.id, run, agent);
+    if (until !== null) store.record(task.id, { kind: 'limit-hit', run, until });
+    // An error of Claude has no such line either, so a fresh agent gets one more try before it costs a round.
+    else if (tooFull || !text || (!found && !isIdle && task.state.kind === 'running' && !task.state.again)) store.record(task.id, { kind: 'broke', run, why: tooFull ? `${stepOf(task).who}: ${TOO_FULL}` : `${stepOf(task).who} judged no criterion`, proof: [text] });
+    else {
+      const { state } = store.task(task.id);
+      const version = (state.kind === 'running' && state.version) || (await versionOf(task.place.folder));
+      store.record(task.id, { kind: 'judged', run, version, rulings });
+      const failures = await stillMissing(task);
+      if (failures.length) store.record(task.id, { kind: 'failed', run, why: `Failed: ${failedWords(failures, MOST_NAMED)}`, proof: [text], failures, ...(await roundEnded(task)) });
+      else store.record(task.id, { kind: 'passed', run, why: isIdle ? NOTHING_TO_JUDGE : `An agent found ${rulings.length === 1 ? 'the criterion' : `all ${rulings.length} criteria`} met`, proof: [text] });
+    }
+    await host.stopAgent(agent).catch(() => {});
+  }
+
   async function finish(task: Task, run: number, agent: Agent, text: string): Promise<void> {
+    if (stepOf(task).does === 'judge') return finishJudge(task, run, agent, text);
     const until = limitEnds(text, Date.now());
     const questions = until === null ? questionsIn(task, text) : [];
     if (questions.length) return void store.record(task.id, { kind: 'agent-asked', run, questions });
@@ -337,8 +408,8 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
       const outcome = { run, why, proof: [text] };
       const isJudge = judgesRound(task.loop, task.step);
       const failures = isJudge && result.passed ? await stillMissing(task) : [];
-      if (!result.passed) store.record(task.id, { kind: 'failed', ...outcome, ...(isJudge && { commit: await commitOf(task.place.folder) }) });
-      else if (failures.length) store.record(task.id, { kind: 'failed', run, why: `It found no fault, but the goal is not reached: ${failedWords(failures, MOST_NAMED)}`, proof: [text], failures, commit: await commitOf(task.place.folder) });
+      if (!result.passed) store.record(task.id, { kind: 'failed', ...outcome, ...(isJudge && (await roundEnded(task))) });
+      else if (failures.length) store.record(task.id, { kind: 'failed', run, why: `It found no fault, but the goal is not reached: ${failedWords(failures, MOST_NAMED)}`, proof: [text], failures, ...(await roundEnded(task)) });
       else if (remarks.length) store.record(task.id, { kind: 'remarked', ...outcome, list: remarks });
       else store.record(task.id, { kind: 'passed', ...outcome, ...(isWork && { notDone: readNotDone(result.notDone, task.parts) }) });
     }
@@ -423,7 +494,9 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
       return;
     }
     store.heard(task.id, state === 'waiting');
-    const answer = await answerOf(host, agent, state, (text) => readResult(text) !== null || questionsIn(task, text).length > 0);
+    if (stepOf(task).does === 'judge') await watchJudged(task, run, agent);
+    const isWhole = (text: string) => stepOf(task).does === 'judge' ? !readRulings(text, store.task(task.id).decisions).problems.length : readResult(text) !== null || questionsIn(task, text).length > 0;
+    const answer = await answerOf(host, agent, state, isWhole);
     const key = `${task.id}/${run}`;
     if (answer === null && state === 'idle') {
       const since = silent.get(key) ?? Date.now();

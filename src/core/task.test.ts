@@ -1,9 +1,10 @@
 import { expect, test } from 'vitest';
 import { alertOf, mayOfferToStopAsking } from './alert.ts';
-import { looped, loopedProblem, loopProblems, quick, savingProblems, withMerge } from './loop.ts';
+import { ADVICE_LATE_MS, HELP, type Rung } from './help.ts';
+import { looped, loopedProblem, loopProblems, quick, savingProblems, withJudge, withMerge } from './loop.ts';
 import { READY_MADE } from './ready-made.ts';
 import { nextInQueue, projectIsFull, queueOf, queueWords, waitsFor } from './schedule.ts';
-import { ADVICE_LATE_MS, apply, createTask, NotAllowed, RETRY_AFTER_MS, type NewTask, type Part, roundOf, roundsNow, type Task, type TaskEvent } from './task.ts';
+import { apply, createTask, NotAllowed, RETRY_AFTER_MS, type NewTask, type Part, roundOf, roundsNow, type Task, type TaskEvent } from './task.ts';
 import { label, walk } from './walk.ts';
 
 const build = READY_MADE.build!;
@@ -218,6 +219,7 @@ const loops = {
   'a custom loop': custom,
   'build, in a loop': withMerge(looped(build, 3)),
   'build, in a loop without the adviser': looped({ ...build, adviser: false }, 3),
+  'build, in a loop with a judge': withJudge(looped(build, 3)),
   'research, in a loop': looped(READY_MADE.research!, 2),
 };
 
@@ -347,7 +349,7 @@ test('a failed round goes back to Do, keeps what happened, and uses up no tries 
 test('the next round waits for the adviser, and no longer than it may', () => {
   const wanted = round(round(inLoop(), 'a'), 'a');
   expect(wanted).toMatchObject({ step: 'do', state: { kind: 'ready' }, advice: { kind: 'asked', ask: 1, byItself: true } });
-  expect(wanted.rounds!.at(-1)!.advice).toBeNull();
+  expect(wanted.rounds!.at(-1)!.help).toEqual({ rung: 'adviser', answers: [null] });
   // Its time begins when the adviser does.
   const began = 60 * MINUTE;
   expect(waitsFor(wanted, [wanted], limits, began)).toBe('the adviser');
@@ -357,10 +359,11 @@ test('the next round waits for the adviser, and no longer than it may', () => {
 
   const given = play(asked, { kind: 'advised', ask: 1, text: 'try the other way' });
   expect(waitsFor(given, [given], limits, 1)).toBeNull();
-  expect(given.rounds!.map(({ advice }) => advice)).toEqual([undefined, 'try the other way']);
+  expect(given.rounds!.map(({ help }) => help)).toEqual([undefined, { rung: 'adviser', answers: [{ text: 'try the other way' }] }]);
 
   const late = apply(asked, start, began + ADVICE_LATE_MS + 1);
   expect(late.advice).toBeUndefined();
+  expect(late.rounds!.at(-1)!.help).toEqual({ rung: 'adviser', answers: [{ none: 'No answer in 2 minutes' }] });
   expect(play(late, { kind: 'advised', ask: 1, text: 'too late' })).toBe(late);
   // With room for one agent, its own adviser must not keep the late round from starting.
   expect(waitsFor(asked, [asked], { ...limits, agentsAtOnce: 1 }, began + ADVICE_LATE_MS + 1)).toBeNull();
@@ -373,6 +376,100 @@ test('an adviser that a loop waits for gets the next place before the steps of o
   expect(waitsFor(wanted, [wanted, other, busy], one, 0)).toBe('the adviser, which waits for one of the 1 agents at work to finish');
   expect(waitsFor(other, [wanted, other], one, 0)).toContain('agents at work');
   expect(waitsFor(other, [wanted, other], limits, 0)).toBeNull();
+});
+
+test('the step Judge comes between the checks and code review, only in a loop, and only once', () => {
+  const ids = ({ steps }: Pick<typeof build, 'steps'>) => steps.map(({ id }) => id);
+  const loop = withJudge(looped(build, 3));
+  expect(ids(loop)).toEqual(['plan', 'do', 'check', 'lgtm:judge', 'review', 'you']);
+  expect(withJudge(loop)).toBe(loop);
+  expect(ids(withJudge(looped(READY_MADE.research!, 3)))).toEqual(['plan', 'do', 'check', 'lgtm:judge', 'you', 'review']);
+  expect(withJudge(build)).toBe(build);
+});
+
+test('a decision that an agent judges brings the step Judge with it, and only a loop can have one', () => {
+  const judged = (text: string) => ({ kind: 'decided', text, judge: true }) as const;
+  const task = play(inLoop(), { kind: 'decided', text: 'It is fast' }, judged('The error helps'));
+  expect(task.loop.steps.map(({ id }) => id)).toContain('lgtm:judge');
+  expect(task.decisions.at(-1)).toMatchObject({ text: 'The error helps', judge: true });
+  // The same words again with another mark say who judges it now.
+  expect(play(task, judged('It is fast')).decisions[0]).toMatchObject({ judge: true });
+  const mine = play(task, { kind: 'decided', text: 'The error helps', mine: true });
+  expect(mine.decisions.at(-1)).toMatchObject({ mine: true });
+  expect(mine.decisions.at(-1)).not.toHaveProperty('judge');
+  // Nothing is left for the judge.
+  expect(mine.loop.steps).toEqual(inLoop().loop.steps);
+  expect(() => play(make(1), judged('The error helps'))).toThrow('works in no loop, so no agent judges its decisions');
+});
+
+/** The same test fails until lgtm asks this. */
+function until(rung: Rung): Task {
+  let task = round(round(inLoop(9), 'a'), 'a');
+  while (task.advice?.kind === 'asked' && (task.advice.rung ?? 'adviser') !== rung) task = round(play(task, { kind: 'advised', ask: task.advice.ask, text: `what the ${task.advice.rung ?? 'adviser'} said` }), 'a');
+  return task;
+}
+const helps = (id: number, agent?: string) => ({ at: 0, given: !!agent, ...(agent && { agent: { id: agent, chat: agent } }) });
+
+test('the same failure takes the next rung in each round, and only after the last one the task stops', () => {
+  const facts = until('researcher');
+  expect(facts.rounds!.map(({ help }) => help)).toEqual([undefined, { rung: 'adviser', answers: [{ text: 'what the adviser said' }] }, { rung: 'researcher', answers: [null] }]);
+  expect(waitsFor(facts, [facts], limits, 0)).toBe('the researcher');
+  const ideas = until('brainstorm');
+  expect(ideas.advice).toMatchObject({ rung: 'brainstorm', helpers: [helps(0), helps(1), helps(2)] });
+  let task = ideas;
+  const { ask } = ideas.advice as { ask: number };
+  for (const helper of [1, 2, 0]) {
+    expect(waitsFor(task, [task], limits, 0)).toBe('the ideas of three agents');
+    task = play(task, { kind: 'advised', ask, helper, text: `idea ${helper}` });
+  }
+  expect(task.rounds!.at(-1)!.help).toEqual({ rung: 'brainstorm', answers: [{ text: 'idea 0' }, { text: 'idea 1' }, { text: 'idea 2' }] });
+  expect(task.advice).toBeUndefined();
+  expect(waitsFor(task, [task], limits, 0)).toBeNull();
+  expect(round(task, 'a').state).toEqual({ kind: 'needs-you', why: 'The same thing failed again after lgtm asked the adviser, the researcher and three agents for new ideas. Failed last: the test "a"' });
+  // Something new gets the adviser again.
+  expect(round(task, 'b').advice).toMatchObject({ kind: 'asked', byItself: true });
+  expect(round(task, 'b').rounds!.at(-1)!.help!.rung).toBe('adviser');
+});
+
+test('each agent of a brainstorm has its own time, and what came before the time is over stays', () => {
+  const { lateMs } = HELP.brainstorm;
+  const ideas = until('brainstorm');
+  const { ask } = ideas.advice as { ask: number };
+  const moved = (task: Task, helper: number, at: number) => play(task, { kind: 'advice-moved', ask, helper, errand: { ...helps(helper, `a${helper}`), at } });
+  const one = { ...limits, agentsAtOnce: 1 };
+  const first = moved(ideas, 0, 0);
+  // Two more have to begin, so nobody goes on without them, and no step of another task takes their place.
+  expect(waitsFor(first, [first], one, lateMs + 1)).toBe('the ideas of three agents');
+  const other = make(2);
+  expect(waitsFor(other, [first, other], { ...limits, agentsAtOnce: 3 }, 0)).toContain('agents at work');
+  const all = moved(moved(play(first, { kind: 'advised', ask, helper: 0, text: 'idea' }), 1, 0), 2, MINUTE);
+  expect(waitsFor(all, [all], limits, MINUTE + lateMs)).toBe('the ideas of three agents');
+  expect(waitsFor(all, [all], limits, MINUTE + lateMs + 1)).toBeNull();
+  const late = apply(play(all, { kind: 'no-advice', ask, helper: 1, why: 'gone' }), start, MINUTE + lateMs + 1);
+  expect(late.advice).toBeUndefined();
+  expect(late.rounds!.at(-1)!.help!.answers).toEqual([{ text: 'idea' }, { none: 'gone' }, { none: 'No answer in 5 minutes' }]);
+  expect(play(late, { kind: 'advised', ask, helper: 2, text: 'too late' })).toBe(late);
+  // The same agent can not answer twice.
+  expect(play(all, { kind: 'advised', ask, helper: 0, text: 'again' })).toBe(all);
+});
+
+test('help whose agent is not installed is left out, and the round says so', () => {
+  const broke = (task: Task, ...notInstalled: Rung[]) => play(task, start, pass(task.runs + 1), start, { ...broken(task.runs + 2, 'a'), notInstalled } as TaskEvent);
+  const asked = until('researcher');
+  const without = broke(broke(inLoop(9)), 'adviser', 'researcher');
+  expect(without.rounds!.at(-1)).toMatchObject({ help: { rung: 'brainstorm' }, leftOut: ['adviser', 'researcher'] });
+  const stopped = broke(play(asked, { kind: 'no-advice', ask: (asked.advice as { ask: number }).ask, why: 'gone' }), 'brainstorm');
+  expect(stopped.state).toEqual({ kind: 'needs-you', why: 'The same thing failed again after lgtm asked the adviser and the researcher. lgtm did not ask tech-lead, because this agent is not installed. Failed last: the test "a"' });
+  expect(broke(broke(inLoop(9)), 'adviser', 'researcher', 'brainstorm').state).toEqual({ kind: 'needs-you', why: 'The last rounds brought it no further. lgtm did not ask adviser, researcher and tech-lead, because these agents are not installed. Failed last: the test "a"' });
+});
+
+test('an adviser that an older lgtm asked still helps the next round', () => {
+  const wanted = until('adviser');
+  const { help: _, ...last } = wanted.rounds!.at(-1)!;
+  const old: Task = { ...wanted, rounds: wanted.rounds!.with(-1, { ...last, advice: null }) };
+  const given = play(old, { kind: 'advised', ask: 1, text: 'try the other way' });
+  expect(given.rounds!.at(-1)).toMatchObject({ help: { rung: 'adviser', answers: [{ text: 'try the other way' }] } });
+  expect(given.rounds!.at(-1)).not.toHaveProperty('advice');
 });
 
 test('a worker that can not do it stops the loop with its reason', () => {

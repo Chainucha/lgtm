@@ -20,6 +20,7 @@ import { openStore, type Store } from '../store/store.ts';
 import { readTeamFiles, saveTeam } from '../store/teams.ts';
 import { createCommands } from './commands.ts';
 import { createDriver, type TestedTogether } from './driver.ts';
+import { createFacts } from './facts.ts';
 import type { Landed, Landings, Tell } from './landings.ts';
 import { createModels } from './models.ts';
 import { createPost } from './post.ts';
@@ -77,7 +78,7 @@ function connect() {
   queue = createQueue({ store, limits, folderOf: () => 'C:/shop', choosePlace: async () => place, oneAtATime: (work) => work() });
   const models = createModels({ task: store.task, list: () => FIRST_MODELS, forced, inFile: (_, agent) => inFiles[agent] ?? null, newestCommit: async () => 'c1', foundIn: () => findRisky() });
   tokens = createTokens({ store, folders: () => [home], limit: () => tokenLimit });
-  const driver = createDriver({ store, tokens, host: orca.host, post, chats: orca.chats, limits, letIn: queue.letIn, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), origin: { look: (task) => look(task), mergeThere: (task, isWanted) => mergeThere(task, isWanted), follow: async () => 'The work is in main at origin', leave: async ({ id }) => void left.push(id) }, knownFor: () => NOTHING_KNOWN, testsOf: async () => null, leftOut: async () => leftOut, models });
+  const driver = createDriver({ store, tokens, host: orca.host, post, chats: orca.chats, limits, letIn: queue.letIn, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), origin: { look: (task) => look(task), mergeThere: (task, isWanted) => mergeThere(task, isWanted), follow: async () => 'The work is in main at origin', leave: async ({ id }) => void left.push(id) }, proofOf: () => 'C:/proof', factsOf: createFacts(() => ({ name: 'Shop', folder: 'C:/shop' })), isInstalled: () => true, knownFor: () => NOTHING_KNOWN, testsOf: async () => null, leftOut: async () => leftOut, models });
   watchOrigin = driver.watchOrigin;
   // The hooks that waited lost their lgtm, so they ask again.
   orca.hangsUp();
@@ -2793,7 +2794,7 @@ test('a planner and a reviewer can not ask, and nothing in their brief changed',
   expect(orca.newest().told[0]).not.toMatch(/LGTM: asks|lgtm part|don't push/);
   orca.says('LGTM: asks - Which colour?');
   await round();
-  expect(toldLast()).toBe('Your last message has no LGTM line. Send the whole result again. Start with "LGTM: passed - why" or "LGTM: failed - why".');
+  expect(toldLast()).toBe('Your last message has no LGTM line. Send the whole result again, and not in a quote or a code block. Start with "LGTM: passed - why" or "LGTM: failed - why".');
   expect(shown()).toBeNull();
 });
 

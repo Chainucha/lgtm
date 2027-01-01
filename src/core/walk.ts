@@ -1,5 +1,7 @@
 import { isBeforeYou, LGTM, looksAfterYou, type Loop } from './loop.ts';
+import { HELP } from './help.ts';
 import type { Place } from './place.ts';
+import { helpOf } from './rounds.ts';
 import { apply, createTask, isOpen, mayAskForNames, NotAllowed, type Part, roundsNow, stepOf, type Task, type TaskEvent } from './task.ts';
 
 /** One yes of yours. `part` is the name of what you approved, because another plan uses the same ids for other work. */
@@ -28,7 +30,7 @@ const answers = (run: number): Answer[] => [
 function canAnswer(task: Task, answer: Answer): boolean {
   const step = stepOf(task);
   // Only what lgtm does after your yes can meet something that you have to solve first.
-  if (answer.kind === 'broke' && answer.stop) return step.does !== undefined;
+  if (answer.kind === 'broke' && answer.stop) return step.does !== undefined && step.does !== 'judge';
   if (answer.kind === 'remarked') return looksAfterYou(task.loop, task.step);
   return answer.kind !== 'misnamed' || (step.who === LGTM && mayAskForNames(task));
 }
@@ -109,7 +111,7 @@ export function label(task: Task): string {
   const more = Object.entries(task.fails).map(([id, n]) => `${id} failed ${n}`);
   if (task.oneMoreStep && isOpen(task)) more.push('one more step may start');
   if (task.namesAsked && isOpen(task)) more.push('asked for test names');
-  const rounds = roundsNow(task).map(({ step, advice }) => `${stepOf(task, step).name}${advice === undefined ? '' : ' and asked the adviser'}`);
+  const rounds = roundsNow(task).map((round) => { const help = helpOf(round); return `${stepOf(task, round.step).name}${help ? ` and asked ${HELP[help.rung].name}` : ''}`; });
   if (rounds.length && isOpen(task)) more.push(`failed rounds: ${rounds.join(', ')}`);
   if (parts.length) more.push(`parts: ${parts.map(({ name }) => name).join(' and ')}`);
   if (state.kind === 'your-turn' && state.approved.length) more.push(`approved so far: ${[...state.approved].sort().join(' and ')} at ${state.commit ?? 'no commit'}`);
