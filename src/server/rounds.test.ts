@@ -1,0 +1,450 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { NOTHING_KNOWN } from '../core/brief.ts';
+import { FIRST_MODELS } from '../core/models.ts';
+import type { Evidence } from '../core/proof.ts';
+import { ADVICE_LATE_MS, RETRY_AFTER_MS, type Task } from '../core/task.ts';
+import type { TestChange } from '../core/test-list.ts';
+import { fakeHost } from '../host/fake.ts';
+import { addReadyMadeTeams } from '../store/files.ts';
+import { openStore, type Store } from '../store/store.ts';
+import { readTeamFiles, saveTeam } from '../store/teams.ts';
+import { createAdviser } from './adviser.ts';
+import { createCommands } from './commands.ts';
+import { createDriver, type TestedTogether } from './driver.ts';
+import { createModels } from './models.ts';
+import { createPost } from './post.ts';
+
+const WORKED = 'LGTM: passed - it filters\nSHOWS: 1 | test | keeps the filter\nNOT DONE: nothing';
+const CLEAN = 'LGTM: passed - no faults';
+const FAULT = 'The filter drops the last row.\nLGTM: failed - one fault in filter.ts:12';
+const ADVICE = '**Advice:** the cache keeps the old rows, so clear it first.';
+
+let home: string;
+let store: Store;
+let orca: ReturnType<typeof fakeHost>;
+let lgtm: (...args: string[]) => Promise<string>;
+/** One round of the server, with the adviser. */
+let round: () => Promise<void>;
+/** The tests that fail from now on. */
+let failing: string[];
+let version: string;
+let steady: boolean;
+let hasBuilder: boolean;
+let testChange: TestChange | null;
+let over: { used: number; limit: number } | null;
+let agentsAtOnce: number;
+let testTogether: (run: number) => Promise<TestedTogether>;
+
+const seen = (run: number, { shows }: Pick<Task, 'shows'>): Evidence => ({
+  run, at: Date.now(), version, steady,
+  checks: [{ name: 'Tests', command: 'npm test', ok: !failing.length, seconds: 1, log: '', end: failing.length ? 'expected 1, got 2' : '', tests: { passed: 3, failed: failing.length, ...(failing.length && { names: failing }) } }],
+  shows: shows.map((one) => ({ ...one, result: 'passed', note: '', pictures: [] })),
+});
+
+function connect() {
+  const limits = { get agentsAtOnce() { return agentsAtOnce; }, openTasksPerProject: () => 5 };
+  store = openStore(join(home, 'lgtm.db'), { limits, secretsOf: () => ['s3cret'] });
+  const post = createPost({ store, runs: orca.runs });
+  const models = createModels({ task: store.task, list: () => FIRST_MODELS, inFile: () => null, newestCommit: async () => null, foundIn: async () => [] });
+  const knownFor = () => NOTHING_KNOWN;
+  const adviser = createAdviser({ store, tokens: { over: async () => over }, host: orca.host, limits, knowledge: { for: knownFor }, wiki: () => null, lessonsAfter: () => null, folderOf: () => 'C:/shop' });
+  const driver = createDriver({
+    store, host: orca.host, post, chats: orca.chats, limits, letIn: async () => {}, makePlace: async () => {}, check: async (task, run) => seen(run, task), versionOf: async () => version, commitOf: async () => `c${store.task(1).runs}`,
+    baseOf: async (_, base) => base, origin: { look: async () => ({ state: 'merged' }), mergeThere: async () => ({ state: 'merged' }), follow: async () => '', leave: async () => {} },
+    testTogether: async (_task, _commit, run) => testTogether(run), merge: async () => ({ state: 'merged', into: 'main' }), knownFor, leftOut: async () => [], testsOf: async () => testChange, models, tokens: { over: async () => over, limitOf: () => null },
+  });
+  const command = createCommands({
+    home, store, post, limits, stopWork: driver.stop, versionOf: async () => version, leftOut: async () => [], removeCopy: async () => {},
+    startFrom: async () => ({ into: 'main', main: 'main', leaves: [] }), targetOf: async () => 'main',
+    findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: 'lgtm' as const, pull_request: { then: 'you' as const, how: 'merge' as const }, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
+    choosePlace: async () => ({ kind: 'normal', folder: 'C:/shop' }), knownFor, askAdviser: adviser.ask, readTasks: adviser.readTasks, models, isInstalled: () => hasBuilder,
+  });
+  lgtm = (...args) => command({ args: args[0] === 'start' ? [...args, '--handover', 'Nothing was rejected'] : args, cwd: 'C:/shop', terminal: 'main-1', claude: orca.pidIn('main-1') });
+  round = async () => {
+    await driver.round();
+    await adviser.round();
+  };
+}
+
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), 'lgtm-rounds-'));
+  addReadyMadeTeams(home);
+  orca = fakeHost();
+  orca.opens('main-1');
+  [failing, version, steady, hasBuilder, testChange, over, agentsAtOnce] = [[], 'v1', true, true, null, null, 2];
+  testTogether = async (run) => ({ state: 'tested', into: 'main', commit: 'm1', evidence: seen(run, { shows: [] }) });
+  connect();
+});
+afterEach(() => {
+  store.close();
+  vi.useRealTimers();
+});
+
+const later = (ms: number) => vi.useFakeTimers({ now: Date.now() + ms, toFake: ['Date'] });
+const task = () => store.task(1);
+const roundsSeen = () => (task().rounds ?? []).map(({ number, step, failed }) => `${number} ${step}: ${failed.map(({ name }) => name).join(', ')}`);
+const why = () => { const { state } = task(); return state.kind === 'needs-you' ? state.why : state.kind; };
+const working = () => orca.agents().filter(({ closed }) => !closed).map(({ role }) => role);
+
+/** Lets the server go round until this agent is at work, and gives what it was told. */
+async function until(role: string): Promise<string> {
+  for (let i = 0; i < 8; i++) {
+    const agent = orca.newest();
+    if (agent?.role === role && !agent.closed && agent.state === 'working') return agent.told[0]!;
+    await round();
+  }
+  throw new Error(`${role} did not start. Now ${task().step} ${why()}, and ${working().join(', ') || 'nobody'} works`);
+}
+async function start(...more: string[]) {
+  const said = await lgtm('start', 'Filter the list', '--decision', 'Keep the filter', '--loop', '5', ...more);
+  await until('tech-lead');
+  orca.says('LGTM: passed - ok');
+  await round();
+  return said;
+}
+/** The worker of a round finishes, and these tests fail after it. */
+async function tries(...names: string[]): Promise<string> {
+  const told = await until('builder');
+  failing = names;
+  orca.says(WORKED);
+  await round();
+  await round();
+  return told;
+}
+async function reviewed(answer: string): Promise<string> {
+  const told = await until('code-reviewer');
+  orca.says(answer);
+  await round();
+  return told;
+}
+async function advised(text = ADVICE): Promise<string> {
+  const told = await until('adviser');
+  orca.says(text);
+  await round();
+  return told;
+}
+
+test('a goal that is reached in the first round comes to you once, and code review does not come again after your yes', async () => {
+  const said = await start();
+  expect(said).toContain('It works in a loop of up to 5 rounds.');
+  expect(said).toContain('Steps: Plan');
+  const told = await tries();
+  expect(told).toContain('this is round 1 of 5');
+  expect(told).not.toContain('The earlier rounds');
+  expect(told).toContain('Never remove, skip or weaken a test');
+  expect(told).toContain('A decision you name nothing for makes this round fail');
+  expect(await reviewed(CLEAN)).not.toContain('FIX FIRST');
+  expect(task()).toMatchObject({ step: 'you', state: { kind: 'your-turn' } });
+  expect(task().rounds).toBeUndefined();
+  expect(orca.wakes).toEqual([]);
+
+  store.record(1, { kind: 'approved', parts: [], commit: 'c9' });
+  await round();
+  expect(task().state.kind).toBe('done');
+  expect(orca.agents().map(({ role }) => role)).toEqual(['tech-lead', 'builder', 'code-reviewer']);
+});
+
+test('a goal that is reached in the third round keeps what failed before, and each worker is a fresh one', async () => {
+  await start();
+  await tries('sorts', 'filters');
+  const second = await tries('sorts');
+  expect(second).toContain('this is round 2 of 5');
+  expect(second).toContain('- Round 1. The worker said: it filters. Check failed: the test "sorts", the test "filters"');
+  expect(second).toContain('expected 1, got 2');
+  const third = await tries();
+  expect(third).toContain('- Round 1. The worker said');
+  expect(third).toContain('- Round 2. The worker said: it filters. Check failed: the test "sorts"');
+  await reviewed(CLEAN);
+  expect(task().state.kind).toBe('your-turn');
+  expect(roundsSeen()).toEqual(['1 check: sorts, filters', '2 check: sorts']);
+  expect(task().rounds![0]).toMatchObject({ did: 'it filters', commit: 'c3' });
+  expect(orca.agents().filter(({ role }) => role === 'builder')).toHaveLength(3);
+  expect(store.history(1).map(({ what }) => what)).toContain('Check failed in round 2 of 5');
+});
+
+test('when the rounds are used up the task needs you, and another try counts from one', async () => {
+  await start('--loop', '2');
+  await tries('sorts', 'filters');
+  await tries('sorts');
+  expect(why()).toBe('Both rounds are used, and the goal is not reached. Failed last: the test "sorts"');
+  expect(task().advice).toBeUndefined();
+  const history = await lgtm('history', '1');
+  expect(history).toContain('Round 1. The worker said: it filters. Check failed');
+
+  await lgtm('retry', '1', '--why', 'Sort by name');
+  const told = await tries('sorts');
+  expect(told).toContain('this is round 1 of 2');
+  expect(told).toContain('- Earlier, round 2. The worker said');
+  expect(told).toContain('The user said about this new try:\nSort by name');
+  expect(roundsSeen()).toHaveLength(3);
+  expect(task()).toMatchObject({ step: 'do', roundsBefore: 2 });
+});
+
+test('the same test fails twice, so the next worker gets advice, and then it is fixed', async () => {
+  await start();
+  await tries('sorts');
+  await tries('sorts');
+  const asked = await advised(`${ADVICE} The key is s3cret.`);
+  expect(asked).toContain('lgtm asks for the next worker of a loop');
+  expect(asked).toContain('- Round 2. The worker said: it filters. Check failed: the test "sorts"');
+  expect(asked).toContain('The worker of the next round gets your last message');
+  expect(asked).not.toContain('beside the task and decides');
+  const told = await tries();
+  expect(told).toContain('It is advice and not a fact, so check it before you follow it:\n**Advice:** the cache keeps the old rows, so clear it first. The key is [hidden].');
+  await reviewed(CLEAN);
+  expect(task().state.kind).toBe('your-turn');
+  expect(task().rounds!.map(({ advice }) => advice)).toEqual([undefined, `${ADVICE} The key is [hidden].`]);
+});
+
+test('the same again after the advice stops the task', async () => {
+  await start();
+  await tries('sorts');
+  await tries('sorts');
+  await advised();
+  await tries('sorts');
+  expect(why()).toBe('The same thing failed again after lgtm asked the adviser. Failed last: the test "sorts"');
+  expect(orca.agents().filter(({ role }) => role === 'adviser')).toHaveLength(1);
+});
+
+test('when something else fails in each round, the adviser helps each time, until the rounds are used up', async () => {
+  await start('--loop', '4');
+  await tries('a');
+  for (const name of ['b', 'c']) {
+    await tries(name);
+    await advised();
+  }
+  await tries('d');
+  expect(why()).toContain('All 4 rounds are used');
+  expect(roundsSeen()).toEqual(['1 check: a', '2 check: b', '3 check: c', '4 check: d']);
+});
+
+test('a failed code review begins the next round with its whole message, and two in a row ask the adviser', async () => {
+  await start();
+  await tries();
+  await reviewed(FAULT);
+  const told = await tries();
+  expect(told).toContain('Code review failed: Code review: one fault in filter.ts:12');
+  expect(told).toContain('The filter drops the last row.');
+  await reviewed(FAULT);
+  expect(task()).toMatchObject({ step: 'do', fails: {}, rounds: [{ step: 'review', commit: 'c4' }, { advice: null }] });
+  await advised();
+  await tries();
+  await reviewed(CLEAN);
+  expect(task().state.kind).toBe('your-turn');
+});
+
+test('a decision without proof makes the round fail, and the failure names it', async () => {
+  await start('--decision', 'Show the newest first');
+  await tries();
+  expect(roundsSeen()).toEqual(['1 check: 2. Show the newest first']);
+  const told = await until('builder');
+  expect(told).toContain('Failed: no proof for decision 2. Show the newest first');
+  orca.says(WORKED.replace('NOT DONE', 'SHOWS: 2 | page | /list | the newest is on top\nNOT DONE'));
+  await round();
+  await reviewed(CLEAN);
+  expect(task().state.kind).toBe('your-turn');
+});
+
+test('a decision that only you can judge never costs a round, also together with "under"', async () => {
+  await start('--decision', 'mine | It feels calm', '--decision', 'mine, under 2 | Also on the phone', '--decision', 'under 2 | mine | And at night');
+  expect(task().decisions.slice(1)).toMatchObject([{ text: 'It feels calm', mine: true }, { text: 'Also on the phone', after: 'd2', mine: true }, { text: 'And at night', after: 'd2', mine: true }]);
+  const told = await tries();
+  expect(told).toContain('2. It feels calm (only the user can judge it)\n3. Also on the phone (follows from 2, only the user can judge it)');
+  await reviewed(CLEAN);
+  expect(task().state.kind).toBe('your-turn');
+  expect(await lgtm('history', '1')).toContain('It feels calm (only the user can judge it): yours to judge');
+});
+
+test('a wrong way to mark a decision starts nothing', async () => {
+  for (const wrong of ['mine | ', 'under 1, under 1 | x', 'under x | y']) await expect(lgtm('start', 'One', '--decision', 'first', '--decision', wrong)).rejects.toThrow('"mine, under 1 | text"');
+  await expect(lgtm('start', 'One', '--decision', 'mine, under 1 | x')).rejects.toThrow("can't follow from itself");
+});
+
+test('a team without the adviser stops where lgtm would ask it', async () => {
+  const { team, version: file } = readTeamFiles(home).find(({ id }) => id === 'build')!;
+  saveTeam(home, 'build', file, { ...team!, adviser: false });
+  await start();
+  await tries('sorts');
+  await tries('sorts');
+  expect(why()).toBe('The last rounds brought it no further, and this team does not ask the adviser. Failed last: the test "sorts"');
+  expect(task().advice).toBeUndefined();
+});
+
+test('an adviser that takes too long is not waited for, also when only one agent may work', async () => {
+  agentsAtOnce = 1;
+  await start();
+  await tries('sorts');
+  await tries('sorts');
+  await until('adviser');
+  expect(await lgtm('history', '1')).toContain('Now: Do waits for the adviser');
+  later(ADVICE_LATE_MS + 1_000);
+  await round();
+  expect(working()).toEqual(['builder']);
+  const told = await until('builder');
+  expect(told).toContain('this is round 3 of 5');
+  expect(told).not.toContain('The adviser said');
+  expect(task().rounds!.at(-1)!.advice).toBeNull();
+});
+
+test('an adviser that gives nothing does not hold the next round up', async () => {
+  await start();
+  await tries('sorts');
+  await tries('sorts');
+  await until('adviser');
+  orca.becomes('gone');
+  await round();
+  expect(await until('builder')).not.toContain('The adviser said');
+});
+
+test('a new server goes on between two rounds and while the adviser works', async () => {
+  const restart = () => { store.close(); connect(); };
+  await start();
+  await tries('sorts');
+  restart();
+  await tries('sorts');
+  await until('adviser');
+  restart();
+  await round();
+  expect(working()).toEqual(['adviser']);
+  orca.says(ADVICE);
+  await round();
+  expect(await until('builder')).toContain('clear it first');
+  expect(roundsSeen()).toHaveLength(2);
+});
+
+test('a program that fails, the usage limit and a question cost no round', async () => {
+  await start();
+  await until('builder');
+  orca.becomes('gone');
+  await round();
+  expect(task().state.kind).toBe('paused');
+  later(RETRY_AFTER_MS + 1_000);
+  await until('builder');
+  orca.says("You've hit your session limit · resets 11:59pm");
+  await round();
+  expect(task().state.kind).toBe('paused');
+  later(25 * 60 * 60_000);
+  await until('builder');
+  orca.says('LGTM: asks - Which colour?');
+  await round();
+  await round();
+  expect(task().state).toMatchObject({ kind: 'running', asks: { open: [{ question: 'Which colour?' }] } });
+  await lgtm('decide', '1', 'Blue', '--answer', '1');
+  await round();
+  expect(task().rounds).toBeUndefined();
+  // Your answer is a decision too, so it needs its proof.
+  await tries();
+  expect(roundsSeen()).toEqual(['1 check: 2. Blue']);
+});
+
+test('a stop by the limit of tokens costs no round', async () => {
+  await start();
+  await tries('sorts');
+  over = { used: 9_000_000, limit: 8_000_000 };
+  await round();
+  expect(task().state).toMatchObject({ kind: 'needs-you', over });
+  over = null;
+  store.record(1, { kind: 'one-more-step' });
+  expect(await until('builder')).toContain('this is round 2 of 5');
+});
+
+test('a worker that can not do it stops the loop and gives its reason', async () => {
+  await start();
+  await until('builder');
+  orca.says('LGTM: failed - the list has no dates to sort by');
+  await round();
+  expect(why()).toBe("builder says that it can't be done. the list has no dates to sort by");
+  expect(store.history(1).at(-1)!.what).toBe('Do stopped the loop in round 1 of 5');
+});
+
+test('a yes of code review counts only for what the checks saw', async () => {
+  await start();
+  await tries();
+  await until('code-reviewer');
+  version = 'v2';
+  await reviewed(CLEAN);
+  expect(roundsSeen()).toEqual(['1 review: Files changed after the checks']);
+
+  steady = false;
+  await tries();
+  expect(roundsSeen()[1]).toBe('2 check: Files changed while the checks ran');
+});
+
+test('a decision of yours during code review needs its proof first', async () => {
+  await start();
+  await tries();
+  await until('code-reviewer');
+  await lgtm('decide', '1', 'Also by name');
+  await reviewed(CLEAN);
+  expect(roundsSeen()).toEqual(['1 review: 2. Also by name']);
+});
+
+test('the reviewer hears which tests are gone or skipped since the task began, and nobody else does', async () => {
+  testChange = { gone: ['sorts by name'], skipped: ['filters twice'], added: 2 };
+  await start();
+  expect(await tries()).not.toContain('sorts by name');
+  const told = await reviewed(CLEAN);
+  expect(told).toContain('they are gone now or have another name:\n- sorts by name\n');
+  expect(told).toContain('they are skipped now:\n- filters twice\n');
+  expect(told).toContain('is a fault, unless a decision of the user asks for it');
+});
+
+test('changes that you ask for begin to count from one, and the old rounds stay', async () => {
+  await start();
+  await tries('sorts');
+  await tries();
+  await reviewed(CLEAN);
+  store.record(1, { kind: 'changes-requested', why: 'Make it bigger' });
+  const told = await tries('sorts');
+  expect(told).toContain('this is round 1 of 5');
+  expect(told).toContain('- Earlier, round 1. The worker said');
+  expect(told).toContain('The user asked for changes:\nMake it bigger');
+  expect(roundsSeen()).toEqual(['1 check: sorts', '1 check: sorts']);
+  // The same test failed before your answer, which is no reason for advice now.
+  expect(task().advice).toBeUndefined();
+});
+
+test('work that fails together with main comes back with a new count of rounds and needs a new yes', async () => {
+  await start();
+  await tries('sorts');
+  await tries();
+  await reviewed(CLEAN);
+  testTogether = async () => ({ state: 'clash', into: 'main', files: ['list.ts'] });
+  store.record(1, { kind: 'approved', parts: [], commit: 'c9' });
+  await round();
+  expect(task()).toMatchObject({ step: 'do', roundsBefore: 1 });
+  const told = await tries();
+  expect(told).toContain('this is round 1 of 5');
+  expect(told).toContain('change the same lines in list.ts');
+  await reviewed(CLEAN);
+  expect(task().state.kind).toBe('your-turn');
+});
+
+test.each([
+  ['auto', '--loop auto comes in a later version'], ['0', 'from 1 to 20'], ['21', 'from 1 to 20'], ['two', 'from 1 to 20'],
+])('--loop %s starts nothing', async (input, said) => {
+  await expect(lgtm('start', 'One', '--loop', input)).rejects.toThrow(said);
+  expect(store.openTasks()).toEqual([]);
+});
+
+test('a loop is not for Quick, and needs its worker', async () => {
+  await expect(lgtm('start', 'One', '--quick', '--loop', '3')).rejects.toThrow('Use --quick or --loop, not both');
+  hasBuilder = false;
+  await expect(lgtm('start', 'One', '--loop', '3')).rejects.toThrow(/the agent builder does the work.*templates.agents.builder\.md to \.claude\/agents in your user folder/);
+  // Its work is done by another agent already.
+  expect(await lgtm('start', 'Sources', '--team', 'research', '--loop', '3')).toContain('in a loop of up to 3 rounds');
+});
+
+test('a team can ask for a loop, and one task can leave it out', async () => {
+  const { team, version: file } = readTeamFiles(home).find(({ id }) => id === 'build')!;
+  saveTeam(home, 'build', file, { ...team!, loop: 1 });
+  expect(await lgtm('start', 'One')).toContain('It works in a loop of up to 1 round, because the team Build says so.');
+  for (const [title, ...option] of [['Two', '--loop', 'off'], ['Three', '--quick'], ['Four', '--quick', '--loop', 'off']] as const) expect(await lgtm('start', title, ...option)).not.toContain('in a loop');
+  await lgtm('start', 'Five', '--loop', '7');
+  expect(store.openTasks().map(({ loop }) => loop.rounds)).toEqual([1, undefined, undefined, undefined, 7]);
+  hasBuilder = false;
+  await expect(lgtm('start', 'Six')).rejects.toThrow('With --loop off it starts as a normal task');
+});

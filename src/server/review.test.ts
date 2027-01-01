@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { readPatch, sameLines } from '../core/changes.ts';
 import type { Landing } from '../core/landing.ts';
-import { type Loop, quick, withMerge } from '../core/loop.ts';
+import { type Loop, looped, quick, withMerge } from '../core/loop.ts';
 import { stepWords } from '../core/message.ts';
 import { FIRST_MODELS } from '../core/models.ts';
 import type { Difference, Evidence } from '../core/proof.ts';
@@ -16,6 +16,7 @@ import type { MergeTrouble } from '../folders/merge.ts';
 import { openStore, type Store } from '../store/store.ts';
 import { createModels } from './models.ts';
 import { readPictures } from './pictures.ts';
+import { createTestChanges } from './test-changes.ts';
 import { createReviews, type Reviews } from './review.ts';
 import { createTokens } from './tokens.ts';
 
@@ -70,9 +71,8 @@ beforeEach(() => {
     versionOf: async () => version,
     changesBetween: async (_folder, _from, to) => committed[to] ?? [],
     changesSince: async (folder, from) => ({ version, files: sinceCommit[from] ?? files[folder] ?? [] }),
-    versionsUpTo: async () => ['newest', 'older', 'oldest'],
+    testsOf: createTestChanges({ store, versionsUpTo: async () => ['newest', 'older', 'oldest'], testsIn: (_project, name) => lists[name] ?? null }),
     tokens: createTokens({ store, folders: () => [], limit: () => 15_000_000 }),
-    testsIn: (_project, name) => lists[name] ?? null,
     models: createModels({ task: store.task, list: () => FIRST_MODELS, inFile: (_, agent) => (agent === 'tech-lead' ? 'opus' : null), newestCommit: async () => commit, foundIn: async () => [] }),
   });
 });
@@ -520,6 +520,29 @@ test('the page gets the loop, the path with its failed tries, and where the task
   expect(path.at(-2)).toMatchObject({ what: 'Check failed, try 1 of 2', why: 'Failed: Tests', proof: ['log'], go: { tryNo: 1, back: 'do' } });
   expect(path.at(-1)!.what).toBe('Do starts next');
   expect([waits, couldWaitFor]).toEqual([false, null]);
+});
+
+test('the page gets the rounds of a loop, and the card the one that runs', async () => {
+  const id = toYourTurn([], false, 'C:/shop', looped(READY_MADE.build!, 5));
+  expect((await reviews.read(id)).rounds).toBeDefined();
+  expect((await reviews.read(toYourTurn())).rounds).toBeUndefined();
+  const loopTask = store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], chat: { id: 'mine', pid: 7 }, loop: looped(READY_MADE.build!, 5), place: { kind: 'normal', folder: 'C:/shop' } }).id;
+  const step = (run: number, kind: 'passed' | 'failed', more: object = {}) => {
+    store.record(loopTask, { kind: 'started' });
+    store.record(loopTask, { kind, run, why: kind === 'passed' ? 'filters now' : 'Failed: Tests', proof: [], ...more });
+  };
+  const round = async () => {
+    const { rounds, round: now, path } = await reviews.read(loopTask);
+    return { rounds, now, ends: path.flatMap(({ go }) => (go?.went === 'failed' ? [go.round] : [])) };
+  };
+  step(1, 'passed');
+  expect(await round()).toEqual({ rounds: { of: 5, reached: null, failed: [] }, now: { number: 1, of: 5 }, ends: [] });
+  step(2, 'passed');
+  step(3, 'failed', { failures: [{ kind: 'test', name: 'keeps the filter' }] });
+  expect(await round()).toMatchObject({ rounds: { failed: [{ number: 1, step: 'Check', failed: [expect.stringContaining('keeps the filter')], did: 'filters now', isOld: false }] }, now: { number: 2, of: 5 }, ends: [1] });
+  for (const run of [4, 5, 6]) step(run, 'passed');
+  const { rounds, now } = await round();
+  expect([rounds!.reached, now]).toEqual([2, undefined]);
 });
 
 test('the page says when a task is held, and names one it could wait for only when that makes no circle', async () => {

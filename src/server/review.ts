@@ -6,15 +6,16 @@ import { type FileChange, sameLines } from '../core/changes.ts';
 import { branchOf } from '../core/place.ts';
 import { circleProblem } from '../core/links.ts';
 import { isAtOrigin, type Landing } from '../core/landing.ts';
-import { landingOf, type Step, workStep, YOU } from '../core/loop.ts';
+import { isBeforeYou, landingOf, type Step, workStep, YOU } from '../core/loop.ts';
 import { type HistoryRow, type PathLine, pathOf } from '../core/path.ts';
 import { isModelName } from '../core/models.ts';
 import type { Found } from '../core/risky.ts';
 import { type Against, type CheckResult, type Difference, type Evidence, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { goesOnWords, isWaiting, type Limits, neverReady, placeInQueue, queueWords, takingRoom, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { type Summary, summaryOf } from '../core/summary.ts';
-import { answerText, asksOf, doneWords, fixStep, isOpen, NotAllowed, type Part, type PartWork, type PullRequest, questionOf, retryStep, stepOf, stoppedTerminal, type Task, tryAgain, waitsForAnswer } from '../core/task.ts';
-import { compareTests, type TestChange, type TestList } from '../core/test-list.ts';
+import { answerText, asksOf, doneWords, fixStep, isOpen, NotAllowed, type Part, type PartWork, type PullRequest, questionOf, retryStep, roundOf, roundsNow, stepOf, stoppedTerminal, type Task, tryAgain, waitsForAnswer } from '../core/task.ts';
+import { failedWords, type Round } from '../core/rounds.ts';
+import type { TestChange } from '../core/test-list.ts';
 import { type Times, timesOf } from '../core/times.ts';
 import type { MergeTrouble } from '../folders/merge.ts';
 import { answerWords, type MessageView, viewMessage, waitsForChat, whyUntold } from '../core/message.ts';
@@ -55,6 +56,8 @@ export type TaskLine = {
   /** Only for a task in the queue: its place there from 1, and when it came. `open` tasks take up room in the project. `limit` is null when lgtm can't read how many may. */
   queue?: { place: number; since: number; open: number; limit: number | null };
   steps: StepLine[];
+  /** Only while a task in a loop is in one of its rounds. */
+  round?: { number: number; of: number };
   /** When the agent on this step last gave a sign of life. Null when no agent works on it. */
   heardAt: number | null;
   /** How many decisions lgtm had proof for when it last checked, or null before the first check. */
@@ -76,7 +79,12 @@ export type Older = Pick<Against, 'label' | 'note'> & { looks: { picture: Pictur
 /** A thing lgtm looked at, with how it looked earlier. Evidence from before lgtm compared pictures has nothing in `against`. */
 export type Shown = Omit<ShowsResult, 'pictures' | 'against'> & { pictures: Picture[]; against: Older[] };
 
+/** A round that failed. `step` is the name of the one that failed, and `isOld` means that it was before you last looked. */
+export type RoundLine = Pick<Round, 'number' | 'at' | 'did' | 'advice'> & { step: string; failed: string[]; isOld: boolean };
+
 export type Review = Omit<TaskLine, 'decisions'> & {
+  /** Only for a task in a loop: how many rounds it may have, and those that failed, the oldest first. `reached` is the round that reached the goal, while nothing came after it. */
+  rounds?: { of: number; reached: number | null; failed: RoundLine[] };
   /** The page may approve or ask for changes only while this is true. */
   yourTurn: boolean;
   canRetry: boolean;
@@ -183,8 +191,7 @@ type Options = {
   goesAlong: (task: Task, landing: Landing) => Promise<string[]>;
   changesSince: (folder: string, commit: string) => Promise<{ version: string; files: FileChange[] }>;
   changesBetween: (folder: string, from: string, to: string) => Promise<FileChange[]>;
-  versionsUpTo: (folder: string, commit: string) => Promise<string[]>;
-  testsIn: (project: string, version: string) => TestList | null;
+  testsOf: (task: Task) => Promise<TestChange | null>;
   models: StepModels;
   tokens: Pick<TokenCounter, 'of'>;
 };
@@ -200,7 +207,7 @@ export type Reviews = ReturnType<typeof createReviews>;
 /** Two requests of one window can arrive in the wrong order when it closes. The numbers of a window only go up. */
 type Order = { window: string; number: number };
 
-export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, changesBetween, versionsUpTo, testsIn, targetOf, mainOf, mergeStateOf, newestCommit, leftOut, mergeTrouble, goesAlong, models, tokens }: Options) {
+export function createReviews({ proofFolder, store, limits, silentAfterMs, projectOf, teamOf, versionOf, changesSince, changesBetween, testsOf, targetOf, mainOf, mergeStateOf, newestCommit, leftOut, mergeTrouble, goesAlong, models, tokens }: Options) {
   /** The newest choice of a model for each step of a task. */
   const newest = new Map<string, Order>();
   const foundIn = createFoundIn({ projectOf, changesSince, changesBetween });
@@ -302,6 +309,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     const at = task.loop.steps.findIndex((step) => step.id === task.step);
     const evidence = store.evidence(task.id);
     const asked = questionOf(task);
+    const round = roundOf(task);
     return {
       id: task.id,
       title: task.title,
@@ -311,6 +319,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       state: task.state.kind,
       ...queueIn(task),
       steps: task.loop.steps.map(({ name, who, does }, i) => ({ name, who, ...(does && { does }), state: task.state.kind === 'done' || i < at ? 'past' : i === at ? 'now' : 'next' })),
+      ...(round && { round }),
       heardAt: task.state.kind === 'running' ? (task.state.heardAt ?? null) : null,
       proven: evidence && judge(task.decisions, evidence, evidence.version).filter(({ verdict }) => verdict === 'proven').length,
       decisions: task.decisions.length,
@@ -332,7 +341,6 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
 
   const changesOf = async (task: Task) =>
     task.base && task.placeReady ? changesSince(task.place.folder, task.base) : { version: '', files: [] };
-
 
   /** Only tasks that meet in the same branch. */
   async function overlapsOf(task: Task, code: Promise<{ files: FileChange[] }>): Promise<Review['overlaps']> {
@@ -375,6 +383,19 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       ? (store.openTasks().findLast((other) => !task.after.includes(other.id) && !circleProblem(task.id, [other.id], (id) => store.task(id).after))?.id ?? null)
       : null;
 
+  function roundsOf(task: Task): Review['rounds'] {
+    const { loop, rounds = [], roundsBefore = 0, step } = task;
+    if (loop.rounds === undefined) return undefined;
+    const nameOf = (id: string) => loop.steps.find((one) => one.id === id)?.name ?? id;
+    return {
+      of: loop.rounds,
+      reached: isBeforeYou(loop, step) ? null : roundsNow(task).length + 1,
+      failed: rounds.map(({ number, at, did, advice, step: failed, ...round }, i) => ({
+        number, at, did, step: nameOf(failed), failed: round.failed.map((one) => failedWords([one])), isOld: i < roundsBefore, ...(advice !== undefined && { advice }),
+      })),
+    };
+  }
+
   const yourTurn = (id: number) => {
     const task = store.task(id);
     if (task.state.kind !== 'your-turn') throw new NotAllowed('This task no longer waits for your check. Load the page again');
@@ -400,16 +421,6 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     const own = seen.base === task.base ? now.files : now.files.filter(({ path }) => files.some((file) => file.path === path));
     const asked = comments.filter(({ sent, at }) => sent && at <= last.at && at > (before?.at ?? 0)).map(({ decision, text }) => ({ decision, text }));
     return { ...last, asked: last.approved ? [] : asked, files: own.map(shorten) };
-  }
-
-  async function testsOf(task: Task, evidence: Evidence | null): Promise<TestChange | null> {
-    const now = evidence?.steady ? testsIn(task.project, evidence.version) : null;
-    if (!now || !task.base) return null;
-    for (const version of await versionsUpTo(task.place.folder, task.base).catch(() => [])) {
-      const before = testsIn(task.project, version);
-      if (before) return compareTests(before, now);
-    }
-    return null;
   }
 
   /** A test that passes again is the same proof. When nothing shows a decision, only the code can, so every change of the code counts. */
@@ -458,7 +469,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         lands ? mergeTrouble(task, lands).catch(() => null) : null,
         lands ? goesAlong(task, lands).catch(() => []) : [],
         isYours ? sinceOf(task, answers, code, comments) : null,
-        isYours ? testsOf(task, evidence) : null,
+        isYours ? testsOf(task) : null,
         isYours ? foundIn(task, commit) : [],
         isOpen(task) ? models.all(task) : [],
       ]);
@@ -518,6 +529,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         loop: task.loop.steps,
         models: chosen,
         modelNames: models.list(),
+        ...(task.loop.rounds !== undefined && { rounds: roundsOf(task)! }),
         path,
         pausedUntil: waits && task.state.kind === 'paused' && task.state.why === undefined && task.state.until > Date.now() ? task.state.until : null,
         waits,

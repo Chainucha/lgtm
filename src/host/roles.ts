@@ -72,6 +72,10 @@ function readAgents(claude: string) {
 export const modelInFile = (name: string, { user, folder }: { user: string; folder: string }): string | null =>
   [join(folder, '.claude'), user].flatMap(readAgents).find((agent) => agent.name === name)?.model ?? null;
 
+/** Whether you or the project have a file for this agent. Claude would not start without one. */
+export const hasFile = (name: string, { user, folder }: { user: string; folder: string }): boolean =>
+  [join(folder, '.claude'), user].flatMap(readAgents).some((agent) => agent.name === name);
+
 /** Claude looks for an agent in the project first, then in your folder, then in its own list. */
 export function readRoles({ user, projects }: { user: string; projects: Record<string, string> }): Role[] {
   const everywhere = new Map(BUILT_IN.map((role) => [role.name, role]));

@@ -77,7 +77,7 @@ function connect() {
   queue = createQueue({ store, limits, folderOf: () => 'C:/shop', choosePlace: async () => place, oneAtATime: (work) => work() });
   const models = createModels({ task: store.task, list: () => FIRST_MODELS, forced, inFile: (_, agent) => inFiles[agent] ?? null, newestCommit: async () => 'c1', foundIn: () => findRisky() });
   tokens = createTokens({ store, folders: () => [home], limit: () => tokenLimit });
-  const driver = createDriver({ store, tokens, host: orca.host, post, chats: orca.chats, limits, letIn: queue.letIn, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), origin: { look: (task) => look(task), mergeThere: (task, isWanted) => mergeThere(task, isWanted), follow: async () => 'The work is in main at origin', leave: async ({ id }) => void left.push(id) }, knownFor: () => NOTHING_KNOWN, leftOut: async () => leftOut, models });
+  const driver = createDriver({ store, tokens, host: orca.host, post, chats: orca.chats, limits, letIn: queue.letIn, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), origin: { look: (task) => look(task), mergeThere: (task, isWanted) => mergeThere(task, isWanted), follow: async () => 'The work is in main at origin', leave: async ({ id }) => void left.push(id) }, knownFor: () => NOTHING_KNOWN, testsOf: async () => null, leftOut: async () => leftOut, models });
   watchOrigin = driver.watchOrigin;
   // The hooks that waited lost their lgtm, so they ask again.
   orca.hangsUp();
@@ -94,7 +94,7 @@ function connect() {
     startFrom: async () => startsFrom, targetOf: async ({ target = 'main' }) => target,
     findProject: async () => (projectsAsked++, { id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: mergeBy, pull_request: pullRequest, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
     choosePlace: async () => place,
-    knownFor: () => NOTHING_KNOWN, askAdviser: (id) => store.record(id, { kind: 'advice-asked' }), readTasks: () => '', models,
+    knownFor: () => NOTHING_KNOWN, askAdviser: (id) => store.record(id, { kind: 'advice-asked' }), isInstalled: () => true, readTasks: () => '', models,
   });
   // Every start needs a handover, and only its own tests are about that.
   const told = (args: string[]) => (args[0] === 'start' && !args.includes('--handover') ? [...args, '--handover', 'Nothing was rejected'] : args);
@@ -462,7 +462,7 @@ test.each([
   [['--decision', 'a', '--decision', 'under 2 | b'], "Decision 2 can't follow from itself"],
   [['--decision', 'under 2 | a', '--decision', 'b'], "Decision 1 was made before decision 2, so it can't follow from it"],
   [['--decision', 'a', '--decision', 'under 0 | b'], 'There is no decision 0'],
-  [['--decision', 'under one | a'], 'Write a decision as "text" or "under 1 | text"'],
+  [['--decision', 'under one | a'], 'Write a decision as "text", "under 1 | text"'],
 ])('a start with a wrong parent is refused: %j', async (args, problem) => {
   await expect(lgtm('start', 'Filter', ...args)).rejects.toThrow(problem);
   expect(store.openTasks()).toEqual([]);

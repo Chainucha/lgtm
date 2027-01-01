@@ -1,9 +1,9 @@
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { brief, decisionsText, historyText, type Known, knownText } from '../core/brief.ts';
+import { brief, decisionsText, historyText, type Known, knownText, roundLines } from '../core/brief.ts';
 import { landingFor } from '../core/landing.ts';
 import { type Link, linkCommand, readLink } from '../core/links.ts';
-import { isCheckedNext, isMaker, landingOf, MAIN, quick, withMerge } from '../core/loop.ts';
+import { BUILDER, isCheckedNext, isMaker, landingOf, looped, loopedProblem, MAIN, MOST_ROUNDS, quick, type Team, withMerge } from '../core/loop.ts';
 import { modelWords } from '../core/models.ts';
 import { readNotDone, wrongPart } from '../core/not-done.ts';
 import { isClear, PART, partFrom } from '../core/parts.ts';
@@ -11,7 +11,7 @@ import { judge } from '../core/proof.ts';
 import { readShows, SHOWS_FORMS } from '../core/shows.ts';
 import { branchOf, type Place } from '../core/place.ts';
 import { goesOnWords, isWaiting, type Limits, projectIsFull, queueWords, waitsFor, waitsForTasks } from '../core/schedule.ts';
-import { apply, asksOf, type Decision, doneWords, isOpen, NotAllowed, parentProblem, type Part, stepOf, stoppedTerminal, type Task, type TaskEvent, tryAgain, waitsForAnswer } from '../core/task.ts';
+import { apply, asksOf, type Decision, doneWords, isOpen, NotAllowed, parentProblem, type Part, roundOf, stepOf, stoppedTerminal, type Task, type TaskEvent, tryAgain, waitsForAnswer } from '../core/task.ts';
 import { findEnvFiles } from '../folders/env-files.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type Project, readTeam } from '../store/files.ts';
@@ -42,9 +42,11 @@ type Options = {
   readTasks: () => string;
   choosePlace: (task: { id: number; projectFolder: string }) => Promise<Place>;
   models: Pick<StepModels, 'all'>;
+  /** Whether Claude finds this agent when it starts in the folder of the project. */
+  isInstalled: (agent: string, projectFolder: string) => boolean;
 };
 
-const USAGE = `lgtm start "title" --handover "what was rejected and why, which files matter, what the user cares about" [--decision "text"]... [--decision "under 1 | text"]... [--part "low|medium|high[, database][, for 1 2][, after 1] | name"]... [--after "3 | what it needs from task 3"]... [--quick] [--team name] [--project folder] [--into branch] [--leave]
+const USAGE = `lgtm start "title" --handover "what was rejected and why, which files matter, what the user cares about" [--decision "text"]... [--decision "under 1 | text"]... [--decision "mine | text"]... [--part "low|medium|high[, database][, for 1 2][, after 1] | name"]... [--after "3 | what it needs from task 3"]... [--quick | --loop 5 | --loop off] [--team name] [--project folder] [--into branch] [--leave]
 lgtm link <task> --after "3 | what it needs from task 3"...
 lgtm unlink <task> --after <task>...
 lgtm decide <task> "what the user decided" [--under <number of an earlier decision>] [--answer <number of the agent's question>]
@@ -82,17 +84,35 @@ function readPart(input: string, index: number, known: number): Part {
   return part;
 }
 
-/** "under 1 | text" follows from the first --decision of the same command. */
+const MARK = String.raw`(?:mine|under\s+[^\s,|]+)`;
+const MARKED = new RegExp(String.raw`^\s*(${MARK}(?:\s*[,|]\s*${MARK})*)\s*\|([\s\S]*)$`, 'i');
+/** "under 1 | text" follows from the first --decision of the same command, and only the user can judge "mine | text". "mine, under 1 | text" is both. */
 function readDecision(input: string, index: number): Decision {
   const id = `d${index + 1}`;
-  const found = /^\s*under\s+(\S+)\s*\|\s*([\s\S]*)$/i.exec(input);
-  if (!found) return { id, text: input };
-  const under = Number(found[1]);
-  const text = found[2]!.trim();
-  if (!Number.isInteger(under) || !text) throw new NotAllowed(`Write a decision as "text" or "under 1 | text", not "${input}"`);
+  const [, marks, rest] = MARKED.exec(input) ?? [];
+  if (marks === undefined) return { id, text: input };
+  const all = marks.split(/[,|]/).map((mark) => mark.trim().toLowerCase());
+  const mine = all.includes('mine') && { mine: true as const };
+  const unders = all.filter((mark) => mark !== 'mine').map((mark) => Number(mark.slice('under'.length)));
+  const text = rest!.trim();
+  if (unders.length > 1 || !unders.every(Number.isInteger) || !text) throw new NotAllowed(`Write a decision as "text", "under 1 | text", "mine | text" or "mine, under 1 | text", not "${input}"`);
+  const [under] = unders;
+  if (under === undefined) return { id, text, ...mine };
   const problem = parentProblem(index + 1, under);
   if (problem) throw new NotAllowed(`${problem}: "${input}"`);
-  return { id, text, after: `d${under}` };
+  return { id, text, after: `d${under}`, ...mine };
+}
+
+/** How many rounds the task gets, or null for a normal one. Without the option the team decides. */
+function readRounds(input: string | undefined, isQuick: boolean, team: Team): number | null {
+  if (input === undefined) return isQuick ? null : (team.loop ?? null);
+  const wanted = input.trim().toLowerCase();
+  if (wanted === 'off') return null;
+  if (wanted === 'auto') throw new NotAllowed(`Nothing started. --loop auto comes in a later version of lgtm. Give a number of rounds, from 1 to ${MOST_ROUNDS}: --loop 5`);
+  const rounds = /^\d+$/.test(wanted) ? Number(wanted) : 0;
+  if (rounds < 1 || rounds > MOST_ROUNDS) throw new NotAllowed(`Nothing started. Give --loop a number of rounds from 1 to ${MOST_ROUNDS}, such as --loop 5, or --loop off. Not "${input}"`);
+  if (isQuick) throw new NotAllowed('Nothing started. Use --quick or --loop, not both. Quick has no code review, and a loop needs it');
+  return rounds;
 }
 
 /** Takes an option such as `--under 2` out of the words. Everything else belongs to the decision, also words that look like an option. */
@@ -124,7 +144,7 @@ const ENV_FILES: Record<Project['env_files'], string> = {
   copy: 'This project has .env files. A copy of the project gets them too, because General in Settings says so. lgtm does not start the site by itself, because they may belong to the real site. The settings of the project can change that.',
 };
 
-export function createCommands({ home, store, post, limits, stopWork, versionOf, leftOut, removeCopy, startFrom, targetOf, findProject, choosePlace, knownFor, askAdviser, readTasks, models }: Options) {
+export function createCommands({ home, store, post, limits, stopWork, versionOf, leftOut, removeCopy, startFrom, targetOf, findProject, choosePlace, knownFor, askAdviser, readTasks, models, isInstalled }: Options) {
   const taskFrom = (input: string | undefined) => store.task(readId(input, 'lgtm history 3'));
 
   /** For a command that does the task's work: lgtm tells this chat from then on. Outside a chat nobody can hear anything, so it changes nothing. */
@@ -229,7 +249,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
   const commands: Record<string, (args: string[], call: Call) => Promise<string> | string> = {
     async start(args, call) {
       const { values, positionals } = parseArgs({
-        args, allowPositionals: true, options: { decision: texts, part: texts, after: texts, quick: flag, team: text, project: text, into: text, handover: text, leave: flag },
+        args, allowPositionals: true, options: { decision: texts, part: texts, after: texts, quick: flag, loop: text, team: text, project: text, into: text, handover: text, leave: flag },
       });
       const title = positionals.join(' ').trim();
       if (!title) throw new NotAllowed('Give the task a title: lgtm start "title"');
@@ -248,8 +268,14 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
 
       const decisions = (values.decision ?? []).map(readDecision);
       const team = readTeam(home, values.team ? teamId(values.team) : project.team);
+      const rounds = readRounds(values.loop, !!values.quick, team);
+      const problem = rounds === null ? null : loopedProblem(team);
+      if (problem) throw new NotAllowed(`Nothing started. The team ${team.name} can't work in a loop: ${problem}`);
+      const loop = values.quick ? quick(team) : rounds === null ? { adviser: team.adviser, steps: team.steps } : looped(team, rounds);
+      if (rounds !== null && loop.steps.some(({ who }) => who === BUILDER) && !isInstalled(BUILDER, project.folder)) {
+        throw new NotAllowed(`Nothing started. In a loop the agent ${BUILDER} does the work of this chat, and Claude does not find it. Copy ${join(import.meta.dirname, '../../templates/agents', `${BUILDER}.md`)} to .claude/agents in your user folder, and then start the task again${values.loop === undefined ? '. With --loop off it starts as a normal task' : ''}`);
+      }
       const id = store.nextId();
-      const loop = values.quick ? quick(team) : { adviser: team.adviser, steps: team.steps };
       const { into, main, leaves } = from;
       const usual = landingFor(project);
       const landing = landingFor(project, into === main);
@@ -285,6 +311,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
           : '',
         ...(await workLeftOut(task, after)),
         leaves.length ? `Not in this task, because it is in no commit: ${namedFiles(leaves)}.` : '',
+        rounds === null ? '' : `It works in a loop of up to ${rounds} ${rounds === 1 ? 'round' : 'rounds'}${values.loop === undefined ? `, because the team ${team.name} says so` : ''}. The user looks when the goal is reached, or when it needs them.`,
         `Steps: ${task.loop.steps.map((step) => `${step.name}${modelOf(step.id)}`).join(', ')}.`,
         isNew ? `Checks: ${project.checks.map((check) => check.name).join(', ') || 'none found'}. They are in ${join(home, 'projects', `${projectId}.yaml`)}.` : '',
         isNew ? MERGES[project.merge] : '',
@@ -397,6 +424,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
         store.lessons.given({ task: task.id, run: task.state.run, step: task.step }, known.lessons);
         return brief(task, history, known);
       }
+      const round = roundOf(task);
       const evidence = store.evidence(task.id);
       const decided = decisionsText(task);
       const judged = evidence ? judge(task.decisions, evidence, await versionOf(task.place.folder)) : [];
@@ -405,7 +433,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
         return `${i + 1}. ${decided[i]}: ${verdict}${outOfDate ? ', out of date' : ''}${by ? ` (${by})` : ''}`;
       });
       const advice = task.advice?.kind === 'given' ? [`The adviser says:\n${task.advice.text}`] : [];
-      return [`Task ${task.id}: ${task.title}`, `Now: ${where(task)}`, ...(evidence ? proof : decided.map((text, i) => `${i + 1}. ${text}`)), historyText(history), ...advice].join('\n');
+      return [`Task ${task.id}: ${task.title}`, `Now: ${where(task)}`, ...(round ? [`Round ${round.number} of ${round.of}`] : []), ...roundLines(task), ...(evidence ? proof : decided.map((text, i) => `${i + 1}. ${text}`)), historyText(history), ...advice].join('\n');
     },
 
     async retry(args, call) {

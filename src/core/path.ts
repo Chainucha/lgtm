@@ -1,4 +1,4 @@
-import { type Step, YOU } from './loop.ts';
+import { judgesRound, type Step, YOU } from './loop.ts';
 import { type HistoryLine, NEW_TRY, type Task, type TaskEvent } from './task.ts';
 
 export type LineKind = TaskEvent['kind'] | 'created';
@@ -9,8 +9,8 @@ export type HistoryRow = HistoryLine & { at: number; kind: LineKind | null };
 export type Go = { step: string; from: number } & (
   | { went: 'now' }
   | { went: 'passed'; to: number }
-  /** `tryNo` counts the failed tries in a row, the way the task counts them before it stops. */
-  | { went: 'failed'; to: number; tryNo: number; back: string | null }
+  /** `tryNo` counts the failed tries in a row, the way the task counts them before it stops. In a loop the rounds count instead, and `round` is the one it ended. */
+  | { went: 'failed'; to: number; tryNo: number; back: string | null; round?: number }
   | { went: 'sent back'; to: number; back: string | null }
 );
 
@@ -32,6 +32,7 @@ export function pathOf(task: Task, history: HistoryRow[], now: string): PathLine
   const placeOf = (id: string) => steps.findIndex((step) => step.id === id);
   const path: PathLine[] = [];
   const fails = new Map<string, number>();
+  let rounds = 0;
   let started: PathLine | null = null;
   let arrived = history[0]?.at ?? 0;
   let bad: Extract<Go, { back: string | null }> | null = null;
@@ -64,7 +65,8 @@ export function pathOf(task: Task, history: HistoryRow[], now: string): PathLine
       case 'failed': {
         const tryNo = (fails.get(step) ?? 0) + 1;
         fails.set(step, tryNo);
-        bad = { step, from: started?.at ?? arrived, went: 'failed', to: at, tryNo, back: null };
+        const round = judgesRound(task.loop, step) ? task.rounds?.[rounds++]?.number : undefined;
+        bad = { step, from: started?.at ?? arrived, went: 'failed', to: at, tryNo, back: null, ...(round !== undefined && { round }) };
         return end(bad);
       }
       case 'changes-requested':

@@ -45,7 +45,7 @@ test('runs the tests of a real project and looks up the named ones', async () =>
     { decision: 'd3', kind: 'test', what: 'made up' },
     { decision: 'd4', kind: 'page', what: '/' },
   ]);
-  expect(evidence.checks).toMatchObject([{ name: 'Tests', ok: false, tests: { passed: 1, failed: 1 } }]);
+  expect(evidence.checks).toMatchObject([{ name: 'Tests', ok: false, tests: { passed: 1, failed: 1, names: ['counts'] } }]);
   expect(evidence.shows.map(({ result }) => result)).toEqual(['passed', 'failed', 'missing', 'missing']);
   expect(evidence.shows.map(({ misnamed }) => !!misnamed)).toEqual([false, false, true, false]);
   expect(evidence.steady).toBe(true);

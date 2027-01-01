@@ -18,6 +18,15 @@ test.each([
   expect(judge(decisions, evidence(...all), 'v1')[0]!.verdict).toBe(verdict);
 });
 
+test.each<[string, ShowsResult[]]>([
+  ['yours to judge', []],
+  ['yours to judge', [shows('test', 'missing')]],
+  ['yours to judge', [shows('test', 'passed')]],
+  ['check failed', [shows('test', 'failed')]],
+])('a decision that only you can judge is %s with %o', (verdict, all) => {
+  expect(judge([{ ...decisions[0]!, mine: true }], evidence(...all), 'v1')[0]!.verdict).toBe(verdict);
+});
+
 test('no checks yet means claim only', () => {
   expect(judge(decisions, null, 'v1')).toMatchObject([{ verdict: 'claim only', outOfDate: false }]);
 });

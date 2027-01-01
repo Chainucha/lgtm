@@ -12,7 +12,7 @@ import { changesBetween, changesSince, commitOf, versionOf, versionsUpTo } from 
 import { claudeAgents } from '../host/agents.ts';
 import { claudeChats, claudeRuns, configFolders } from '../host/claude.ts';
 import { orcaHost } from '../host/orca.ts';
-import { claudeFolder, modelInFile } from '../host/roles.ts';
+import { claudeFolder, hasFile, modelInFile } from '../host/roles.ts';
 import { createGithub, repositoryIn } from '../host/github.ts';
 import { addReadyMadeTeams, readTeam } from '../store/files.ts';
 import { blankOut } from '../store/secrets.ts';
@@ -42,6 +42,7 @@ import { createSettings } from './settings.ts';
 import { createStartFrom } from './start-from.ts';
 import { createTailscale } from './tailscale.ts';
 import { createTeams } from './teams.ts';
+import { createTestChanges } from './test-changes.ts';
 import { createTokens } from './tokens.ts';
 import { loadToken } from './token.ts';
 
@@ -92,6 +93,7 @@ function start(): Service {
   const cleanFor = (task: Task) => (text: string) => blankOut(text, projects.secretsOf(task.project));
   const lists = createTestLists(HOME);
   const keepTestsOf = (task: Task) => (version: string, list: TestList) => lists.save(task.project, version, list);
+  const testsOf = createTestChanges({ store, versionsUpTo, testsIn: lists.read });
   const proofOf = (task: Task, run: number) => proofFolder(task.id, run);
   const newestCommit = (task: Task) => tipOf(projects.get(task.project).folder, branchOf(task.id));
   const claude = claudeFolder();
@@ -183,6 +185,7 @@ function start(): Service {
     baseOf: async (folder, base, task) => baseOf(folder, base, await targetOf(folder, task)),
     knownFor: knowledge.for,
     leftOut,
+    testsOf,
     models,
   });
   const command = createCommands({
@@ -204,6 +207,7 @@ function start(): Service {
     findProject: projects.find,
     choosePlace: placeFor,
     models,
+    isInstalled: (agent, folder) => hasFile(agent, { user: claude, folder }),
   });
   const reviews = createReviews({
     proofFolder: PROOF,
@@ -221,8 +225,7 @@ function start(): Service {
     versionOf,
     changesSince,
     changesBetween,
-    versionsUpTo,
-    testsIn: lists.read,
+    testsOf,
     models,
     targetOf: targetFor,
     mainOf: (project) => sureMain(projects.get(project).folder),
