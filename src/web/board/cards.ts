@@ -128,6 +128,10 @@ function read(item: Item, group: Group, tasks: ReadonlyMap<number, TaskLine>): C
   if (task.waitsForChat) return { ...base, alert, mark: 'working', status: 'Waits for your chat', title, about };
   if (task.answered) return { ...base, alert, mark: 'waiting', status: 'Waiting', title, about };
   const [mark, status] = STATE[task.state];
+  if (task.round) {
+    const round = `Round ${task.round.number} of ${task.round.of}`;
+    return { ...base, alert, mark, status: mark === 'working' ? round : `${status}, ${round.toLowerCase()}`, short: mark === 'working' ? round : status, title, about };
+  }
   return { ...base, ...withHelpers(item, { alert, mark, status }), title, about };
 }
 

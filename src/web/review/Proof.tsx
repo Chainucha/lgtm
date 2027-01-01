@@ -1,4 +1,4 @@
-import { CircleCheck, CircleDashed, OctagonAlert } from 'lucide-react';
+import { CircleCheck, CircleDashed, Eye, OctagonAlert } from 'lucide-react';
 import { useState } from 'react';
 import { ActButton } from '@/components/ActButton.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -48,6 +48,15 @@ export const isCalm = ({ yourTurn, canRetry }: Review) => !yourTurn && !canRetry
 export function Proof({ within = false, ...props }: ProofProps & { within?: boolean }) {
   const { review, judged, sending } = props;
   const calm = isCalm(review);
+  if (!judged.shows.length && judged.decision.mine) {
+    return (
+      <div data-proof className="flex min-h-40 flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-input p-4 text-center">
+        <Eye aria-hidden className="size-6" />
+        <p className="text-lead">Yours to judge</p>
+        <p className="text-soft">Only you can say whether this is right. Try it yourself.</p>
+      </div>
+    );
+  }
   if (!judged.shows.length) return <NoProof review={review} judged={judged} calm={calm} sending={sending} />;
 
   const tests = judged.shows.filter(({ kind }) => kind === 'test');
