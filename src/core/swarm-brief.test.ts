@@ -66,6 +66,12 @@ describe('the brief of a swarm', () => {
     expect(text).toContain('src/a.ts');
     expect(text).toContain('3. Show a list');
     expect(text).not.toContain('SHOWS: 1 | test');
+    expect(text).not.toContain('it stopped lgtm');
+  });
+
+  it('says what stopped lgtm when no lines clash', () => {
+    const clash = play(atDo, { kind: 'mate-done', mate: 2, run: 3, tip: 't', done }, { kind: 'own-done', run: 2, done }, { kind: 'mate-clashed', mate: 2, files: [], why: 'the merge would overwrite them: seed.local' }, { kind: 'started' });
+    expect(brief(clash, [])).toContain('because it stopped lgtm: the merge would overwrite them: seed.local.');
   });
 });
 

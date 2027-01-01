@@ -109,6 +109,11 @@ describe('the agents of one step', () => {
     expect(resultOf(teamAtWork(silent)!).notDone).toBeNull();
   });
 
+  it('keeps what the agent of a clash left out, and no other word of it', () => {
+    const clash = play(atWork(), ownDone(2), mateDone(2), { kind: 'mate-clashed', mate: 2, files: ['x.ts'], why: '' }, start, ownDone(4, { notDone: [{ text: 'the sorting is gone', part: 'p2' }] }));
+    expect(resultOf(teamAtWork(clash)!)).toMatchObject({ notDone: [{ text: 'the sorting is gone', part: 'p2' }], proof: ['proof of work of run 2', 'proof of work of agent 2'] });
+  });
+
   it('counts each of them as one of the agents at once, and the tokens of each', () => {
     const task = atWork(3);
     expect(agentsAtWork([task], limits)).toBe(3);
@@ -155,7 +160,7 @@ describe('the agents of one step', () => {
 
     const once = play(clash, start, { kind: 'own-done', run: 4, done: done('tried'), unsolved: 'It is not merged' });
     expect(once.state.kind).toBe('ready');
-    const twice = play(once, start, { kind: 'failed', run: 5, why: 'I can not', proof: [] });
+    const twice = play(once, start, { kind: 'own-done', run: 5, done: done('tried'), unsolved: 'I can not' });
     expect(twice.state).toMatchObject({ kind: 'needs-you', why: expect.stringContaining('lgtm/task-1-2') });
     // You may have solved it yourself, so lgtm joins it first and asks an agent only when that fails again.
     expect(nextToJoin(teamAtWork(play(twice, { kind: 'retried', why: '' }))!)!.number).toBe(2);

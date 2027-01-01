@@ -263,10 +263,11 @@ function swarmRule(task: Task): string {
   const { job } = team;
   if (number === 1 && job?.kind === 'clash') {
     const mate = team.mates.find((one) => one.number === job.mate)!;
-    const files = mate.state.kind === 'clash' ? mate.state.files : [];
+    const { files, why } = mate.state.kind === 'clash' ? mate.state : { files: [], why: '' };
     return `
 Several agents did this step at the same time. lgtm could not join the work of agent ${mate.number} with Git${files.length ? `, because both sides change the same lines in ${files.join(', ')}` : ''}. This is your only job:
 ${buildsText(task, mate.number, mate)}
+${files.length || !why ? '' : `Look at this first, because it stopped lgtm: ${forgetful(why)}. Git does not warn you before it replaces a file that it ignores, so keep what somebody needs of it.\n`}\
 1. Run "git merge ${branch(mate.place)}" in the task's folder.
 2. Solve each clash so that both sides still do what they were made for. Read the decisions, and never just take one side.
 3. Run the tests of the project, fix what does not fit together, and commit the merge.

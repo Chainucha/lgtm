@@ -18,7 +18,7 @@ import { plannedIn } from '../core/split.ts';
 import type { TestChange } from '../core/test-list.ts';
 import { isWaiting, type Limits, waitsFor, waitsForTasks, waitsToGoOn } from '../core/schedule.ts';
 import { branchOf } from '../core/place.ts';
-import { laneOf, teamAtWork } from '../core/swarm.ts';
+import { isWhole, laneOf, nextToJoin, teamAtWork } from '../core/swarm.ts';
 import { asksOf, isOpen, lanesOf, mayAskForNames, type MateEvent, type PullRequest, RETRY_AFTER_MS, stepOf, type Task, type TaskEvent, waitsForAnswer } from '../core/task.ts';
 import { type Look, watchNext } from '../core/watch.ts';
 import { namedFiles } from '../folders/copy.ts';
@@ -567,7 +567,10 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
 
     if (state.kind === 'ready' || state.kind === 'paused') {
       if (stepOf(task).who === YOU) return;
-      if (state.kind === 'ready' && teamAtWork(task) && (await swarms.join(task.id))) return;
+      const team = state.kind === 'ready' ? teamAtWork(task) : undefined;
+      if (team && isWhole(team)) return swarms.end(task);
+      const next = team && nextToJoin(team);
+      if (next) return swarms.joinNext(task, next);
       if (waitsFor(task, store.tasksInPlay(), limits, Date.now())) return;
       const over = await tokens.over(task.id);
       // Another task may have taken the room meanwhile, or you ended this one.

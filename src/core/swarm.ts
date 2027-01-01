@@ -68,8 +68,11 @@ export function nextJob({ did, mates }: Team): Job | null {
   const failed = mates.filter(({ state }) => state.kind === 'failed');
   return failed.length ? { kind: 'rest', mates: failed.map(({ number }) => number) } : null;
 }
+/** An agent tried to solve it in vain, and can have left a merge open in the folder of the task. */
+const isHalfSolved = ({ state }: Mate) => state.kind === 'clash' && state.tries > 0;
 /** The next branch that lgtm joins. The first agent must not be at work in that folder. */
-export const nextToJoin = (team: Team): Mate | undefined => (nextJob(team)?.kind === 'own' ? undefined : team.mates.find(({ state }) => state.kind === 'finished'));
+export const nextToJoin = (team: Team): Mate | undefined =>
+  (nextJob(team)?.kind === 'own' || team.mates.some(isHalfSolved) ? undefined : team.mates.find(({ state }) => state.kind === 'finished'));
 /** All work is done and on the branch of the task. */
 export const isWhole = (team: Team): boolean => nextJob(team) === null && team.mates.every(isIn);
 
@@ -119,9 +122,11 @@ export function outsideFiles(team: Team): { file: string; agent: number }[] {
 /** What all of them said, as the one result of the step. */
 export function resultOf(team: Team): Omit<Done, 'outside' | 'at'> {
   const own = team.did.filter(({ job }) => job.kind !== 'clash');
-  const all = [...own, ...team.mates.flatMap(({ state, done }) => (state.kind === 'joined' && done ? [done] : []))];
+  const joined = team.mates.flatMap(({ state, done }) => (state.kind === 'joined' && done ? [done] : []));
+  const all = [...own, ...joined];
   const clashes = team.did.length - own.length;
-  const lists = all.map(({ notDone }) => notDone);
+  // Also of those who solved a clash, because they can have left out what did not fit.
+  const lists = [...team.did, ...joined].map(({ notDone }) => notDone);
   return {
     why: `${agentsIn(team)} agents did this step at the same time, and lgtm joined their work${clashes ? `. An agent solved ${clashes === 1 ? 'one clash' : `${clashes} clashes`}` : ''}. ${all.map(({ why }) => why.replace(/\.$/, '')).join('. ')}`,
     proof: all.flatMap(({ proof }) => proof),

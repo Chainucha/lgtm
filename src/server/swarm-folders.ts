@@ -1,6 +1,6 @@
 import { branchOf, type Place } from '../core/place.ts';
 import type { Task } from '../core/task.ts';
-import { makeCopy } from '../folders/copy.ts';
+import { installPackages, makeCopy } from '../folders/copy.ts';
 import { endCopy, filesBetween, has, joinWork } from '../folders/merge.ts';
 import type { SwarmFolders } from './swarm.ts';
 
@@ -25,7 +25,12 @@ export function createSwarmFolders({ projectOf, placeFor, oneAtATime }: Options)
       if (place.kind === 'copy') await makeCopy(folder, place, env_files, async () => from);
     },
     changedFiles: filesBetween,
-    join: ({ id, place }, tip, message) => joinWork(place.folder, branchOf(id), tip, message),
+    join: async ({ id, place }, tip, message) => {
+      const joined = await joinWork(place.folder, branchOf(id), tip, message);
+      // Another agent can have added packages, and it installed them only in its own copy.
+      if (joined.state === 'joined') await installPackages(place.folder);
+      return joined;
+    },
     has: ({ id, place }, commit) => has(place.folder, `refs/heads/${branchOf(id)}`, commit),
     clean: async ({ id, project }, { place }) => (place.kind === 'copy' ? endCopy(projectOf(project).folder, place, branchOf(id)) : null),
   };

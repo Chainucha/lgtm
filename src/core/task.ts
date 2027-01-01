@@ -540,7 +540,6 @@ function failStep(task: Task, event: Extract<TaskEvent, { kind: 'failed' }>, at:
   const { why, change } = event;
   const step = stepOf(task);
   if (judgesRound(task.loop, step.id)) return failRound(task, event, at);
-  if (teamAtWork(task)?.job?.kind === 'clash') return unsolved(task, why);
   // The worker says that it can't be done, and a fresh one would only try the same.
   if (task.loop.rounds !== undefined && workStep(task.loop)?.id === step.id) return { ...task, state: { kind: 'needs-you', why: `${step.who} says that it can't be done. ${why}` } };
   const count = (ofStep(task.fails, step.id) ?? 0) + 1;
@@ -583,6 +582,8 @@ function changeMate(task: Task, number: number, event: MateEvent, at: number): T
   if (!lane) return task;
   const end = (why: string) => withMate(task, number, (mate) => ({ ...mate, state: { kind: 'failed', why } }));
   if (event.kind === 'failed') return lane.state.kind === 'running' && lane.state.run === event.run ? end(event.why) : task;
+  // Its copy can go away at any time, also while it works there.
+  if (event.kind === 'place-failed') return end(event.why);
   const after = apply(lane, event, at);
   if (after === lane) return task;
   const { state, placeReady, runs, questions } = after;
@@ -671,14 +672,15 @@ function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answe
   const asked = event.kind === 'answered' ? lanesOf(task).slice(1).find((lane) => asksOf(lane)?.open.some(({ number }) => number === event.question)) : undefined;
   const team = teamAtWork(task);
   if (!team) return decideIn(task, event, at);
-  const after = asked ? decideIn(asked, event, at) : decideIn(task, event, at);
+  const after = decideIn(asked ?? task, event, at);
   if (after === asked || after === task) return task;
   const text = decisionText(asked ?? task, event);
   const heard: Heard = { decision: after.decisions.findLastIndex((one) => one.text === text) + 1, text };
   const isNew = after.decisions.length > task.decisions.length;
   const tell = (state: TaskState): TaskState => (isNew && state.kind === 'running' && state.asks ? { ...state, asks: { ...state.asks, heard: [...state.asks.heard, heard] } } : state);
-  const { mate: _, state, place: __, placeReady: ___, step: ____, base: _____, ...shared } = after;
-  const own: Task = asked ? { ...task, ...shared, state: tell(task.state) } : after;
+  const { decisions, judged, loop, state } = after;
+  // `after` is a view of the task when another agent asked, so only what a decision changes goes back.
+  const own: Task = asked ? { ...task, decisions, loop, ...(judged && { judged }), state: tell(task.state) } : after;
   return withTeam(own, { ...team, mates: team.mates.map((mate) => (isAtWork(mate) ? { ...mate, state: (mate.number === asked?.mate ? state : tell(mate.state)) as MateAtWork } : mate)) });
 }
 

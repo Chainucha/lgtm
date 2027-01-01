@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -254,6 +254,7 @@ describe('joining', () => {
     says(1, 'LGTM: failed - I do not know which one is right');
     await until(() => task().state.kind === 'needs-you');
     expect(task().state).toMatchObject({ why: expect.stringContaining('The work of agent 2 is on the branch lgtm/task-1-2') });
+    expect(lines().slice(-1)).toEqual(['Agent 1 did not bring the work of agent 2 together with the rest, so the task stopped']);
     restart();
     await driver.round();
     expect(branches()).toEqual(['lgtm/task-1', 'lgtm/task-1-2', 'main']);
@@ -278,6 +279,63 @@ describe('joining', () => {
     says(2, WORKED);
     await until(() => states()[0] === 'clash');
     expect(readFileSync(join(folderOf(1), 'src/list/a.ts'), 'utf8')).toBe('not in a commit');
+  });
+
+  test('a file that Git ignores is not overwritten either, and the agent that gets the job hears which one it is', async () => {
+    commit(project, '.gitignore', '*.local\n');
+    await atWork(2);
+    write(folderOf(1), 'src/list/seed.local', 'the only copy');
+    write(folderOf(2), 'src/list/seed.local', 'of agent 2');
+    git(folderOf(2), 'add', '-f', '.');
+    finishes(2);
+    finishes(1);
+    await until(() => states()[0] === 'clash' && agent(1));
+    expect(readFileSync(join(folderOf(1), 'src/list/seed.local'), 'utf8')).toBe('the only copy');
+    expect(agent(1)!.told[0]).toContain('the merge would overwrite them: src/list/seed.local');
+  });
+
+  test('what the agent of a clash had to leave out reaches you', async () => {
+    await clashed();
+    git(folderOf(1), 'merge', '-q', '-X', 'ours', 'lgtm/task-1-2');
+    says(1, 'LGTM: passed - merged\nNOT DONE: 2 | the sorting of the list is gone');
+    await until(() => task().step !== 'do');
+    expect(task().notDone).toEqual([{ text: 'the sorting of the list is gone', part: 'p2' }]);
+  });
+
+  test('a merge that the agent of a clash leaves open sends no other branch to an agent', async () => {
+    await atWork(3);
+    finishes(1, 'src/shared.ts', 'one\nEXPORT\nthree\n');
+    finishes(2, 'src/shared.ts', 'one\nLIST\nthree\n');
+    await until(() => states()[0] === 'clash' && agent(1));
+    finishes(3);
+    await until(() => states()[1] === 'finished');
+    expect(() => git(folderOf(1), 'merge', 'lgtm/task-1-2')).toThrow();
+    const first = agent(1);
+    says(1, 'LGTM: failed - no idea');
+    await until(() => agent(1) && agent(1) !== first);
+    expect(states()).toEqual(['clash', 'finished']);
+    write(folderOf(1), 'src/shared.ts', 'one\nEXPORT LIST\nthree\n');
+    git(folderOf(1), 'add', '-A');
+    git(folderOf(1), 'commit', '-qm', 'solved');
+    says(1, WORKED);
+    await until(() => task().step !== 'do');
+    expect([states(), inBranch('src/mail/a.ts')]).toEqual([['joined', 'joined'], true]);
+  });
+
+  test('packages that another agent added are there for the checks', async () => {
+    const lock = (own: object, all: object) => JSON.stringify({ name: 'api', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'api', version: '1.0.0', ...own }, ...all } });
+    write(project, 'dep/package.json', '{"name":"dep","version":"1.0.0"}');
+    write(project, 'dep/index.js', 'module.exports = 1');
+    write(project, '.gitignore', 'node_modules\n');
+    write(project, 'src/list/package.json', '{"name":"api","version":"1.0.0"}');
+    commit(project, 'src/list/package-lock.json', lock({}, {}));
+    await atWork(2);
+    finishes(1);
+    write(folderOf(2), 'src/list/package.json', '{"name":"api","version":"1.0.0","dependencies":{"dep":"file:../../dep"}}');
+    write(folderOf(2), 'src/list/package-lock.json', lock({ dependencies: { dep: 'file:../../dep' } }, { '../../dep': { version: '1.0.0' }, 'node_modules/dep': { resolved: '../../dep', link: true } }));
+    finishes(2, 'src/list/use.js', 'require("dep")');
+    await until(() => task().step !== 'do');
+    expect(() => execFileSync(process.execPath, ['src/list/use.js'], { cwd: folderOf(1), stdio: 'pipe' })).not.toThrow();
   });
 
   test('never into another branch that is open in the folder of the task', async () => {
@@ -369,6 +427,31 @@ describe('an agent that does not finish', () => {
     commit(folderOf(1), 'src/list/b.ts');
     says(1, WORKED);
     await until(() => task().step !== 'do');
+  });
+
+  test('loses its folder, so the first one does its parts, and its branch stays with its commits', async () => {
+    await atWork(3);
+    commit(folderOf(2), 'src/list/half.ts');
+    for (const number of [2, 3]) rmSync(folderOf(number), { recursive: true, force: true });
+    says(2, WORKED);
+    await until(() => states().every((state) => state === 'failed'));
+    await until(() => working() === 1);
+    expect(lines().filter((line) => line.startsWith('Agent 2 stopped'))).toHaveLength(1);
+    finishes(1);
+    await until(doesTheRest);
+    commit(folderOf(1), 'src/list/b.ts');
+    says(1, WORKED);
+    await until(() => task().step !== 'do' && team().mates.every(({ cleaned }) => cleaned));
+    expect(branches()).toEqual(['lgtm/task-1', 'lgtm/task-1-2', 'main']);
+  });
+
+  test('loses its folder before it begins', async () => {
+    limits.agentsAtOnce = 2;
+    await planned(2);
+    await until(() => team().mates[0]!.placeReady);
+    store.record(1, { kind: 'mate', mate: 2, event: { kind: 'limit-hit', run: (team().mates[0]!.state as { run: number }).run, until: Date.now() } });
+    rmSync(folderOf(2), { recursive: true, force: true });
+    await until(() => states()[0] === 'failed', 3);
   });
 
   test('asks you, and only that one waits for your answer', async () => {

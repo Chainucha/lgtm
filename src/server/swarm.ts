@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import type { Answer } from '../core/answer.ts';
 import { workStep } from '../core/loop.ts';
 import { readNotDone } from '../core/not-done.ts';
@@ -5,7 +6,7 @@ import type { Place } from '../core/place.ts';
 import type { Shows } from '../core/proof.ts';
 import { type Limits, mateWaits } from '../core/schedule.ts';
 import { outsideOf, splitOf } from '../core/split.ts';
-import { type Done, isAtWork, isWhole, laneOf, type Mate, nextToJoin, resultOf, type Team, teamAtWork, teamOf } from '../core/swarm.ts';
+import { type Done, isAtWork, laneOf, type Mate, resultOf, type Team, teamAtWork, teamOf } from '../core/swarm.ts';
 import { isOpen, matesAtWork, RETRY_AFTER_MS, type Task } from '../core/task.ts';
 import type { Joined } from '../folders/merge.ts';
 import type { Agent, Host } from '../host/host.ts';
@@ -99,20 +100,17 @@ export function createSwarms({ store, host, limits, folders, models, tokens, com
 
   const textFor = (task: Task, { number, parts }: Mate) => `Merge the work of agent ${number}: ${parts.map((id) => task.parts.find((part) => part.id === id)?.name ?? id).join(', ')}`;
 
-  /** Joins one finished branch, or ends the step when all of them are joined. It answers false when the first agent has something to do, or there is nothing to do yet. */
-  async function join(id: number): Promise<boolean> {
-    const task = store.task(id);
-    const team = teamAtWork(task);
-    if (!team || task.state.kind !== 'ready') return false;
-    const mate = nextToJoin(team);
-    if (!mate) {
-      if (!isWhole(team)) return false;
-      const { shows, ...outcome } = resultOf(team);
-      store.recordAll([{ id, event: { kind: 'shows-set', shows } }, { id, event: { kind: 'passed', run: task.runs, ...outcome } }]);
-      return true;
-    }
+  /** All work is joined, so the step is done. */
+  function end(task: Task): void {
+    const { shows, ...outcome } = resultOf(teamOf(task)!);
+    store.recordAll([{ id: task.id, event: { kind: 'shows-set', shows } }, { id: task.id, event: { kind: 'passed', run: task.runs, ...outcome } }]);
+  }
+
+  /** Joins one finished branch, while the first agent is not at work in that folder. */
+  async function joinNext(task: Task, mate: Mate): Promise<void> {
+    const { id } = task;
     const key = `${id}/join`;
-    if (!isDue(key)) return true;
+    if (!isDue(key)) return;
     try {
       const { state, ...clash } = await folders.join(task, mate.tip!, textFor(task, mate));
       misses.delete(key);
@@ -121,7 +119,6 @@ export function createSwarms({ store, host, limits, folders, models, tokens, com
     } catch (error) {
       if (missed(key)) store.record(id, { kind: 'join-stuck', why: `lgtm can't join the work of agent ${mate.number} into the branch of the task. ${message(error)}` });
     }
-    return true;
   }
 
   const listsOf = ({ first, mates }: Team) => [first, ...mates].flatMap(({ files }) => files);
@@ -140,9 +137,9 @@ export function createSwarms({ store, host, limits, folders, models, tokens, com
   /** The agent of this view gave its result. */
   async function finish(task: Task, run: number, result: Answer, shows: Shows[], text: string): Promise<void> {
     const team = teamAtWork(task)!;
-    const outcome = { run, why: result.why, proof: [text] };
-    if (!result.passed) {
-      const event = { kind: 'failed' as const, ...outcome };
+    const isClash = task.mate === undefined && team.job?.kind === 'clash';
+    if (!result.passed && !isClash) {
+      const event = { kind: 'failed' as const, run, why: result.why, proof: [text] };
       return void store.record(task.id, task.mate === undefined ? event : { kind: 'mate', mate: task.mate, event });
     }
     const tip = await commitOf(task.place.folder);
@@ -150,8 +147,9 @@ export function createSwarms({ store, host, limits, folders, models, tokens, com
     if (task.mate !== undefined) return void store.record(task.id, { kind: 'mate-done', mate: task.mate, run, tip, done });
     const { job } = team;
     const other = job?.kind === 'clash' ? team.mates.find(({ number }) => number === job.mate) : undefined;
-    const isSolved = !other?.tip || (await folders.has(task, other.tip));
-    store.record(task.id, { kind: 'own-done', run, done, ...(!isSolved && { unsolved: `The agent said "${result.why}", but the newest commit of agent ${other.number} is not in the branch of the task` }) });
+    const isIn = !other?.tip || (await folders.has(task, other.tip));
+    const unsolved = !result.passed ? result.why : isIn ? undefined : `The agent said "${result.why}", but the newest commit of agent ${other.number} is not in the branch of the task`;
+    store.record(task.id, { kind: 'own-done', run, done, ...(unsolved !== undefined && { unsolved }) });
   }
 
   /** Makes the copy of one agent, or starts it, when there is a place for it. */
@@ -190,6 +188,8 @@ export function createSwarms({ store, host, limits, folders, models, tokens, com
   }
 
   async function move(lane: Task & { mate: number }): Promise<void> {
+    const { folder } = lane.place;
+    if (lane.placeReady && !existsSync(folder)) return void store.record(lane.id, { kind: 'mate', mate: lane.mate, event: { kind: 'place-failed', why: `Its folder ${folder} is gone` } });
     if (lane.state.kind !== 'running') return begin(lane);
     await moveAgent(lane, lane.state);
     // So that it is stopped when the task goes on without it.
@@ -230,7 +230,8 @@ export function createSwarms({ store, host, limits, folders, models, tokens, com
   return {
     isUndecided,
     decide,
-    join,
+    end,
+    joinNext,
     finish,
 
     /** It still deletes the copies of a task that ended, or finishes one that it was making. */
