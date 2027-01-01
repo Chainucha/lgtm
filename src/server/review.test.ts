@@ -40,6 +40,8 @@ let files: Record<string, ReturnType<typeof patch>>;
 let sinceCommit: Record<string, ReturnType<typeof patch>>;
 let lists: Record<string, TestList>;
 let risky: RiskyRule[];
+let checks: { name: string; run: string; minutes: number }[];
+let hasBuilder: boolean;
 /** The changes up to a commit. */
 let committed: Record<string, ReturnType<typeof patch>>;
 
@@ -57,9 +59,11 @@ beforeEach(() => {
   risky = [];
   committed = {};
   proofFolder = mkdtempSync(join(tmpdir(), 'lgtm-proof-'));
-  reviews = createReviews({ hasBuilder: () => true,
+  checks = [];
+  hasBuilder = true;
+  reviews = createReviews({ hasBuilder: () => hasBuilder,
     proofFolder, store, limits, silentAfterMs: (project) => (project === 'patient' ? 3_600_000 : 60_000),
-    projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave', merge: 'hand', pull_request: { then: 'you' as const, how: 'merge' as const }, risky, open_tasks_per_project: 3, silent_minutes: 10 }),
+    projectOf: () => ({ name: 'Shop', folder: 'C:/shop', team: 'build', checks, env_files: 'leave', merge: 'hand', pull_request: { then: 'you' as const, how: 'merge' as const }, risky, open_tasks_per_project: 3, silent_minutes: 10 }),
     teamOf: () => 'Build',
     targetOf: async ({ target = 'main' }) => target,
     mainOf: async () => 'main',
@@ -932,18 +936,31 @@ test('a task over its limit says so, and goes on after you raise it', async () =
   expect(await reviews.read(id)).toMatchObject({ overLimit: null, now: 'Plan starts next' });
 });
 
+test('the switch of a swarm asks for the agent "builder" only where your chat would do the work', () => {
+  checks = [{ name: 'Tests', run: 'npm test', minutes: 5 }];
+  hasBuilder = false;
+  const create = (loop: Loop) => store.create({ project: 'shop', title: 'Filter', decisions: [], parts: [], chat: { id: 'mine', pid: 7 }, loop, place: { kind: 'normal', folder: 'C:/shop' } }).id;
+  expect(() => reviews.setSwarm(create(READY_MADE.build!), 5)).toThrow('The agent "builder" is not installed');
+  const research = create(READY_MADE.research!);
+  reviews.setSwarm(research, 5);
+  expect(store.task(research).swarm).toMatchObject({ most: 5 });
+});
+
 test('the switch of a swarm turns on and off until the work begins, and your terminal gets its step back', async () => {
   const { id } = store.create({
     project: 'shop', title: 'Filter', decisions: [{ id: 'd1', text: 'in the link' }], parts: [], chat: { id: 'mine', pid: 7 },
     loop: READY_MADE.build!, place: { kind: 'normal', folder: 'C:/shop' },
   });
   const workOf = () => store.task(id).loop.steps.find((step) => step.id === 'do')!.who;
+  expect((await reviews.read(id)).swarm).toMatchObject({ most: null, locked: expect.stringContaining('the project has no checks') });
+  expect(() => reviews.setSwarm(id, 5)).toThrow('A swarm is not possible, because the project has no checks');
+  checks = [{ name: 'Tests', run: 'npm test', minutes: 5 }];
   expect((await reviews.read(id)).swarm).toMatchObject({ most: null, locked: null, agents: [] });
   store.record(id, { kind: 'started' });
-  reviews.setSwarm(id, 5);
-  expect([(await reviews.read(id)).swarm!.most, workOf()]).toEqual([5, 'builder']);
+  reviews.setSwarm(id, 3);
+  expect([(await reviews.read(id)).swarm!.most, workOf()]).toEqual([3, 'builder']);
   reviews.setSwarm(id, null);
-  expect([(await reviews.read(id)).swarm!.most, workOf()]).toEqual([null, 'main']);
+  expect([(await reviews.read(id)).swarm, workOf()]).toMatchObject([{ most: null, offers: 3 }, 'main']);
 
   store.record(id, { kind: 'passed', run: 1, why: 'a plan', proof: [] });
   store.record(id, { kind: 'started' });

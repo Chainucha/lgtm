@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { readQuestions, readResult } from '../core/answer.ts';
-import { brief, judgeBrief, type Known, minuteOf } from '../core/brief.ts';
+import { brief, filesRule, judgeBrief, type Known, minuteOf } from '../core/brief.ts';
 import { isUndecided } from '../core/contest.ts';
 import { HELP, LADDER } from '../core/help.ts';
 import { NeedsWork, NeedsYou } from '../core/landing.ts';
@@ -391,11 +391,16 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
     const branch = task.place.kind === 'copy' ? task.place.branch : branchOf(task.id);
     const isEmpty = until === null && !!result?.passed && task.mate !== undefined && (await commitOf(task.place.folder)) === task.base;
 
+    // You can turn the swarm on while the planner works, and then nobody told it about these lines. With one part they would change nothing.
+    const now = store.task(task.id);
+    const planLacksFiles = !!result?.passed && !result.files.length && (now.parts.length || result.parts.length) > 1;
+
     // Each thing is asked for once in a step. The first one that is missing goes first.
     const reminders: [about: string, words: string | false][] = [
       ['result', !result && !tooFull && `Your last message has no LGTM line. ${isMaker(task.loop, task.step) ? 'When you need the user, start with "LGTM: asks - the question". Otherwise: ' : ''}${AGAIN}`],
       ['shows', !!result?.passed && problems.length > 0 && `${problems.join('\n')}\n${AGAIN}`],
       ['first', last.unread && `lgtm could not read what you would fix first. Write "FIX FIRST: file and line, what goes wrong, and when" once for each, on a line of its own directly after the LGTM line. When there is nothing, leave those words out. ${AGAIN}`],
+      ['files', planLacksFiles && filesRule(now) && `Your plan does not say which files each part changes.\n${filesRule(now)}\n${AGAIN}`],
       ['work', isEmpty && !files.length && `${branch} has no commit of yours, so nothing of your work is in the result. Commit it there. When there was nothing to do, say so, in a line "NOT DONE: what, and why". ${AGAIN}`],
       ['commit', files.length > 0 && `These files are in no commit on ${branch}, so they are not in the result: ${namedFiles(files)}. Commit what belongs to this task. Name each file that stays out, in a line "NOT DONE: the file, and why". ${AGAIN}`],
     ];

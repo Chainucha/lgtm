@@ -1,15 +1,16 @@
 import { workStep } from './loop.ts';
+import { MOST_AGENTS } from './split.ts';
 import { type Limits, mateWaits, waitsFor } from './schedule.ts';
-import { agentsIn, type Done, isWhole, laneOf, type Mate, nextJob, nextToJoin, outsideFiles, switchProblem, type Team, teamAtWork, teamOf } from './swarm.ts';
+import { agentsIn, type Done, isWhole, laneOf, type Mate, nextJob, nextToJoin, oneForSure, outsideFiles, switchIsOver, switchProblem, type Team, teamAtWork, teamOf } from './swarm.ts';
 import { asksOf, isOpen, matesAtWork, type Task, waitsForAnswer } from './task.ts';
 
 /** One agent of a swarm as the page shows it. `says` is what it does now, and `at` when it was done. */
 export type AgentLine = { number: number; parts: string[]; says: string; state: 'works' | 'waits' | 'asks' | 'done' | 'stopped'; at?: number };
 /**
- * `step` is the one that they share. `most` is null while the swarm is off. `locked` says why you can't change that any more, and `one` why one agent does the work.
+ * `step` is the one that they share. `most` is null while the swarm is off, and `offers` is how many it would have. `locked` says why you can't change that, and `one` why one agent does the work.
  * `outside` are files that changed although the plan did not name them, and `kept` is what still lies there of an agent's work.
  */
-export type SwarmView = { step: string; most: number | null; locked: string | null; one?: string; agents: AgentLine[]; outside: { file: string; agent: number }[]; kept: string[] };
+export type SwarmView = { step: string; most: number | null; offers: number; locked: string | null; one?: string; agents: AgentLine[]; outside: { file: string; agent: number }[]; kept: string[] };
 
 const LIST = new Intl.ListFormat('en-GB');
 const sentence = (text: string) => text.replace(/\.?$/, '.');
@@ -70,11 +71,12 @@ function mateNow(task: Task, team: Team, mate: Mate, all: Task[], limits: Limits
   }
 }
 
-/** Null for a task that has no swarm and can't get one. */
-export function swarmView(task: Task, all: Task[], limits: Limits, now: number): SwarmView | null {
-  const { swarm, parts } = task;
-  const locked = isOpen(task) ? switchProblem(task) : 'The task is over';
-  if (!swarm && locked !== null) return null;
+/** Null for a task that has no swarm and never had the choice, or has it no more. */
+export function swarmView(task: Task, all: Task[], limits: Limits, now: number, hasChecks: boolean): SwarmView | null {
+  const { swarm, swarmOff, parts } = task;
+  const over = isOpen(task) ? switchIsOver(task) : 'The task is over';
+  if (!swarm && over !== null) return null;
+  const one = swarm?.split ? ('why' in swarm.split ? swarm.split.why : null) : over === null && swarm ? oneForSure(task, hasChecks) : null;
   const team = teamOf(task);
   const nameOf = (id: string) => parts.find((part) => part.id === id)?.name ?? id;
   const isNow = team === teamAtWork(task);
@@ -83,8 +85,9 @@ export function swarmView(task: Task, all: Task[], limits: Limits, now: number):
   return {
     step: workStep(task.loop)!.id,
     most: swarm?.most ?? null,
-    locked,
-    ...(swarm?.split && 'why' in swarm.split && { one: swarm.split.why }),
+    offers: (swarm ?? swarmOff)?.most ?? MOST_AGENTS,
+    locked: over ?? switchProblem(task, hasChecks),
+    ...(one !== null && { one }),
     agents: team ? [line(1, team.first, isNow ? firstNow(task, team, wait) : { says: team.did.length ? 'Done' : 'Stopped', state: team.did.length ? 'done' : 'stopped' }, team.did.at(-1)), ...team.mates.map((mate) => line(mate.number, mate, mateNow(task, team, mate, all, limits, now), mate.done))] : [],
     outside: team ? outsideFiles(team) : [],
     kept: (team?.mates ?? []).flatMap(({ cleaned }) => cleaned?.kept ?? []),

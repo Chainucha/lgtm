@@ -134,12 +134,14 @@ function joined(groups: Group[], one: Group, other: Group, order: string[]): Gro
 /** With several of one size, the first of them. */
 const smallest = (groups: Group[]) => groups.reduce((least, group) => (weightOf(group) < weightOf(least) ? group : least));
 
+export const NO_CHECKS = 'The project has no checks, so nothing would show whether the joined work fits together';
+
 type Asked = { parts: Pick<Part, 'id' | 'name' | 'risk' | 'changesDatabase' | 'after'>[]; planned: PlannedFiles | undefined; most: number; hasChecks: boolean };
 
 /** Whether several agents can do the parts at the same time, and who gets which. Otherwise why one agent does them all. */
 export function splitOf({ parts, planned, most, hasChecks }: Asked): Split {
   if (parts.length < 2) return { why: parts.length ? 'The work has only one part' : 'The plan named no parts' };
-  if (!hasChecks) return { why: 'The project has no checks, so nothing would show whether the joined work fits together' };
+  if (!hasChecks) return { why: NO_CHECKS };
   const database = parts.find(({ changesDatabase }) => changesDatabase);
   if (database) return { why: `"${database.name}" changes the database, and only one agent may do that` };
   if (!planned) return { why: 'The plan does not say which files each part changes' };

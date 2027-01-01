@@ -44,7 +44,24 @@ describe('the switch', () => {
     expect(on.loop.steps.find(({ id }) => id === 'do')!.who).toBe(BUILDER);
     const off = play(on, { kind: 'swarm-set', most: null });
     expect(off.loop.steps.find(({ id }) => id === 'do')!.who).toBe(MAIN);
-    expect(off).toEqual(createTask(1, input, 0));
+    const { swarmOff: _, ...rest } = off;
+    expect(rest).toEqual(createTask(1, input, 0));
+  });
+
+  it('keeps what the plan said about the files while it is off', () => {
+    const planned: TaskEvent = { kind: 'files-planned', planned: { files: { p1: ['a/'], p2: ['b/'], p3: ['c/'] }, shares: [] } };
+    const before = play(createTask(1, input, 0), { kind: 'place-ready' }, { kind: 'swarm-set', most: 3 }, start);
+    const [off, on]: TaskEvent[] = [{ kind: 'swarm-set', most: null }, { kind: 'swarm-set', most: 3 }];
+    // You can turn it off after the plan, or while the planner works, which knows about these lines then.
+    for (const task of [play(before, planned, pass(1), off!, on!), play(before, off!, planned, pass(1), on!)]) expect(task.swarm).toMatchObject({ most: 3, planned: planned.planned });
+  });
+
+  it('can not be turned on after a plan that can not be split, but still off', () => {
+    const off = play(createTask(1, input, 0), { kind: 'place-ready' }, start, pass(1));
+    expect(() => play(off, { kind: 'swarm-set', most: 5 })).toThrow('A swarm is not possible, because the plan does not say which files each part changes. Nothing changed.');
+    const apart = play(createTask(1, input, 0), { kind: 'place-ready' }, { kind: 'swarm-set', most: 3 }, start, { kind: 'files-planned', planned: { files: { p1: ['a/'], p2: ['a/'], p3: ['a/'] }, shares: [] } }, pass(1), { kind: 'swarm-set', most: null });
+    expect(apart.loop.steps.find(({ id }) => id === 'do')!.who).toBe(MAIN);
+    expect(() => play(apart, { kind: 'swarm-set', most: 5 })).toThrow('A swarm is not possible, because the parts belong together: parts 1 and 2 both change a/');
   });
 
   it('leaves the worker alone who was there before', () => {
@@ -56,8 +73,9 @@ describe('the switch', () => {
   it('works in the queue and until the work begins, and not after that', () => {
     const queued = createTask(1, { ...input, place: { kind: 'none', folder: 'C:/shop' } }, 0, 1);
     expect(play(queued, { kind: 'swarm-set', most: 5 }).swarm).toMatchObject({ most: 5 });
-    const beforeDo = play(createTask(1, input, 0), { kind: 'place-ready' }, start, pass(1));
-    expect(play(beforeDo, { kind: 'swarm-set', most: 5 }).swarm).toMatchObject({ most: 5 });
+    const planning = play(createTask(1, input, 0), { kind: 'place-ready' }, start);
+    expect(play(planning, { kind: 'swarm-set', most: 5 }).swarm).toMatchObject({ most: 5 });
+    const beforeDo = play(planning, pass(1));
     for (const late of [play(beforeDo, start), atWork(), play(beforeDo, start, pass(2)), play(beforeDo, start, { kind: 'failed', run: 2, why: '', proof: [] })]) {
       expect(() => play(late, { kind: 'swarm-set', most: late.swarm ? null : 5 })).toThrow('The work has begun already');
     }
@@ -193,6 +211,12 @@ describe('the agents of one step', () => {
     const begun = play(atWork(), { kind: 'part-worked', part: 1, done: false }, { kind: 'part-worked', part: 2, done: false }, ownDone(2));
     expect(begun.partWork).toEqual({ p1: { startedAt: 0, doneAt: 0 }, p2: { startedAt: 0 } });
     expect(play(begun, { kind: 'part-worked', part: 2, done: true }).partWork!.p2).toEqual({ startedAt: 0, doneAt: 0 });
+  });
+
+  it('counts the parts of an agent that is done as done, also when it never said that it began them', () => {
+    expect(play(atWork(), mateDone(2)).partWork).toEqual({ p2: { doneAt: 0 } });
+    expect(play(atWork(), mateDone(2, { notDone: [{ text: 'sorting', part: 'p2' }] })).partWork).toBeUndefined();
+    expect(play(atWork(), mateDone(2, { notDone: null })).partWork).toBeUndefined();
   });
 });
 

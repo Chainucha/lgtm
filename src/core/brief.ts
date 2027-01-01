@@ -208,7 +208,7 @@ You get the answers here and go on with the step. Don't use lgtm ask, because th
 `;
 
 /** Only for a swarm, because these lines cost the planner work that nobody else needs. */
-function filesRule({ swarm, parts: known, loop, step }: Task): string {
+export function filesRule({ swarm, parts: known, loop, step }: Task): string {
   if (!swarm || swarm.split || !isPlanner(loop, step)) return '';
   return `
 The user wants up to ${swarm.most} agents to do the work of this plan at the same time, each in a copy of its own. lgtm decides by fixed rules whether the parts are far enough apart, and it needs these lines for that. Use the numbers of the parts${known.length ? ' above' : ', counted from the first PART line'}.

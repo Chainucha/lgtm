@@ -11,12 +11,11 @@ const part = (number: number, name: string) => ({ id: `p${number}`, name, risk: 
 const play = (task: Task, ...events: TaskEvent[]) => events.reduce((now, event, i) => apply(now, event, 1000 + i), task);
 const agent = (id: string) => ({ id, chat: `chat ${id}` });
 const done = { why: 'works', proof: [], notDone: [], shows: [], outside: [] };
-const at = (limits: Partial<Limits> = {}) => (task: Task) => swarmView(task, [task], { agentsAtOnce: 5, openTasksPerProject: () => 3, ...limits }, 5000)!;
+const at = (limits: Partial<Limits> = {}, hasChecks = true) => (task: Task) => swarmView(task, [task], { agentsAtOnce: 5, openTasksPerProject: () => 3, ...limits }, 5000, hasChecks)!;
 const view = at();
 
-const planned = play(createTask(1, {
-  project: 'shop', title: 'Export', decisions: [], parts: [part(1, 'Export'), part(2, 'List'), part(3, 'Mail')], loop: withMerge(READY_MADE.build!), chat: { id: 'mine', pid: 7 }, place: copy('task-1'),
-}, 0), { kind: 'place-ready' }, { kind: 'swarm-set', most: 5 });
+const input = { project: 'shop', title: 'Export', decisions: [], parts: [part(1, 'Export'), part(2, 'List'), part(3, 'Mail')], loop: withMerge(READY_MADE.build!), chat: { id: 'mine', pid: 7 }, place: copy('task-1') };
+const planned = play(createTask(1, input, 0), { kind: 'place-ready' }, { kind: 'swarm-set', most: 5 });
 const split = play(planned, { kind: 'started' }, { kind: 'passed', run: 1, why: '', proof: [] }, {
   kind: 'split', from: 'c0', first: { parts: ['p1'], files: ['src/export.ts'] },
   mates: [{ parts: ['p2'], files: ['src/web/'], place: copy('task-1-2') }, { parts: ['p3'], files: ['src/mail.ts'], place: copy('task-1-3') }],
@@ -32,6 +31,23 @@ describe('a swarm on the page', () => {
     expect(view(working).locked).toContain('The work has begun already');
     const old = play(planned, { kind: 'swarm-set', most: null }, { kind: 'started' }, { kind: 'passed', run: 1, why: '', proof: [] }, { kind: 'started' });
     expect(view(old)).toBeNull();
+  });
+
+  it('offers the number that you gave, and never a swarm that can not happen', () => {
+    const files = (p3: string): TaskEvent => ({ kind: 'files-planned', planned: { files: { p1: ['a/'], p2: ['b/'], p3: [p3] }, shares: [] } });
+    const off: TaskEvent = { kind: 'swarm-set', most: null };
+    const after = (planned: TaskEvent, ...more: TaskEvent[]) => play(createTask(1, input, 0), { kind: 'place-ready' }, { kind: 'swarm-set', most: 3 }, { kind: 'started' }, planned, { kind: 'passed', run: 1, why: '', proof: [] }, ...more);
+    expect(view(after(files('c/'), off))).toMatchObject({ most: null, offers: 3, locked: null });
+    expect(view(after(files('c/'))).one).toBeUndefined();
+    expect(view(play(planned, off))).toMatchObject({ offers: 5, locked: null });
+
+    const whole: TaskEvent = { kind: 'files-planned', planned: { files: {}, shares: [], problem: 'The plan does not say which files each part changes' } };
+    expect(view(after(whole))).toMatchObject({ most: 3, locked: null, one: 'The plan does not say which files each part changes' });
+    expect(view(after(whole, off))).toMatchObject({ most: null, locked: 'A swarm is not possible, because the plan does not say which files each part changes' });
+    expect(view(after(whole, off, { kind: 'started' }))).toBeNull();
+
+    expect(at({}, false)(planned)).toMatchObject({ most: 5, one: expect.stringContaining('The project has no checks') });
+    expect(at({}, false)(play(planned, off)).locked).toContain('A swarm is not possible, because the project has no checks');
   });
 
   it('says why one agent does the work', () => {

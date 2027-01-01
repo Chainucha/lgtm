@@ -207,6 +207,8 @@ export type Task = {
   contest?: Contest;
   /** You let several agents do its work at the same time. */
   swarm?: Swarm;
+  /** The swarm that you turned off. It keeps your number and what the plan said, in case you turn it on again. */
+  swarmOff?: Swarm;
   /** The step that does the work began once. */
   workBegan?: true;
   /** Only in a view of the task for one of the other agents of its swarm, see `laneOf`. It is never saved. */
@@ -415,12 +417,20 @@ export function createTask(id: number, input: NewTask & Pick<Task, 'contest'>, a
 const withoutParts = ({ databaseSince: _, ...task }: Task): Task => ({ ...withoutPartWork(task), parts: task.parts.some(({ later }) => later) ? task.parts.filter(({ later }) => !later) : [] });
 /** The ids of new parts are the same as before, but they name other work. */
 const withoutPartWork = ({ partWork: _, ...task }: Task): Task => task;
-/** A part that a worker began counts as finished, unless its list names it. `mine` are the parts of one agent of a swarm, and without them it did all. */
-function endParts(task: Task, notDone: NotDone[] | null, at: number, mine?: string[]): Task {
-  if (!notDone || !task.partWork) return task;
-  const left = notDone.map(({ part }) => part);
-  const work = Object.entries(task.partWork).flatMap(([id, one]): [string, PartWork][] => (mine && !mine.includes(id) ? [[id, one]] : left.includes(id) ? [] : [[id, { doneAt: at, ...one }]]));
-  return { ...task, partWork: Object.fromEntries(work) };
+/** A part that a worker began counts as finished, unless its list names it. */
+function endParts(task: Task, notDone: NotDone[], at: number): Task {
+  if (!task.partWork) return task;
+  const work = Object.entries(task.partWork).filter(([id]) => !notDone.some(({ part }) => part === id));
+  return { ...task, partWork: Object.fromEntries(work.map(([id, one]) => [id, { doneAt: at, ...one }])) };
+}
+/** The same for the parts of one agent of a swarm, while others still work. Nobody else says that these are done, so they count also when the agent never said that it began them. */
+function endOwnParts(task: Task, notDone: NotDone[] | null, at: number, own: string[]): Task {
+  if (!notDone || !own.length) return task;
+  const { partWork, ...rest } = task;
+  const others = Object.entries(partWork ?? {}).filter(([id]) => !own.includes(id));
+  const done = own.filter((id) => !notDone.some(({ part }) => part === id)).map((id): [string, PartWork] => [id, { doneAt: at, ...partWork?.[id] }]);
+  const all = [...others, ...done];
+  return { ...rest, ...(all.length && { partWork: Object.fromEntries(all) }) };
 }
 /** Without a list the worker did not say what it left out. */
 function handOver({ notDone: _, ...task }: Task, notDone: NotDone[] | null, at: number): Task {
@@ -999,11 +1009,15 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       if (most === (task.swarm?.most ?? null)) return task;
       const problem = switchProblem(task);
       if (problem) throw new NotAllowed(`${problem}. Nothing changed.`);
-      const { swarm, ...rest } = task;
-      return { ...rest, ...withSwarm(task.loop, most === null ? null : { most }, swarm) };
+      const { swarm, swarmOff, ...rest } = task;
+      return { ...rest, ...withSwarm(task.loop, most, swarm ?? swarmOff) };
     }
-    case 'files-planned':
-      return task.swarm && !task.swarm.split && isOpen(task) ? { ...task, swarm: { ...task.swarm, planned: event.planned } } : task;
+    case 'files-planned': {
+      const { swarm, swarmOff } = task;
+      if (!isOpen(task) || swarm?.split) return task;
+      if (swarm) return { ...task, swarm: { ...swarm, planned: event.planned } };
+      return swarmOff ? { ...task, swarmOff: { ...swarmOff, planned: event.planned } } : task;
+    }
     case 'split':
     case 'not-split': {
       if (!task.swarm || task.swarm.split || state.kind !== 'ready' || task.step !== workStep(task.loop)?.id) return refuse();
@@ -1016,7 +1030,7 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
     case 'mate-done': {
       const mate = teamAtWork(task)?.mates.find(({ number }) => number === event.mate);
       if (!mate || !isRunOf(mate, event.run)) return task;
-      return withMate(endParts(task, event.done.notDone, at, mate.parts), mate.number, (one) => ({ ...one, state: { kind: 'finished' }, tip: event.tip, done: { ...event.done, at } }));
+      return withMate(endOwnParts(task, event.done.notDone, at, mate.parts), mate.number, (one) => ({ ...one, state: { kind: 'finished' }, tip: event.tip, done: { ...event.done, at } }));
     }
     case 'own-done': {
       const team = teamAtWork(task);
@@ -1028,7 +1042,7 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
         if (job.kind === 'clash' && mate.number === job.mate) return { ...mate, state: { kind: 'joined' } };
         return job.kind === 'rest' && job.mates.includes(mate.number) && mate.state.kind === 'failed' ? { ...mate, state: { kind: 'taken', why: mate.state.why } } : mate;
       });
-      return enter(withTeam(endParts(task, event.done.notDone, at, parts), { ...rest, mates, did: [...team.did, { ...event.done, at, job }] }), task.step);
+      return enter(withTeam(endOwnParts(task, event.done.notDone, at, parts), { ...rest, mates, did: [...team.did, { ...event.done, at, job }] }), task.step);
     }
     case 'mate-joined':
     case 'mate-clashed': {

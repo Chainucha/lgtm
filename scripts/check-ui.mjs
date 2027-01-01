@@ -3168,6 +3168,8 @@ async function swarmPage(demo, size) {
   check(lines.length === 4 && wanted.every((one, i) => one.test(lines[i])), `${where}: the agents say ${lines.join(' | ')}`);
   check(await page.getByRole('heading', { name: /^2 agents are at work/ }).isVisible(), `${where}: the page does not say how many agents work`);
   check(!(await page.getByRole('switch', { name: 'Swarm' }).count()), `${where}: the switch is there although the work began`);
+  check(!(await page.getByRole('region', { name: 'At work', exact: true }).locator('[data-block]').count()), `${where}: the same agents stand on the page twice`);
+  check(await page.getByText('2 working, 1 waiting, 1 done').first().isVisible(), `${where}: the part of an agent that is done does not count as done`);
   check(!(await tinyIn(agentLines(page))).length, `${where} has tiny words: ${(await tinyIn(agentLines(page))).join(' | ')}`);
   await tooWideOrSmall(page, size, where);
   await proof(page, `swarm-${size.width}`);
@@ -3195,23 +3197,36 @@ async function swarmSwitch(demo) {
   const page = await openPage(demo, PHONE);
   const sent = [];
   let most = null;
+  let more = { offers: 3 };
   await page.route('**/api/tasks/27/swarm', async (route) => {
     sent.push(route.request().postData());
     ({ most } = route.request().postDataJSON());
     await route.fulfill({ status: 204 });
   });
-  await page.answer('/api/tasks/27', (review) => ({ ...review, state: 'ready', agents: undefined, steps: review.steps.map((step, i) => ({ ...step, state: i ? 'next' : 'now' })), swarm: { ...review.swarm, most, locked: null, agents: [] } }));
+  await page.answer('/api/tasks/27', (review) => ({ ...review, state: 'ready', agents: undefined, steps: review.steps.map((step, i) => ({ ...step, state: i ? 'next' : 'now' })), swarm: { ...review.swarm, most, locked: null, agents: [], ...more } }));
   await page.go('#/task/27');
   const toggle = page.getByRole('switch', { name: 'Swarm' });
   check(!(await toggle.isChecked()) && (await page.getByText('it costs more tokens').isVisible()), 'The switch of a swarm is on by itself, or does not say what it costs');
   await proof(page, 'swarm-switch');
   await toggle.tap();
-  await page.getByText('After the plan, up to 5 agents').waitFor();
+  await page.getByText('After the plan, up to 3 agents').waitFor();
   check(await toggle.isChecked(), 'The switch of a swarm does not stay on');
   await toggle.tap();
   await page.getByText('it costs more tokens').waitFor();
-  check(sent.join() === '{"most":5},{"most":null}', `The switch of a swarm sent ${sent.join()}`);
+  check(sent.join() === '{"most":3},{"most":null}', `The switch of a swarm sent ${sent.join()}`);
   await tooWideOrSmall(page, PHONE, 'The switch of a swarm');
+
+  // After a plan that can't be split.
+  const why = 'the plan does not say which files each part changes';
+  more = { locked: `A swarm is not possible, because ${why}` };
+  await page.reload();
+  check((await toggle.isDisabled()) && (await page.getByText(`A swarm is not possible, because ${why}.`).isVisible()), 'The switch of a swarm offers one that can not happen, or does not say why');
+  await tooWideOrSmall(page, PHONE, 'The locked switch of a swarm');
+  await proof(page, 'swarm-switch-locked');
+  most = 5;
+  more = { one: 'The plan does not say which files each part changes' };
+  await page.reload();
+  check((await toggle.isEnabled()) && (await page.getByText('One agent does the work. The plan does not say which files each part changes.').isVisible()), 'The switch of a swarm still promises several agents after a plan that can not be split');
   check(!page.errors.length, `The switch of a swarm errors: ${page.errors.join(' | ')}`);
   await page.context().close();
 }

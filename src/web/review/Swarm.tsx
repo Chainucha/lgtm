@@ -1,7 +1,6 @@
 import { useId } from 'react';
 import { Switch } from '@/components/ui/switch.tsx';
-import { MOST_AGENTS } from '../../core/split.ts';
-import type { AgentLine } from '../../core/swarm-view.ts';
+import type { AgentLine, SwarmView } from '../../core/swarm-view.ts';
 import { type Review, send, type SessionLine, useOffline } from '../api.ts';
 import type { Mark } from '../board/cards.ts';
 import { ICON } from '../shell/StatusMark.tsx';
@@ -14,22 +13,29 @@ const LIST = new Intl.ListFormat('en-GB');
 
 type Props = { review: Review; reload: () => Promise<void> };
 
+const sentence = (text: string) => text.replace(/\.?$/, '.');
+
+/** What the switch says below its name. It never promises a swarm that can't happen any more. */
+function switchText({ most, locked, one }: SwarmView): string {
+  if (locked !== null) return sentence(locked);
+  if (most === null) return 'Several agents can do the work at the same time. That can be faster for large work, and it costs more tokens.';
+  return one === undefined ? `After the plan, up to ${most} agents do the work at the same time, when its parts are far enough apart.` : `One agent does the work. ${sentence(one)}`;
+}
+
 /** Turns the swarm on and off until the work begins. */
 export function SwarmSwitch({ review: { id, swarm }, reload }: Props) {
   const offline = useOffline();
   const { busy, problem, run } = useSending(reload);
   const label = useId();
-  if (!swarm || swarm.locked !== null) return null;
-  const on = swarm.most !== null;
+  const on = !!swarm && swarm.most !== null;
+  if (!swarm || (on && swarm.locked !== null)) return null;
   return (
     <section aria-label="Swarm" className="space-y-1">
       <label className="relative flex min-h-11 cursor-pointer items-center justify-between gap-4 has-disabled:cursor-default">
         <span id={label} className="font-medium">Swarm</span>
-        <Switch aria-labelledby={label} aria-describedby={`${label}-help`} checked={on} disabled={busy || offline} onCheckedChange={(to) => void run(() => send('POST', `/api/tasks/${id}/swarm`, { most: to ? MOST_AGENTS : null }))} className="after:absolute after:inset-0" />
+        <Switch aria-labelledby={label} aria-describedby={`${label}-help`} checked={on} disabled={busy || offline || swarm.locked !== null} onCheckedChange={(to) => void run(() => send('POST', `/api/tasks/${id}/swarm`, { most: to ? swarm.offers : null }))} className="after:absolute after:inset-0" />
       </label>
-      <p id={`${label}-help`} className="text-label font-normal text-soft">
-        {on ? `After the plan, up to ${swarm.most} agents do the work at the same time, when its parts are far enough apart.` : 'Several agents can do the work at the same time. That can be faster for large work, and it costs more tokens.'}
-      </p>
+      <p id={`${label}-help`} className="text-label font-normal break-words text-soft">{switchText(swarm)}</p>
       {problem && <p role="alert" className="break-words text-red">{problem}</p>}
     </section>
   );
@@ -37,16 +43,17 @@ export function SwarmSwitch({ review: { id, swarm }, reload }: Props) {
 
 /** One line for each agent that shares the step, or why only one does it. With `sessions` a line says what its agent does right now. */
 export function SwarmAgents({ review: { id, loop, swarm }, sessions = null }: { review: Review; sessions?: SessionLine[] | null }) {
-  if (!swarm || (!swarm.agents.length && swarm.one === undefined)) return null;
+  // While you can still turn it off, the switch says why it is one agent.
+  if (!swarm || (!swarm.agents.length && (swarm.one === undefined || swarm.locked === null))) return null;
   const { agents, one, kept } = swarm;
   const step = loop.find((one) => one.id === swarm.step)?.name;
   const doingOf = ({ number, state }: AgentLine) => (state === 'works' && sessions?.find((chat) => chat.task === id && chat.step === (number === 1 ? step : `${step} ${number}`))?.doing) || null;
   return (
     <section aria-label="Agents" className="space-y-2">
       <h3 className="text-label font-bold">{agents.length ? `${count(agents.length, 'agent')} at the same time` : 'One agent does the work'}</h3>
-      {one !== undefined && <p className="break-words text-soft">{one.replace(/\.?$/, '.')}</p>}
+      {one !== undefined && <p className="break-words text-soft">{sentence(one)}</p>}
       {agents.length > 0 && <ol className="divide-y divide-faint border-y border-faint">{agents.map((agent) => <Line key={agent.number} agent={agent} doing={doingOf(agent)} />)}</ol>}
-      {kept.map((text) => <p key={text} className="text-label font-normal break-words text-soft">{text.replace(/\.?$/, '.')}</p>)}
+      {kept.map((text) => <p key={text} className="text-label font-normal break-words text-soft">{sentence(text)}</p>)}
     </section>
   );
 }

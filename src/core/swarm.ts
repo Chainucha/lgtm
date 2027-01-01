@@ -1,7 +1,7 @@
 import { BUILDER, isBeforeYou, isPlanner, type Loop, MAIN, ofStep, workStep } from './loop.ts';
 import type { Place } from './place.ts';
 import type { Shows } from './proof.ts';
-import { type Group, MOST_AGENTS, type PlannedFiles } from './split.ts';
+import { type Group, MOST_AGENTS, NO_CHECKS, type PlannedFiles, splitOf } from './split.ts';
 import type { NotDone, Task, TaskState } from './task.ts';
 
 /** What one agent says at the end of a piece of the work. `outside` are the files it changed that the plan did not name for it, and `at` is when it said so. */
@@ -146,8 +146,8 @@ export function swarmProblem(loop: Loop): string | null {
 const isFree = ({ loop, step }: Pick<Task, 'loop' | 'step'>) => step === workStep(loop)?.id;
 /** Whether the work began once. A task from before lgtm kept that shows it by what its worker said. */
 const hasBegun = ({ workBegan, notDone, shows, rounds, fails, loop }: Task) => !!workBegan || notDone !== undefined || shows.length > 0 || !!rounds?.length || !!ofStep(fails, workStep(loop)?.id ?? '');
-/** Why you can't turn the swarm on or off now, or null when you can. */
-export function switchProblem(task: Task): string | null {
+/** Why it is too late to turn the swarm on or off, or why this task never had that choice. */
+export function switchIsOver(task: Task): string | null {
   const { state, contest, loop, step } = task;
   if (contest && !contest.alone) return 'This task is an attempt of a contest, and its attempts already work side by side';
   const isBefore = isBeforeYou(loop, step) && loop.steps.findIndex(({ id }) => id === step) < loop.steps.findIndex(({ id }) => id === workStep(loop)?.id);
@@ -157,11 +157,30 @@ export function switchProblem(task: Task): string | null {
   return problem && `This task can't have a swarm: ${problem}`;
 }
 
-/** An agent does the work of your chat, because your chat can't be one of several. Without a swarm your chat does it again. */
-export function withSwarm(loop: Loop, swarm: { most: number } | null, before?: Swarm): { loop: Loop; swarm?: Swarm } {
+/** Why one agent will do all of the work, as far as that is sure before the work begins. Null while several still can. */
+export function oneForSure({ loop, step, parts, swarm, swarmOff }: Task, hasChecks: boolean): string | null {
+  if (!hasChecks) return NO_CHECKS;
+  if (loop.steps[0]!.id === step) return null;
+  const split = splitOf({ parts, planned: (swarm ?? swarmOff)?.planned, most: MOST_AGENTS, hasChecks });
+  return 'why' in split ? split.why : null;
+}
+
+/** Why you can't turn the swarm on or off now, or null when you can. Turning it off is always fine before the work, because your chat can get its step back. */
+export function switchProblem(task: Task, hasChecks = true): string | null {
+  const over = switchIsOver(task);
+  if (over !== null || task.swarm) return over;
+  const why = oneForSure(task, hasChecks);
+  return why && `A swarm is not possible, because ${why.replace(/^(?:The|All|Parts?)(?= )/, (word) => word.toLowerCase())}`;
+}
+
+/** Whether a swarm of this loop needs the agent that does the work of your chat. */
+export const swarmNeedsBuilder = (loop: Loop): boolean => workStep(loop)?.who === MAIN || loop.steps.some(({ who }) => who === BUILDER);
+
+/** An agent does the work of your chat, because your chat can't be one of several. Without a swarm your chat does it again. `before` is the swarm until now, or the one that you turned off. */
+export function withSwarm(loop: Loop, most: number | null, before?: Swarm): Pick<Task, 'loop' | 'swarm' | 'swarmOff'> {
   const work = workStep(loop)!;
   const change = (who: string): Loop => ({ ...loop, steps: loop.steps.map((step) => (step === work ? { ...step, who } : step)) });
-  if (!swarm) return { loop: before?.byChat ? change(MAIN) : loop };
+  if (most === null) return { loop: before?.byChat ? change(MAIN) : loop, ...(before && { swarmOff: before }) };
   const byChat = before?.byChat || work.who === MAIN;
-  return { loop: work.who === MAIN ? change(BUILDER) : loop, swarm: { ...(before?.planned && { planned: before.planned }), most: Math.min(MOST_AGENTS, Math.max(2, swarm.most)), ...(byChat && { byChat: true as const }) } };
+  return { loop: work.who === MAIN ? change(BUILDER) : loop, swarm: { ...before, most: Math.min(MOST_AGENTS, Math.max(2, most)), ...(byChat && { byChat: true as const }) } };
 }

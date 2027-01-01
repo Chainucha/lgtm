@@ -186,13 +186,52 @@ describe('how many agents', () => {
   test('a plan that can not be split is done by one agent, and the history says why', async () => {
     await start();
     await until(() => task().state.kind === 'running');
-    orca.says('LGTM: passed - a plan\nPART: medium | Export\nPART: medium | List');
+    const silent = 'LGTM: passed - a plan\nPART: medium | Export\nPART: medium | List';
+    orca.says(silent);
+    await until(() => orca.newest().told.length === 2);
+    orca.says(silent);
     await until(() => agent(1));
+    // Asked once, because a planner that does not know it must not go round in circles.
+    expect(orca.agents()[0]!.told).toHaveLength(2);
     expect(working()).toBe(1);
     expect(task().swarm!.split).toHaveProperty('why');
     expect(lines()).toContain('One agent does Do');
     finishes(1);
     await until(() => task().step !== 'do');
+  });
+
+  test('turned on while the plan runs: the planner is asked once for the files, and then it is a swarm', async () => {
+    await lgtm('start', 'Filter the list', '--handover', 'A cookie was rejected');
+    await until(() => task().state.kind === 'running');
+    store.record(1, { kind: 'swarm-set', most: 3 });
+    expect(orca.newest().told[0]).not.toContain('FILES:');
+    orca.says('LGTM: passed - a plan\nPART: medium | Export\nPART: medium | List');
+    await until(() => orca.newest().told.length === 2);
+    expect(orca.newest().told[1]).toContain('FILES: 1 | ');
+    expect(orca.newest().told[1]).toContain('Send the whole result again');
+    orca.says(planOf(2));
+    await until(() => agent(1) && agent(2));
+  });
+
+  test('turned off and on again after the plan: what the plan said still counts', async () => {
+    limits.agentsAtOnce = 1;
+    await start('3');
+    await until(() => task().state.kind === 'running');
+    orca.says(planOf(3));
+    await driver.round();
+    expect([task().step, task().swarm!.split]).toEqual(['do', undefined]);
+    store.record(1, { kind: 'swarm-set', most: null });
+    store.record(1, { kind: 'swarm-set', most: 3 });
+    await until(() => teamOf(task()));
+    expect(team().mates).toHaveLength(2);
+  });
+
+  test('a plan with one part is not asked for its files', async () => {
+    await start();
+    await until(() => task().state.kind === 'running');
+    orca.says('LGTM: passed - a plan\nPART: medium | Export');
+    await until(() => agent(1));
+    expect(orca.agents()[0]!.told).toHaveLength(1);
   });
 
   test('without --swarm nothing of this happens, and your chat does the work', async () => {

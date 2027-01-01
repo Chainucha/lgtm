@@ -33,7 +33,8 @@ export function AtWork({ review, tasks, sessions, missing, asks }: Props) {
   return (
     <section aria-label="At work" className="space-y-4 empty:hidden">
       {missing.map((text) => <p key={text} className="text-amber">{text}</p>)}
-      {card && <Agents review={review} card={card} asks={asks} now={now} />}
+      {/* The agents of a swarm have a line each above this. */}
+      {card && !review.agents && <Agents review={review} card={card} asks={asks} now={now} />}
       {review.parts.length > 0 && <PartsRow review={review} sessions={sessions} />}
     </section>
   );

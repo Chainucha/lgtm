@@ -15,7 +15,7 @@ import { readShows, SHOWS_FORMS } from '../core/shows.ts';
 import { branchOf, type Place } from '../core/place.ts';
 import { goesOnWords, isWaiting, type Limits, projectIsFull, queueWords, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { MOST_AGENTS } from '../core/split.ts';
-import { swarmProblem, teamAtWork, teamOf, withSwarm } from '../core/swarm.ts';
+import { swarmNeedsBuilder, swarmProblem, teamAtWork, teamOf } from '../core/swarm.ts';
 import { apply, asksOf, type Decision, doneWords, helpersAtWork, isOpen, lanesOf, matesAtWork, NotAllowed, openQuestionsOf, parentProblem, type Part, roundOf, stepOf, stoppedTerminal, type Task, type TaskEvent, tryAgain } from '../core/task.ts';
 import { amount } from '../core/weigh.ts';
 import { namedFiles } from '../folders/copy.ts';
@@ -360,7 +360,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       const unfit = swarm === null ? null : swarmProblem(team);
       if (unfit) throw new NotAllowed(`Nothing started. The team ${team.name} can't work as a swarm: ${unfit}`);
       const loop = values.quick ? quick(team) : attempts !== null ? contested(team) : rounds === null ? { adviser: team.adviser, steps: team.steps } : looped(team, rounds);
-      const needsBuilder = (rounds !== null || attempts !== null || swarm !== null) && (swarm === null ? loop : withSwarm(loop, { most: swarm }).loop).steps.some(({ who }) => who === BUILDER);
+      const needsBuilder = swarm !== null ? swarmNeedsBuilder(loop) : (rounds !== null || attempts !== null) && loop.steps.some(({ who }) => who === BUILDER);
       if (needsBuilder && !isInstalled(BUILDER, project.folder)) {
         throw new NotAllowed(`Nothing started. In a ${attempts !== null ? 'contest' : rounds !== null ? 'loop' : 'swarm'} the agent ${BUILDER} does the work of this chat, and Claude does not find it. Copy ${templateOf(BUILDER)} to .claude/agents in your user folder, and then start the task again`);
       }

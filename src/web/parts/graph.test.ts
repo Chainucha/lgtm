@@ -106,6 +106,14 @@ test('Work of your own terminal shows on the part it began, and on the whole tas
   expect(whole.workers.map(({ name, about, says }) => [name, about, says])).toEqual([['tech-lead', 'Plan: Four parts', 'Done, took 6 min'], ['Your terminal', 'Does the step Do', 'Working, 22 min']]);
 });
 
+test('With several agents a part is at work while its agent is, also when the first agent is done already', () => {
+  const agents = loop.map((step) => (step.id === 'do' ? { ...step, who: 'builder' } : step));
+  const line = (number: number, state: 'works' | 'done') => ({ number, parts: [`part ${number}`], says: '', state });
+  const swarm = { step: 'do', most: 3, offers: 3, locked: 'over', kept: [], outside: [], agents: [line(1, 'done'), line(2, 'works')] };
+  const { parts } = graph(at('do', [part(1, { doneAt: ago(3) }), part(2, { startedAt: ago(9) }), part(3)], { loop: agents, state: 'ready', agents: { of: 2, atWork: 1 }, swarm }));
+  expect(parts.map(({ state, notes }) => [state, ...notes])).toEqual([['done'], ['working'], ['waiting']]);
+});
+
 test('A high-risk part needs you until it has its own yes', () => {
   const high = part(1, { risk: 'high', changesDatabase: true });
   const yes = { inShort: { needed: { text: 'Your yes, or what should be different', kind: 'yes' as const } } };

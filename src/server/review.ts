@@ -20,6 +20,7 @@ import { answerText, asksOf, doneWords, fixStep, isOpen, NotAllowed, type Part, 
 import { failedWords, helpOf, type Round } from '../core/rounds.ts';
 import type { TestChange } from '../core/test-list.ts';
 import { agentsNow, type SwarmView, swarmView, swarmWords } from '../core/swarm-view.ts';
+import { swarmNeedsBuilder, switchProblem } from '../core/swarm.ts';
 import { type Times, timesOf } from '../core/times.ts';
 import type { MergeTrouble } from '../folders/merge.ts';
 import { answerWords, type MessageView, viewMessage, waitsForChat, whyUntold } from '../core/message.ts';
@@ -649,7 +650,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         path,
         pausedUntil: waits && task.state.kind === 'paused' && task.state.why === undefined && task.state.until > Date.now() ? task.state.until : null,
         waits,
-        swarm: swarmView(task, store.tasksInPlay(), limits, Date.now()),
+        swarm: swarmView(task, store.tasksInPlay(), limits, Date.now(), projectOf(task.project).checks.length > 0),
         couldWaitFor: couldWaitFor(task),
       };
     },
@@ -732,9 +733,11 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
 
     /** Until the work begins. Null turns it off. */
     setSwarm(id: number, most: number | null): void {
-      const { place, placeReady, project } = store.task(id);
-      // The agent that does the work of your chat then has to be there.
-      if (most !== null && !hasBuilder(placeReady ? place.folder : projectOf(project).folder)) throw new NotAllowed('The agent "builder" is not installed, and it does the work of your chat then. Run "npm run setup" in the folder of lgtm');
+      const task = store.task(id);
+      const { loop, place, placeReady, project } = task;
+      const problem = most === null ? null : switchProblem(task, projectOf(project).checks.length > 0);
+      if (problem) throw new NotAllowed(`${problem}. Nothing changed.`);
+      if (most !== null && swarmNeedsBuilder(loop) && !hasBuilder(placeReady ? place.folder : projectOf(project).folder)) throw new NotAllowed('The agent "builder" is not installed, and it does the work of your chat then. Run "npm run setup" in the folder of lgtm');
       store.record(id, { kind: 'swarm-set', most });
     },
 
