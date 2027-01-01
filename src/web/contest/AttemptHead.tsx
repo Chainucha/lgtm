@@ -27,7 +27,12 @@ export function AttemptHead({ attempt, titled, sending, onAsk, onAlone }: Props)
           <ActButton busy={sending.busy || !answer.words} onClick={() => answer.send(question)}>Send answer</ActButton>
         </>
       )}
-      {heldForDatabase && <Button variant="outline" onClick={onAlone}>Go on with {letter} alone</Button>}
+      {heldForDatabase && (
+        <>
+          <p className="text-soft">{canRetry && "If it doesn't need to change the database, let it try again on its page. The other attempts stay. "}Going on alone ends the other attempts.</p>
+          <Button variant="outline" onClick={onAlone}>Go on with {letter} alone</Button>
+        </>
+      )}
       {canRetry && !heldForDatabase && <p className="text-soft">You can let it try again on its page.</p>}
       {changes.length > 0 && <ChangeList review={attempt} changes={changes} sending={sending} />}
       {yourTurn && <Button variant="outline" onClick={() => onAsk({ about: [...decisions.map(({ decision }) => decision.id), null] })}>Ask {letter} for a change</Button>}

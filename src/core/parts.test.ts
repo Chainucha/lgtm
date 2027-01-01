@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { readResult } from './answer.ts';
 import { riskOfPlan } from './models.ts';
-import { helpersOf, readMark } from './parts.ts';
+import { databaseParts, helpersOf, readMark } from './parts.ts';
 import { READY_MADE } from './ready-made.ts';
 import { apply, createTask } from './task.ts';
 
@@ -181,4 +181,13 @@ test('a very long line does not hold lgtm up', () => {
   const start = performance.now();
   for (const line of ['part ' + ': risk '.repeat(5_000), 'PART ' + 'PART '.repeat(5_000) + '| x', '| ' + 'high '.repeat(5_000), 'PART: low' + ' and'.repeat(5_000), `PART: low ${'('.repeat(5_000)} | x`, `PART: low ${'"'.repeat(5_000)} | x`]) planOf(line);
   expect(performance.now() - start).toBeLessThan(2_000);
+});
+
+test.each([
+  ['PART 1: low: edit database.ts', 0],
+  ['PART 1: low: move src/database/open.ts', 0],
+  ['PART 1: low: change the database.', 1],
+  ['PART 2: the database, and database.ts', 1],
+])('a PART line that lgtm can not read: "%s" names the database %i times', (line, count) => {
+  expect(databaseParts({ parts: [], unread: [line] })).toHaveLength(count);
 });
