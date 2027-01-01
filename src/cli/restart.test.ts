@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -43,9 +43,9 @@ test('waits for a slow start as long as its program runs', async () => {
 });
 
 test('says at once that lgtm did not start', async () => {
-  const refused = await restart(async () => {}, { port, launch: () => Promise.reject(new Error('Windows refused it with code 2')) });
+  const refused = await restart(async () => {}, { port, home: tmpdir(), launch: () => Promise.reject(new Error('Windows refused it with code 2')) });
   expect(refused).toMatchObject({ ok: false, text: expect.stringMatching(/refused it with code 2\. Run "npm start" in/) });
-  const ended = await open({ port, launch: async () => GONE });
+  const ended = await open({ port, home: tmpdir(), launch: async () => GONE });
   expect(ended).toMatchObject({ ok: false, text: expect.stringContaining('lgtm did not start.') });
 });
 
@@ -94,6 +94,34 @@ test('restart starts lgtm when it is off, and again when it is on, and open show
   expect(opened()).toEqual([`http://lgtm.localhost:${port}/?token=${token()}`]);
   expect(log()).toContain('lgtm is running on');
   expect(log()).not.toContain(token());
+}, 60_000);
+
+test('a start that fails says why, without the token, and the log of the run before stays', async () => {
+  const { home, lgtm, log } = computer();
+  mkdirSync(home);
+  writeFileSync(join(home, 'token'), 'secret-token');
+  writeFileSync(join(home, 'server.log'), 'it crashed here\n');
+  const old = new Date(Date.now() - 3_600_000);
+  utimesSync(join(home, 'server.log'), old, old);
+  // A mistake in the settings stops a start, and Node prints the line.
+  writeFileSync(join(home, 'settings.yaml'), 'secret-token: 1\n');
+  const { code, said } = await lgtm('restart');
+  expect(code).toBe(1);
+  expect(said).toMatch(/^lgtm did not start\. The end of .+server\.log:\n/);
+  expect(said).toContain('[token]');
+  expect(said).not.toContain('secret-token');
+  expect(readFileSync(join(home, 'server.log.1'), 'utf8')).toBe('it crashed here\n');
+  // The next try comes at once, and both stay in one file.
+  await lgtm('open');
+  expect(log().match(/lgtm starts, /g)).toHaveLength(2);
+  expect(readFileSync(join(home, 'server.log.1'), 'utf8')).toBe('it crashed here\n');
+}, 60_000);
+
+test('a start says which other program has the port', async () => {
+  await answers({}, port);
+  const { lgtm } = computer();
+  undo.pop();
+  expect(await lgtm('restart')).toEqual({ code: 1, said: expect.stringContaining(`Port ${port} is used by another program.`) });
 }, 60_000);
 
 test('open starts lgtm first when it is off, and it stays off after a stop', async () => {

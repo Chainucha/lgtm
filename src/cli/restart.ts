@@ -3,6 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { becomes, lgtmAt, lgtmIsRunning, START_MS } from '../address.ts';
 import { HOME, PORT } from '../config.ts';
 import { processes } from '../host/processes.ts';
+import { endOfLog } from '../start-server.ts';
 import { notOpened, openPage } from './browser.ts';
 import { startOutside } from './outside.ts';
 
@@ -11,6 +12,8 @@ const LGTM = join(import.meta.dirname, '../..');
 
 type Said = { ok: boolean; text: string };
 type Launch = (command: string[]) => Promise<number>;
+/** Each part has its default. Only the tests choose others. */
+type Options = { launch?: Launch; home?: string; port?: number; patience?: number };
 
 /** What starts lgtm without a window. The variables of lgtm itself stand in it, so it can't land at another home or port. */
 export function hiddenStart(env: NodeJS.ProcessEnv): string[] {
@@ -18,7 +21,13 @@ export function hiddenStart(env: NodeJS.ProcessEnv): string[] {
   return [process.execPath, join(import.meta.dirname, 'start-hidden.ts'), ...own.map(([name, value]) => `${name}=${name === 'LGTM_HOME' ? resolve(value!) : value}`)];
 }
 
-async function start(launch: Launch, port: number): Promise<Said> {
+function why(home: string): string {
+  const end = endOfLog(home);
+  const file = join(home, 'server.log');
+  return end ? `The end of ${file}:\n${end}` : `${file} says nothing about it.`;
+}
+
+async function start({ launch = startOutside, home = HOME, port = PORT }: Options): Promise<Said> {
   let starter: number;
   try {
     starter = await launch(hiddenStart(process.env));
@@ -30,24 +39,26 @@ async function start(launch: Launch, port: number): Promise<Said> {
     const isStarting = processes.isAlive(starter);
     const at = await lgtmAt(port);
     if (at === 'live') return { ok: true, text: 'lgtm is live.' };
-    if (!at && !isStarting) return { ok: false, text: `lgtm did not start. See server.log in ${HOME}` };
+    if (!at && !isStarting) return { ok: false, text: `lgtm did not start. ${why(home)}` };
   }
-  return { ok: false, text: `lgtm did not start within a minute. See server.log in ${HOME}` };
+  return { ok: false, text: `lgtm did not start within a minute. ${why(home)}` };
 }
 
 /** `stop` asks the running one to end. */
-export async function restart(stop: () => Promise<unknown>, { launch = startOutside, port = PORT, patience = STOP_MS }: { launch?: Launch; port?: number; patience?: number } = {}): Promise<Said> {
+export async function restart(stop: () => Promise<unknown>, options: Options = {}): Promise<Said> {
+  const { port = PORT, patience = STOP_MS } = options;
   if (await lgtmIsRunning(port)) {
     await stop();
     if (!(await becomes(false, patience, port))) return { ok: false, text: 'lgtm did not stop, so it was not started again.' };
   }
-  return start(launch, port);
+  return start(options);
 }
 
 /** Opens the page, and starts lgtm first when it is off. */
-export async function open({ launch = startOutside, home = HOME, port = PORT }: { launch?: Launch; home?: string; port?: number } = {}): Promise<Said> {
+export async function open(options: Options = {}): Promise<Said> {
+  const { home = HOME, port = PORT } = options;
   if (!(await lgtmIsRunning(port))) {
-    const started = await start(launch, port);
+    const started = await start(options);
     if (!started.ok) return started;
   }
   const place = { home, port };
