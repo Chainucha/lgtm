@@ -350,8 +350,9 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       const isJudged = decisions.some(({ judge }) => judge);
       if (isJudged && rounds === null) throw new NotAllowed('Nothing started. Only a loop has an agent that judges. Without a loop the user looks at every decision anyway, so leave out "judge |"');
       if (isJudged) checkJudge(project.folder, 'Nothing started.');
+      const { into, main, leaves, numbered } = from;
+      store.tasksUpTo(numbered);
       const id = store.nextId();
-      const { into, main, leaves } = from;
       const usual = landingFor(project);
       const landing = landingFor(project, into === main);
       const places: { place: Place }[] = [];

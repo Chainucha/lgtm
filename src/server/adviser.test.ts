@@ -68,7 +68,7 @@ function connect() {
   driver = createDriver({ store, host: orca.host, post, chats: orca.chats, limits, letIn: async () => {}, makePlace: async () => {}, check, versionOf: async () => 'v1', commitOf: async () => 'c1', baseOf: async (_, base) => base, origin: { look: async () => ({ state: 'merged' }), mergeThere: async () => ({ state: 'merged' }), follow: async () => '', leave: async () => {} }, testTogether: async () => ({ state: 'nothing', into: 'main' }), merge: async () => ({ state: 'merged', into: 'main' }), knownFor: knowledge.for, testsOf: async () => null, leftOut: async () => [], proofOf: () => 'C:/proof', factsOf: createFacts(() => ({ name: 'Shop', folder: 'C:/shop' })), isInstalled: () => true, models, tokens: { over: async () => null, limitOf: () => null } });
   const command = createCommands({
     home, store, post, limits, stopWork: driver.stop, versionOf: async () => 'v1', leftOut: async () => [], removeCopy: async () => {},
-    startFrom: async () => ({ into: 'main', main: 'main', leaves: [] }), targetOf: async () => 'main',
+    startFrom: async () => ({ into: 'main', main: 'main', leaves: [], numbered: 0 }), targetOf: async () => 'main',
     findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: 'hand' as const, pull_request: { then: 'you' as const, how: 'merge' as const }, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
     choosePlace: async () => ({ kind: 'normal', folder: 'C:/shop' }),
     knownFor: knowledge.for, askAdviser: adviser.ask, isInstalled: () => true, readTasks: adviser.readTasks, models, tokens: { limitOf: () => null },

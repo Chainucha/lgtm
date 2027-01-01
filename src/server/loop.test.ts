@@ -120,7 +120,7 @@ beforeEach(() => {
   mergeThere = async () => ({ state: 'merged' });
   leftOut = [];
   projectsAsked = 0;
-  startsFrom = { into: 'main', main: 'main', leaves: [] };
+  startsFrom = { into: 'main', main: 'main', leaves: [], numbered: 0 };
   testTogether = async (task, commit, run) => ({ state: 'tested', into: 'main', commit: `${commit} on main ${task.id}`, evidence: seen(run) });
   merge = async () => MERGED;
   removeCopy = () => {};

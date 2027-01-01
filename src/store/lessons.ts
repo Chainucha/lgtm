@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { EndedTask, Learned, Lesson, LessonState, Line } from '../core/lesson.ts';
 import { type Errand, NotAllowed, type Task } from '../core/task.ts';
+import type { createNumbers } from './numbers.ts';
 
 /** One reading of ended tasks, as far as it got. A server that starts again goes on from here. */
 export type Learning =
@@ -43,11 +44,12 @@ type Options = {
   inOneGo: <T>(work: () => T) => T;
   parse: (row: Record<string, unknown>) => Task;
   clean: (project: string, text: string) => string;
+  numbers: Pick<ReturnType<typeof createNumbers>, 'take'>;
 };
 
 export type LessonStore = ReturnType<typeof createLessonStore>;
 
-export function createLessonStore(db: DatabaseSync, { inOneGo, parse, clean }: Options) {
+export function createLessonStore(db: DatabaseSync, { inOneGo, parse, clean, numbers }: Options) {
   const COLUMNS = 'id, project, kind, text, cause, task_id AS task, line_id AS line, at, state';
   const all = db.prepare(`SELECT ${COLUMNS} FROM lessons ORDER BY id DESC`);
   // A task that passed the first time, with no change asked for, has nothing to teach.
@@ -57,7 +59,7 @@ export function createLessonStore(db: DatabaseSync, { inOneGo, parse, clean }: O
      AND (json_extract(body, '$.state.kind') = 'abandoned' OR EXISTS (SELECT 1 FROM history h WHERE h.task_id = t.id AND h.went = 'badly')) ORDER BY id`,
   );
   const lines = db.prepare('SELECT id, step, what, went, why, proof FROM history WHERE task_id = ? ORDER BY id');
-  const add = db.prepare('INSERT INTO lessons (project, kind, text, cause, task_id, line_id, at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  const add = db.prepare('INSERT INTO lessons (id, project, kind, text, cause, task_id, line_id, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
   const correct = db.prepare("UPDATE lessons SET text = ?, cause = ?, task_id = ?, line_id = ?, at = ?, told = NULL WHERE id = ? AND state = 'in use'");
   const retire = db.prepare("UPDATE lessons SET state = 'out of date' WHERE id = ? AND state = 'in use'");
   const markRead = db.prepare('INSERT OR IGNORE INTO tasks_read (task_id, at) VALUES (?, ?)');
@@ -91,7 +93,7 @@ export function createLessonStore(db: DatabaseSync, { inOneGo, parse, clean }: O
       const projectOf = (id: number) => tasks.find((task) => task.id === id)!.project;
       const cleaned = (id: number, text: string | null) => text && clean(projectOf(id), text);
       inOneGo(() => {
-        for (const { kind, text, cause, task, line } of lessons) add.run(projectOf(task), kind, cleaned(task, text)!, cleaned(task, cause), task, line, at);
+        for (const { kind, text, cause, task, line } of lessons) add.run(numbers.take('lesson'), projectOf(task), kind, cleaned(task, text)!, cleaned(task, cause), task, line, at);
         for (const { lesson, text, cause, task, line } of changes) {
           if (text === null) retire.run(lesson);
           else correct.run(cleaned(task, text)!, cleaned(task, cause), task, line, at, lesson);

@@ -15,6 +15,7 @@ import { AGENT_SCHEMA, createAgentStore } from './agents.ts';
 import { BOARD_SCHEMA, createBoardStore } from './board.ts';
 import { createLessonStore, GIVEN_SCHEMA, LESSON_SCHEMA } from './lessons.ts';
 import { createLookStore, LOOK_AGAIN, LOOK_SCHEMA } from './looks.ts';
+import { createNumbers, NUMBER_SCHEMA } from './numbers.ts';
 import { createPhoneStore, PHONE_SCHEMA } from './phones.ts';
 import { blankOut } from './secrets.ts';
 import { createTokenStore, TOKEN_SCHEMA } from './tokens.ts';
@@ -85,6 +86,7 @@ const SCHEMA = [
   'SELECT 1;',
   // Nothing changes in the tables. An older lgtm knows no contest, and would merge every attempt that you say yes to, so it must not open this.
   'SELECT 1;',
+  NUMBER_SCHEMA,
 ];
 
 // An open task, or one that an open task comes after.
@@ -203,7 +205,6 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     inOneGo(() => db.exec(`${SCHEMA.slice(version).join('\n')}; PRAGMA user_version = ${SCHEMA.length}`));
   }
 
-  const nextId = db.prepare('SELECT coalesce(max(id), 0) + 1 AS id FROM tasks');
   const oneTask = db.prepare('SELECT body FROM tasks WHERE id = ?');
   const allOpen = db.prepare('SELECT body FROM tasks WHERE open = 1 ORDER BY id');
   const allInPlay = db.prepare(`SELECT body FROM tasks WHERE ${IN_PLAY} ORDER BY id`);
@@ -237,6 +238,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
   const sendComments = db.prepare('UPDATE comments SET sent = 1 WHERE task_id = ?');
 
   const tokens = createTokenStore(db, inOneGo);
+  const numbers = createNumbers(db);
 
   /** Tasks saved before they could wait for each other have no `after`. */
   const parse = (row: Record<string, unknown>): Task => ({ after: [], ...JSON.parse(row.body as string) });
@@ -332,12 +334,14 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     looks: createLookStore(db),
     phones: createPhoneStore(db),
     tokens,
-    lessons: createLessonStore(db, { inOneGo, parse, clean: (project, text) => blankOut(text, secretsOf(project)) }),
+    lessons: createLessonStore(db, { inOneGo, parse, numbers, clean: (project, text) => blankOut(text, secretsOf(project)) }),
     task,
     openTasks,
     /** Open tasks, and the ended ones that an open task comes after. */
     tasksInPlay,
-    nextId: () => nextId.get()!.id as number,
+    nextId: () => numbers.next('task'),
+    /** A branch has this number already, for example after you went back to an older backup. No new task may begin on its work. */
+    tasksUpTo: (number: number) => numbers.usedUpTo('task', number),
 
     /** All attempts of the contest of a task, also those that ended, or only the task itself. */
     attemptsOf: (id: number): Task[] => {
@@ -360,7 +364,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
         const waits = projectIsFull(project, all, limits)
           ?? (held !== undefined ? `It waits for task ${held}, which can not go on before the queue does` : queued && `Task ${queued.id} came before it and goes first`);
         for (const link of after) task(link.task);
-        const id = nextId.get()!.id as number;
+        const id = numbers.take('task', attempts?.length);
         const turn = waits ? (queueOf(project, all).at(-1)?.state.turn ?? 0) + 1 : undefined;
         const each: { id: number; place: Place; contest?: Contest }[] = attempts ? attemptsFrom(id, attempts.map(({ way }) => way)).map((one, i) => ({ id: id + i, contest: one, place: attempts[i]!.place })) : [{ id, place }];
         const [first] = each.map(({ id, ...own }) => {

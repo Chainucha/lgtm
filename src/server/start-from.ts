@@ -14,6 +14,8 @@ export type From = {
   main: string | null;
   /** Files of the folder that are in no commit, so the task does not have them. */
   leaves: string[];
+  /** The largest number that a branch of a task has in this project, or 0. */
+  numbered: number;
 };
 
 type Options = { task: (id: number) => Task; folderOf: (project: string) => string };
@@ -54,7 +56,7 @@ export function createStartFrom({ task, folderOf }: Options) {
     if (leaves.length && !leave) {
       throw new NotAllowed(`Nothing started. ${top} has changes that are in no commit, and the task would begin without them: ${namedFiles(leaves)}. Commit them first, or add --leave to start without them`);
     }
-    return { into: name, main, leaves };
+    return { into: name, main, leaves, numbered: Math.max(0, ...branches.map((branch) => taskOn(branch) ?? 0).filter(Number.isSafeInteger)) };
   };
 }
 

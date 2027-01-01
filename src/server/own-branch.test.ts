@@ -158,6 +158,13 @@ test('a folder with uncommitted changes stops the start before anything is writt
   expect([store.openTasks(), known()]).toEqual([[], []]);
 });
 
+test('a new task never begins on a branch that is there already, as after you went back to an older backup', async () => {
+  git(project, 'branch', 'lgtm/task-4', 'main');
+  expect(await start('Filter')).toContain('Task 5 started');
+  await round();
+  expect(at('lgtm/task-5')).toBe(at('feature'));
+});
+
 test('a file that Git ignores does not stop the start', async () => {
   commit(project, '.gitignore', 'own.json\n');
   writeFileSync(join(project, 'own.json'), 'mine');
