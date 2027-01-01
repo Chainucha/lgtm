@@ -32,13 +32,18 @@ The user says something like `/lgtm loop 5`: lgtm works alone for up to 5 rounds
 
 1. Read this chat and the project first. Ask only for what they don't answer, and ask it all in one message.
 2. Write each decision so that lgtm can see it: a test that passes, a page that shows it, or a step of a flow. "It is fast" can't be checked. "The list of 1,000 games opens in less than 200 ms, shown by a test" can.
-3. Mark what only the user can judge, such as how something looks or feels: `--decision "mine | The page feels calm"`, or `"mine, under 1 | text"`. It never costs a round, and the page asks the user about it. Don't mark something only because its test is hard to write.
+3. For a wish that no test shows yet, take the first of these that fits:
+   - Turn it into something that a test or a page can show. "Errors are clear" can become "Each error names the field and the next step, shown by a test".
+   - `--decision "judge | Each error says what to do next"`, when somebody from outside can tell whether it is met. After the checks a fresh agent judges it by these words alone, and the round fails when it is not met. So write what would make it met.
+   - `--decision "mine | The page feels calm"`, when it is the user's taste. It never costs a round, and the page asks the user about it. Don't mark something only because its test is hard to write.
+
+   `"judge, under 1 | text"` and `"mine, under 1 | text"` also say what it follows from.
 4. Write what must stay as it is as a decision too, for example "The old links still open". Write what is not part of the goal in `--handover`.
-5. Show the user the whole goal: the decisions, which of them are theirs to judge, what is not part of it, and the number of rounds. On auto, run `lgtm limit` first and tell them the limit of tokens that it prints, because that stands in the place of the number. Run `lgtm start ... --loop 5`, or `--loop auto`, only after their yes.
+5. Show the user the whole goal: which decisions lgtm checks, which an agent judges, which are theirs to judge, what is not part of it, and the number of rounds. On auto, run `lgtm limit` first and tell them the limit of tokens that it prints, because that stands in the place of the number. Run `lgtm start ... --loop 5`, or `--loop auto`, only after their yes.
 
-An agent, `builder`, does the work of each round, so this chat has no step until the user answers. When `lgtm start` says that `builder` is not installed, tell the user what it says and install nothing yourself. `--loop` and `--quick` don't go together. A team can have rounds of its own on the page Teams. Then `lgtm start` without `--loop` starts nothing and says how many rounds the team has. Agree on the goal as above and start with `--loop` and what it says, a number or `auto`, or with `--loop off` when the user wants a normal task.
+An agent, `builder`, does the work of each round, so this chat has no step until the user answers. When `lgtm start` says that `builder` or `code-reviewer` is not installed, tell the user what it says and install nothing yourself. `--loop` and `--quick` don't go together. A team can have rounds of its own on the page Teams. Then `lgtm start` without `--loop` starts nothing and says how many rounds the team has. Agree on the goal as above and start with `--loop` and what it says, a number or `auto`, or with `--loop off` when the user wants a normal task.
 
-When the user decides something more while the loop runs, save it with `lgtm decide 3 "text"`. It then needs proof like the others, so write `lgtm decide 3 "mine | text"` when only the user can judge it. An answer that is saved with `--answer` never needs proof.
+When the user decides something more while the loop runs, save it with `lgtm decide 3 "text"`. It then needs proof like the others, so write `lgtm decide 3 "judge | text"` when an agent can judge it, or `"mine | text"` when only the user can. An answer that is saved with `--answer` never needs proof.
 
 A loop on auto always has a limit of tokens. The user can raise it on the page of the task when the task stops there, and can't turn it off. No command changes it.
 

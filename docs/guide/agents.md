@@ -7,7 +7,7 @@ lgtm starts an agent for some steps of a team. An agent is a Markdown file with 
 | File | Used for |
 |---|---|
 | [`tech-lead.md`](../../templates/agents/tech-lead.md) | The plan in the **Build** team, and new ideas when a [loop is stuck](tasks.md#when-a-loop-is-stuck) |
-| [`code-reviewer.md`](../../templates/agents/code-reviewer.md) | Code review in the **Build** and **Design** teams |
+| [`code-reviewer.md`](../../templates/agents/code-reviewer.md) | Code review in the **Build** and **Design** teams, and what [no test can show](tasks.md#let-a-task-work-in-a-loop) in a loop |
 | [`ux-ui-designer.md`](../../templates/agents/ux-ui-designer.md) | The plan in the **Design** team |
 | [`builder.md`](../../templates/agents/builder.md) | The work [in a loop](tasks.md#let-a-task-work-in-a-loop). Choose it for **Do** in a team when an agent should always [do the work](#let-an-agent-do-the-work) |
 | [`researcher.md`](../../templates/agents/researcher.md) | The plan and the work in the **Research** team, and facts when a [loop is stuck](tasks.md#when-a-loop-is-stuck) |

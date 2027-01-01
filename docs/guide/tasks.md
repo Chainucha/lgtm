@@ -45,6 +45,7 @@ A task starts with the decisions that you made in the chat. The review shows pro
 - `lgtm decide 3 "text"` adds a decision to a task.
 - `lgtm decide 3 "text" --under 2` adds one that follows from decision 2. The task page shows such decisions as a tree. At the start, `--decision "under 1 | text"` does the same.
 - `--decision "mine | text"` at the start marks one that only you can judge, such as how a page feels. The review then asks you, and does not say that proof is missing. Use `"mine, under 1 | text"` for both.
+- `--decision "judge | text"` marks one that no test can show and that an agent can judge, such as "Each error says what to do next". It works only [in a loop](#let-a-task-work-in-a-loop).
 - `lgtm decide 3 "text" --answer 1` answers question 1 of the agent that does the work. Without `--answer` the question stays open. `lgtm history 3` shows the open questions with their numbers. `--answer` without a number answers the question that your own chat asked.
 
 The planner divides the work into parts and marks the risky ones. A high-risk part needs a yes of its own and shows the proof of its own decisions. If the planner expects more than 1,000 changed lines, it names the parts that could be a task of their own, and Claude asks you before the work starts.
@@ -75,9 +76,12 @@ The plan comes first, once. Then each round has these steps:
 
 1. **Do.** The agent `builder` does the work, a fresh one in each round. If you don't have it, lgtm does not start the loop and says how to [install it](agents.md#install-them). Where a team has another agent for this step, that one stays.
 2. **Check.** lgtm runs the checks, the tests and the pages. Every decision needs proof. What the worker says is not enough.
-3. **Code review.** It comes before your check, and not again after your yes. From its second look on, the reviewer first says whether the earlier faults are gone. The reviewer also hears which tests are gone or skipped since the task began, and that is a fault unless a decision asks for it. A team without `code-reviewer` has none in a loop either.
+3. **Judge.** Only when a decision is marked `judge`. A fresh `code-reviewer` gets your words, the change and what lgtm saw, and not what the worker said. It changes nothing and says for each one: met, not met, or cannot tell. Only "met" with what shows it counts. lgtm does not start such a loop without this agent.
+4. **Code review.** It comes before your check, and not again after your yes. From its second look on, the reviewer first says whether the earlier faults are gone. The reviewer also hears which tests are gone or skipped since the task began, and that is a fault unless a decision asks for it. A team without `code-reviewer` has none in a loop either.
 
-**The goal is reached** when all of this passes for the same files. Then the task is ready for you, as any other. Decisions that only you can judge wait for you and never cost a round. What you answer to a question needs no proof either. Anything else that you decide while the loop runs does, and `lgtm decide 3 "mine | text"` marks one that only you can judge.
+**The goal is reached** when all of this passes for the same files. Then the task is ready for you, as any other. Decisions that only you can judge wait for you and never cost a round. What you answer to a question needs no proof either. Anything else that you decide while the loop runs does, and `lgtm decide 3 "mine | text"` marks one that only you can judge. With `"judge | text"` an agent judges it.
+
+The page shows what the agent wrote about each decision that it judged. It calls that "met, as an agent judged" and never "proven", because it is an opinion.
 
 **When a round fails,** the next worker gets what failed, and one line for each earlier round. Fewer failed tests, or fewer errors of a check, are progress. If two rounds in a row bring it no further, or the same thing fails again, the loop is stuck, and lgtm [asks for help](#when-a-loop-is-stuck) before the next round.
 
