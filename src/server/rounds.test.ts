@@ -397,6 +397,19 @@ test('a new server goes on between two rounds and while the adviser works', asyn
   expect(roundsSeen()).toHaveLength(2);
 });
 
+test('an adviser from before a restart stops when the next round begins without it', async () => {
+  await start();
+  await tries('sorts');
+  await tries('sorts');
+  await until('adviser');
+  store.close();
+  connect();
+  later(ADVICE_LATE_MS + 1_000);
+  // The builder starts before the new server looks at the adviser.
+  await round();
+  expect(working()).toEqual(['builder']);
+});
+
 test('a program that fails, the usage limit and a question cost no round', async () => {
   await start();
   await until('builder');
