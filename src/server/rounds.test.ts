@@ -175,6 +175,16 @@ test('a goal that is reached in the third round keeps what failed before, and ea
   expect(store.history(1).map(({ what }) => what)).toContain('Check failed in round 2 of 5');
 });
 
+test('a team without a code reviewer has no code review in its goal', async () => {
+  await lgtm('start', 'Find sources', '--team', 'research', '--loop', '5');
+  await until('researcher');
+  orca.says('LGTM: passed - ok');
+  await round();
+  const told = await until('researcher');
+  expect(told).toContain('The goal: all checks pass, and lgtm sees something that shows each decision.\n');
+  expect(told).not.toContain('code review');
+});
+
 test('when the rounds are used up the task needs you, and another try counts from one', async () => {
   await start('--loop', '2');
   await tries('sorts', 'filters');
