@@ -459,6 +459,22 @@ test('a stop by the limit of tokens costs no round', async () => {
   expect(await until('builder')).toContain('this is round 2 of 5');
 });
 
+test('a code review that is tried again alone still says what the worker did', async () => {
+  await start();
+  await tries('sorts');
+  await tries();
+  for (let i = 0; i < 2; i++) {
+    await until('code-reviewer');
+    orca.becomes('gone');
+    await round();
+    later(RETRY_AFTER_MS + 1_000);
+  }
+  expect(task()).toMatchObject({ step: 'review', state: { kind: 'needs-you', unjudged: true } });
+  await lgtm('retry', '1');
+  await reviewed(FAULT);
+  expect(await until('builder')).toContain('- Round 1. The worker said: it filters. Code review failed');
+});
+
 test('a worker that can not do it stops the loop and gives its reason', async () => {
   await start();
   await until('builder');

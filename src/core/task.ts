@@ -148,7 +148,7 @@ export type Task = {
   rounds?: Round[];
   /** How many of those are from before you last looked. They no longer count, and they stay as a record. */
   roundsBefore?: number;
-  /** What the worker of this round said it did. */
+  /** What the worker of this round said it did. It stays when only the code review is tried again. */
   did?: string;
   /** Your own limit for this task in weighted tokens, or null for none. Without one the limit in Settings counts. */
   tokenLimit?: number | null;
@@ -367,7 +367,7 @@ function askAdviser(task: Task, at: number, byItself?: true): Task {
 }
 
 /** You looked at the work or asked for another try, so the loop counts from one again. */
-const roundsFromOne = ({ did: _, ...task }: Task): Task => (task.rounds ? { ...task, roundsBefore: task.rounds.length } : task);
+const roundsFromOne = (task: Task): Task => (task.rounds ? { ...task, roundsBefore: task.rounds.length } : task);
 
 function enter(task: Task, id: string): Task {
   const yours = stepOf(task, id).who === YOU;
