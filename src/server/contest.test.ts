@@ -16,6 +16,7 @@ import { othersOf } from '../web/review/Question.tsx';
 import { createApp, type Service } from './app.ts';
 import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
+import { fakeSwarmFolders } from './fake-swarm.ts';
 import { createModels } from './models.ts';
 import { createPost } from './post.ts';
 import { createQueue } from './queue.ts';
@@ -51,7 +52,7 @@ function connect() {
   const models = createModels({ task: store.task, list: () => FIRST_MODELS, inFile: () => null, newestCommit: async () => null, foundIn: async () => [] });
   const tokens = { over: async () => null, limitOf: () => null };
   queue = createQueue({ store, limits, folderOf: () => 'C:/shop', choosePlace: place, oneAtATime: (work) => work() });
-  const driver = createDriver({
+  const driver = createDriver({ swarm: fakeSwarmFolders(),
     store, host: orca.host, post, chats: orca.chats, limits, letIn: queue.letIn, makePlace: async () => {}, check: async (task, run) => seen(run, await versionOf(task.place.folder)), versionOf, commitOf: async () => 'c1',
     baseOf: async (_, base) => base, origin: { look: async () => ({ state: 'merged' }), mergeThere: async () => ({ state: 'merged' }), follow: async () => '', leave: async () => {} },
     testTogether: async (_task, _commit, run) => ({ state: 'tested', into: 'main', commit: 'm1', evidence: seen(run, 'v1') }), merge: async () => ({ state: 'merged', into: 'main' }), proofOf: () => 'C:/proof', factsOf: () => ({ failure: '', versions: [] }),

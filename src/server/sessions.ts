@@ -2,7 +2,7 @@ import { homedir } from 'node:os';
 import { basename } from 'node:path';
 import { HELP } from '../core/help.ts';
 import { MAIN } from '../core/loop.ts';
-import { helpersAtWork, NotAllowed, stepOf, type Task, waitsForAnswer } from '../core/task.ts';
+import { helpersAtWork, matesAtWork, NotAllowed, stepOf, type Task, waitsForAnswer } from '../core/task.ts';
 import { gitPlaceOf, isInside, samePath } from '../folders/copy.ts';
 import { blankOut } from '../store/secrets.ts';
 import type { Store } from '../store/store.ts';
@@ -78,6 +78,7 @@ function agentsOf(task: Task): (Agent & { does: string })[] {
   const { state } = task;
   return [
     ...(state.kind === 'running' && state.agent ? [{ ...state.agent, does: stepOf(task).name }] : []),
+    ...matesAtWork(task).map(({ agent, mate }) => ({ ...agent, does: `${stepOf(task).name} ${mate}` })),
     ...helpersAtWork(task).map(({ agent, rung }) => ({ ...agent, does: HELP[rung].does })),
   ];
 }
@@ -235,7 +236,9 @@ export function createSessions({ host, chats, openTasks, projects, secretsIn, pl
      */
     async showTask(task: Task): Promise<ShowAnswer> {
       const { state, chat } = task;
-      const agent = state.kind === 'running' && state.agent && !waitsForAnswer(task) ? state.agent : helpersAtWork(task).find(({ waiting }) => waiting)?.agent;
+      const mates = matesAtWork(task);
+      const agent = mates.find(({ waiting }) => waiting)?.agent
+        ?? (state.kind === 'running' && state.agent && !waitsForAnswer(task) ? state.agent : helpersAtWork(task).find(({ waiting }) => waiting)?.agent ?? (state.kind === 'ready' ? mates[0]?.agent : undefined));
       if (agent?.id) return showAgent(agent, chat?.terminal);
       if (!chat) throw new NotAllowed(`lgtm does not know the chat of this task. Tell the right chat to run "lgtm here ${task.id}"`);
       if ((await inFront(chat.terminal)) || (await inFront(await listedFor(chat.id)))) return SHOWN;

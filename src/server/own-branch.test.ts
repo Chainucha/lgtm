@@ -19,6 +19,7 @@ import { addReadyMadeTeams, readSettings } from '../store/files.ts';
 import { openStore, type Store } from '../store/store.ts';
 import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
+import { fakeSwarmFolders } from './fake-swarm.ts';
 import { createFacts } from './facts.ts';
 import { createLandings } from './landings.ts';
 import { createModels } from './models.ts';
@@ -85,7 +86,7 @@ beforeEach(() => {
   const passes = (run: number): Evidence => ({ run, at: 0, version: 'v1', steady: true, checks: [], shows: [] });
   const place = (task: { id: number; projectFolder: string }, also: { place: Place }[] = []) => choosePlace(task, [...store.openTasks(), ...also], async () => true);
   const queue = createQueue({ store, limits, folderOf, choosePlace: place, oneAtATime: (work) => work() });
-  const driver = createDriver({
+  const driver = createDriver({ swarm: fakeSwarmFolders(),
     store, host: orca.host, chats: orca.chats, post, limits, letIn: queue.letIn, proofOf: () => 'C:/proof', factsOf: createFacts(() => ({ name: 'Shop', folder: 'C:/shop' })), isInstalled: () => true, knownFor: () => NOTHING_KNOWN, testsOf: async () => null, leftOut: async () => [], models,
     async makePlace(task) {
       const folder = folderOf(task.project);

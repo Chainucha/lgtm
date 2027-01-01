@@ -152,7 +152,7 @@ export async function mergeStateOf(project: string, branch: string, target: stri
   if (state) return { state, into: target };
   // Often a branch is deleted because it was merged, and the work went along.
   const having = (await git(project, 'for-each-ref', '--format=%(refname)', '--contains', tip, 'refs/heads', 'refs/remotes')).split(/\r?\n/).filter(Boolean);
-  const other = having.map((ref) => ref.replace(/^refs\/(heads|remotes)\//, '')).find((name) => !/(^|\/)lgtm\/task-\d+$/i.test(name));
+  const other = having.map((ref) => ref.replace(/^refs\/(heads|remotes)\//, '')).find((name) => !/(^|\/)lgtm\/task-\d+(?:-\d+)?$/i.test(name));
   if (other) return { state: 'merged', into: other };
   const main = await sureMain(project);
   return main && (await stateIn(main)) === 'merged' ? { state: 'merged', into: main } : { state: 'no-target', into: target };

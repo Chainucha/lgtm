@@ -13,6 +13,7 @@ import { openStore, type Store } from '../store/store.ts';
 import { createAdviser } from './adviser.ts';
 import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
+import { fakeSwarmFolders } from './fake-swarm.ts';
 import { createFacts } from './facts.ts';
 import { createPost } from './post.ts';
 import { createKnowledge } from './knowledge.ts';
@@ -65,7 +66,7 @@ function connect() {
   });
   const post = createPost({ store, runs: orca.runs });
   const models = createModels({ task: store.task, list: () => FIRST_MODELS, inFile: () => null, newestCommit: async () => null, foundIn: async () => [] });
-  driver = createDriver({ store, host: orca.host, post, chats: orca.chats, limits, letIn: async () => {}, makePlace: async () => {}, check, versionOf: async () => 'v1', commitOf: async () => 'c1', baseOf: async (_, base) => base, origin: { look: async () => ({ state: 'merged' }), mergeThere: async () => ({ state: 'merged' }), follow: async () => '', leave: async () => {} }, testTogether: async () => ({ state: 'nothing', into: 'main' }), merge: async () => ({ state: 'merged', into: 'main' }), knownFor: knowledge.for, testsOf: async () => null, leftOut: async () => [], proofOf: () => 'C:/proof', factsOf: createFacts(() => ({ name: 'Shop', folder: 'C:/shop' })), isInstalled: () => true, models, tokens: { over: async () => null, limitOf: () => null } });
+  driver = createDriver({ swarm: fakeSwarmFolders(), store, host: orca.host, post, chats: orca.chats, limits, letIn: async () => {}, makePlace: async () => {}, check, versionOf: async () => 'v1', commitOf: async () => 'c1', baseOf: async (_, base) => base, origin: { look: async () => ({ state: 'merged' }), mergeThere: async () => ({ state: 'merged' }), follow: async () => '', leave: async () => {} }, testTogether: async () => ({ state: 'nothing', into: 'main' }), merge: async () => ({ state: 'merged', into: 'main' }), knownFor: knowledge.for, testsOf: async () => null, leftOut: async () => [], proofOf: () => 'C:/proof', factsOf: createFacts(() => ({ name: 'Shop', folder: 'C:/shop' })), isInstalled: () => true, models, tokens: { over: async () => null, limitOf: () => null } });
   const command = createCommands({
     home, store, post, limits, stopWork: driver.stop, versionOf: async () => 'v1', leftOut: async () => [], removeCopy: async () => {},
     startFrom: async () => ({ into: 'main', main: 'main', leaves: [], numbered: 0 }), targetOf: async () => 'main',

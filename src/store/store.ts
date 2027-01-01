@@ -241,6 +241,8 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
 
   const oneTask = db.prepare('SELECT body FROM tasks WHERE id = ?');
   const allOpen = db.prepare('SELECT body FROM tasks WHERE open = 1 ORDER BY id');
+  // Only few tasks have a swarm, and lgtm asks this once.
+  const allSwarms = db.prepare("SELECT body FROM tasks WHERE json_extract(body, '$.swarm.split.mates') IS NOT NULL ORDER BY id");
   const allInPlay = db.prepare(`SELECT body FROM tasks WHERE ${IN_PLAY} ORDER BY id`);
   const saveTask = db.prepare(
     `INSERT INTO tasks (id, project, open, body, changed_at) VALUES (?, ?, ?, ?, ?)
@@ -398,6 +400,8 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     /** False for a number that no task has, such as one of a removed task. */
     hasTask: (id: number): boolean => oneTask.get(id) !== undefined,
     openTasks,
+    /** Every task whose work several agents shared, also those that ended. */
+    swarms: () => allSwarms.all().map(parse),
     /** Open tasks, and the ended ones that an open task comes after. */
     tasksInPlay,
     nextId: () => numbers.next('task'),
@@ -412,9 +416,9 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
 
     /**
      * In a full project the task goes into the queue, and so does one that waits for the queue, because it would take up no room. Then its place is not used, because another one can be free when its turn comes.
-     * With `attempts` it makes a contest with one task for each of them, all or none, and gives back the first.
+     * With `attempts` it makes a contest with one task for each of them, all or none, and gives back the first. `mostAgents` is how many agents may do the work at the same time.
      */
-    create({ after = [], projectFolder, attempts, ...input }: NewTask & { after?: Link[]; projectFolder?: string; attempts?: { way: string; place: Place }[] }, at = Date.now()): Task {
+    create({ after = [], projectFolder, attempts, mostAgents, ...input }: NewTask & { after?: Link[]; projectFolder?: string; attempts?: { way: string; place: Place }[]; mostAgents?: number }, at = Date.now()): Task {
       const secrets = secretsOf(input.project);
       const clean = cleanTask(input, (text) => blankOut(text, secrets));
       return inOneGo(() => {
@@ -433,7 +437,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
           const created = createTask(id, wanted, at, turn);
           save(created, at);
           log(id, at, 'created', { step: created.step, what: `Task created${own.contest ? ` as attempt ${own.contest.letter} of ${own.contest.of}` : ''}${waits ? ' in the queue' : ''}: ${created.title}`, went: null, why: waits ?? '', proof: [] });
-          return change(created, { kind: 'linked', after }, at);
+          return change(mostAgents === undefined ? created : change(created, { kind: 'swarm-set', most: mostAgents }, at), { kind: 'linked', after }, at);
         });
         return first!;
       });

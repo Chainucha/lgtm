@@ -47,7 +47,8 @@ const pruneBody = z.object({
   lessons: z.array(z.object({ id: z.int().positive(), state: z.enum(['in use', 'out of date', 'rejected']) })).max(10_000),
 });
 const howMany = z.int().nonnegative();
-const removalBody = z.object({ lines: howMany, comments: howMany, pictures: howMany, files: howMany, copy: z.object({ folder: z.string(), own: z.array(z.object({ name: z.string(), bytes: howMany, files: howMany.optional(), largest: z.array(z.string()).optional(), mark: z.string().optional() })) }).nullable(), after: z.array(z.int().positive()) });
+const copyToGo = z.object({ folder: z.string(), own: z.array(z.object({ name: z.string(), bytes: howMany, files: howMany.optional(), largest: z.array(z.string()).optional(), mark: z.string().optional() })) });
+const removalBody = z.object({ lines: howMany, comments: howMany, pictures: howMany, files: howMany, copy: copyToGo.nullable(), others: z.array(copyToGo).optional(), after: z.array(z.int().positive()) });
 const tokenLimitBody = z.object({ limit: tokenLimit.nullable() });
 const retryBody = z.object({ why: z.string().trim().max(10_000) });
 

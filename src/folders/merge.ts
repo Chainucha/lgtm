@@ -1,10 +1,11 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, unlinkSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { isAtOrigin, type Landing, NeedsYou } from '../core/landing.ts';
-import { addEnvFiles, branchesOf, git, gitSays, installPackages, isCopy, linksIn, mainBranch, nameIn, pathsTo, sureMain } from './copy.ts';
+import type { Place } from '../core/place.ts';
+import { addEnvFiles, branchesOf, findCopy, git, gitSays, installPackages, isCopy, linksIn, mainBranch, namedFiles, nameIn, pathsTo, removeCopy, sureMain } from './copy.ts';
 import { findEnvFiles } from './env-files.ts';
 import { type AtOrigin, fetchMain, lastSeen, push, readBranch } from './origin.ts';
 
@@ -175,6 +176,73 @@ export async function putTogether(project: string, commit: string, message: stri
   if (envFiles === 'copy') addEnvFiles(project, folder);
   await installPackages(folder);
   return { state: 'ready', into, folder, commit: await git(folder, 'rev-parse', 'HEAD') };
+}
+
+/** `files` are those that both sides changed in the same lines. Without any, `why` has the words of Git. */
+export type Joined = { state: 'joined' } | { state: 'clash'; files: string[]; why: string };
+
+const NO_ENGLISH = { ...process.env, LC_ALL: 'C' };
+
+/**
+ * Merges the work of another agent into the branch of the task, in the folder of the task. It can run again after lgtm stopped in the middle.
+ * On a clash the folder is as it was before, and nothing is solved here.
+ */
+export async function joinWork(folder: string, branch: string, tip: string, message: string): Promise<Joined> {
+  const open = await git(folder, 'branch', '--show-current');
+  if (open !== branch) throw new Error(`${folder} is on ${open ? `the branch ${open}` : 'no branch'}, and not on ${branch}. Open ${branch} there`);
+  // Only a merge that lgtm itself began is taken back. Any other can be half of somebody's work on a clash.
+  const began = join(await git(folder, 'rev-parse', '--absolute-git-dir'), 'lgtm-joins');
+  const isMerging = async () => (await gitSays(folder, 'rev-parse', '--verify', '--quiet', 'MERGE_HEAD')) !== null;
+  if (await isMerging()) {
+    if (!existsSync(began)) return { state: 'clash', files: [], why: 'A merge in the folder of the task was begun and not finished' };
+    await git(folder, 'merge', '--abort');
+  }
+  rmSync(began, { force: true });
+  if (await has(folder, 'HEAD', tip)) return { state: 'joined' };
+  await clearWay(folder, [tip]);
+  writeFileSync(began, tip);
+  try {
+    await promisify(execFile)('git', ['-C', folder, 'merge', '--no-ff', '--no-overwrite-ignore', '-m', message, tip], { windowsHide: true, maxBuffer: 64 * 1024 * 1024, env: NO_ENGLISH });
+    return { state: 'joined' };
+  } catch (error) {
+    const files = namesIn(await git(folder, 'diff', '--name-only', '--diff-filter=U', '-z'));
+    if (await isMerging()) await git(folder, 'merge', '--abort');
+    const { stderr = '', stdout = '' } = error as { stderr?: string; stdout?: string };
+    if (files.length) return { state: 'clash', files, why: `Both change the same lines in ${files.join(', ')}` };
+    // Files of the first agent that are in no commit stand in the way. Only who made them can say what should become of them.
+    const said = `${stderr}\n${stdout}`.trim();
+    if (/would be overwritten by merge|untracked working tree file/i.test(said)) return { state: 'clash', files: [], why: said };
+    throw error;
+  } finally {
+    // When it is still merging, the next try has to know whose merge that is.
+    if (!(await isMerging())) rmSync(began, { force: true });
+  }
+}
+
+/** The names of the files that two commits have different. */
+export const filesBetween = async (folder: string, from: string, to: string): Promise<string[]> => namesIn(await git(folder, 'diff', '--name-only', '--no-renames', '-z', from, to));
+
+/** Deletes a branch of lgtm when another one has all of its commits, and says whether it is gone. Nobody may have it open. */
+export async function dropBranch(project: string, branch: string, into: string): Promise<boolean> {
+  const tip = await tipOf(project, branch);
+  if (!tip) return true;
+  const other = await tipOf(project, into);
+  if (!other || !(await has(project, other, tip)) || (await folderOn(project, branch))) return false;
+  await git(project, 'update-ref', '-d', `refs/heads/${branch}`, tip);
+  return true;
+}
+
+/**
+ * Deletes the copy of an agent and then its branch, each only when nothing in it would be lost. It answers why one of them stays, or null when both are gone.
+ * It fails when only something of this moment is in the way, such as a program that still has a file open.
+ */
+export async function endCopy(project: string, place: Extract<Place, { kind: 'copy' }>, into: string): Promise<string | null> {
+  const copy = existsSync(place.folder) ? await findCopy(project, place) : null;
+  if (copy?.risk) return `The copy was kept. ${copy.risk}`;
+  const files = [...(copy?.unsaved ?? []), ...(copy?.own ?? []).map(({ name }) => name)];
+  if (files.length) return `${place.folder} was kept, because these files are in no commit: ${namedFiles(files)}. Removing the task deletes the copy, after you saw what is in it`;
+  if (existsSync(place.folder)) await removeCopy(project, place);
+  return (await dropBranch(project, place.branch, into)) ? null : `The branch ${place.branch} was kept, because ${into} does not have all of its work`;
 }
 
 /** Tells whether a ref is this branch. Where Git keeps refs in files without case, a folder can have "feature" open as "Feature". */

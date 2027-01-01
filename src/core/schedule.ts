@@ -122,6 +122,8 @@ export function mateWaits(lane: Task, all: Task[], limits: Limits, at: number): 
   if (state.kind === 'paused' && state.until > at) return state.why === undefined ? `the usage limit, until ${new Date(state.until).toISOString()}` : `a second try in half a minute. ${state.why}`;
   const task = all.find(({ id }) => id === lane.id);
   if (!task || task.state.kind === 'needs-you') return 'you, because the task stopped';
+  const team = teamAtWork(task);
+  if (team && !team.job && !team.did.length) return 'agent 1, which begins first';
   const full = isFull(agentsAtWork(all, limits) + countOf(all, goingOn) + countOf(all, nextHelpers), limits);
   if (full) return `${full}. ${SETTING} says how many may work`;
   const first = atWorkIn(task) ? all.find((other) => wantsPlace(other, all, limits, at)) : undefined;

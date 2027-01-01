@@ -25,6 +25,7 @@ import { createTestLists } from '../store/test-lists.ts';
 import { readForced } from '../core/models.ts';
 import { lastSeen } from '../core/proof.ts';
 import type { Limits } from '../core/schedule.ts';
+import { teamOf } from '../core/swarm.ts';
 import type { Task } from '../core/task.ts';
 import type { TestList } from '../core/test-list.ts';
 import { createAdviser } from './adviser.ts';
@@ -45,6 +46,7 @@ import { createReviews } from './review.ts';
 import { agentsInUse, createSessions } from './sessions.ts';
 import { createSettings } from './settings.ts';
 import { createStartFrom } from './start-from.ts';
+import { createSwarmFolders } from './swarm-folders.ts';
 import { createTailscale } from './tailscale.ts';
 import { createTeams } from './teams.ts';
 import { createTestChanges } from './test-changes.ts';
@@ -101,7 +103,8 @@ function start(): Service {
   const keepTestsOf = (task: Task) => (version: string, list: TestList) => lists.save(task.project, version, list);
   const testsOf = createTestChanges({ store, versionsUpTo, testsIn: lists.read });
   const proofOf = (task: Task, run: number) => proofFolder(task.id, run);
-  const newestCommit = (task: Task) => tipOf(projects.get(task.project).folder, branchOf(task.id));
+  /** On the own branch of the task, or of the agent that a view of it is about. */
+  const newestCommit = ({ id, project, place }: Task) => tipOf(projects.get(project).folder, place.kind === 'copy' ? place.branch : branchOf(id));
   const claude = claudeFolder();
   const isInstalled = (agent: string, folder: string) => hasFile(agent, { user: claude, folder });
   const models = createModels({
@@ -134,7 +137,7 @@ function start(): Service {
     return answer;
   };
   const targetFor = (task: Task) => targetOf(projects.get(task.project).folder, task);
-  const placeFor = (task: { id: number; projectFolder: string }, also: { place: Place }[] = []) => choosePlace(task, [...store.openTasks(), ...also]);
+  const placeFor = (task: { id: number; projectFolder: string; agent?: number }, also: { place: Place }[] = []) => choosePlace(task, [...store.openTasks().flatMap((one) => [one, ...(teamOf(one)?.mates ?? [])]), ...also]);
   const queue = createQueue({ store, limits, folderOf: (project) => projects.get(project).folder, choosePlace: placeFor, oneAtATime });
   const driver = createDriver({
     store,
@@ -197,6 +200,7 @@ function start(): Service {
     isInstalled,
     factsOf,
     proofOf,
+    swarm: createSwarmFolders({ projectOf: projects.get, placeFor, oneAtATime }),
   });
   const removeCopyOf = async ({ project, place }: Task, agreed?: OwnFile[]): Promise<void> => {
     if (place.kind === 'copy') await removeCopy(projects.get(project).folder, place, agreed);
