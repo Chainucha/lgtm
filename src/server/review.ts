@@ -13,7 +13,7 @@ import type { Found } from '../core/risky.ts';
 import { type Against, type CheckResult, type Difference, type Evidence, judge, type Judged, type ShowsResult } from '../core/proof.ts';
 import { goesOnWords, isWaiting, type Limits, neverReady, placeInQueue, queueWords, takingRoom, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { type Summary, summaryOf } from '../core/summary.ts';
-import { answerText, askerOf, asksOf, doneWords, fixStep, isOpen, NotAllowed, type Part, type PartWork, type PullRequest, retryStep, stepOf, stoppedTerminal, type Task, tryAgain } from '../core/task.ts';
+import { answerText, askerOf, asksOf, doneWords, fixStep, isOpen, NotAllowed, type Part, type PartWork, type PullRequest, retryStep, stepOf, stoppedTerminal, type Task, tryAgain, waitsForAnswer } from '../core/task.ts';
 import { compareTests, type TestChange, type TestList } from '../core/test-list.ts';
 import { type Times, timesOf } from '../core/times.ts';
 import type { MergeTrouble } from '../folders/merge.ts';
@@ -42,6 +42,8 @@ export type TaskLine = {
   asks: boolean;
   /** The agent that asks it. Without one your chat does. */
   asker?: string;
+  /** You answered its agent, which did not go on yet. */
+  answered?: true;
   /** Your chat did not get what it has to hear, and `now` says why. */
   untold: boolean;
   /** Your chat has this step to do, but did not read that yet. */
@@ -316,6 +318,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       open: isOpen(task),
       asks: isOpen(task) && task.question !== undefined,
       ...(asker && { asker }),
+      ...(asksOf(task) && !waitsForAnswer(task) && { answered: true }),
       untold: isUntold(task),
       ...(waitsForChat(task) && { waitsForChat: true }),
       changedAt,

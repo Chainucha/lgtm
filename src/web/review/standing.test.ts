@@ -20,6 +20,11 @@ test('a step that your chat did not read yet is not at work', () => {
   expect(stands({ waitsForChat: true, untold: true, alert: 'amber' }).lead).toBe('Your chat did not read the message yet');
 });
 
+test('an agent that has your answer coming says what it still waits for', () => {
+  const now = 'Do waits for one of the 2 agents at work to finish';
+  expect(stands({ now, answered: true }, 'builder')).toEqual({ lead: now, text: 'You don’t need to do anything.', tone: 'grey' });
+});
+
 test('what needs you never says that you can leave it', () => {
   expect(stands({ alert: 'red', heardAt: NOW - 22 * MINUTE }, 'tech-lead')).toEqual({ lead: 'Gone silent', text: 'Do, done by tech-lead, no sign of life for 22 min.', tone: 'red' });
   expect(stands({ alert: 'amber' }, 'code-reviewer')).toEqual({ lead: 'Waits in the terminal', text: '', tone: 'amber' });

@@ -55,6 +55,16 @@ test('The graph shows the parts of a task with an arrow from each part to the on
   expect(arrows.map(({ from, to }) => [from, to])).toEqual([[1, 2], [1, 3], [2, 4], [3, 4]]);
 });
 
+test('An agent that does the work stands on the part it began, and that part needs you while the agent does', () => {
+  const agents = loop.map((step) => (step.id === 'do' ? { ...step, who: 'builder' } : step));
+  const seen = (more: More = {}) => graph({ ...AT_WORK, loop: agents, ...more } as Seen, []);
+  const second = ({ parts }: ReturnType<typeof graph>) => [parts[1]!.state, ...parts[1]!.workers.map(({ name, about, says }) => `${name}: ${about}. ${says}`)];
+  expect(second(seen())).toEqual(['working', 'builder: Does this part itself. Working, 7 min']);
+  expect(seen().whole.workers.map(({ name }) => name)).toEqual(['tech-lead']);
+  expect(second(seen({ alert: 'amber' }))).toEqual(['waiting', 'builder: Does this part itself. Waits for you']);
+  expect(seen({ parts: FOUR }).whole.workers.map(({ name, about }) => [name, about])).toEqual([['tech-lead', 'Plan: Four parts'], ['builder', 'Does the step Do']]);
+});
+
 test('Each part says whether it is done, at work or waiting, and which parts it waits for', () => {
   const { parts } = graph(AT_WORK, [chat([helper('a', [3])])]);
   expect(parts.map(({ state, notes }) => [state, ...notes])).toEqual([['done'], ['working'], ['working'], ['waiting', 'Needs parts 2 and 3 first.']]);

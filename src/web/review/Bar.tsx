@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { ActButton } from '@/components/ActButton.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { wordsFor } from '../../core/landing.ts';
+import { isAgent } from '../../core/loop.ts';
 import { type Review, send, type TaskLine } from '../api.ts';
 import { sendChanges } from './Comments.tsx';
 import { saveAsk } from './HeadsUp.tsx';
@@ -57,7 +58,8 @@ export function WalkBar({ review, walk, stop, sending, changes, known, looks, on
   });
   const sendAll = () => walk.press(() => {
     walk.look();
-    void run(() => sendChanges(review, changes)).then((went) => went && onSaid({ text: 'Saved. Your changes go to your chat.', yes: false }));
+    const changer = review.loop.find(({ id }) => id === review.changeStep)!;
+    void run(() => sendChanges(review, changes)).then((went) => went && onSaid({ text: `Saved. Your changes go to ${isAgent(changer) ? changer.who : 'your chat'}.`, yes: false }));
   });
   const use = (one: Judged, look: Look) => walk.press(() => {
     void run(() => savePick(review, one, pickText(look))).then((went) => went && onAsk({ about: [one.decision.id], label: `Anything to change in ${look.key}?` }));

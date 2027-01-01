@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { readPatch, sameLines } from '../core/changes.ts';
 import type { Landing } from '../core/landing.ts';
-import { type Loop, withMerge } from '../core/loop.ts';
+import { type Loop, quick, withMerge } from '../core/loop.ts';
 import { stepWords } from '../core/message.ts';
 import { FIRST_MODELS } from '../core/models.ts';
 import type { Difference, Evidence } from '../core/proof.ts';
@@ -675,6 +675,21 @@ test('your answer is saved as a decision with a message for your chat, and the p
   expect(await says()).toEqual({ state: 'read', text: 'Your chat got your answer.' });
   expect(store.task(id).decisions.at(-1)).toMatchObject({ text: 'Today\nYour answer to: Which date?' });
   expect(await reviews.read(id)).toMatchObject({ question: null, options: [] });
+});
+
+test('a question of an agent says who asks, and your answer goes to the agent and not to your chat', async () => {
+  const loop = quick(READY_MADE.research!);
+  const { id } = store.create({ project: 'shop', title: 'Compare', decisions: [], parts: [], loop, chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: 'C:/shop' } });
+  store.record(id, { kind: 'started' });
+  store.record(id, { kind: 'launched', run: 1, agent: { id: 'a1', chat: 'c1' } });
+  store.record(id, { kind: 'agent-asked', run: 1, questions: [{ question: 'Is s3cret right?', options: ['Yes', 'No'] }] });
+  const question = store.task(id).question!;
+  expect(await reviews.read(id)).toMatchObject({ asker: 'researcher', asks: true, alert: 'amber', now: `researcher asks you: ${question}`, options: ['Yes', 'No'] });
+  reviews.answer(id, question, 'Yes');
+  expect(store.task(id).message).toBeUndefined();
+  const after = await reviews.read(id);
+  expect(after).toMatchObject({ asks: false, answered: true, alert: 'grey', now: 'researcher gets your answer now', question: null });
+  expect(after).not.toHaveProperty('asker');
 });
 
 test('an answer to an older question is refused', async () => {

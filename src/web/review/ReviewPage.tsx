@@ -105,7 +105,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
   const [open, setOpen] = useState<Open>(null);
   const [said, setSaid] = useState<Said | null>(null);
   const [told, setTold] = useState('');
-  const answer = useAnswer(review, sending, () => setSaid({ text: 'Saved.', yes: false, isAnswer: true }));
+  const answer = useAnswer(review, sending, () => setSaid(review.asker ? { text: `Saved. ${review.asker} gets your answer.`, yes: false } : { text: 'Saved.', yes: false, isAnswer: true }));
   const retry = useRetry(review, sending, (now) => {
     setSaid(now);
     setOpen(null);

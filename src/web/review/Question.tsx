@@ -63,12 +63,12 @@ function Option({ text, name, on, onChoose }: { text: string; name: string; on: 
   );
 }
 
-export function Question({ review: { id, options }, question, answer, hasTerminal }: { review: Review; question: string; answer: Answer; hasTerminal: boolean }) {
+export function Question({ review: { id, options, asker }, question, answer, hasTerminal }: { review: Review; question: string; answer: Answer; hasTerminal: boolean }) {
   const { chosen, choose, typed, type } = answer;
   return (
     <section aria-label="Question for you" className="space-y-4">
       <div>
-        <p className="text-label font-bold text-amber">Question</p>
+        <p className="text-label font-bold text-amber">{asker ? `Question from ${asker}` : 'Question'}</p>
         <h2 className="text-lead break-words whitespace-pre-line">{question}</h2>
       </div>
       {options.length > 0 && (
