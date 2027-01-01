@@ -516,5 +516,5 @@ test('a database of the version before keeps every lesson, its number and what i
   const tiesOf = (table: string) => db.prepare('SELECT "table" FROM pragma_foreign_key_list(?) ORDER BY 1').all(table).map((row) => row.table);
   expect([tiesOf('lessons'), tiesOf('lessons_given'), db.prepare('PRAGMA foreign_key_check').all()]).toEqual([[], ['lessons', 'tasks'], []]);
   db.close();
-  expect(() => store.lessons.given({ task: 2, run: 9, step: 'plan' }, [{ ...lessons[0]!, id: 99 }])).toThrow('FOREIGN KEY');
+  expect(() => store.lessons.given({ task: 99, run: 9, step: 'plan' }, store.lessons.all())).toThrow('FOREIGN KEY');
 });

@@ -17,7 +17,7 @@ lgtm never deletes a backup. Delete old ones yourself when they take too much ro
 3. Copy the backup into `.lgtm` and name the copy `lgtm.db`.
 4. Run `lgtm restart`.
 
-lgtm then knows only what it knew at that time. Your code and your branches stay as they are now. A picture that was deleted does not come back, and its page says "No picture is left". Also, tasks that you started later are gone from lgtm. Their branches stay, and no new task gets the number of such a branch.
+lgtm then knows only what it knew at that time. Your code and your branches stay as they are now. A picture that was deleted does not come back, and its page says "No picture is left". Tasks that you started later are gone from lgtm. Their branches stay, and no new task gets the number of such a branch.
 
 ## Clean up
 
