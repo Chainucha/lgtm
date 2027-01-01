@@ -106,7 +106,9 @@ export async function installPackages(copy: string): Promise<void> {
     const command = INSTALL[lock.split('/').at(-1)!]!;
     const cwd = join(copy, dirname(lock));
     // A hook of the project can link the packages of your folder into a copy. An install begins by emptying that folder, also through a link.
-    for (const link of await linksIn(cwd)) if (basename(link) === 'node_modules') await unlink(link);
+    // One that is in a commit belongs to the project, and goes only where this install would empty it.
+    const committed = await committedLinks(copy);
+    for (const link of await linksIn(cwd)) if (basename(link) === 'node_modules' && (link === join(cwd, 'node_modules') || !committed.includes(nameIn(copy, link)))) await unlink(link);
     await runShell(command, { cwd, maxBuffer: LOTS, windowsHide: true });
   }
   writeFileSync(ready, locks);
@@ -171,13 +173,16 @@ async function lookIn(folder: string, leaveOut: string[] = [], found: Inside = {
 export const linksIn = async (folder: string): Promise<string[]> => (await lookIn(folder)).links;
 
 const LINK_MODE = '120000';
+const committedLinks = async (folder: string): Promise<string[]> =>
+  (await git(folder, 'ls-files', '--stage', '-z')).split('\0').filter((line) => line.startsWith(LINK_MODE)).map((line) => line.slice(line.indexOf('\t') + 1));
+
 /**
  * Git on Windows goes through a junction when it deletes a copy, and empties the folder behind it. So each link goes first, and never what it leads to.
  * A link that is in a commit stays for Git. Git knows that one, deletes only the link, and would not delete a copy where it is missing.
  */
 async function takeLinksAway(folder: string): Promise<number> {
   if ((await lstat(folder)).isSymbolicLink()) throw new Error(`${folder} is a link to another place and was kept. lgtm deletes nothing through a link`);
-  const committed = (await git(folder, 'ls-files', '--stage', '-z')).split('\0').filter((line) => line.startsWith(LINK_MODE)).map((line) => line.slice(line.indexOf('\t') + 1));
+  const committed = await committedLinks(folder);
   const links = (await linksIn(folder)).filter((link) => !committed.includes(nameIn(folder, link)));
   for (const [gone, link] of links.entries()) {
     try {
@@ -215,7 +220,7 @@ async function commitsAtRisk(folder: string): Promise<string | null> {
  * A name that is not here only means that lgtm asks about one file more.
  */
 const MADE_AGAIN = {
-  folders: ['node_modules', 'dist', 'build', '.next', 'coverage', '.cache', '.turbo', '.vite', '.parcel-cache', '__pycache__', '.pytest_cache'],
+  folders: ['node_modules', 'dist', 'build', '.next', 'coverage', '.cache', '.turbo', '.vite', '.parcel-cache', '__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache', '.tox', '.venv', 'venv', '.gradle', '.svelte-kit', '.nuxt'],
   files: /\.(log|tsbuildinfo)$|(^|\/)\.eslintcache$/i,
 };
 /** A larger file is not compared, and counts as another one. */
@@ -231,8 +236,22 @@ async function isInProject(project: string, copy: string, name: string): Promise
   return (await readFile(own)).equals(await readFile(other));
 }
 
-/** A file that Git ignores and that only the copy has. */
-export type OwnFile = { name: string; bytes: number };
+/** A file that Git ignores and that only the copy has. With `files` it stands for that many of them in one folder, and its name ends with a slash. */
+export type OwnFile = { name: string; bytes: number; files?: number };
+/** Nobody reads a longer list of one folder, and a tool can write thousands of files there. */
+const MOST_OF_A_FOLDER = 20;
+
+/** Folders with many files become one line. `known` are the files of the copy that are no secret to Git. */
+function inFolders(own: OwnFile[], known: Set<string>, asKey: (name: string) => string): OwnFile[] {
+  const shared = new Set([...known].flatMap((name) => pathsTo(name).slice(0, -1)));
+  const folderOf = (name: string) => {
+    const folders = pathsTo(name).slice(0, -1);
+    // The whole folder when Git knows nothing in it, otherwise only the one where the file is.
+    return `${folders.find((folder) => !shared.has(asKey(folder))) ?? folders.at(-1) ?? '.'}/`;
+  };
+  return [...Map.groupBy(own, ({ name }) => folderOf(name))].flatMap(([name, all]) =>
+    (all.length > MOST_OF_A_FOLDER ? [{ name, bytes: all.reduce((sum, { bytes }) => sum + bytes, 0), files: all.length }] : all));
+}
 /** A copy, and what would be lost with it. With a `risk` or `unsaved` files it is never deleted. `risk` says why commits would be lost. */
 export type FoundCopy = { folder: string; risk: string | null; unsaved: string[]; own: OwnFile[] };
 
@@ -259,7 +278,14 @@ async function filesAtRisk(project: string, { folder }: Copy): Promise<Pick<Foun
     if (known.has(asKey(name)) || MADE_AGAIN.files.test(name) || (await isInProject(project, folder, name))) continue;
     own.push({ name, bytes: (await stat(file)).size });
   }
-  return { unsaved, own };
+  return { unsaved, own: inFolders(own, known, asKey) };
+}
+
+/** What makes Git refuse to delete a copy. Asked before anything in it is taken away. */
+async function gitKeeps(folder: string): Promise<string | null> {
+  if (existsSync(join(await git(folder, 'rev-parse', '--absolute-git-dir'), 'locked'))) return `It is locked. Unlock it with "git worktree unlock ${folder}"`;
+  const changed = (await git(folder, 'status', '--porcelain', '-z')).split('\0').filter(Boolean).map((line) => line.slice(3));
+  return changed.length ? `It has unsaved work: ${namedFiles(changed)}` : null;
 }
 
 /** Null when `removeCopy` would delete nothing. */
@@ -275,11 +301,13 @@ export async function removeCopy(project: string, place: Copy, agreed: OwnFile[]
   const { risk, unsaved, own } = copy;
   if (risk) throw new Error(`The copy was kept. ${risk}`);
   if (unsaved.length) throw new Error(`${place.folder} has unsaved work and was kept: ${namedFiles(unsaved)}`);
-  const more = own.filter(({ name, bytes }) => !agreed.some((one) => one.name === name && one.bytes === bytes)).map(({ name }) => name);
+  const more = own.filter(({ name, bytes, files }) => !agreed.some((one) => one.name === name && one.bytes === bytes && one.files === files)).map(({ name }) => name);
   if (more.length) {
     const [them, are] = more.length === 1 ? ['it', 'is'] : ['them', 'are'];
     throw new Error(`${place.folder} was kept, because only this copy has ${namedFiles(more)}. Git ignores ${them}, so ${them === 'it' ? 'it' : 'they'} ${are} in no commit. Only the user can delete ${them}, with "Remove this task" on the page of the task`);
   }
+  const kept = await gitKeeps(place.folder);
+  if (kept) throw new Error(`${place.folder} was kept. ${kept}`);
   const links = await takeLinksAway(place.folder);
   try {
     await git(project, 'worktree', 'remove', place.folder);

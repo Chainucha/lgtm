@@ -80,7 +80,7 @@ async function runOne(check: Check, i: number, { folder, proofFolder, clean, sig
     };
   } finally {
     // The command of the project knows this folder, so it can have left a link here.
-    for (const link of await linksIn(temp)) unlinkSync(link);
+    if (existsSync(temp)) for (const link of await linksIn(temp)) unlinkSync(link);
     rmSync(temp, { recursive: true, force: true });
   }
 }

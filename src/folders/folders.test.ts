@@ -138,6 +138,56 @@ test('files that Git ignores and only the copy has keep it, unless the user agre
   expect([existsSync(copy.folder), readFileSync(join(project, 'page.txt.bak'), 'utf8')]).toEqual([false, 'older']);
 });
 
+test('a folder with many files that Git ignores is one line, and the packages of Python are made again', async () => {
+  const { project, copy } = newProject();
+  await makeCopy(project, copy, 'copy', () => startOf(project, 'main', null));
+  writeFileSync(join(project, '.git/info/exclude'), 'rows\n.venv\n*.tmp\n');
+  const put = (name: string) => {
+    mkdirSync(dirname(join(copy.folder, name)), { recursive: true });
+    writeFileSync(join(copy.folder, name), 'rows');
+  };
+  put('.venv/lib/tool.py');
+  for (let i = 0; i < 25; i++) put(`rows/of/${i}.bin`);
+  for (let i = 0; i < 21; i++) put(`api/${i}.tmp`);
+  put('one.tmp');
+  const own = [{ name: 'api/', bytes: 84, files: 21 }, { name: 'one.tmp', bytes: 4 }, { name: 'rows/', bytes: 100, files: 25 }];
+  const found = (await findCopy(project, copy))!;
+  expect(found.unsaved).toEqual([]);
+  expect(found.own.toSorted((a, b) => a.name.localeCompare(b.name))).toEqual(own);
+  put('rows/new.bin');
+  await expect(removeCopy(project, copy, own)).rejects.toThrow('only this copy has rows/. Git ignores it');
+  unlinkSync(join(copy.folder, 'rows/new.bin'));
+  await removeCopy(project, copy, own);
+  expect(existsSync(copy.folder)).toBe(false);
+});
+
+test('a copy that Git would keep loses no link', async () => {
+  const { project, copy, outside, isWhole } = await copyAndOutside();
+  symlinkSync(outside, join(copy.folder, 'linked'), 'junction');
+  git(project, 'worktree', 'lock', copy.folder);
+  await expect(removeCopy(project, copy)).rejects.toThrow('It is locked. Unlock it with "git worktree unlock');
+  expect(lstatSync(join(copy.folder, 'linked')).isSymbolicLink()).toBe(true);
+  git(project, 'worktree', 'unlock', copy.folder);
+  await removeCopy(project, copy);
+  expect(existsSync(copy.folder)).toBe(false);
+  isWhole();
+});
+
+test('an install keeps a link named node_modules that is in a commit', async () => {
+  const { project, copy } = newProject();
+  git(project, 'config', 'core.symlinks', 'true');
+  const pack = { name: 'made-up', version: '1.0.0' };
+  writeFileSync(join(project, 'package.json'), JSON.stringify(pack));
+  writeFileSync(join(project, 'package-lock.json'), JSON.stringify({ ...pack, lockfileVersion: 3, packages: { '': pack } }));
+  mkdirSync(join(project, 'fixture/real'), { recursive: true });
+  writeFileSync(join(project, 'fixture/real/a.txt'), 'a');
+  symlinkSync('real', join(project, 'fixture/node_modules'), 'dir');
+  save(project, 'a fixture with a link');
+  await makeCopy(project, copy, 'leave', () => startOf(project, 'main', null));
+  expect(git(copy.folder, 'status', '--porcelain')).toBe('');
+  expect(lstatSync(join(copy.folder, 'fixture/node_modules')).isSymbolicLink()).toBe(true);
+});
+
 test('a file that the project folder has only through a link into the copy is not in two places', async () => {
   const { project, copy } = await copyAndOutside();
   mkdirSync(join(copy.folder, 'packages'));

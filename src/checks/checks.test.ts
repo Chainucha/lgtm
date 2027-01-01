@@ -54,6 +54,12 @@ test('a link that a check leaves beside its results goes, and what it leads to s
   expect([existsSync(left!.end), readFileSync(join(outside, 'mine.txt'), 'utf8')]).toEqual([false, 'mine']);
 });
 
+test('a check may delete the folder of its results', async () => {
+  write('tidy.js', "import { rmSync } from 'node:fs'; import { dirname } from 'node:path'; rmSync(dirname(process.argv[2]), { recursive: true });");
+  const { checks: [tidy] } = await run([], [{ name: 'Tidies up', run: 'node tidy.js {results}', minutes: 1 }]);
+  expect(tidy).toMatchObject({ ok: true });
+});
+
 test('runs the tests of a real project and looks up the named ones', async () => {
   const evidence = await run([
     { decision: 'd1', kind: 'test', what: 'says hello' },
