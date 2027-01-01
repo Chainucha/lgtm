@@ -44,6 +44,7 @@ A task starts with the decisions that you made in the chat. The review shows pro
 
 - `lgtm decide 3 "text"` adds a decision to a task.
 - `lgtm decide 3 "text" --under 2` adds one that follows from decision 2. The task page shows such decisions as a tree. At the start, `--decision "under 1 | text"` does the same.
+- `lgtm decide 3 "text" --answer 1` answers question 1 of the agent that does the work. Without `--answer` the question stays open. `lgtm history 3` shows the open questions with their numbers.
 
 The planner divides the work into parts and marks the risky ones. A high-risk part needs a yes of its own and shows the proof of its own decisions. If the planner expects more than 1,000 changed lines, it names the parts that could be a task of their own, and Claude asks you before the work starts.
 
@@ -170,9 +171,11 @@ lgtm runs its agents in the background of Claude, and Claude does that only in a
 
 ### An agent waits for you
 
-The card turns amber when an agent asks for a permission. Press **Show terminal** to open a terminal in Orca with that agent, and answer there. When Orca does not answer, the page gives you the command `claude attach` for any other terminal. For your own chat outside Orca it gives you `claude --resume`. You can close the terminal at any time, because the agent does not run in it.
+The card turns amber when an agent asks for a permission. An agent has the permissions in your Claude settings, and waits when it needs another one. Press **Show terminal** to open a terminal in Orca with that agent, and answer there. When Orca does not answer, the page gives you the command `claude attach` for any other terminal. For your own chat outside Orca it gives you `claude --resume`. You can close the terminal at any time, because the agent does not run in it.
 
 When its step is over, lgtm takes the agent off Claude's list and keeps the conversation. You can go on with it yourself with `claude --resume`. From then on it is a chat of yours, and lgtm leaves it alone. Do this only when the agent is off Claude's list, because lgtm tries again to remove one that Claude refused to remove.
+
+An agent that does the work can also [ask you a question](agents.md#let-an-agent-do-the-work). Answer that on the task page.
 
 ### An agent leaves a command running
 

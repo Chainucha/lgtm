@@ -24,7 +24,7 @@ import { BOARD_VIEWS, type createBoardStore } from '../store/board.ts';
 const callBody = z.object({ args: z.array(z.string()), cwd: z.string(), terminal: z.string().nullable(), claude: z.number().int().positive().nullable().default(null) });
 const listenBody = z.object({ id: z.string().min(1), chat: z.string().min(1), claude: z.number().int().positive(), terminal: z.string().nullable() });
 const commentBody = z.object({ decision: z.string().nullable(), text: z.string().trim().min(1).max(10_000) });
-const answerBody = z.object({ question: z.string(), text: z.string().trim().min(1).max(10_000) });
+const answerBody = z.object({ question: z.string(), number: z.number().int().positive().optional(), text: z.string().trim().min(1).max(10_000) });
 const lookBody = z.object({ decision: z.string(), look: z.string().regex(/^[0-9a-f]{64}$/) });
 const phoneBody = z.object({ endpoint: z.string().max(2_000), keys: z.object({ p256dh: z.string().regex(/^[\w-]{87}=?$/), auth: z.string().regex(/^[\w-]{22}(==)?$/) }) });
 const endpointBody = z.object({ endpoint: z.string().max(2_000) });
@@ -191,8 +191,8 @@ export function createApp({ token, port, tailscale, webDir, proofDir, service }:
     return c.json((await service().sessions.showTask(service().task(idOf(c)))) satisfies ShowAnswer);
   });
   app.post('/api/tasks/:id{[0-9]+}/answer', async (c) => {
-    const { question, text } = await readBody(c, answerBody);
-    service().reviews.answer(idOf(c), question, text);
+    const { number, ...answer } = await readBody(c, answerBody);
+    service().reviews.answer(idOf(c), { ...answer, ...(number !== undefined && { number }) });
     return c.body(null, 204);
   });
   app.post('/api/tasks/:id{[0-9]+}/looks', async (c) => {

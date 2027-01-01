@@ -83,6 +83,11 @@ export const START = 'Start Claude in a project folder on your computer. Type /l
 /** lgtm can show the terminal of these. An agent of lgtm gets one when you ask for it. */
 export const canShow = (where: SessionLine['where']): where is 'orca' | 'agent' => where === 'orca' || where === 'agent';
 
+/** lgtm gives your answer to an agent only from the page of the task. So while one asks, nothing offers a terminal to type it in. */
+export const isAskedByAgent = ({ asker }: Pick<TaskLine, 'asker'>): boolean => asker !== undefined;
+/** Whether a button can bring this chat of the item to the front. */
+export const offersTerminal = (item: Item, session = item.session): boolean => !!session?.open && !(item.kind === 'task' && isAskedByAgent(item.task));
+
 const RUNS = { terminal: 'Runs in a terminal outside Orca', editor: 'Runs in an editor', elsewhere: 'Runs outside Orca' };
 /** lgtm can only show terminals in Orca. For any other chat it says where to look. */
 export function howToFind({ where, folder, branch }: Pick<SessionLine, 'folder' | 'branch'> & { where: Exclude<SessionLine['where'], 'orca' | 'agent'> }): string {

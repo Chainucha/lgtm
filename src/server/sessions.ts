@@ -1,7 +1,7 @@
 import { homedir } from 'node:os';
 import { basename } from 'node:path';
 import { MAIN } from '../core/loop.ts';
-import { NotAllowed, stepOf, type Task } from '../core/task.ts';
+import { NotAllowed, stepOf, type Task, waitsForAnswer } from '../core/task.ts';
 import { gitPlaceOf, isInside, samePath } from '../folders/copy.ts';
 import { blankOut } from '../store/secrets.ts';
 import type { Store } from '../store/store.ts';
@@ -229,11 +229,12 @@ export function createSessions({ host, chats, openTasks, projects, secretsIn, pl
 
     /**
      * Shows the terminal where this task needs you: the agent's own while it does a step or asks for something, and otherwise yours.
+     * An agent that waits for your answer hears it from lgtm, so then it is yours too.
      * When Orca can't show it, it answers with the command that does.
      */
     async showTask(task: Task): Promise<ShowAnswer> {
       const { state, advice, chat } = task;
-      const agent = state.kind === 'running' && state.agent ? state.agent : advice?.kind === 'asked' && advice.waiting ? advice.agent : undefined;
+      const agent = state.kind === 'running' && state.agent && !waitsForAnswer(task) ? state.agent : advice?.kind === 'asked' && advice.waiting ? advice.agent : undefined;
       if (agent?.id) return showAgent(agent, chat?.terminal);
       if (!chat) throw new NotAllowed(`lgtm does not know the chat of this task. Tell the right chat to run "lgtm here ${task.id}"`);
       if ((await inFront(chat.terminal)) || (await inFront(await listedFor(chat.id)))) return SHOWN;

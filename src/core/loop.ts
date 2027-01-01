@@ -50,6 +50,10 @@ export const workStep = ({ steps }: Loop): Step | undefined => steps.slice(0, st
 /** These steps plan or make the work, so they need what the chat knew that started the task. */
 export const makesWork = (loop: Loop, id: string): boolean => isBeforeYou(loop, id) && loop.steps.some((step) => step.id === id && step.who !== LGTM && step.who !== REVIEWER);
 
+/** An agent makes the work in this step, so it commits, says which part it is at, and can ask you. A plan that comes first changes nothing. */
+export const isMaker = (loop: Loop, id: string): boolean =>
+  makesWork(loop, id) && loop.steps.some((step) => step.id === id && isAgent(step)) && (!isPlanner(loop, id) || workStep(loop)?.id === id);
+
 /** Nobody approved anything yet in these steps, so what you will look at can still change. */
 export const isBeforeYou = ({ steps }: Loop, id: string): boolean => steps.findIndex((step) => step.id === id) < steps.findIndex(({ who }) => who === YOU);
 

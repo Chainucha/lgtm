@@ -1,5 +1,5 @@
 import { branchOf } from './place.ts';
-import { changeStep, isCheckedNext, isPlanner, looksAfterYou, MAIN, makesWork, planned, workStep, YOU } from './loop.ts';
+import { changeStep, isCheckedNext, isMaker, isPlanner, looksAfterYou, MAIN, makesWork, planned, workStep, YOU } from './loop.ts';
 import { lessonText, type Lesson } from './lesson.ts';
 import { modelWords } from './models.ts';
 import { SAYS_RULE, SHOWS_FORMS } from './shows.ts';
@@ -120,16 +120,20 @@ A decision you name nothing for is shown to the user as your claim only. That is
 
 const markRule = (id: number) => `Start the description of each helper you use with "lgtm ${id}/1:", or "lgtm ${id}/2,3:" when it works on parts 2 and 3.`;
 
+/** Your chat and an agent follow the same rules for commits. Only the way into a copy differs. */
+function commitRule({ id, place: { kind } }: Task, intoCopy: string): string {
+  const move = kind === 'copy' ? intoCopy : `Work on the branch ${branchOf(id)}. If it does not exist yet, create it from the branch the folder is on.`;
+  return `${move} Commit the work on that branch, and only files that belong to this task. Don't merge it into another branch, and don't push.`;
+}
+
+const partRule = ({ id, parts }: Task) => parts.length
+  ? `\nShow the user which part you work on: lgtm part ${id} 1 when you begin part 1, and lgtm part ${id} 1 --done when it is finished, also when a helper did it. ${markRule(id)}`
+  : '';
+
 function forMain(task: Task, run: number): string {
-  const move = task.place.kind === 'copy'
-    ? `Work in the task's folder. If this session is not in it yet, call EnterWorktree with path ${task.place.folder} first.`
-    : `Work on the branch ${branchOf(task.id)}. If it does not exist yet, create it from the branch the folder is on.`;
   const checked = isCheckedNext(task.loop, task.step);
   const split = task.parts.length > 1 ? `\nIf the plan says that some parts could be a task of their own, and the user did not decide about that yet, ask them with lgtm ask before you begin, with one --option to split and one to keep it together. When they split it, start the rest with lgtm start, and name it with --not-done here.` : '';
-  const byPart = task.parts.length
-    ? `\nShow the user which part you work on: lgtm part ${task.id} 1 when you begin part 1, and lgtm part ${task.id} 1 --done when it is finished, also when a helper did it. ${markRule(task.id)}`
-    : '';
-  return `This step is yours. ${move} Commit the work on that branch, and only files that belong to this task. Don't merge it into another branch, and don't push.${split}${byPart}
+  return `This step is yours. ${commitRule(task, `Work in the task's folder. If this session is not in it yet, call EnterWorktree with path ${task.place.folder} first.`)}${split}${partRule(task)}
 Finished: lgtm done ${task.id} --run ${run} --why "why it is right, in one sentence" --proof "what you saw" --not-done "what you left out, and why"${checked ? ' --shows "1 | test | title of the test" --shows "2 | page | /path | what is different now, and where to look"' : ''}
 Use --not-done once for each thing you left out or did differently, ${task.parts.length ? 'with "1 | why" when it is about part 1, ' : ''}or write --not-done nothing. The user reads it as it is.
 Not possible: the same command with --failed, and the reason in --why
@@ -156,6 +160,18 @@ PART: high, database | name of a part that changes the database` : ''}
 `;
 }
 
+/** For an agent that makes the work. lgtm gives it the answers in the same conversation. */
+const makerRule = (task: Task) => `
+${commitRule(task, `Work in the task's folder, on the branch ${branchOf(task.id)}.`)} What is in no commit is not in the result.${partRule(task)}
+
+A wrong guess costs more than a question. When the decisions leave something open that changes the result, and the project does not answer it, ask the user. End your turn, and start your last message with these lines in place of passed or failed:
+LGTM: asks - the question
+OPTION: an answer to choose
+OPTION: another answer
+The user sees only these lines, often on a phone. So the question must say all they need to choose. Leave the options out when there are no clear ones. For a second question, write another LGTM line with its own options below it.
+You get the answers here and go on with the step. Don't use lgtm ask, because that answer would not reach you.
+`;
+
 function forAgent(task: Task, models: string[]): string {
   const planning = !task.parts.length && task.loop.steps[0]!.id === task.step
     ? `\nAt the end, split the work into parts, one line each, high when a mistake would be costly.
@@ -170,7 +186,7 @@ If the whole will likely change more than ${LARGE_TASK} lines and some parts are
 Keep it under 7,000 characters. Start it with exactly one of these lines:
 LGTM: passed - why, in one sentence
 LGTM: failed - why, in one sentence
-${planning}${modelRule(task, models)}${isCheckedNext(task.loop, task.step) ? `\nThen one line for each decision you can show:\nSHOWS: 1 | test | title of the test\nSHOWS: 2 | page | /path | what is different now, and where to look\n${SHOWS_RULE}\n` : ''}${workStep(task.loop)?.id === task.step ? `${task.parts.length ? `\n${markRule(task.id)}\n` : ''}
+${isMaker(task.loop, task.step) ? makerRule(task) : ''}${planning}${modelRule(task, models)}${isCheckedNext(task.loop, task.step) ? `\nThen one line for each decision you can show:\nSHOWS: 1 | test | title of the test\nSHOWS: 2 | page | /path | what is different now, and where to look\n${SHOWS_RULE}\n` : ''}${workStep(task.loop)?.id === task.step ? `
 At the end, one line for each thing you left out or did differently${task.parts.length ? ', with the number of a part when it is about one' : ''}. The user reads it as it is:
 NOT DONE: what, and why${task.parts.length ? '\nNOT DONE: 1 | why part 1 is not finished' : ''}
 Or this line when nothing is left:

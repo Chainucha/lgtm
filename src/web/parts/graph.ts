@@ -1,4 +1,4 @@
-import { MAIN } from '../../core/loop.ts';
+import { isAgent, MAIN } from '../../core/loop.ts';
 import { helpersOf } from '../../core/parts.ts';
 import type { Review, SessionLine } from '../api.ts';
 import { agentWorkers, doStep, helperWorkers, type SeenHelper, seenHelpers, type State, terminalState, terminalWorker, type Worker } from './workers.ts';
@@ -34,7 +34,9 @@ export function partGraphOf(review: Seen, sessions: SessionLine[] | null, now: n
   const work = doStep(review);
   const isAtWork = state === 'running' && steps.findIndex((step) => step.state === 'now') === loop.findIndex((step) => step === work);
   const isTerminals = isAtWork && work?.who === MAIN;
-  const terminal = isTerminals ? terminalState(review, own.find(({ step }) => step === null)) : 'waiting';
+  const agent = work && isAgent(work) ? work.who : undefined;
+  // Whoever does the step itself: your terminal, or an agent in its place.
+  const worker = isTerminals ? terminalState(review, own.find(({ step }) => step === null)) : !isAtWork || !agent ? 'waiting' : review.alert === 'grey' ? 'working' : 'needs';
 
   const wasHandedOver = inShort.done.by !== null;
   const isOver = wasHandedOver && !inShort.again;
@@ -44,7 +46,7 @@ export function partGraphOf(review: Seen, sessions: SessionLine[] | null, now: n
 
   function stateOf(part: Part): State {
     if (isAtWork && helpers.parts[part.id]!.some((helper) => helper.now === 'working')) return 'working';
-    if (isBegun(part)) return terminal === 'working' ? 'working' : 'waiting';
+    if (isBegun(part)) return worker === 'working' ? 'working' : 'waiting';
     if (yourTurn && part.risk === 'high' && !part.approved) return 'needs';
     if (part.doneAt !== undefined) return 'done';
     if (leftOut(part).length) return 'left';
@@ -61,7 +63,7 @@ export function partGraphOf(review: Seen, sessions: SessionLine[] | null, now: n
   function workersOf(part: Part): Worker[] {
     const { startedAt, doneAt } = part;
     const itself = startedAt === undefined ? [] : [
-      doneAt === undefined ? terminalWorker(terminal, 'Does this part itself', startedAt, now) : terminalWorker('done', 'Did this part itself', startedAt, doneAt),
+      doneAt === undefined ? terminalWorker(worker, 'Does this part itself', startedAt, now, agent) : terminalWorker('done', 'Did this part itself', startedAt, doneAt, agent),
     ];
     return [...itself, ...helperWorkers(helpers.parts[part.id]!, now)];
   }
@@ -92,8 +94,9 @@ export function partGraphOf(review: Seen, sessions: SessionLine[] | null, now: n
     whole: {
       needs: needed.kind ? needed.text : chatAsks ? 'Its chat waits for you in the terminal' : null,
       workers: [
-        ...agentWorkers(review, now),
-        ...(onNoPart ? [terminalWorker(terminal, `Does the step ${work.name}`, path.at(-1)?.go?.from ?? now, now)] : []),
+        // On a part it began, it stands there.
+        ...agentWorkers(review, now).filter(({ key }) => !(isAtWork && parts.some(isBegun) && key === `agent ${work?.id}`)),
+        ...(onNoPart ? [terminalWorker(worker, `Does the step ${work.name}`, path.at(-1)?.go?.from ?? now, now)] : []),
         ...helperWorkers(helpers.whole, now),
       ],
       note: areGone ? `${open ? 'The chat of this task is closed' : 'This task has ended'}, so lgtm no longer knows its helpers.`

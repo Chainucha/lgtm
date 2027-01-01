@@ -12,7 +12,7 @@ import { Notice } from '../shell/Notice.tsx';
 import { StatusMark } from '../shell/StatusMark.tsx';
 import { useShow } from '../ShowTerminal.tsx';
 import { count } from '../words.ts';
-import { groupWork, lineOf, missingChats, PRIVATE } from '../work.ts';
+import { groupWork, lineOf, missingChats, offersTerminal, PRIVATE } from '../work.ts';
 import { agentsOf, type Block, howManyWords, nobodyWords } from './agents.ts';
 import { ChatDrawing } from './ChatDrawing.tsx';
 import { EARLIER_ID, useSteady } from './useSteady.ts';
@@ -38,7 +38,7 @@ function Agents({ tasks, chats, missing, nobody }: Props) {
   const next = useMemo(() => agentsOf(cardsOf(groupWork(tasks, chats, now)), missing, now), [tasks, chats, missing.join(), now]);
   const { view, gone, handlers } = useSteady(next);
   const { live, added, earlier } = view;
-  const first = live.find(({ alert, session }) => alert === 'amber' && session.open)?.key;
+  const first = live.find(({ alert, card, session }) => alert === 'amber' && offersTerminal(card.item, session))?.key;
   const blocks = (all: Block[]) => all.length > 0 && (
     <div className="grid items-start xl:grid-cols-2 xl:gap-x-8">
       {all.map((block) => <Folds key={block.key} gone={gone.has(block.key)}><ChatBlock block={block} now={now} gone={gone} loud={block.key === first} /></Folds>)}
@@ -84,7 +84,7 @@ function ChatHead({ block, now, loud }: Omit<BlockProps, 'gone'>) {
   const { busy, show, note } = useShow('/api/sessions/show', { id: session.id });
   const secret = !place;
   const waits = session.state === 'waiting';
-  const canShow = isHere() && session.open;
+  const canShow = isHere() && offersTerminal(card.item, session);
   return (
     <div className={`${BLOCK} ${FRAME[alert]} relative px-4 py-3 hover:bg-lift`}>
       {/* The button comes after the title for the keyboard, and stands beside the status. On a phone it is a row of its own. */}

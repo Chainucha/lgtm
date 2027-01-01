@@ -73,7 +73,7 @@ Type `/lgtm` without `quick` to use a team. The **Build** team has these steps:
 | Step | Who does it |
 |---|---|
 | Plan | the `tech-lead` agent |
-| Do | Claude, in your own chat |
+| Do | Claude, in your own chat, or [an agent that you choose](docs/guide/agents.md#let-an-agent-do-the-work) |
 | Check | lgtm |
 | You check | you |
 | Code review | the `code-reviewer` agent |
@@ -89,7 +89,7 @@ This command is for PowerShell on Windows, and it leaves a file alone that you a
 
 If an agent is missing, the task stops at its step.
 
-There are two more teams. **Design** plans with `ux-ui-designer`, and **Research** works with `researcher`. When a task of any team fails twice, lgtm asks `adviser` for advice.
+There are two more teams. **Design** plans with `ux-ui-designer`, and **Research** works with `researcher`. `builder` is in no team. Choose it on the **Teams** page when an agent should do the work in place of your chat. When a task of any team fails twice, lgtm asks `adviser` for advice.
 
 ## Commands you may need
 

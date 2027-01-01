@@ -64,10 +64,10 @@ export function terminalState({ question, inShort, waitsForChat }: Pick<Review, 
   return waitsForChat || inShort.needed.kind === 'look' ? 'waiting' : 'working';
 }
 
-/** `to` is now while it is not finished. */
-export function terminalWorker(state: 'working' | 'needs' | 'waiting' | 'done', about: string, from: number, to: number): Worker {
+/** `to` is now while it is not finished. `agent` does the step in place of your terminal. */
+export function terminalWorker(state: 'working' | 'needs' | 'waiting' | 'done', about: string, from: number, to: number, agent?: string): Worker {
   const says = { working: workingFor(from, to), done: `Done, took ${lasted(to - from)}`, needs: 'Waits for you', waiting: 'Not at work now' }[state];
-  return { key: 'terminal', kind: 'terminal', name: 'Your terminal', about, state, says };
+  return { ...(agent ? { key: 'itself', kind: 'agent', name: agent } : { key: 'terminal', kind: 'terminal', name: 'Your terminal' }), about, state, says };
 }
 
 /** The step in which the parts are made. */

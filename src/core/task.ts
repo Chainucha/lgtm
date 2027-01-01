@@ -1,6 +1,6 @@
 import { isAtOrigin, wordsFor } from './landing.ts';
 import type { Link } from './links.ts';
-import { changeStep, isAgent, isBeforeYou, landingOf, type Loop, MAIN, ofStep, planned, type Step, usesTokens, workStep, YOU } from './loop.ts';
+import { changeStep, isAgent, isBeforeYou, isMaker, landingOf, type Loop, MAIN, ofStep, planned, type Step, usesTokens, workStep, YOU } from './loop.ts';
 import { type Models, modelWords, type StepModel } from './models.ts';
 import type { Place } from './place.ts';
 import type { Shows } from './proof.ts';
@@ -72,6 +72,19 @@ export type Advice =
  */
 export type Watch = { pid?: number; from: number | null; remindedAt?: number; stopped?: string };
 
+/** `options` are answers to choose from, when it came with any. */
+export type Question = { question: string; options?: string[] };
+
+/** One of an agent. Its number belongs to it alone in this task, because the same words can come twice. */
+export type AgentQuestion = Question & { number: number };
+/** What you said, with the number of the decision that it is now. `answers` is the number of the question it answers, if any. */
+export type Heard = { decision: number; text: string; answers?: number };
+
+/** What the agent of a step asked you. `open` are its questions without an answer. `heard` is what you said since it asked, which it did not get yet. */
+export type Asks = { open: AgentQuestion[]; heard: Heard[] };
+
+type Running = { kind: 'running'; run: number; given: boolean; model?: StepModel; version?: string; heardAt?: number; waiting?: boolean; again?: true; watch?: Watch };
+
 export type TaskState =
   /** The project was full, or the task waits for one in the queue. `turn` only says who comes before whom in the queue of the project, so numbers can be missing. `since` is when it came. */
   | { kind: 'queued'; turn: number; since: number }
@@ -80,8 +93,10 @@ export type TaskState =
    * `given` is false until the work has reached whoever does the step. An agent starts with it. `waiting` means the agent needs a person.
    * `again` means this is the second try after a program failed. `watch` is only there while your terminal does the step.
    * `model` is there when an agent does it, but not for a step that began before lgtm knew models.
+   * With `asks` its turn is over, and it goes on when it has your answers.
    */
-  | { kind: 'running'; run: number; given: boolean; model?: StepModel; agent?: AgentRef; version?: string; heardAt?: number; waiting?: boolean; again?: true; watch?: Watch }
+  | (Running & { agent?: AgentRef; asks?: undefined })
+  | (Running & { agent: AgentRef; asks: Asks })
   /** With `why`, a program failed and the step gets a second try. Without it, the usage limit was reached. */
   | { kind: 'paused'; until: number; why?: string }
   /** `commit` is the one that the parts in `approved` were approved at. */
@@ -155,7 +170,9 @@ export type Task = {
   pushing?: string[];
   /** The commits of others that the page named before your yes, because they go to origin with this work. */
   alongSeen?: string[];
-  /** A question that waits for your answer. */
+  /** How many questions its agents asked you, so that each has a number of its own. */
+  questions?: number;
+  /** A question of your chat that waits for your answer. What an agent asks stands in the state, see `questionOf`. */
   question?: string;
   /** Answers to choose from, when the question came with any. */
   options?: string[];
@@ -192,7 +209,8 @@ export type TaskEvent =
   /** You chose a model for a step, or took your choice back with null. */
   | { kind: 'model-chosen'; step: string; model: string | null }
   | { kind: 'launched'; run: number; agent: AgentRef; version?: string }
-  | { kind: 'given'; run: number }
+  /** `heard` is how many of your words the agent got, when it waited for them. */
+  | { kind: 'given'; run: number; heard?: number }
   | { kind: 'watched'; run: number; watch: Watch }
   /** `notDone` is null when the worker did not say what it left out, and missing for a step that is not asked. */
   | ({ kind: 'passed'; run: number; testedCommit?: string; pullRequest?: PullRequest; notDone?: NotDone[] | null } & Outcome)
@@ -231,8 +249,14 @@ export type TaskEvent =
   | { kind: 'part-worked'; part: number; done: boolean }
   | { kind: 'shows-set'; shows: Shows[] }
   | { kind: 'asked'; question: string; options?: string[] }
-  /** `under` is the number of the decision this one follows from. */
+  /** The agent of the step ended its turn with these questions, and waits for you. */
+  | { kind: 'agent-asked'; run: number; questions: Question[] }
+  /** The agent ended its work although you did not answer here, for example because you wrote in its terminal. */
+  | { kind: 'went-ahead'; run: number }
+  /** `under` is the number of the decision this one follows from. It answers the question of your chat, if there is one. */
   | { kind: 'decided'; text: string; under?: number }
+  /** A decision that answers a question of the agent, by the number of that question. */
+  | { kind: 'answered'; question: number; text: string; under?: number }
   /** A link that is there already gets the new reason. */
   | { kind: 'linked'; after: Link[] }
   | { kind: 'unlinked'; after: number[] }
@@ -254,6 +278,18 @@ export class NotAllowed extends Error {}
 
 /** Why your terminal no longer works on its step, or null when nothing looks wrong. */
 export const stoppedTerminal = ({ state }: Task): string | null => (state.kind === 'running' && state.watch?.stopped) || null;
+
+/** The agent of the step asked you something and did not go on yet. */
+export const asksOf = ({ state }: Pick<Task, 'state'>): Asks | undefined => (state.kind === 'running' ? state.asks : undefined);
+/** It waits for you, and not for lgtm to tell it your answers. */
+export const waitsForAnswer = (task: Pick<Task, 'state'>): boolean => !!asksOf(task)?.open.length;
+/** The question that the task shows. One of your chat goes before those of the agent. Only one of an agent has an `asker` and a number. */
+export function questionOf(task: Task): (Question & { asker?: string; number?: number }) | null {
+  const { question, options } = task;
+  if (question !== undefined) return { question, ...(options && { options }) };
+  const first = asksOf(task)?.open[0];
+  return first ? { ...first, asker: stepOf(task).who } : null;
+}
 
 export const isOpen = (task: Task) => task.state.kind !== 'done' && task.state.kind !== 'abandoned';
 
@@ -385,6 +421,14 @@ function approve(task: Task, already: string[], { parts: ids, commit, found = []
   return all ? finishStep({ ...rest, ...(commit && { approvedCommit: commit }), ...(along.length && { alongSeen: along }) }) : { ...task, state: { kind: 'your-turn', approved, ...(commit && { commit }) } };
 }
 
+/** An agent without an open question that heard all of your words simply goes on. */
+function withAsks({ asks: _, ...rest }: Extract<TaskState, { asks: Asks }>, asks: Asks): TaskState {
+  return asks.open.length || asks.heard.length ? { ...rest, asks } : rest;
+}
+
+/** An answer such as "No" says nothing without its question. */
+export const answerText = (text: string, question: string) => `${text}\nYour answer to: ${question}`;
+
 /** The numbers are what people and agents type. A decision only follows from an earlier one, so there is never a circle. */
 export function parentProblem(number: number, under: number): string | null {
   if (under === number) return `Decision ${number} can't follow from itself`;
@@ -392,9 +436,29 @@ export function parentProblem(number: number, under: number): string | null {
   return under > number ? `Decision ${number} was made before decision ${under}, so it can't follow from it` : null;
 }
 
-function decide(task: Task, { text, under }: Extract<TaskEvent, { kind: 'decided' }>, at: number): Task {
-  const { decisions } = task;
-  const known = decisions.findIndex((decision) => decision.text === text);
+const withQuestion = (text: string, question: string) => (text.includes(question) ? text : answerText(text, question));
+
+/** An answer to an agent is saved with its question. A fresh agent finds only the decisions, and "No" says nothing there. */
+function decisionText(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answered' }>): string {
+  const asked = event.kind === 'answered' ? asksOf(task)?.open.find(({ number }) => number === event.question) : undefined;
+  return asked ? withQuestion(event.text, asked.question) : event.text;
+}
+
+function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answered' }>, at: number): Task {
+  const { decisions, state } = task;
+  const { under } = event;
+  const text = decisionText(task, event);
+  const open = asksOf(task)?.open ?? [];
+  const answers = event.kind === 'answered' ? event.question : undefined;
+  if (answers !== undefined && !open.some(({ number }) => number === answers)) {
+    const others = open.length ? `The open ones are ${LIST.format(open.map(({ number }) => String(number)))}. ` : '';
+    throw new NotAllowed(`Question ${answers} of task ${task.id} does not wait for an answer now. ${others}Nothing changed.`);
+  }
+  const same = decisions.findLastIndex((decision) => decision.text === text);
+  // "Yes", "No" and "Yes" again to one question must end with "Yes", because a fresh agent finds only the decisions.
+  const asked = open.find(({ number }) => number === answers)?.question;
+  const isOverruled = asked !== undefined && decisions.slice(same + 1).some((decision) => decision.text.includes(asked));
+  const known = isOverruled ? -1 : same;
   const number = known < 0 ? decisions.length + 1 : known + 1;
   if (under !== undefined) {
     if (under > decisions.length) {
@@ -406,16 +470,30 @@ function decide(task: Task, { text, under }: Extract<TaskEvent, { kind: 'decided
   const after = under === undefined ? undefined : decisions[under - 1]!.id;
   const old = decisions[known];
   const moves = !!old && after !== undefined && old.after !== after;
-  if (old && !moves && task.question === undefined) return task;
+  // Only words that name no question of the agent can be about the one of your chat.
+  const ofChat = answers === undefined ? task.question : undefined;
+  if (old && !moves && answers === undefined && ofChat === undefined) return task;
   const { question: _, options: __, ...rest } = task;
-  if (!old) return { ...rest, decisions: [...decisions, { id: `d${number}`, text, ...(after && { after }), at }] };
-  return moves ? { ...rest, decisions: decisions.with(known, { ...old, after }) } : rest;
+  const next: Task = {
+    ...(ofChat === undefined ? task : rest),
+    ...(!old ? { decisions: [...decisions, { id: `d${number}`, text, ...(after && { after }), at }] } : moves && { decisions: decisions.with(known, { ...old, after }) }),
+  };
+  if (state.kind !== 'running' || !state.asks || (old && answers === undefined && ofChat === undefined)) return next;
+  const heard: Heard = { decision: number, text: ofChat === undefined ? text : withQuestion(text, ofChat), ...(answers !== undefined && { answers }) };
+  return { ...next, state: { ...state, asks: { open: open.filter((one) => one.number !== answers), heard: [...state.asks.heard, heard] } } };
+}
+
+/** The agent's last message stays the same until it hears you. Then each question in it is open or answered, and every open one is in it. */
+function isSameMessage({ open, heard }: Asks, questions: Question[]): boolean {
+  const isAnswered = (question: string) => heard.some(({ text, answers }) => answers !== undefined && text.includes(question));
+  return questions.every(({ question }) => open.some((one) => one.question === question) || isAnswered(question))
+    && open.every((one) => questions.some(({ question }) => question === one.question));
 }
 
 function workOnPart(task: Task, { part: number, done }: Extract<TaskEvent, { kind: 'part-worked' }>, at: number): Task {
   const { id, parts, partWork = {} } = task;
   const step = stepOf(task);
-  if (task.state.kind !== 'running' || step.who !== MAIN) throw new NotAllowed(`Task ${id} is at "${step.name}", and your terminal has no step to do there. Nothing changed.`);
+  if (task.state.kind !== 'running' || (step.who !== MAIN && !isMaker(task.loop, step.id))) throw new NotAllowed(`Task ${id} is at "${step.name}", and your terminal has no step to do there. Nothing changed.`);
   const part = parts[number - 1];
   if (!part) throw new NotAllowed(`Task ${id} has no part ${number}. ${parts.length ? `Give a number from 1 to ${parts.length}` : 'It has no parts'}`);
   const { startedAt, doneAt } = partWork[part.id] ?? {};
@@ -436,7 +514,7 @@ function chooseModel(task: Task, { step: id, model }: Extract<TaskEvent, { kind:
 }
 
 /** What can happen to a task in the queue. Everything else belongs to a step, and none of its steps has started. */
-const IN_QUEUE: TaskEvent['kind'][] = ['let-in', 'sorted', 'asked', 'decided', 'model-chosen', 'linked', 'unlinked', 'abandoned'];
+const IN_QUEUE: TaskEvent['kind'][] = ['let-in', 'sorted', 'asked', 'decided', 'answered', 'model-chosen', 'linked', 'unlinked', 'abandoned'];
 
 /** Returns the same task object when the event changes nothing. */
 export function apply(task: Task, event: TaskEvent, at: number): Task {
@@ -482,10 +560,20 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
     }
     case 'model-chosen':
       return isOpen(task) ? chooseModel(task, event) : refuse();
-    case 'launched':
-    case 'given':
+    case 'launched': {
       if (state.kind !== 'running' || state.run !== event.run) return task;
-      return { ...task, state: { ...state, given: true, ...(event.kind === 'launched' && { agent: event.agent, ...(event.version && { version: event.version }) }) } };
+      const { asks: _, ...rest } = state;
+      return { ...task, state: { ...rest, given: true, agent: event.agent, ...(event.version && { version: event.version }) } };
+    }
+    case 'given': {
+      if (state.kind !== 'running' || state.run !== event.run) return task;
+      if (!state.asks) return { ...task, state: { ...state, given: true } };
+      // You can decide more while the agent is told.
+      return { ...task, state: withAsks({ ...state, waiting: false, heardAt: at }, { ...state.asks, heard: state.asks.heard.slice(event.heard) }) };
+    }
+    case 'went-ahead':
+      if (state.kind !== 'running' || state.run !== event.run || !state.asks?.open.length) return task;
+      return { ...task, state: withAsks({ ...state, heardAt: at }, { ...state.asks, open: [] }) };
     case 'watched':
       return state.kind === 'running' && state.run === event.run ? { ...task, state: { ...state, watch: event.watch } } : task;
     case 'passed':
@@ -510,6 +598,8 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       if (event.kind === 'misnamed') return mayAskForNames(task) ? enter({ ...task, namesAsked: true }, stepOf(task).if_fails!) : refuse();
       if (event.kind === 'broke') {
         const { why, stop } = event;
+        // Its agent is gone, and nothing failed at work. A fresh one finds your answers among the decisions.
+        if (!stop && asksOf(task)) return enter(task, task.step);
         return { ...task, state: stop || (state.kind === 'running' && state.again) ? { kind: 'needs-you', why, unjudged: true } : { kind: 'paused', until: at + RETRY_AFTER_MS, why } };
       }
       return { ...task, state: { kind: 'paused', until: event.until } };
@@ -573,7 +663,19 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       const { options: _, ...rest } = task;
       return { ...rest, question: event.question, ...(event.options?.length && { options: event.options }) };
     }
+    case 'agent-asked': {
+      if (event.run > task.runs || !isMaker(task.loop, task.step) || !event.questions.length) return refuse();
+      if (state.kind !== 'running' || state.run !== event.run) return task;
+      if (!state.agent) return refuse();
+      const { asks } = state;
+      if (asks && isSameMessage(asks, event.questions)) return task;
+      let { questions = 0 } = task;
+      // A question that it asks once more keeps its number, because the page may show it now.
+      const open = event.questions.map((one) => ({ ...one, number: asks?.open.find(({ question }) => question === one.question)?.number ?? ++questions }));
+      return { ...task, questions, state: { ...state, agent: state.agent, waiting: false, asks: { open, heard: asks?.heard ?? [] } } };
+    }
     case 'decided':
+    case 'answered':
       return isOpen(task) ? decide(task, event, at) : refuse();
     case 'linked': {
       const after = [...new Set([...task.after, ...event.after.map((link) => link.task)])];
@@ -633,6 +735,8 @@ export function doneWords({ loop, testedCommit }: Task): string {
 
 /** `model` is there on the lines of a try that an agent did. */
 export type HistoryLine = { step: string; what: string; went: 'well' | 'badly' | null; why: string; proof: string[]; model?: StepModel };
+
+const openOf = (task: Task) => (asksOf(task)?.open ?? []).map(({ number, question }) => `question ${number}: ${question}`).join(' / ');
 
 export const NEW_TRY = 'You asked for another try';
 /** Your own words need no other proof. */
@@ -711,8 +815,15 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
       return line(`Parts set: ${after.parts.map((part) => `${part.name} (${part.risk})`).join(', ') || 'none'}`, null, leftOutWords(event.leftOut));
     case 'asked':
       return line(`Question for you: ${event.question}`);
+    case 'agent-asked':
+      return line(`${step.who} asks you ${openOf(after)}`);
+    case 'went-ahead':
+      return line(`${step.who} went on without your answer to ${openOf(before)}`);
     case 'decided':
-      return line(event.under === undefined ? `You decided: ${event.text}` : `You decided, following from ${event.under}: ${event.text}`);
+    case 'answered': {
+      const text = decisionText(before, event);
+      return line(event.under === undefined ? `You decided: ${text}` : `You decided, following from ${event.under}: ${text}`);
+    }
     case 'linked': {
       const changed = after.after.filter((id) => after.afterWhy?.[id] !== before.afterWhy?.[id]);
       const [known, fresh] = [changed.filter((id) => before.after.includes(id)), changed.filter((id) => !before.after.includes(id))];

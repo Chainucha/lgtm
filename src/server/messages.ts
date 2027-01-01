@@ -43,8 +43,8 @@ export type Messages = ReturnType<typeof createMessages>;
 
 /** Tells your phone when a task begins to need you. It says nothing about work that goes well. */
 export function createMessages({ phones, keys, list, send = fetch, now = Date.now }: Options) {
-  /** The tasks that need you, with the reason and since when. `told` means no message has to follow. */
-  let known: Map<number, { words: string; since: number; told: boolean }> | null = null;
+  /** The tasks that need you, with the reason, who asks and since when. `told` means no message has to follow. */
+  let known: Map<number, { words: string; asker: string | undefined; question: number | undefined; since: number; told: boolean }> | null = null;
 
   async function sendTo(phone: Phone, words: string, needs: number, task: number | null): Promise<number> {
     const text = JSON.stringify({
@@ -93,12 +93,12 @@ export function createMessages({ phones, keys, list, send = fetch, now = Date.no
         known = null;
         return;
       }
-      const needy = (await list()).filter(({ alert }) => alert !== 'grey').map((task) => ({ id: task.id, words: wordsFor(task, task.asks) }));
+      const needy = (await list()).filter(({ alert }) => alert !== 'grey').map((task) => ({ id: task.id, asker: task.asker, question: task.questionNumber, words: wordsFor(task, task.asks) }));
       const before = known;
       // What needed you before lgtm started, or before you turned this on, is on the page already.
-      known = new Map(needy.map(({ id, words }) => {
+      known = new Map(needy.map(({ id, words, asker, question }) => {
         const old = before?.get(id);
-        return [id, old?.words === words ? old : { words, since: now(), told: before === null }];
+        return [id, old?.words === words && old.asker === asker && old.question === question ? old : { words, asker, question, since: now(), told: before === null }];
       }));
       for (const [id, one] of known) {
         if (one.told || now() - one.since < SETTLE_MS) continue;

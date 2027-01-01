@@ -4,13 +4,13 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { readPatch, sameLines } from '../core/changes.ts';
 import type { Landing } from '../core/landing.ts';
-import { type Loop, withMerge } from '../core/loop.ts';
+import { type Loop, quick, withMerge } from '../core/loop.ts';
 import { stepWords } from '../core/message.ts';
 import { FIRST_MODELS } from '../core/models.ts';
 import type { Difference, Evidence } from '../core/proof.ts';
 import { READY_MADE } from '../core/ready-made.ts';
 import type { RiskyRule } from '../core/risky.ts';
-import type { Part } from '../core/task.ts';
+import { type Part, questionOf } from '../core/task.ts';
 import type { TestList } from '../core/test-list.ts';
 import type { MergeTrouble } from '../folders/merge.ts';
 import { openStore, type Store } from '../store/store.ts';
@@ -665,7 +665,7 @@ test('your answer is saved as a decision with a message for your chat, and the p
   store.record(id, { kind: 'asked', question: 'Which date?', options: ['Today', 'Tomorrow'] });
   expect(await reviews.read(id)).toMatchObject({ question: 'Which date?', options: ['Today', 'Tomorrow'] });
   expect((await reviews.read(id)).message).toBeNull();
-  reviews.answer(id, 'Which date?', 'Today');
+  reviews.answer(id, { question: 'Which date?', text: 'Today' });
   expect(store.task(id).message).toMatchObject({ subject: `lgtm task ${id}: your question is answered`, body: `Run: lgtm history ${id}` });
   const says = async () => (await reviews.read(id)).message;
   expect(await says()).toEqual({ state: 'on its way', text: 'Saved. lgtm is telling your chat.' });
@@ -677,10 +677,26 @@ test('your answer is saved as a decision with a message for your chat, and the p
   expect(await reviews.read(id)).toMatchObject({ question: null, options: [] });
 });
 
+test('a question of an agent says who asks, and your answer goes to the agent and not to your chat', async () => {
+  const loop = quick(READY_MADE.research!);
+  const { id } = store.create({ project: 'shop', title: 'Compare', decisions: [], parts: [], loop, chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: 'C:/shop' } });
+  store.record(id, { kind: 'started' });
+  store.record(id, { kind: 'launched', run: 1, agent: { id: 'a1', chat: 'c1' } });
+  store.record(id, { kind: 'agent-asked', run: 1, questions: [{ question: 'Is s3cret right?', options: ['Yes', 'No'] }] });
+  const { question, number } = questionOf(store.task(id))!;
+  expect(await reviews.read(id)).toMatchObject({ asker: 'researcher', asks: true, alert: 'amber', questionNumber: 1, now: `researcher asks you: ${question}`, options: ['Yes', 'No'] });
+  expect(() => reviews.answer(id, { question, text: 'Yes' })).toThrow('answered already');
+  reviews.answer(id, { question, number: number!, text: 'Yes' });
+  expect(store.task(id).message).toBeUndefined();
+  const after = await reviews.read(id);
+  expect(after).toMatchObject({ asks: false, answered: true, alert: 'grey', now: 'researcher gets your answer now', question: null });
+  expect(after).not.toHaveProperty('asker');
+});
+
 test('an answer to an older question is refused', async () => {
   const id = toYourTurn();
   store.record(id, { kind: 'asked', question: 'Which place?' });
-  expect(() => reviews.answer(id, 'Which date?', 'Today')).toThrow('answered already');
+  expect(() => reviews.answer(id, { question: 'Which date?', text: 'Today' })).toThrow('answered already');
   expect(store.task(id).question).toBe('Which place?');
 });
 
@@ -693,7 +709,7 @@ test.each([
   const id = toYourTurn();
   store.setChat(id, { id: 'abc', pid: 1 });
   store.record(id, { kind: 'asked', question: 'Which place?' });
-  reviews.answer(id, 'Which place?', 'Bangkok');
+  reviews.answer(id, { question: 'Which place?', text: 'Bangkok' });
   store.changeMessage(id, store.task(id).message!, { problem });
   expect((await reviews.read(id)).message).toEqual({ state: 'problem', text });
   expect(store.task(id).decisions.at(-1)).toMatchObject({ text: 'Bangkok\nYour answer to: Which place?' });

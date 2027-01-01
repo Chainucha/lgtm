@@ -11,10 +11,10 @@ import { answerWords } from '../core/message.ts';
 import { FIRST_MODELS } from '../core/models.ts';
 import type { Found } from '../core/risky.ts';
 import type { CheckResult, Evidence, ShowsResult } from '../core/proof.ts';
-import { RETRY_AFTER_MS, type Task } from '../core/task.ts';
+import { questionOf, RETRY_AFTER_MS, type Task } from '../core/task.ts';
 import type { Place } from '../core/place.ts';
 import { fakeHost, settled } from '../host/fake.ts';
-import { HostError, NotTrusted } from '../host/host.ts';
+import { AgentGone, HostError, NotTrusted } from '../host/host.ts';
 import { addReadyMadeTeams, readTeam } from '../store/files.ts';
 import { openStore, type Store } from '../store/store.ts';
 import { readTeamFiles, saveTeam } from '../store/teams.ts';
@@ -77,7 +77,7 @@ function connect() {
   queue = createQueue({ store, limits, folderOf: () => 'C:/shop', choosePlace: async () => place, oneAtATime: (work) => work() });
   const models = createModels({ task: store.task, list: () => FIRST_MODELS, forced, inFile: (_, agent) => inFiles[agent] ?? null, newestCommit: async () => 'c1', foundIn: () => findRisky() });
   tokens = createTokens({ store, folders: () => [home], limit: () => tokenLimit });
-  const driver = createDriver({ store, tokens, host: orca.host, post, chats: orca.chats, limits, letIn: queue.letIn, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), origin: { look: (task) => look(task), mergeThere: (task, isWanted) => mergeThere(task, isWanted), follow: async () => 'The work is in main at origin', leave: async ({ id }) => void left.push(id) }, knownFor: () => NOTHING_KNOWN, models });
+  const driver = createDriver({ store, tokens, host: orca.host, post, chats: orca.chats, limits, letIn: queue.letIn, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), origin: { look: (task) => look(task), mergeThere: (task, isWanted) => mergeThere(task, isWanted), follow: async () => 'The work is in main at origin', leave: async ({ id }) => void left.push(id) }, knownFor: () => NOTHING_KNOWN, leftOut: async () => leftOut, models });
   watchOrigin = driver.watchOrigin;
   // The hooks that waited lost their lgtm, so they ask again.
   orca.hangsUp();
@@ -109,6 +109,7 @@ beforeEach(() => {
   orca = fakeHost();
   for (const terminal of ['main-1', 'other', 'new-terminal']) orca.opens(terminal);
   place = { kind: 'normal', folder: 'C:/shop' };
+  limits.agentsAtOnce = 2;
   makePlace = async () => {};
   version = 'v1';
   mergeBy = 'hand';
@@ -955,6 +956,7 @@ test('a task with its own copy starts when the copy is ready, and other tasks go
   await begin();
   const copying = round();
   place = { kind: 'normal', folder: 'C:/shop' };
+  limits.agentsAtOnce = 2;
   await lgtm('start', 'Another');
   await round();
   expect(orca.agents().map((agent) => agent.folder)).toEqual(['C:/shop']);
@@ -2474,4 +2476,469 @@ test('lgtm reads the end of a chat a little after the step, and then leaves it a
   await tokens.round();
   expect(store.tokens.open()).toEqual([]);
   expect(tokens.of(1)).toMatchObject({ used: 2 * MILLION, missing: false });
+});
+
+/** A task whose Do step has an agent, without a plan before it. */
+async function atBuilder(...more: string[]) {
+  const { version, team } = readTeamFiles(home).find(({ id }) => id === 'build')!;
+  if (team!.steps[1]!.who !== 'builder') saveTeam(home, 'build', version, { ...team!, steps: team!.steps.map((step) => (step.id === 'do' ? { ...step, who: 'builder' } : step)) });
+  await lgtm('start', 'Filter the list', '--quick', '--decision', 'Keep the filter', ...more);
+  await round();
+}
+const stateOf = (id = 1) => store.task(id).state;
+const shown = (id = 1) => questionOf(store.task(id));
+const toldLast = (agent = orca.newest()) => agent.told.at(-1)!;
+
+test('an agent at Do asks you, waits without a reminder, and goes on in the same run with your answer', async () => {
+  await atBuilder();
+  const mine = orca.newest();
+  expect(mine).toMatchObject({ role: 'builder' });
+  orca.says('LGTM: asks - Which colour?\nOPTION: Blue\nOPTION: Red');
+  await round();
+  expect(shown()).toEqual({ question: 'Which colour?', options: ['Blue', 'Red'], number: 1, asker: 'builder' });
+  expect(stateOf()).toMatchObject({ kind: 'running', run: 1, agent: { id: 'agent-1' } });
+  expect(store.history(1).at(-1)!.what).toBe('builder asks you question 1: Which colour?');
+  expect(await lgtm('history', '1')).toContain('Now: Do waits for the user to answer builder. Question 1: Which colour? (Blue / Red) To save an answer, run lgtm decide 1 "the answer" --answer 1,');
+
+  // A night passes, and the process of the agent ends meanwhile.
+  later(9 * 3_600_000);
+  orca.becomes('gone');
+  await round();
+  await round();
+  expect(mine).toMatchObject({ closed: false, told: [expect.anything()] });
+  expect(alertOf(store.task(1), 60_000, Date.now(), store.openTasks())).toBe('amber');
+
+  const messages = orca.wakes.length;
+  await lgtm('decide', '1', 'Blue', '--answer', '1');
+  expect(alertOf(store.task(1), 60_000, Date.now(), store.openTasks())).toBe('grey');
+  await round();
+  expect(toldLast(mine)).toContain('The user answered. Each answer is a decision of the task now:\n- Decision 2: Blue\n  Your answer to: Which colour?\n');
+  expect(stateOf()).toMatchObject({ kind: 'running', run: 1, agent: { id: 'agent-1' } });
+  expect(stateOf()).not.toHaveProperty('asks');
+  expect(alertOf(store.task(1), 60_000, Date.now(), store.openTasks())).toBe('grey');
+  expect(orca.wakes).toHaveLength(messages);
+
+  orca.says('LGTM: passed - it is blue\nNOT DONE: nothing');
+  await round();
+  expect(store.task(1).step).not.toBe('do');
+  expect(store.history(1).filter(({ kind }) => kind === 'started' || kind === 'passed').slice(0, 2).map(({ why }) => why)).toEqual(['', 'it is blue']);
+  expect(orca.agents()).toHaveLength(1);
+});
+
+test('an agent can ask twice, and several things at once, and the page shows one after the other', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Dark mode?\nOPTION: Yes\nLGTM: asks - Also on the phone?');
+  await round();
+  await lgtm('decide', '1', 'Yes', '--answer', '1');
+  expect(shown()).toEqual({ question: 'Also on the phone?', number: 2, asker: 'builder' });
+  // The same command once more is no answer to the second question.
+  await expect(lgtm('decide', '1', 'Yes', '--answer', '1')).rejects.toThrow('Question 1 of task 1 does not wait for an answer now. The open ones are 2. Nothing changed.');
+  await round();
+  expect(orca.newest().told).toHaveLength(1);
+  expect(await lgtm('decide', '1', 'Yes', '--answer=2')).toContain('Saved.');
+  await round();
+  expect(toldLast()).toContain('- Decision 2: Yes\n  Your answer to: Dark mode?\n- Decision 3: Yes\n  Your answer to: Also on the phone?');
+
+  // The same words again are a new question, and the same answer counts again.
+  orca.says('LGTM: asks - Dark mode?');
+  await round();
+  expect(shown()).toMatchObject({ question: 'Dark mode?', number: 3 });
+  expect(store.task(1).runs).toBe(1);
+  expect(await lgtm('decide', '1', 'Yes', '--answer', '3')).toContain('Saved.');
+  expect(store.task(1).decisions).toHaveLength(3);
+  await round();
+  expect(toldLast()).toContain('- Decision 2: Yes\n  Your answer to: Dark mode?');
+  expect(toldLast()).not.toContain('phone');
+});
+
+test('other words of yours are no answer to the agent, which hears them together with the answer', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?');
+  await round();
+  const said = await lgtm('decide', '1', 'Write all labels in Thai');
+  expect(said).toContain('Saved as a decision, and not as an answer to the agent. Task 1: Do waits for the user to answer builder. Question 1: Which colour?');
+  expect(shown()?.question).toBe('Which colour?');
+  await round();
+  expect(orca.newest().told).toHaveLength(1);
+  await lgtm('decide', '1', 'Blue', '--answer', '1');
+  await round();
+  expect(toldLast()).toContain('- Decision 3: Blue\n  Your answer to: Which colour?\n\nThe user also decided this. It answers none of your questions:\n- Decision 2: Write all labels in Thai\n\n');
+});
+
+test('a new server keeps waiting for your answer, and then tells the same agent', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?');
+  await round();
+  store.close();
+  connect();
+  await round();
+  expect(orca.newest().told).toHaveLength(1);
+  expect(shown()?.question).toBe('Which colour?');
+  await lgtm('decide', '1', 'Blue', '--answer', '1');
+  store.close();
+  connect();
+  await round();
+  expect(toldLast()).toContain('Blue');
+  expect(stateOf()).toMatchObject({ run: 1, agent: { id: 'agent-1' } });
+});
+
+test('when the agent is gone as your answer comes, a fresh one starts at once and reads it among the decisions', async () => {
+  await atBuilder();
+  const { tellAgent } = orca.host;
+  for (const [i, colour] of ['Blue', 'Green'].entries()) {
+    orca.says(`LGTM: asks - Is ${colour} right?`);
+    await round();
+    await lgtm('decide', '1', `${colour} is right`, '--answer', String(i + 1));
+    orca.host.tellAgent = async () => Promise.reject(new AgentGone('The agent is gone'));
+    await round();
+    orca.host.tellAgent = tellAgent;
+    expect(store.history(1).at(-1)).toMatchObject({ kind: 'broke', why: 'builder could not get your answer, so a new one begins. The agent is gone' });
+    expect(orca.newest().closed).toBe(true);
+    expect(store.task(1)).toMatchObject({ step: 'do', fails: {}, state: { kind: 'ready' } });
+    await round();
+    expect(toldLast()).toContain(`${colour} is right`);
+  }
+  expect(orca.agents()).toHaveLength(3);
+});
+
+test('an answer that one command of Claude could not give is given again, and a fresh agent starts only after several tries', async () => {
+  await atBuilder();
+  const { tellAgent } = orca.host;
+  const fails = async () => Promise.reject(new HostError('Claude gave no answer within a minute'));
+  orca.says('LGTM: asks - Which colour?');
+  await round();
+  await lgtm('decide', '1', 'Blue', '--answer', '1');
+  orca.host.tellAgent = fails;
+  await round();
+  expect(orca.newest().closed).toBe(false);
+  orca.host.tellAgent = tellAgent;
+  await round();
+  expect(orca.newest().told).toHaveLength(1);
+  later(RETRY_AFTER_MS);
+  await round();
+  expect(toldLast()).toContain('Blue');
+  expect(stateOf()).toMatchObject({ run: 1, agent: { id: 'agent-1' } });
+
+  orca.says('LGTM: asks - How dark?');
+  await round();
+  await lgtm('decide', '1', 'Very', '--answer', '2');
+  orca.host.tellAgent = fails;
+  for (let tries = 1; tries <= 5; tries++) {
+    expect(stateOf()).toMatchObject({ run: 1, asks: { open: [], heard: [{ decision: 3 }] } });
+    later(RETRY_AFTER_MS);
+    await round();
+  }
+  orca.host.tellAgent = tellAgent;
+  expect(orca.newest().closed).toBe(true);
+  await round();
+  expect(toldLast(orca.agents()[1])).toContain('How dark?');
+});
+
+test('an agent that works already is not cut off by its answer, when lgtm stopped right after it told it', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?');
+  await round();
+  await lgtm('decide', '1', 'Blue', '--answer', '1');
+  await orca.host.tellAgent({ id: 'agent-1', chat: 'chat of agent-1' }, 'Blue');
+  store.close();
+  connect();
+  await round();
+  expect(orca.newest().told).toHaveLength(2);
+  orca.says('LGTM: passed - it is blue\nNOT DONE: nothing');
+  await round();
+  // lgtm can't know that it heard the answer, so it says it once more.
+  expect(toldLast()).toContain('Decision 2: Blue');
+  orca.says('LGTM: passed - it is blue\nNOT DONE: nothing');
+  await round();
+  expect(orca.newest().told).toHaveLength(3);
+  expect(store.task(1).step).not.toBe('do');
+});
+
+test('a question counts also when the agent is gone before lgtm read it', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?');
+  orca.becomes('gone');
+  await round();
+  expect(shown()?.question).toBe('Which colour?');
+});
+
+test('abandoning a task while its agent waits for you, or gets your answer, closes that agent', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?');
+  await round();
+  await lgtm('abandon', '1', '--why', 'not needed');
+  expect(orca.newest().closed).toBe(true);
+  await round();
+  expect(orca.newest().told).toHaveLength(1);
+
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?');
+  await round();
+  await lgtm('decide', '2', 'Blue', '--answer', '1');
+  const { tellAgent } = orca.host;
+  orca.host.tellAgent = async (agent, text) => {
+    await lgtm('abandon', '2', '--why', 'not needed');
+    await tellAgent(agent, text);
+    orca.newest().closed = false;
+  };
+  await round();
+  expect(orca.newest().closed).toBe(true);
+  expect(stateOf(2).kind).toBe('abandoned');
+});
+
+test('what you decide while the agent gets your answer reaches it too', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?');
+  await round();
+  await lgtm('decide', '1', 'Blue', '--answer', '1');
+  const { tellAgent } = orca.host;
+  orca.host.tellAgent = async (agent, text) => {
+    orca.host.tellAgent = tellAgent;
+    await lgtm('decide', '1', 'No, red');
+    await tellAgent(agent, text);
+  };
+  await round();
+  expect(orca.newest().told.slice(1).map((text) => /- (.*)/.exec(text)![1])).toEqual(['Decision 2: Blue', 'Decision 3: No, red']);
+  expect(stateOf()).not.toHaveProperty('asks');
+});
+
+test('an agent that waits for you leaves its place to another task, and goes on when there is a place again', async () => {
+  limits.agentsAtOnce = 1;
+  await atBuilder();
+  const first = orca.newest();
+  await lgtm('start', 'Another', '--quick');
+  await round();
+  expect(orca.agents()).toHaveLength(1);
+  orca.says('LGTM: asks - Which colour?');
+  await round();
+  await round();
+  expect(orca.agents()).toHaveLength(2);
+
+  await lgtm('start', 'A third', '--quick');
+  expect(await lgtm('decide', '1', 'Blue', '--answer', '1')).toContain('Do waits for one of the 1 agents at work to finish');
+  await round();
+  expect(first.told).toHaveLength(1);
+  orca.says('LGTM: passed - ok\nNOT DONE: nothing');
+  await round();
+  await round();
+  // It had a place before the third task did.
+  expect(toldLast(first)).toContain('Blue');
+  expect(orca.agents()).toHaveLength(2);
+});
+
+test('a question of your chat and one of the agent both get their answer', async () => {
+  await atBuilder();
+  await lgtm('ask', '1', 'Which date?');
+  orca.says('LGTM: asks - Which colour?');
+  await round();
+  expect(shown()).toEqual({ question: 'Which date?' });
+  expect(await lgtm('decide', '1', 'Today')).toMatch(/^Saved\. /);
+  expect(shown()?.question).toBe('Which colour?');
+  await lgtm('ask', '1', 'Which place?');
+  await lgtm('decide', '1', 'Blue', '--answer', '1');
+  expect(shown()).toEqual({ question: 'Which place?' });
+  await lgtm('decide', '1', 'Here');
+  expect(shown()).toBeNull();
+  await round();
+  expect(toldLast()).toContain('- Decision 3: Blue\n  Your answer to: Which colour?\n\nThe user also decided this. It answers none of your questions:\n- Decision 2: Today\n  Your answer to: Which date?\n- Decision 4: Here\n  Your answer to: Which place?');
+});
+
+test('the limits of tokens and of use work also after a question, and the next agent knows your answer', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?');
+  await round();
+  store.record(1, { kind: 'limit-set', limit: 1_000 });
+  expect(store.task(1)).toMatchObject({ tokenLimit: 1_000, state: { kind: 'running', asks: { open: [{ question: 'Which colour?' }] } } });
+  store.record(1, { kind: 'limit-set', limit: null });
+  await lgtm('decide', '1', 'Blue', '--answer', '1');
+  await round();
+  orca.says("You've hit your session limit · resets 11pm (Asia/Bangkok)");
+  await round();
+  expect(stateOf().kind).toBe('paused');
+  later(25 * 3_600_000);
+  await round();
+  expect(orca.agents()).toHaveLength(2);
+  expect(toldLast()).toContain('Blue');
+});
+
+test('changes that you ask for after a question go to a fresh agent, which can ask again', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?');
+  await round();
+  await lgtm('decide', '1', 'Blue', '--answer', '1');
+  await round();
+  orca.says('LGTM: passed - ok\nNOT DONE: nothing');
+  await round();
+  await round();
+  store.record(1, { kind: 'changes-requested', why: 'Darker' });
+  await round();
+  expect(toldLast()).toContain('Darker');
+  orca.says('LGTM: asks - How dark?');
+  await round();
+  expect(shown()).toMatchObject({ question: 'How dark?', number: 2 });
+  expect(stateOf()).toMatchObject({ agent: { id: 'agent-2' } });
+});
+
+test('a result after a question counts, and the question does not', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?\nI found it in the code.\nLGTM: passed - it is blue\nNOT DONE: nothing');
+  await round();
+  expect(shown()).toBeNull();
+  expect(store.task(1).step).not.toBe('do');
+});
+
+test('a planner and a reviewer can not ask, and nothing in their brief changed', async () => {
+  await begin();
+  await round();
+  expect(orca.newest().told[0]).not.toMatch(/LGTM: asks|lgtm part|don't push/);
+  orca.says('LGTM: asks - Which colour?');
+  await round();
+  expect(toldLast()).toBe('Your last message has no LGTM line. Send the whole result again. Start with "LGTM: passed - why" or "LGTM: failed - why".');
+  expect(shown()).toBeNull();
+});
+
+test('an agent that went on without your answer, because you wrote in its terminal, is finished when it says so', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?');
+  await round();
+  orca.says('I look for it.');
+  later(60_000);
+  await round();
+  expect(shown()?.question).toBe('Which colour?');
+  orca.says('LGTM: passed - it is blue\nNOT DONE: nothing');
+  await round();
+  expect(store.task(1).step).toBe('do');
+  later(60_000);
+  await round();
+  expect(shown()).toBeNull();
+  expect(store.task(1).step).not.toBe('do');
+  expect(store.history(1).slice(-2).map(({ what }) => what)).toEqual(['builder went on without your answer to question 1: Which colour?', 'Do passed']);
+});
+
+test('a line that looks like a result in the middle of its work does not end the step of an agent that went on', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?');
+  await round();
+  orca.says('LGTM: passed - ok');
+  orca.becomes('working');
+  later(60_000);
+  await round();
+  expect(store.task(1).step).toBe('do');
+  expect(orca.newest().closed).toBe(false);
+});
+
+test('a question that the agent asks after your answer reaches you, when lgtm stopped right after it told it', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?');
+  await round();
+  await lgtm('decide', '1', 'Blue', '--answer', '1');
+  await orca.host.tellAgent({ id: 'agent-1', chat: 'chat of agent-1' }, 'Blue');
+  orca.says('LGTM: asks - How dark?');
+  await round();
+  expect(shown()).toMatchObject({ question: 'How dark?', number: 2 });
+  expect(orca.newest().told).toHaveLength(2);
+  await lgtm('decide', '1', 'Very', '--answer', '2');
+  await round();
+  expect(toldLast()).toContain('- Decision 2: Blue\n  Your answer to: Which colour?\n- Decision 3: Very\n  Your answer to: How dark?');
+});
+
+test('a new message of the agent replaces all its questions, and one that it asks again keeps its number', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?\nLGTM: asks - Which size?');
+  await round();
+  orca.says('LGTM: asks - Which size?\nLGTM: asks - Which font?');
+  later(60_000);
+  await round();
+  expect(stateOf()).toMatchObject({ asks: { open: [{ question: 'Which size?', number: 2 }, { question: 'Which font?', number: 3 }] } });
+});
+
+test('the last answer to a question is the last decision, also when it was given before', async () => {
+  await atBuilder();
+  for (const [i, word] of ['Yes', 'No', 'Yes'].entries()) {
+    orca.says('LGTM: asks - Dark mode?');
+    await round();
+    await lgtm('decide', '1', word, '--answer', String(i + 1));
+    await round();
+  }
+  expect(store.task(1).decisions.slice(1).map(({ text }) => text.split('\n')[0])).toEqual(['Yes', 'No', 'Yes']);
+});
+
+test('an agent that went on and asks something else shows the new question, and still hears what you said before', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?\nLGTM: asks - Which size?');
+  await round();
+  await lgtm('decide', '1', 'Blue', '--answer', '1');
+  orca.says('LGTM: asks - Which font?');
+  later(60_000);
+  await round();
+  expect(shown()).toMatchObject({ question: 'Which font?', number: 3 });
+  orca.says('LGTM: passed - ok\nNOT DONE: nothing');
+  later(60_000);
+  await round();
+  await round();
+  expect(toldLast()).toContain('Decision 2: Blue');
+  orca.says('LGTM: passed - ok\nNOT DONE: nothing');
+  await round();
+  expect(store.task(1).step).not.toBe('do');
+});
+
+test('files in no commit: the agent is told once, and is done when it commits them or names them', async () => {
+  mergeBy = 'lgtm';
+  for (const [i, [files, line]] of ([[[], 'nothing'], [['src/old.ts'], 'src/old.ts was there before']] as const).entries()) {
+    leftOut = ['src/new.ts', 'src/old.ts'];
+    await atBuilder();
+    orca.says('LGTM: passed - ok\nNOT DONE: nothing');
+    await round();
+    expect(toldLast()).toContain(`These files are in no commit on lgtm/task-${i + 1}, so they are not in the result: src/new.ts, src/old.ts.`);
+    expect(store.task(i + 1).step).toBe('do');
+    leftOut = [...files];
+    orca.says(`LGTM: passed - ok\nNOT DONE: ${line}`);
+    await round();
+    expect(orca.newest().told).toHaveLength(2);
+    expect(store.task(i + 1).step).not.toBe('do');
+    await lgtm('abandon', String(i + 1), '--why', 'not needed');
+  }
+});
+
+test('files in no commit: lgtm goes on after one reminder, and asks nothing for work that failed or that it does not merge', async () => {
+  mergeBy = 'lgtm';
+  leftOut = ['src/new.ts'];
+  await atBuilder();
+  orca.says('LGTM: passed - ok\nNOT DONE: nothing');
+  await round();
+  orca.says('LGTM: passed - still ok\nNOT DONE: nothing');
+  await round();
+  expect(orca.newest().told).toHaveLength(2);
+  expect(store.task(1).step).not.toBe('do');
+
+  await lgtm('abandon', '1', '--why', 'not needed');
+  await atBuilder();
+  orca.says('LGTM: failed - no');
+  await round();
+  expect(orca.newest()).toMatchObject({ closed: true, told: [expect.anything()] });
+  await lgtm('abandon', '2', '--why', 'not needed');
+  mergeBy = 'hand';
+  await atBuilder();
+  orca.says('LGTM: passed - ok\nNOT DONE: nothing');
+  await round();
+  expect(orca.newest().told).toHaveLength(1);
+});
+
+test('an agent at Do knows the rules for commits, says which part it is at, and never becomes the chat of the task', async () => {
+  place = { kind: 'copy', folder: 'C:/shop.worktrees/task-1', branch: 'lgtm/task-1', address: 'task-1.localhost', firstPort: 4300 };
+  await atBuilder('--part', 'low | Filter button', '--part', 'low | Saved filters');
+  await round();
+  const brief = orca.newest().told[0]!;
+  for (const rule of ["Work in the task's folder, on the branch lgtm/task-1.", 'Commit the work on that branch, and only files that belong to this task.', "don't push", 'lgtm part 1 1 when you begin', 'LGTM: asks - the question', 'A wrong guess costs more than a question']) expect(brief).toContain(rule);
+  expect(brief).not.toMatch(/EnterWorktree|lgtm done/);
+
+  const agent = orca.opens(null, 'chat of agent-1');
+  await fromChat(agent, 'part', '1', '1');
+  await fromChat(agent, 'part', '1', '1', '--done');
+  expect(store.task(1).partWork).toEqual({ p1: { startedAt: expect.any(Number), doneAt: expect.any(Number) } });
+  await expect(fromChat(agent, 'ask', '1', 'Which colour?')).rejects.toThrow('end your turn with the line that the brief names');
+  await expect(fromChat(agent, 'done', '1', '--run', '1', '--why', 'ok', '--not-done', 'nothing')).rejects.toThrow('Do is the work of builder');
+  await fromChat(agent, 'history', '1');
+  expect(store.task(1)).toMatchObject({ chat: { id: 'chat of main-1' } });
+  expect(shown()).toBeNull();
 });

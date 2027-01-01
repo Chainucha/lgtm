@@ -140,14 +140,14 @@ While you check, lgtm already looks if a merge would clash with the branch it go
 
 - The colour and the word on a block say how the part is: done, working, waiting, or needs you. After the work is handed over it can also be "Not done", when the worker left it out, or "Not known", when the worker did not say.
 - A blue arrow with dots means that someone works on the part it leads to.
-- Below a part are the helpers that worked on it, and your terminal if it does the part itself.
+- Below a part are the helpers that worked on it, and your terminal or the agent of the step if it does the part itself.
 - **Whole task** has what belongs to no single part, such as a question or a step that stopped.
 
 After a chat is closed or a task has ended, lgtm no longer knows the helpers, and the page says so. The parts keep their state.
 
 ### Questions
 
-When Claude needs a decision from you, the task page shows the question. Choose an answer or write one, and press **Send answer**. You can also answer in the terminal. lgtm saves an answer from the page as a decision and tells your chat. The page shows whether your chat has received it.
+When Claude needs a decision from you, the task page shows the question, and says so when an agent asks it. Choose an answer or write one, and press **Send answer**. You can also answer in your chat. For a question of an agent, Claude then names its number: `lgtm decide 3 "answer" --answer 1`. lgtm saves an answer from the page as a decision and tells your chat, or the agent that asked. The page shows whether your chat has received it.
 
 ## Keys
 

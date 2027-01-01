@@ -20,19 +20,20 @@ type Answer = {
 };
 
 /** An answer can't be taken back, so you choose first and send with a second press. */
-export function useAnswer({ id, question, options }: Review, { run }: Sending, onSent: () => void): Answer {
+export function useAnswer({ id, question, questionNumber: number, options }: Review, { run }: Sending, onSent: () => void): Answer {
   const [chosen, choose] = useState<Answer['chosen']>(null);
-  const [typed, type] = useKept(`answer.${id}.${question}`, '');
+  const shown = number === undefined ? question : `${number}.${question}`;
+  const [typed, type] = useKept(`answer.${id}.${shown}`, '');
   const [isElsewhere, setElsewhere] = useState(false);
-  const last = useRef(question);
+  const last = useRef(shown);
   const sent = useRef(false);
   useEffect(() => {
-    if (question === last.current) return;
-    setElsewhere(!question && !sent.current);
-    last.current = question;
+    if (shown === last.current) return;
+    setElsewhere(!shown && !sent.current);
+    last.current = shown;
     sent.current = false;
     choose(null);
-  }, [question]);
+  }, [shown]);
   const own = !options.length || chosen === 'own';
   const words = own ? typed.trim() : typeof chosen === 'number' ? (options[chosen] ?? '') : '';
   return {
@@ -40,7 +41,7 @@ export function useAnswer({ id, question, options }: Review, { run }: Sending, o
     send: (about) => void run(async () => {
       sent.current = true;
       try {
-        await ask(`/api/tasks/${id}/answer`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question: about, text: words }) });
+        await ask(`/api/tasks/${id}/answer`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question: about, number, text: words }) });
         type('');
       } catch (error) {
         sent.current = false;
@@ -63,12 +64,12 @@ function Option({ text, name, on, onChoose }: { text: string; name: string; on: 
   );
 }
 
-export function Question({ review: { id, options }, question, answer, hasTerminal }: { review: Review; question: string; answer: Answer; hasTerminal: boolean }) {
+export function Question({ review: { id, options, asker }, question, answer, hasTerminal }: { review: Review; question: string; answer: Answer; hasTerminal: boolean }) {
   const { chosen, choose, typed, type } = answer;
   return (
     <section aria-label="Question for you" className="space-y-4">
       <div>
-        <p className="text-label font-bold text-amber">Question</p>
+        <p className="text-label font-bold text-amber">{asker ? `Question from ${asker}` : 'Question'}</p>
         <h2 className="text-lead break-words whitespace-pre-line">{question}</h2>
       </div>
       {options.length > 0 && (

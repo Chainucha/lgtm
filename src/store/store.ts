@@ -76,6 +76,8 @@ const SCHEMA = [
   `UPDATE tasks SET body = json_remove(body, '$.message.sent', '$.message.maybeSent', '$.message.problem') WHERE open = 1 AND json_extract(body, '$.message.readAt') IS NULL;
    UPDATE tasks SET body = json_set(body, '$.chat.terminal', json_extract(body, '$.terminal'))
      WHERE open = 1 AND json_extract(body, '$.chat.id') IS NOT NULL AND json_extract(body, '$.terminal') IS NOT NULL;`,
+  // Nothing changes in the tables. An older lgtm would leave an agent that asked you waiting for ever, so it must not open this.
+  'SELECT 1;',
 ];
 
 // An open task, or one that an open task comes after.
@@ -112,7 +114,10 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
       return { ...event, shows: event.shows.map((shows) => ({ ...shows, what: clean(shows.what), ...(shows.name && { name: clean(shows.name) }) })) };
     case 'asked':
       return { ...event, question: clean(event.question), ...(event.options && { options: event.options.map(clean) }) };
+    case 'agent-asked':
+      return { ...event, questions: event.questions.map(({ question, options }) => ({ question: clean(question), ...(options && { options: options.map(clean) }) })) };
     case 'decided':
+    case 'answered':
       return { ...event, text: clean(event.text) };
     case 'linked':
       return { ...event, after: event.after.map((link) => ({ ...link, why: clean(link.why) })) };
@@ -140,6 +145,7 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
     case 'given':
     case 'pushing':
     case 'pushed':
+    case 'went-ahead':
     case 'part-worked':
     case 'watched':
     case 'limit-hit':

@@ -1,20 +1,20 @@
 import { isDeepStrictEqual } from 'node:util';
-import { readResult } from '../core/answer.ts';
+import { readQuestions, readResult } from '../core/answer.ts';
 import { brief, type Known, minuteOf } from '../core/brief.ts';
 import { NeedsWork, NeedsYou } from '../core/landing.ts';
-import { isBeforeYou, isCheckedNext, isPlanner, landingOf, LGTM, looksAfterYou, MAIN, workStep, YOU } from '../core/loop.ts';
-import { reminderWords, stepWords } from '../core/message.ts';
+import { isBeforeYou, isCheckedNext, isMaker, isPlanner, landingOf, LGTM, looksAfterYou, MAIN, workStep, YOU } from '../core/loop.ts';
+import { answersFor, reminderWords, stepWords } from '../core/message.ts';
 import { givenModel, readModels, riskOfPlan } from '../core/models.ts';
 import { readNotDone } from '../core/not-done.ts';
 import { leftOutOf } from '../core/parts.ts';
 import { type Evidence, whatFailed } from '../core/proof.ts';
 import { readShows } from '../core/shows.ts';
-import { isWaiting, type Limits, waitsFor, waitsForTasks } from '../core/schedule.ts';
+import { isWaiting, type Limits, waitsFor, waitsForTasks, waitsToGoOn } from '../core/schedule.ts';
 import { branchOf } from '../core/place.ts';
-import { isOpen, mayAskForNames, type PullRequest, stepOf, type Task, type TaskEvent } from '../core/task.ts';
+import { asksOf, isOpen, mayAskForNames, type PullRequest, RETRY_AFTER_MS, stepOf, type Task, type TaskEvent, waitsForAnswer } from '../core/task.ts';
 import { type Look, watchNext } from '../core/watch.ts';
 import type { Together } from '../folders/merge.ts';
-import { type Agent, agentTitle, type Chat, type Host, NotTrusted, type Session } from '../host/host.ts';
+import { type Agent, AgentGone, agentTitle, type Chat, type Host, NotTrusted, type Session } from '../host/host.ts';
 import { isTooFull, limitEnds, TOO_FULL } from '../host/usage-limit.ts';
 import type { Store } from '../store/store.ts';
 import { answerOf } from './errand.ts';
@@ -22,6 +22,7 @@ import type { Landed, Landings, Tell } from './landings.ts';
 import type { StepModels } from './models.ts';
 import type { Post } from './post.ts';
 import { onceEach } from './same-chat.ts';
+import { namedFiles } from './start-from.ts';
 import type { TokenCounter } from './tokens.ts';
 
 /** The approved work on top of the newest target, with what the checks said about both together. */
@@ -48,6 +49,8 @@ type Options = {
   /** Where the task's own changes start by now. */
   baseOf: (folder: string, base: string, task: Task) => Promise<string>;
   knownFor: (task: Task) => Known;
+  /** The files that a merge of the task's branch would leave out. */
+  leftOut: (task: Task) => Promise<string[]>;
   models: Pick<StepModels, 'of' | 'list'>;
   /** Says when a task used more tokens than it may. */
   tokens: Pick<TokenCounter, 'over' | 'limitOf'>;
@@ -58,6 +61,8 @@ const WATCH_EVERY_MS = 30_000;
 const SILENT_MS = 5 * 60_000;
 /** About five minutes. A network that is gone for a moment needs nobody. */
 const MISSES_BEFORE_YOU = 10;
+/** After this many a fresh agent gets your answer. */
+const TRIES_TO_TELL = 5;
 
 const AGAIN = 'Send the whole result again. Start with "LGTM: passed - why" or "LGTM: failed - why".';
 
@@ -104,11 +109,17 @@ function lookAt({ chat }: Task, inOrca: Session[] | null, running: Chat[] | null
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Moves every open task on by one step at a time. It keeps nothing itself, so a new server continues from the store. */
-export function createDriver({ store, host, post, chats, limits, letIn, makePlace, check, testTogether, merge, origin, versionOf, commitOf, baseOf, knownFor, models, tokens }: Options) {
+export function createDriver({ store, host, post, chats, limits, letIn, makePlace, check, testTogether, merge, origin, versionOf, commitOf, baseOf, knownFor, leftOut, models, tokens }: Options) {
   const busy = new Set<number>();
   const reminded = new Set<string>();
   /** Since when an agent has ended its turn and said nothing. */
   const silent = new Map<string, number>();
+  /** The tasks whose agent gets your answers at this moment. */
+  const telling = new Set<number>();
+  /** Agents that could not be told your answer yet, by task and run. */
+  const untold = new Map<string, { times: number; at: number }>();
+  /** When lgtm last read the words of an agent that waits for your answer. */
+  const readAt = new Map<string, number>();
   const checking = new Map<number, AbortController>();
   let lastChecks: Promise<unknown> = Promise.resolve();
   let watchedAt = 0;
@@ -258,30 +269,36 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
 
   async function finish(task: Task, run: number, agent: Agent, text: string): Promise<void> {
     const until = limitEnds(text, Date.now());
+    const questions = until === null ? questionsIn(task, text) : [];
+    if (questions.length) return void store.record(task.id, { kind: 'agent-asked', run, questions });
     const result = readResult(text, models.list());
-    const key = `${task.id}/${run}`;
     const tooFull = isTooFull(text);
-    if (until === null && !result && !tooFull && !reminded.has(key)) {
-      reminded.add(key);
-      return host.tellAgent(agent, `Your last message has no LGTM line. ${AGAIN}`);
-    }
+    const isWork = workStep(task.loop)?.id === task.step;
     const checked = isCheckedNext(task.loop, task.step);
     const { shows, problems } = checked && result ? readShows(result.shows, task.decisions) : { shows: [], problems: [] };
-    const showsKey = `${key}/shows`;
-    if (until === null && result?.passed && problems.length && !reminded.has(showsKey)) {
-      reminded.add(showsKey);
-      return host.tellAgent(agent, `${problems.join('\n')}\n${AGAIN}`);
-    }
     // After your yes nobody reads the message before the merge, so lgtm never guesses that it says nothing important.
     const last = result?.passed && looksAfterYou(task.loop, task.step) ? result.fixFirst : { list: [], unread: false, more: false };
-    const firstKey = `${key}/first`;
-    if (until === null && last.unread && !reminded.has(firstKey)) {
-      reminded.add(firstKey);
-      return host.tellAgent(agent, `lgtm could not read what you would fix first. Write "FIX FIRST: file and line, what goes wrong, and when" once for each, on a line of its own directly after the LGTM line. When there is nothing, leave those words out. ${AGAIN}`);
+    // A file that it names as not done stays out on purpose.
+    const files = until === null && result?.passed && isWork && landingOf(task.loop)
+      ? (await leftOut(task).catch(() => [])).filter((file) => !result.notDone.some((line) => line.includes(file))) : [];
+
+    // Each thing is asked for once in a step. The first one that is missing goes first.
+    const reminders: [about: string, words: string | false][] = [
+      ['result', !result && !tooFull && `Your last message has no LGTM line. ${isMaker(task.loop, task.step) ? 'When you need the user, start with "LGTM: asks - the question". Otherwise: ' : ''}${AGAIN}`],
+      ['shows', !!result?.passed && problems.length > 0 && `${problems.join('\n')}\n${AGAIN}`],
+      ['first', last.unread && `lgtm could not read what you would fix first. Write "FIX FIRST: file and line, what goes wrong, and when" once for each, on a line of its own directly after the LGTM line. When there is nothing, leave those words out. ${AGAIN}`],
+      ['commit', files.length > 0 && `These files are in no commit on ${branchOf(task.id)}, so they are not in the result: ${namedFiles(files)}. Commit what belongs to this task. Name each file that stays out, in a line "NOT DONE: the file, and why". ${AGAIN}`],
+    ];
+    const keyOf = (about: string) => `${task.id}/${run}/${about}`;
+    for (const [about, words] of until === null ? reminders : []) {
+      if (!words || reminded.has(keyOf(about))) continue;
+      reminded.add(keyOf(about));
+      return host.tellAgent(agent, words);
     }
+    for (const [about] of reminders) reminded.delete(keyOf(about));
+
     const remarks = last.list.length ? [...last.list, ...(last.more ? ['There may be more. Press the row of steps to read its message.'] : [])]
       : last.unread ? ['It would fix something first, but lgtm could not read what. Press the row of steps to read its message.'] : [];
-    for (const one of [key, showsKey, firstKey]) reminded.delete(one);
 
     await keepModel(task.id, run, agent);
     if (until !== null) store.record(task.id, { kind: 'limit-hit', run, until });
@@ -303,21 +320,89 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
       const outcome = { run, why, proof: [text] };
       if (!result.passed) store.record(task.id, { kind: 'failed', ...outcome });
       else if (remarks.length) store.record(task.id, { kind: 'remarked', ...outcome, list: remarks });
-      else store.record(task.id, { kind: 'passed', ...outcome, ...(workStep(task.loop)?.id === task.step && { notDone: readNotDone(result.notDone, task.parts) }) });
+      else store.record(task.id, { kind: 'passed', ...outcome, ...(isWork && { notDone: readNotDone(result.notDone, task.parts) }) });
     }
     await host.stopAgent(agent).catch(() => {});
+  }
+
+  /** What the agent of this step asks you. Only one that makes the work may ask. */
+  const questionsIn = (task: Pick<Task, 'loop' | 'step'>, text: string) => (isMaker(task.loop, task.step) ? readQuestions(text) : []);
+
+  /** You may have answered in the terminal of the agent, and then it goes on without lgtm. So lgtm reads now and then what it said last. */
+  async function readAhead({ id, loop, step }: Task, run: number, agent: Agent): Promise<void> {
+    const key = `${id}/${run}`;
+    if (Date.now() - (readAt.get(key) ?? 0) < WATCH_EVERY_MS) return;
+    readAt.set(key, Date.now());
+    const seen = await host.look(agent);
+    // It can write a line that looks like a result in the middle of its work.
+    if (seen === 'working' || seen === 'waiting') return;
+    const text = await host.readAnswer(agent);
+    const task = store.task(id);
+    // You may have answered here meanwhile, and then the agent hears that first.
+    if (text === null || !waitsForAnswer(task)) return;
+    const questions = questionsIn({ loop, step }, text);
+    if (questions.length) return void store.record(id, { kind: 'agent-asked', run, questions });
+    if (readResult(text) === null) return;
+    readAt.delete(key);
+    const after = store.record(id, { kind: 'went-ahead', run });
+    // What you said before that comes first, because the result may not fit it.
+    if (!asksOf(after)) await finish(after, run, agent, text);
+  }
+
+  /** Gives the agent your answers, and then it goes on in the same run. One that can't hear them is replaced by a fresh one, which finds them among the decisions. */
+  async function goOn({ id }: Task, run: number, agent: Agent): Promise<void> {
+    const key = `${id}/${run}`;
+    const missed = untold.get(key);
+    if (missed && Date.now() - missed.at < RETRY_AFTER_MS) return;
+    readAt.delete(key);
+    if (waitsToGoOn(store.tasksInPlay(), limits, telling.size)) return;
+    telling.add(id);
+    try {
+      // lgtm can stop after it told the agent and before it saved that. Telling it now would cut its work off, so that waits for the end of its turn.
+      // Then it can hear an answer twice, which costs one short turn and changes nothing.
+      const seen = await host.look(agent);
+      const last = seen === 'gone' ? null : await host.readAnswer(agent);
+      if ((seen === 'working' || seen === 'waiting') && last === null) return store.heard(id, seen === 'waiting');
+      // It can have heard you already and ask the next thing. Telling it now would make it forget that question.
+      const questions = last === null ? [] : questionsIn(store.task(id), last);
+      if (questions.length && waitsForAnswer(store.record(id, { kind: 'agent-asked', run, questions }))) return;
+      // You can decide more while it is told.
+      for (;;) {
+        const { state } = store.task(id);
+        // Abandoned meanwhile, and telling it can have started it again.
+        if (state.kind !== 'running' || state.run !== run) return await host.stopAgent(agent).catch(() => {});
+        const heard = state.asks?.heard ?? [];
+        if (!heard.length) return void untold.delete(key);
+        await host.tellAgent(agent, answersFor(heard));
+        store.record(id, { kind: 'given', run, heard: heard.length });
+      }
+    } catch (error) {
+      const times = (missed?.times ?? 0) + 1;
+      // One command of Claude can fail for a moment, and a fresh agent would not know the conversation.
+      if (asksOf(store.task(id)) && !(error instanceof AgentGone) && times < TRIES_TO_TELL) return void untold.set(key, { times, at: Date.now() });
+      untold.delete(key);
+      await keepModel(id, run, agent);
+      const { who } = stepOf(store.task(id));
+      store.record(id, { kind: 'broke', run, why: `${who} could not get your answer, so a new one begins. ${message(error)}`, proof: [] });
+      await host.stopAgent(agent).catch(() => {});
+    } finally {
+      telling.delete(id);
+    }
   }
 
   async function follow(task: Task, run: number, agent: Agent): Promise<void> {
     const state = await host.look(agent);
     if (state === 'gone') {
+      // Claude can end the process of an agent that asked something. Its question still counts.
+      const last = isMaker(task.loop, task.step) ? await host.readAnswer(agent).catch(() => null) : null;
+      if (last && questionsIn(task, last).length) return finish(task, run, agent, last);
       await keepModel(task.id, run, agent);
       store.record(task.id, { kind: 'broke', run, why: `${stepOf(task).who} stopped before it was finished`, proof: [] });
       await host.stopAgent(agent).catch(() => {});
       return;
     }
     store.heard(task.id, state === 'waiting');
-    const answer = await answerOf(host, agent, state);
+    const answer = await answerOf(host, agent, state, (text) => readResult(text) !== null || questionsIn(task, text).length > 0);
     const key = `${task.id}/${run}`;
     if (answer === null && state === 'idle') {
       const since = silent.get(key) ?? Date.now();
@@ -374,6 +459,8 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
     }
 
     if (state.kind !== 'running') return;
+    if (waitsForAnswer(task) && state.agent) return readAhead(task, state.run, state.agent);
+    if (state.asks) return goOn(task, state.run, state.agent);
     if (state.agent) return follow(task, state.run, state.agent);
     if (state.given) return;
     if (stepOf(task).who === MAIN) {

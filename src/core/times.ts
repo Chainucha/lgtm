@@ -51,7 +51,7 @@ export function timesOf(loop: Loop, history: HistoryRow[], path: PathLine[], { o
   if (open && last) pieces.push({ step: path.at(-1)?.go?.step ?? last.step, from: last.at, to: end, atWork });
 
   const checks: Span[] = path.flatMap(({ go }) => (go && stepAt(go.step)?.who === YOU && (go.went !== 'now' || open) ? [[go.from, go.went === 'now' ? end : go.to]] : []));
-  const questions = between(lines, end, ({ kind }) => kind === 'asked', 'decided');
+  const questions = [...between(lines, end, ({ kind }) => kind === 'asked', 'decided'), ...between(lines, end, ({ kind }) => kind === 'agent-asked', 'answered', 'went-ahead')];
   // A stop has no line of its own. It is a failure after which nothing started until you asked for another try, or gave the task up.
   const isStop = ({ kind }: HistoryRow, i: number) => {
     if (kind !== 'failed' && kind !== 'broke' && kind !== 'place-failed') return false;
