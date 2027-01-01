@@ -4,7 +4,7 @@ import { withMerge } from './loop.ts';
 import { READY_MADE } from './ready-made.ts';
 import type { Limits } from './schedule.ts';
 import { agentsNow, swarmView, swarmWords } from './swarm-view.ts';
-import { apply, createTask, type Task, type TaskEvent } from './task.ts';
+import { apply, createTask, type Part, type Task, type TaskEvent } from './task.ts';
 
 const copy = (name: string) => ({ kind: 'copy' as const, folder: `C:/shop.worktrees/${name}`, branch: `lgtm/${name}`, address: `${name}.localhost`, firstPort: 4600 });
 const part = (number: number, name: string) => ({ id: `p${number}`, name, risk: 'medium' as const, changesDatabase: false });
@@ -48,6 +48,27 @@ describe('a swarm on the page', () => {
 
     expect(at({}, false)(planned)).toMatchObject({ most: 5, one: expect.stringContaining('The project has no checks') });
     expect(at({}, false)(play(planned, off)).locked).toContain('A swarm is not possible, because the project has no checks');
+  });
+
+  it('says during the plan too that one agent does the work, when your own parts rule a split out', () => {
+    const [one, two] = [part(1, 'Export'), part(2, 'List')];
+    const cases: [Part[], string][] = [
+      [[one], 'The work has only one part'],
+      [[{ ...one, changesDatabase: true }, two], '"Export" changes the database, and only one agent may do that'],
+      [[one, { ...two, after: ['p1'] }], 'The parts belong together: part 2 waits for part 1'],
+    ];
+    for (const [parts, why] of cases) {
+      const off = play(createTask(1, { ...input, parts }, 0), { kind: 'place-ready' }, { kind: 'started' });
+      expect(view(off)).toMatchObject({ most: null, locked: `A swarm is not possible, because ${why[0]!.toLowerCase()}${why.slice(1)}` });
+      const on = { ...off, swarm: { most: 5 } };
+      expect(view(on)).toMatchObject({ most: 5, locked: null, one: why });
+    }
+    // Which files the parts change is not known yet, and so are the parts of a task that has none.
+    for (const parts of [[one, two], []]) {
+      const open = view(play(createTask(1, { ...input, parts }, 0), { kind: 'place-ready' }, { kind: 'started' }, { kind: 'swarm-set', most: 5 }));
+      expect(open).toMatchObject({ most: 5, locked: null });
+      expect(open.one).toBeUndefined();
+    }
   });
 
   it('says why one agent does the work', () => {

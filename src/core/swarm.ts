@@ -1,7 +1,7 @@
 import { BUILDER, isBeforeYou, isPlanner, type Loop, MAIN, ofStep, workStep } from './loop.ts';
 import type { Place } from './place.ts';
 import type { Shows } from './proof.ts';
-import { type Group, MOST_AGENTS, NO_CHECKS, type PlannedFiles, splitOf } from './split.ts';
+import { type Group, MOST_AGENTS, neverSplit, NO_CHECKS, type PlannedFiles, splitOf } from './split.ts';
 import type { NotDone, Task, TaskState } from './task.ts';
 
 /** What one agent says at the end of a piece of the work. `outside` are the files it changed that the plan did not name for it, and `at` is when it said so. */
@@ -160,7 +160,8 @@ export function switchIsOver(task: Task): string | null {
 /** Why one agent will do all of the work, as far as that is sure before the work begins. Null while several still can. */
 export function oneForSure({ loop, step, parts, swarm, swarmOff }: Task, hasChecks: boolean): string | null {
   if (!hasChecks) return NO_CHECKS;
-  if (loop.steps[0]!.id === step) return null;
+  // The plan is still to come, so only the parts that you gave can rule it out.
+  if (loop.steps[0]!.id === step) return parts.length ? neverSplit(parts, hasChecks) : null;
   const split = splitOf({ parts, planned: (swarm ?? swarmOff)?.planned, most: MOST_AGENTS, hasChecks });
   return 'why' in split ? split.why : null;
 }

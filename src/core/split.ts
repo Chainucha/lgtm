@@ -186,3 +186,11 @@ export function splitOf({ parts, planned, most, hasChecks }: Asked): Split {
   }
   return { groups };
 }
+
+type PlanLines = Pick<Answer, 'parts' | 'unread' | 'unclear'>;
+/** Why no split can come, whatever files the plan names for these parts, or null when one still can. `lines` is what the plan says about its parts, when there is one, and `known` is as in `plannedIn`. */
+export function neverSplit(parts: Part[], hasChecks: boolean, lines: PlanLines = { parts: [], unread: [], unclear: [] }, known = true): string | null {
+  const apart = { ...lines, files: parts.map((_, i) => `${i + 1} | ${i + 1}/`), shares: ['nothing'] };
+  const split = splitOf({ parts, planned: plannedIn(apart, parts, known), most: MOST_AGENTS, hasChecks });
+  return 'why' in split ? split.why : null;
+}
