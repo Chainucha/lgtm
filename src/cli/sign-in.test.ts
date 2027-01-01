@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
@@ -32,6 +32,16 @@ test.each([script, null])('leaves a file alone that is not from lgtm', (wanted) 
   writeFileSync(join(at, 'lgtm.wsf'), 'somebody else');
   expect(startAtSignIn(at, wanted)).toMatchObject({ ok: false, text: expect.stringContaining('not from lgtm') });
   expect(readFileSync(join(at, 'lgtm.wsf'), 'utf8')).toBe('somebody else');
+});
+
+test.runIf(process.platform === 'win32')('a file that Windows does not let go is named, and nothing is thrown', () => {
+  const at = folder();
+  const file = join(at, 'lgtm.wsf');
+  startAtSignIn(at, script);
+  chmodSync(file, 0o444);
+  expect(startAtSignIn(at, `${script} `)).toEqual({ ok: false, text: `${file} could not be changed (EPERM). Look whether it is read-only or open in another program, and then run this again.` });
+  expect(readFileSync(file, 'utf8')).toBe(script);
+  chmodSync(file, 0o666);
 });
 
 test('makes no folder where Windows has none', () => {
