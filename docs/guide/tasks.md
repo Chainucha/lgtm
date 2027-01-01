@@ -181,11 +181,13 @@ You don't have to know whether the work can be split. The plan names the files o
 
 - the plan does not name the files of every part, or lgtm can't read it
 - parts change the same files or wait for each other, so that only one group is left
+- the parts share something, such as a name or a shape of data, so that only one group is left
+- one part changes a file of packages or settings that the other parts need, such as `package.json`
 - a part changes the database
 - the other parts are too small to be worth a copy and an agent of their own
 - the project has no checks, because then nothing would show that the joined work fits together
 
-lgtm never stops to ask you about this. The page and the history say how many agents work, or why it is only one.
+lgtm never stops to ask you about this. The page and the history say how many agents work, or why it is only one. When that is sure before the work begins, you can't turn the swarm on any more, and the switch says why.
 
 ### While they work
 
@@ -199,7 +201,7 @@ When agent 1 is done, lgtm joins the finished branches one after the other with 
 
 After that everything goes on as with one agent: the checks, your yes, the code review. When something has to be changed later, one agent does it. In a loop only the first round is a swarm.
 
-When an agent fails or can't start, agent 1 does its parts after its own. It reads what the other one committed and takes over what is good.
+When an agent fails or can't start, agent 1 does its parts after its own. It reads what the other one committed and takes over what is good. In a team where **Do** goes back to **Plan** when it fails, a failed **Do** of agent 1 ends the swarm: work that is not joined stays on its branches, and the next agent is told where.
 
 The files in the plan are no lock. When an agent had to change another file, the page names it before your yes, and a code review after that gets the list too.
 
