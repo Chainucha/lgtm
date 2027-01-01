@@ -5,6 +5,9 @@ export const LGTM = 'lgtm';
 export const YOU = 'you';
 /** Judges the work of another step, before or after your check. */
 const REVIEWER = 'code-reviewer';
+/** Does the work of your chat in a loop, because there nobody may wait for you. */
+export const BUILDER = 'builder';
+export const MOST_ROUNDS = 20;
 
 export type Step = {
   id: string;
@@ -25,8 +28,10 @@ export type Step = {
   landing?: Landing;
 };
 
-export type Loop = { adviser: boolean; steps: Step[] };
-export type Team = Loop & { name: string };
+/** `rounds` is how often a loop may try the work before you look. Without it you look after the first try. */
+export type Loop = { adviser: boolean; steps: Step[]; rounds?: number };
+/** `loop` is how many rounds this team works in. A task of it starts only with a number of rounds, or without a loop. */
+export type Team = Loop & { name: string; loop?: number };
 
 export const isAgent = (step: Pick<Step, 'who'>) => ![MAIN, LGTM, YOU].includes(step.who);
 /** Claude does it, in your chat or in an agent. */
@@ -53,6 +58,13 @@ export const makesWork = (loop: Loop, id: string): boolean => isBeforeYou(loop, 
 /** An agent makes the work in this step, so it commits, says which part it is at, and can ask you. A plan that comes first changes nothing. */
 export const isMaker = (loop: Loop, id: string): boolean =>
   makesWork(loop, id) && loop.steps.some((step) => step.id === id && isAgent(step)) && (!isPlanner(loop, id) || workStep(loop)?.id === id);
+
+/** In a loop these steps look at the work of each round before you do. One that fails ends the round. */
+export function judgesRound(loop: Loop, id: string): boolean {
+  if (loop.rounds === undefined || !isBeforeYou(loop, id)) return false;
+  const at = (step: string | undefined) => loop.steps.findIndex((one) => one.id === step);
+  return at(id) > at(workStep(loop)?.id);
+}
 
 /** Nobody approved anything yet in these steps, so what you will look at can still change. */
 export const isBeforeYou = ({ steps }: Loop, id: string): boolean => steps.findIndex((step) => step.id === id) < steps.findIndex(({ who }) => who === YOU);
@@ -98,6 +110,35 @@ export function quick(team: Loop): Loop {
   };
 }
 
+/** Why a team can't work in a loop, or null when it can. */
+export function loopedProblem(team: Loop): string | null {
+  const work = workStep(team);
+  if (!work) return 'a loop needs a step that does the work before your check';
+  const after = team.steps.slice(team.steps.indexOf(work) + 1, team.steps.findIndex(({ who }) => who === YOU));
+  return after.some(({ who }) => who === LGTM) ? null : 'a loop needs a step of lgtm between the work and your check, because only its checks can say that the goal is reached';
+}
+
+/** In a loop agents do all the work before your check, and code review looks at it there, so that lgtm can go round without you. */
+export function looped(team: Loop, rounds: number): Loop {
+  const work = workStep(team)!.id;
+  const review = team.steps.find(({ who }) => who === REVIEWER);
+  const rest = team.steps.filter(({ who }) => who !== REVIEWER);
+  const yours = rest.findIndex(({ who }) => who === YOU);
+  const ordered = [...rest.slice(0, yours), ...(review ? [review] : []), ...rest.slice(yours)];
+  const from = ordered.findIndex(({ id }) => id === work);
+  const until = ordered.findIndex(({ who }) => who === YOU);
+  const ids = new Set(ordered.map(({ id }) => id));
+  return {
+    adviser: team.adviser,
+    rounds,
+    steps: ordered.map(({ if_fails, ...step }, i) => {
+      if (i > from && i < until) return { ...step, if_fails: work };
+      const back = if_fails !== undefined && ids.has(if_fails) ? { if_fails } : {};
+      return { ...step, ...back, ...(i < until && step.who === MAIN && { who: BUILDER }) };
+    }),
+  };
+}
+
 export type Problem = { path: (string | number)[]; message: string };
 
 export function loopProblems({ steps }: Loop): Problem[] {
@@ -127,11 +168,13 @@ export function loopProblems({ steps }: Loop): Problem[] {
 }
 
 /** What the page may not save. `loopProblems` leaves out the last rule, because older files that break it must stay readable. */
-export function savingProblems(loop: Loop): Problem[] {
+export function savingProblems(loop: Loop & Pick<Team, 'loop'>): Problem[] {
   const stuck = loop.steps.flatMap((step, i) =>
     step.who === YOU && step.if_fails === undefined
       ? [{ path: ['steps', i, 'if_fails'], message: 'say which step makes the changes you ask for' }]
       : [],
   );
-  return [...loopProblems(loop), ...stuck];
+  const problems = [...loopProblems(loop), ...stuck];
+  const round = loop.loop === undefined || problems.length ? null : loopedProblem(loop);
+  return round === null ? problems : [...problems, { path: ['loop'], message: round }];
 }

@@ -28,6 +28,7 @@ import { StepsSheet } from './Path.tsx';
 import { AnswerBar, ElsewhereNote, MessageWords, Question, useAnswer } from './Question.tsx';
 import { Again, AgainRow, TimesLine } from './Since.tsx';
 import { Remarks, RemarksBar } from './Remarks.tsx';
+import { Rounds } from './Rounds.tsx';
 import { Decided, Stands } from './Standing.tsx';
 import { standingOf } from './standing.ts';
 import { HintSheet, RetryBar, Stopped, useRetry } from './Stopped.tsx';
@@ -128,6 +129,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
   const isSaid = stop?.shows === 'decision' && review.since?.asked.length === 1 && review.since.asked[0]!.decision === stop.decision;
   const again = review.since && isStop && !isSaid && <AgainRow review={review} since={review.since} onOpen={() => setOpen('again')} />;
   const decided = !stop && review.decisions.length > 0 && <Decided review={review} titled={!desk} />;
+  const rounds = review.rounds && <Rounds rounds={review.rounds} now={review.round?.number ?? null} />;
   const more = { review, sending, reload, onAsk: setOpen };
   const parts = useParts(review.id, inParts);
   const isUnderWay = !review.yourTurn && !review.question && !review.canRetry && !review.remarks;
@@ -201,6 +203,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
                 <p className="flex justify-between gap-3 text-small text-soft"><span className="truncate">{review.project}, task {review.id}</span>{at && <span className="shrink-0 tabular-nums"><span className="sr-only">Stop </span>{at}</span>}</p>
                 {goesTo}
                 {steps}
+                {rounds}
                 {again}
                 {known.length > 0 && stop?.shows !== 'all' && <HeadsUpRow known={known} onOpen={() => setOpen('known')} />}
               </div>
@@ -227,6 +230,7 @@ function Task({ review, problem, next, tasks, chat, sessions, missing, inParts, 
         </div>
         <h1 className="line-clamp-2 pt-1 text-title break-words" title={review.title}>{review.title}</h1>
         <div className="pt-1">{steps}</div>
+        {rounds}
         {known.length > 0 && stop?.shows !== 'all' && <HeadsUpRow known={known} onOpen={() => setOpen('known')} />}
         {again}
         <div className="space-y-6 pt-3">

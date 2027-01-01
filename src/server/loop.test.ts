@@ -11,7 +11,7 @@ import { answerWords } from '../core/message.ts';
 import { FIRST_MODELS } from '../core/models.ts';
 import type { Found } from '../core/risky.ts';
 import type { CheckResult, Evidence, ShowsResult } from '../core/proof.ts';
-import { questionOf, RETRY_AFTER_MS, type Task } from '../core/task.ts';
+import { apply, questionOf, RETRY_AFTER_MS, type Task } from '../core/task.ts';
 import type { Place } from '../core/place.ts';
 import { fakeHost, settled } from '../host/fake.ts';
 import { AgentGone, HostError, NotTrusted } from '../host/host.ts';
@@ -77,7 +77,7 @@ function connect() {
   queue = createQueue({ store, limits, folderOf: () => 'C:/shop', choosePlace: async () => place, oneAtATime: (work) => work() });
   const models = createModels({ task: store.task, list: () => FIRST_MODELS, forced, inFile: (_, agent) => inFiles[agent] ?? null, newestCommit: async () => 'c1', foundIn: () => findRisky() });
   tokens = createTokens({ store, folders: () => [home], limit: () => tokenLimit });
-  const driver = createDriver({ store, tokens, host: orca.host, post, chats: orca.chats, limits, letIn: queue.letIn, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), origin: { look: (task) => look(task), mergeThere: (task, isWanted) => mergeThere(task, isWanted), follow: async () => 'The work is in main at origin', leave: async ({ id }) => void left.push(id) }, knownFor: () => NOTHING_KNOWN, leftOut: async () => leftOut, models });
+  const driver = createDriver({ store, tokens, host: orca.host, post, chats: orca.chats, limits, letIn: queue.letIn, makePlace: () => makePlace(), check: (...work) => check(...work), versionOf: async () => version, commitOf: async () => 'c1', baseOf: async (_, base) => base, testTogether: (task, commit, run) => testTogether(task, commit, run), merge: (...work) => merge(...work), origin: { look: (task) => look(task), mergeThere: (task, isWanted) => mergeThere(task, isWanted), follow: async () => 'The work is in main at origin', leave: async ({ id }) => void left.push(id) }, knownFor: () => NOTHING_KNOWN, testsOf: async () => null, leftOut: async () => leftOut, models });
   watchOrigin = driver.watchOrigin;
   // The hooks that waited lost their lgtm, so they ask again.
   orca.hangsUp();
@@ -94,7 +94,7 @@ function connect() {
     startFrom: async () => startsFrom, targetOf: async ({ target = 'main' }) => target,
     findProject: async () => (projectsAsked++, { id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: mergeBy, pull_request: pullRequest, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
     choosePlace: async () => place,
-    knownFor: () => NOTHING_KNOWN, askAdviser: (id) => store.record(id, { kind: 'advice-asked' }), readTasks: () => '', models,
+    knownFor: () => NOTHING_KNOWN, askAdviser: (id) => store.record(id, { kind: 'advice-asked' }), isInstalled: () => true, readTasks: () => '', models,
   });
   // Every start needs a handover, and only its own tests are about that.
   const told = (args: string[]) => (args[0] === 'start' && !args.includes('--handover') ? [...args, '--handover', 'Nothing was rejected'] : args);
@@ -462,7 +462,7 @@ test.each([
   [['--decision', 'a', '--decision', 'under 2 | b'], "Decision 2 can't follow from itself"],
   [['--decision', 'under 2 | a', '--decision', 'b'], "Decision 1 was made before decision 2, so it can't follow from it"],
   [['--decision', 'a', '--decision', 'under 0 | b'], 'There is no decision 0'],
-  [['--decision', 'under one | a'], 'Write a decision as "text" or "under 1 | text"'],
+  [['--decision', 'under one | a'], 'Write a decision as "text", "under 1 | text"'],
 ])('a start with a wrong parent is refused: %j', async (args, problem) => {
   await expect(lgtm('start', 'Filter', ...args)).rejects.toThrow(problem);
   expect(store.openTasks()).toEqual([]);
@@ -2842,6 +2842,18 @@ test('a question that the agent asks after your answer reaches you, when lgtm st
   expect(toldLast()).toContain('- Decision 2: Blue\n  Your answer to: Which colour?\n- Decision 3: Very\n  Your answer to: How dark?');
 });
 
+test('an answer that an older lgtm saved is not asked for again', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?');
+  await round();
+  await lgtm('decide', '1', 'Blue', '--answer', '1');
+  const { state } = store.task(1);
+  if (state.kind !== 'running' || !state.agent || !state.asks) throw new Error(state.kind);
+  const old = { ...state, agent: state.agent, asks: { ...state.asks, heard: state.asks.heard.map(({ question: _, ...one }) => one) } };
+  const event = { kind: 'agent-asked' as const, run: state.run, questions: [{ question: 'Which colour?' }] };
+  expect(apply({ ...store.task(1), state: old }, event, 0).state).toEqual(old);
+});
+
 test('a new message of the agent replaces all its questions, and one that it asks again keeps its number', async () => {
   await atBuilder();
   orca.says('LGTM: asks - Which colour?\nLGTM: asks - Which size?');
@@ -2850,6 +2862,75 @@ test('a new message of the agent replaces all its questions, and one that it ask
   later(60_000);
   await round();
   expect(stateOf()).toMatchObject({ asks: { open: [{ question: 'Which size?', number: 2 }, { question: 'Which font?', number: 3 }] } });
+});
+
+test('a question that stands inside another one has an answer of its own', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Dark? Also on the phone?');
+  await round();
+  await lgtm('decide', '1', 'Yes', '--answer', '1');
+  // It asks the shorter one before it heard the answer to the longer one.
+  orca.says('LGTM: asks - Dark?');
+  await round();
+  expect(shown()).toMatchObject({ question: 'Dark?', number: 2 });
+  await lgtm('decide', '1', 'Yes', '--answer', '2');
+  await round();
+  orca.says('LGTM: asks - Dark? Also on the phone?');
+  await round();
+  await lgtm('decide', '1', 'No', '--answer', '3');
+  await round();
+  // The last word on "Dark?" is still "Yes", so the same answer is no new decision.
+  orca.says('LGTM: asks - Dark?');
+  await round();
+  await lgtm('decide', '1', 'Yes', '--answer', '4');
+  expect(store.task(1).decisions.slice(1).map(({ text, answers }) => [text.split('\n')[0], answers])).toEqual([['Yes', 'Dark? Also on the phone?'], ['Yes', 'Dark?'], ['No', 'Dark? Also on the phone?']]);
+});
+
+test('a new message does not show a question again that you answered and the agent did not hear yet', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?\nLGTM: asks - Which size?');
+  await round();
+  await lgtm('decide', '1', 'Blue', '--answer', '1');
+  orca.says('LGTM: asks - Which colour?\nLGTM: asks - Which font?');
+  later(60_000);
+  await round();
+  expect(stateOf()).toMatchObject({ asks: { open: [{ question: 'Which font?', number: 3 }], heard: [{ text: expect.stringContaining('Blue') }] } });
+  // Nothing is open any more, so it hears the answer.
+  orca.says('LGTM: asks - Which colour?');
+  later(60_000);
+  await round();
+  await round();
+  expect(toldLast()).toContain('- Decision 2: Blue\n  Your answer to: Which colour?');
+  expect(store.history(1).map(({ what }) => what)).not.toContain('builder asks you ');
+});
+
+test('the same question with other options shows the new ones', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?\nOPTION: Blue');
+  await round();
+  orca.says('LGTM: asks - Which colour?\nOPTION: Blue\nOPTION: Red');
+  later(60_000);
+  await round();
+  expect(shown()).toMatchObject({ options: ['Blue', 'Red'], number: 1 });
+  const lines = store.history(1).length;
+  later(60_000);
+  await round();
+  expect(store.history(1)).toHaveLength(lines);
+});
+
+test('a question that the agent asked after your answer counts also when its process is gone', async () => {
+  await atBuilder();
+  orca.says('LGTM: asks - Which colour?');
+  await round();
+  await lgtm('decide', '1', 'Blue', '--answer', '1');
+  await orca.host.tellAgent({ id: 'agent-1', chat: 'chat of agent-1' }, 'Blue');
+  orca.says('LGTM: asks - How dark?');
+  orca.becomes('gone');
+  store.close();
+  connect();
+  await round();
+  expect(shown()).toMatchObject({ question: 'How dark?', number: 2 });
+  expect(orca.newest().told).toHaveLength(2);
 });
 
 test('the last answer to a question is the last decision, also when it was given before', async () => {
@@ -2937,6 +3018,13 @@ test('an agent at Do knows the rules for commits, says which part it is at, and 
   await fromChat(agent, 'part', '1', '1', '--done');
   expect(store.task(1).partWork).toEqual({ p1: { startedAt: expect.any(Number), doneAt: expect.any(Number) } });
   await expect(fromChat(agent, 'ask', '1', 'Which colour?')).rejects.toThrow('end your turn with the line that the brief names');
+  // It can save a decision, but it can't say that one needs no proof.
+  await lgtm('ask', '1', 'Which colour?');
+  for (const args of [['mine | Filter the list'], ['Blue', '--answer'], ['--answer', '--under', '1', 'Blue']]) {
+    await expect(fromChat(agent, 'decide', '1', ...args)).rejects.toThrow('only the user can say what needs no proof');
+  }
+  expect(store.task(1).question).toBe('Which colour?');
+  await lgtm('decide', '1', 'Blue', '--answer');
   await expect(fromChat(agent, 'done', '1', '--run', '1', '--why', 'ok', '--not-done', 'nothing')).rejects.toThrow('Do is the work of builder');
   await fromChat(agent, 'history', '1');
   expect(store.task(1)).toMatchObject({ chat: { id: 'chat of main-1' } });

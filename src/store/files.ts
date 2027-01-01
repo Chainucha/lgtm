@@ -3,7 +3,7 @@ import { basename, join } from 'node:path';
 import { LineCounter, parseDocument, stringify } from 'yaml';
 import { z } from 'zod';
 import type { How, Strategy, Then } from '../core/landing.ts';
-import { loopProblems, type Problem, type Team } from '../core/loop.ts';
+import { loopProblems, MOST_ROUNDS, type Problem, type Team } from '../core/loop.ts';
 import { FIRST_MODELS, isModelName, MODEL_RULE } from '../core/models.ts';
 import { READY_MADE } from '../core/ready-made.ts';
 
@@ -11,6 +11,7 @@ const text = z.string('must be text').trim().min(1, 'must not be empty');
 export const id = text.regex(/^[a-z0-9-]+$/, 'use only small letters, numbers and dashes');
 
 const TRIES = 'use a whole number, 1 to 5';
+const ROUNDS = `use a whole number, 1 to ${MOST_ROUNDS}`;
 const WHOLE = 'use a whole number, 1 or more';
 const ABOVE_0 = 'use a number above 0';
 const wholeNumber = z.int(WHOLE).min(1, WHOLE);
@@ -35,6 +36,8 @@ const stepFile = z.strictObject({
 export const teamFile = z.strictObject({
   name: text,
   adviser: z.boolean().default(true),
+  /** How many rounds a task of this team gets when its start does not say. Without it a task runs in no loop. */
+  loop: z.int(ROUNDS).min(1, ROUNDS).max(MOST_ROUNDS, ROUNDS).optional(),
   steps: z.array(stepFile, 'needs at least one step').min(1, 'needs at least one step'),
 });
 /** `once` means that only lgtm runs all of it, in the Check step. */

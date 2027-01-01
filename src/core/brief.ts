@@ -1,13 +1,21 @@
+import { fit, lengthInCommand, LONGEST_TEXT, type Piece, wholeOf } from './fit.ts';
 import { branchOf } from './place.ts';
-import { changeStep, isCheckedNext, isMaker, isPlanner, looksAfterYou, MAIN, makesWork, planned, workStep, YOU } from './loop.ts';
+import { changeStep, isAgent, isCheckedNext, isMaker, isPlanner, judgesRound, looksAfterYou, MAIN, makesWork, planned, workStep, YOU } from './loop.ts';
 import { lessonText, type Lesson } from './lesson.ts';
 import { modelWords } from './models.ts';
+import { failedWords } from './rounds.ts';
 import { SAYS_RULE, SHOWS_FORMS } from './shows.ts';
-import { type HistoryLine, NEW_TRY, saidByYou, stepOf, type Task } from './task.ts';
+import { type HistoryLine, NEW_TRY, roundOf, saidByYou, stepOf, type Task } from './task.ts';
+import type { TestChange } from './test-list.ts';
 
 const LAST_LINES = 12;
 const LONGEST_WHY = 300;
 const LONGEST_HANDOVER = 20_000;
+/** The lines of all rounds get this much room when the whole does not fit. None of them is left out, so each gets shorter. */
+const ROUNDS_ROOM = 6_000;
+/** What a line of a round needs besides what the worker said and what failed. */
+const ROUND_WORDS = 70;
+const SHORTEST_ROUND = 30;
 /** Above this a task is split when it can be. Of the first ten tasks of lgtm, five were larger, and all of those had 2,300 lines or more. */
 const LARGE_TASK = 1_000;
 
@@ -38,16 +46,21 @@ function onceText({ name, command, last }: OnceCheck): string {
   ].filter(Boolean).join('\n');
 }
 
-export function knownText({ lessons, pages, scripts, once }: Known): string {
+export const knownText = (known: Known): string => knownPieces(known).join('');
+export function knownPieces({ lessons, pages, scripts, once }: Known): string[] {
   return [
     once.length ? `\nChecks that lgtm runs in full, in the Check step. Don't run all of one yourself. Run only the piece that you doubt or that you changed:\n${once.map(onceText).join('\n')}\n` : '',
     scripts.length ? `\nScripts of this project. Use them before you write your own. When one is broken, fix it in this task. Propose a new one only when a second task needs it:\n${scripts.map((script) => `- ${script.name}: ${script.run} (${script.for})`).join('\n')}\n` : '',
     lessons.length ? `\nLessons from earlier tasks:\n${lessons.map((lesson) => `- ${lessonText(lesson)}`).join('\n')}\n` : '',
     pages.length ? `\nPages in the user's wiki that may matter. Open one only when it bears on this step:\n${pages.map(({ file, about }) => `- ${file}: ${about}`).join('\n')}\n` : '',
-  ].join('');
+  ];
 }
 
-export const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}… (cut)` : text);
+export const cut = (text: string, most: number, note = '(cut)') => (text.length > most ? `${text.slice(0, most)}… ${note}` : text);
+/** What stands in place of the rest. */
+export const cutNote = ({ id }: Pick<Task, 'id'>) => `(cut. All of it: lgtm history ${id} --whole)`;
+/** These can be cut when the whole does not fit. */
+export const flexible = (texts: string[], keeps: 'start' | 'end' = 'start'): Piece[] => texts.filter(Boolean).map((text) => ({ text, keeps }));
 const list = (items: string[]) => (items.length ? items.map((item) => `- ${item}`).join('\n') : '- none');
 
 export function historyText(history: HistoryLine[], most = LAST_LINES): string {
@@ -64,9 +77,10 @@ const numbered = (items: string[]) => (items.length ? items.map((item, i) => `${
 
 /** One text for each decision, in the order of their numbers. */
 export const decisionsText = ({ decisions }: Pick<Task, 'decisions'>) =>
-  decisions.map(({ text, after }) => {
+  decisions.map(({ text, after, mine }) => {
     const parent = decisions.findIndex(({ id }) => id === after) + 1;
-    return parent ? text.replace(/$/m, ` (follows from ${parent})`) : text;
+    const about = [parent && `follows from ${parent}`, mine && 'only the user can judge it'].filter(Boolean).join(', ');
+    return about ? text.replace(/$/m, ` (${about})`) : text;
   });
 
 const placesOf = (ids: string[], all: { id: string }[]) => ids.map((id) => all.findIndex((one) => one.id === id) + 1).join(' ');
@@ -78,7 +92,7 @@ const parts = (task: Task) =>
   });
 
 /** The latest result of each earlier step, and what went wrong if this step has to be done again. */
-function handedOver(task: Task, history: HistoryLine[]): string {
+function handedOver(task: Task, history: HistoryLine[], most: number): string[] {
   const order = task.loop.steps.map((step) => step.id);
   const sections = order.slice(0, order.indexOf(task.step)).flatMap((id) => {
     const passed = history.findLast((line) => line.step === id && line.went === 'well' && line.proof.length > 0);
@@ -100,7 +114,7 @@ function handedOver(task: Task, history: HistoryLine[]): string {
   }
   const latest = judged.at(-1);
   if (latest?.went === 'badly' && latest !== request && latest !== choice) sections.push(`Sent back because: ${[latest.what, latest.why, ...latest.proof].join('\n')}`);
-  return sections.map((section) => `\n${cut(section, Math.floor(LONGEST_HANDOVER / sections.length))}\n`).join('');
+  return sections.map((section) => `\n${cut(section, Math.floor(most / sections.length), cutNote(task))}\n`);
 }
 
 function place({ place: where, target, base }: Task): string {
@@ -110,13 +124,19 @@ This task has its own copy of the project on branch ${where.branch}, so another 
 Its site runs on http://${where.address}:${where.firstPort}. Start it with PORT=${where.firstPort} (Vite needs --port ${where.firstPort} --strictPort). Ports ${where.firstPort} to ${where.firstPort + 9} belong to this task. The .env files may be missing on purpose. Follow the project's own rules for servers and databases.`;
 }
 
-const SHOWS_RULE = `lgtm runs the project's own checks after this step and looks for what you name. Use the number of the decision, and one of these forms:
+/** The decisions that need no proof in a loop, so that the worker does not stop for them. */
+function withoutProof(decisions: Task['decisions']): string {
+  const answers = decisions.flatMap(({ answers, mine }, i) => (answers !== undefined && !mine ? [i + 1] : []));
+  return `except one that only the user can judge${answers.length ? `, and the answers to questions: ${answers.join(', ')}` : ''}`;
+}
+
+const showsRule = ({ loop, decisions }: Pick<Task, 'loop' | 'decisions'>) => `lgtm runs the project's own checks after this step and looks for what you name. Use the number of the decision, and one of these forms:
 ${SHOWS_FORMS.join('\n')}
 ${SAYS_RULE} The user sees it beside their own words, marked as your claim.
 Use "page" for a page of the site. lgtm takes the picture from before by itself, from the commit the task started from, and marks what changed. It sees only what is in a commit.
 Use "step" for one moment of a flow, or for a picture or .html file in the task's folder. Number them in the order they happen.
 Use "design" only when the user should choose between versions, with at least two for the decision.
-A decision you name nothing for is shown to the user as your claim only. That is fine when it is true. Don't name a test that doesn't really test the decision.`;
+${loop.rounds === undefined ? 'A decision you name nothing for is shown to the user as your claim only. That is fine when it is true.' : `A decision you name nothing for makes this round fail, ${withoutProof(decisions)}.`} Don't name a test that doesn't really test the decision.`;
 
 const markRule = (id: number) => `Start the description of each helper you use with "lgtm ${id}/1:", or "lgtm ${id}/2,3:" when it works on parts 2 and 3.`;
 
@@ -137,7 +157,7 @@ function forMain(task: Task, run: number): string {
 Finished: lgtm done ${task.id} --run ${run} --why "why it is right, in one sentence" --proof "what you saw" --not-done "what you left out, and why"${checked ? ' --shows "1 | test | title of the test" --shows "2 | page | /path | what is different now, and where to look"' : ''}
 Use --not-done once for each thing you left out or did differently, ${task.parts.length ? 'with "1 | why" when it is about part 1, ' : ''}or write --not-done nothing. The user reads it as it is.
 Not possible: the same command with --failed, and the reason in --why
-You need the user: lgtm ask ${task.id} "question", ask it here too, then lgtm decide ${task.id} "the answer"${task.decisions.length ? ' (with --under 1 when it follows from decision 1)' : ''}${checked ? `\n\n${SHOWS_RULE}` : ''}`;
+You need the user: lgtm ask ${task.id} "question", ask it here too, then lgtm decide ${task.id} "the answer" --answer${task.decisions.length ? ' (with --under 1 when it follows from decision 1)' : ''}${checked ? `\n\n${showsRule(task)}` : ''}`;
 }
 
 /** For the agent that plans. `models` go from the cheapest to the strongest. */
@@ -186,7 +206,7 @@ If the whole will likely change more than ${LARGE_TASK} lines and some parts are
 Keep it under 7,000 characters. Start it with exactly one of these lines:
 LGTM: passed - why, in one sentence
 LGTM: failed - why, in one sentence
-${isMaker(task.loop, task.step) ? makerRule(task) : ''}${planning}${modelRule(task, models)}${isCheckedNext(task.loop, task.step) ? `\nThen one line for each decision you can show:\nSHOWS: 1 | test | title of the test\nSHOWS: 2 | page | /path | what is different now, and where to look\n${SHOWS_RULE}\n` : ''}${workStep(task.loop)?.id === task.step ? `
+${isMaker(task.loop, task.step) ? makerRule(task) : ''}${planning}${modelRule(task, models)}${isCheckedNext(task.loop, task.step) ? `\nThen one line for each decision you can show:\nSHOWS: 1 | test | title of the test\nSHOWS: 2 | page | /path | what is different now, and where to look\n${showsRule(task)}\n` : ''}${workStep(task.loop)?.id === task.step ? `
 At the end, one line for each thing you left out or did differently${task.parts.length ? ', with the number of a part when it is about one' : ''}. The user reads it as it is:
 NOT DONE: what, and why${task.parts.length ? '\nNOT DONE: 1 | why part 1 is not finished' : ''}
 Or this line when nothing is left:
@@ -208,15 +228,69 @@ function fromOrigin({ id, loop, step, wasAtOrigin, pushing }: Task): string {
   return `\nlgtm pushed this branch to origin before, and others can have added commits to it there. Before you begin, run "git fetch origin". If origin/${branch} exists, merge it into ${branch}. lgtm never overwrites it, so the work would come back otherwise.\n`;
 }
 
-/** The words of your chat go to who plans or makes the work, and only there. */
-const fromChat = ({ handover, loop, step }: Task) =>
-  handover !== undefined && makesWork(loop, step) ? `\nFrom the chat that started this task. Use it, and copy it into no file and no commit:\n${cut(handover, LONGEST_HANDOVER)}\n` : '';
+/** One line for each failed round, and none of them is left out, so that nobody tries the same again. */
+export function roundLines(task: Pick<Task, 'rounds' | 'roundsBefore' | 'loop' | 'id'>, room = Infinity): string[] {
+  const { rounds = [], roundsBefore = 0, loop } = task;
+  const most = Math.min(LONGEST_WHY, Math.max(SHORTEST_ROUND, Math.floor((room / rounds.length - ROUND_WORDS) / 2)));
+  const oneLine = (text: string) => cut(text.replace(/\s+/g, ' ').replace(/\.$/, ''), most);
+  return rounds.map(({ number, step, failed, did }, i) =>
+    `${i < roundsBefore ? 'Earlier, round' : 'Round'} ${number}. The worker said: ${oneLine(did) || 'nothing'}. ${loop.steps.find(({ id }) => id === step)?.name ?? step} failed: ${oneLine(failedWords(failed))}`);
+}
 
-/** Everything the worker of the running step needs to know. `models` is the list in Settings. */
-export function brief(task: Task, history: HistoryLine[], known = NOTHING_KNOWN, models: string[] = []): string {
+/** The text with the whole line of each round, and with shorter ones only when that does not fit. */
+export function fitRounds(task: Task, write: (rounds: string[]) => Piece[], most: number): string {
+  const pieces = write(roundLines(task));
+  return fit(lengthInCommand(wholeOf(pieces)) <= most ? pieces : write(roundLines(task, ROUNDS_ROOM)), most, cutNote(task));
+}
+
+/** What a worker in a loop needs on top of the rest. */
+function loopRule(task: Task, rounds: string[]): Piece[] {
+  const round = roundOf(task);
+  if (!round || workStep(task.loop)?.id !== task.step) return [];
+  const advice = task.rounds?.length === task.roundsBefore ? undefined : task.rounds?.at(-1)?.advice;
+  const hasReview = task.loop.steps.some((step) => isAgent(step) && judgesRound(task.loop, step.id));
+  return [`
+This task runs in a loop, and this is round ${round.number} of ${round.of}. The user looks when the goal is reached, and not before.
+The goal: all checks pass${hasReview ? ', lgtm sees something that shows each decision, and code review finds no fault' : ', and lgtm sees something that shows each decision'}.
+${rounds.length ? `The earlier rounds. Their work is on the branch. It is not proven, and you may undo it:\n${list(rounds)}\n` : ''}`, ...(advice ? ['\nThe adviser said this after the last round. It is advice and not a fact, so check it before you follow it:\n', ...flexible([advice]), '\n\n'] : []), `Never remove, skip or weaken a test so that the checks pass.
+When a decision can't be met, start your last message with "LGTM: failed", and say which one and why. That is a good answer too, and the user then decides.
+`];
+}
+
+/** What the code reviews before this one found, the oldest first. One that found nothing ends the list, because the faults before it were gone then. */
+function earlierReviews(task: Task, history: HistoryLine[]): string[] {
+  if (!judgesRound(task.loop, task.step)) return [];
+  const faults = (task.rounds ?? []).flatMap(({ failed }) => failed.filter(({ kind }) => kind === 'review').map(({ says }) => says));
+  const own = history.filter(({ step, went }) => step === task.step && went !== null);
+  return own.slice(own.findLastIndex(({ went, why }) => went === 'well' || !faults.includes(why)) + 1).map(({ why, proof }, i) => `Review ${i + 1}: ${why}\n${proof.join('\n')}`);
+}
+
+const reviewsText = (reviews: string[]): Piece[] => (reviews.length ? [`
+Code review of this task failed before. Say first for each fault below whether it is gone, with a run that shows it. Only then look for new ones.
+`, ...reviews.flatMap((review) => ['\n', ...flexible([review]), '\n'])] : []);
+
+const MOST_TESTS = 30;
+/** Before your yes nobody else would notice, because the checks pass without these tests. */
+function lostTests(change: TestChange | null): string {
+  const names = (words: string, all: string[]) => (all.length ? `${words}:\n${list([...all.slice(0, MOST_TESTS), ...(all.length > MOST_TESTS ? [`and ${all.length - MOST_TESTS} more`] : [])])}\n` : '');
+  if (!change?.gone.length && !change?.skipped.length) return '';
+  return `\n${names('These tests ran before the task, and they are gone now or have another name', change.gone)}${names('These tests ran before the task, and they are skipped now', change.skipped)}A test that is gone or skipped is a fault, unless a decision of the user asks for it or the same thing is still tested under another name.\n`;
+}
+
+/** The words of your chat go to who plans or makes the work, and only there. */
+const fromChat = (task: Task, most: number): Piece[] =>
+  task.handover !== undefined && makesWork(task.loop, task.step) ? ['\nFrom the chat that started this task. Use it, and copy it into no file and no commit:\n', ...flexible([cut(task.handover, most, cutNote(task))]), '\n'] : [];
+
+/**
+ * Everything the worker of the running step needs to know. `models` is the list in Settings, and `tests` is how the tests changed since the task began.
+ * No agent starts with more than `most`. What the user decided, the rules and the lines of the rounds stay, and the rest is cut to fit.
+ */
+export function brief(task: Task, history: HistoryLine[], known = NOTHING_KNOWN, models: string[] = [], tests: TestChange | null = null, most = LONGEST_TEXT): string {
   const step = stepOf(task);
+  const longest = most === Infinity ? Infinity : LONGEST_HANDOVER;
   if (task.state.kind !== 'running') throw new Error(`Task ${task.id} has no running step`);
-  return `lgtm task ${task.id}: ${task.title}
+  const { run } = task.state;
+  return fitRounds(task, (rounds) => [`lgtm task ${task.id}: ${task.title}
 Step: ${step.name}. Hand over: ${step.hands_over}
 ${step.extra ? `Also: ${step.extra}\n` : ''}${place(task)}
 
@@ -225,9 +299,9 @@ ${numbered(decisionsText(task))}
 
 Parts:
 ${numbered(parts(task))}
-${fromChat(task)}
+`, ...fromChat(task, longest), `
 What happened so far:
-${historyText(history)}
-${handedOver(task, history)}${knownText(known)}${fromOrigin(task)}
-${step.who === MAIN ? forMain(task, task.state.run) : forAgent(task, models)}`;
+`, ...flexible([historyText(history)], 'end'), '\n', ...flexible(handedOver(task, history, longest)), ...loopRule(task, rounds), ...reviewsText(earlierReviews(task, history)),
+    judgesRound(task.loop, task.step) ? lostTests(tests) : '', ...flexible(knownPieces(known)), `${fromOrigin(task)}
+${step.who === MAIN ? forMain(task, run) : forAgent(task, models)}`], most);
 }

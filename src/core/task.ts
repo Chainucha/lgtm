@@ -1,9 +1,11 @@
+import { errorLinesOf } from './error-lines.ts';
 import { isAtOrigin, wordsFor } from './landing.ts';
 import type { Link } from './links.ts';
-import { changeStep, isAgent, isBeforeYou, isMaker, landingOf, type Loop, MAIN, ofStep, planned, type Step, usesTokens, workStep, YOU } from './loop.ts';
+import { changeStep, isAgent, isBeforeYou, isMaker, judgesRound, landingOf, LGTM, type Loop, MAIN, ofStep, planned, type Step, usesTokens, workStep, YOU } from './loop.ts';
 import { type Models, modelWords, type StepModel } from './models.ts';
 import type { Place } from './place.ts';
 import type { Shows } from './proof.ts';
+import { afterRound, type Failure, failedWords, type Next, type Round } from './rounds.ts';
 import { amount, overWords } from './weigh.ts';
 
 export type Risk = 'low' | 'medium' | 'high';
@@ -15,9 +17,10 @@ export type NotDone = { text: string; part?: string };
 export type PartWork = { startedAt?: number; doneAt?: number };
 /**
  * `after` is the id of the earlier decision this one follows from. `at` is when it was saved.
- * Decisions saved before lgtm kept these have neither.
+ * Decisions saved before lgtm kept these have neither. `mine` means that only you can judge it, so no check has to show it.
+ * `answers` is the question that you answered with it, in its own words. An answer only clears something up, so no check has to show it either.
  */
-export type Decision = { id: string; text: string; after?: string; at?: number };
+export type Decision = { id: string; text: string; after?: string; at?: number; mine?: true; answers?: string };
 
 /** An agent, in the words of the host. The core only keeps it. An older one ran in a terminal and has neither, and then the host says that it is gone. */
 export type AgentRef = { id: string; chat: string };
@@ -48,7 +51,7 @@ export type Message = {
   problem?: MessageProblem;
 };
 
-/** You don't wait longer than this for advice. A later answer still shows, marked as late. */
+/** You don't wait longer than this for advice, from the moment that the adviser begins. A later answer still shows, marked as late. */
 export const ADVICE_LATE_MS = 2 * 60_000;
 /** The adviser is asked by itself only after this many failed tries of the work. */
 export const FAILS_BEFORE_ADVICE = 2;
@@ -56,7 +59,7 @@ export const FAILS_BEFORE_ADVICE = 2;
 /** The wait between two tries when a program failed. A closed Orca would otherwise use up both within seconds. */
 export const RETRY_AFTER_MS = 30_000;
 
-/** One piece of work for the adviser, as far as it got. */
+/** One piece of work for the adviser, as far as it got. `at` is when its agent started, or when it was asked while there is none. */
 export type Errand = { at: number; given: boolean; agent?: AgentRef; waiting?: boolean };
 
 /** Advice helps you choose. It never moves a task. */
@@ -77,8 +80,8 @@ export type Question = { question: string; options?: string[] };
 
 /** One of an agent. Its number belongs to it alone in this task, because the same words can come twice. */
 export type AgentQuestion = Question & { number: number };
-/** What you said, with the number of the decision that it is now. `answers` is the number of the question it answers, if any. */
-export type Heard = { decision: number; text: string; answers?: number };
+/** What you said, with the number of the decision that it is now. `answers` is the number of the question of the agent that it answers, if any, and `question` has the words of that one. */
+export type Heard = { decision: number; text: string; answers?: number; question?: string };
 
 /** What the agent of a step asked you. `open` are its questions without an answer. `heard` is what you said since it asked, which it did not get yet. */
 export type Asks = { open: AgentQuestion[]; heard: Heard[] };
@@ -141,6 +144,12 @@ export type Task = {
   state: TaskState;
   runs: number;
   fails: Record<string, number>;
+  /** Every round of a loop that failed, the oldest first. Only a task in a loop has them. */
+  rounds?: Round[];
+  /** How many of those are from before you last looked. They no longer count, and they stay as a record. */
+  roundsBefore?: number;
+  /** What the worker of this round said it did. It stays when only the code review is tried again. */
+  did?: string;
   /** Your own limit for this task in weighted tokens, or null for none. Without one the limit in Settings counts. */
   tokenLimit?: number | null;
   /** You let one more step run over the limit. It stays until that step has a result of its own, so the usage limit or a crash does not use it up. */
@@ -216,8 +225,11 @@ export type TaskEvent =
   | ({ kind: 'passed'; run: number; testedCommit?: string; pullRequest?: PullRequest; notDone?: NotDone[] | null } & Outcome)
   /** The step passed, and `list` is what its agent would fix first. */
   | ({ kind: 'remarked'; run: number; list: string[] } & Outcome)
-  /** `change` means that only other work helps, so it goes back to who can change it, wherever the step goes else. */
-  | ({ kind: 'failed'; run: number; change?: true } & Outcome)
+  /**
+   * `change` means that only other work helps, so it goes back to who can change it, wherever the step goes else.
+   * `failures` is what lgtm saw itself in a round of a loop, and `commit` the newest one then.
+   */
+  | ({ kind: 'failed'; run: number; change?: true; failures?: Failure[]; commit?: string } & Outcome)
   /** lgtm pushes the task's branch now, or it is at origin. What comes after can still fail, so each is saved on its own. */
   | { kind: 'pushing' | 'pushed'; run: number }
   /** The work is at origin now. `did` is for the history. */
@@ -253,10 +265,10 @@ export type TaskEvent =
   | { kind: 'agent-asked'; run: number; questions: Question[] }
   /** The agent ended its work although you did not answer here, for example because you wrote in its terminal. */
   | { kind: 'went-ahead'; run: number }
-  /** `under` is the number of the decision this one follows from. It answers the question of your chat, if there is one. */
-  | { kind: 'decided'; text: string; under?: number }
+  /** `under` is the number of the decision this one follows from, and `mine` means that only you can judge it. It closes the question of your chat, if there is one. `answers` says that it is the answer to it, and no decision of its own. */
+  | { kind: 'decided'; text: string; under?: number; mine?: true; answers?: true }
   /** A decision that answers a question of the agent, by the number of that question. */
-  | { kind: 'answered'; question: number; text: string; under?: number }
+  | { kind: 'answered'; question: number; text: string; under?: number; mine?: true }
   /** A link that is there already gets the new reason. */
   | { kind: 'linked'; after: Link[] }
   | { kind: 'unlinked'; after: number[] }
@@ -354,9 +366,13 @@ function askAdviser(task: Task, at: number, byItself?: true): Task {
   return { ...task, asks: ask, advice: { kind: 'asked', ask, at, given: false, ...(byItself && { byItself }) } };
 }
 
+/** You looked at the work or asked for another try, so the loop counts from one again. */
+const roundsFromOne = (task: Task): Task => (task.rounds ? { ...task, roundsBefore: task.rounds.length } : task);
+
 function enter(task: Task, id: string): Task {
   const yours = stepOf(task, id).who === YOU;
-  return { ...withoutAdvice(task), step: id, state: yours ? { kind: 'your-turn', approved: [] } : { kind: 'ready' } };
+  const comesBack = isBeforeYou(task.loop, id) && !isBeforeYou(task.loop, task.step);
+  return { ...withoutAdvice(comesBack ? roundsFromOne(task) : task), step: id, state: yours ? { kind: 'your-turn', approved: [] } : { kind: 'ready' } };
 }
 
 function finishStep(task: Task): Task {
@@ -366,8 +382,40 @@ function finishStep(task: Task): Task {
   return next ? enter({ ...task, fails }, next.id) : { ...withoutAdvice(task), fails, state: { kind: 'done' } };
 }
 
-function failStep(task: Task, why: string, at: number, change = false): Task {
+/** The failed rounds that count now. */
+export const roundsNow = ({ rounds = [], roundsBefore = 0 }: Pick<Task, 'rounds' | 'roundsBefore'>): Round[] => rounds.slice(roundsBefore);
+
+/** The round that runs now, or null when none does. */
+export function roundOf(task: Task): { number: number; of: number } | null {
+  const { loop, step, state } = task;
+  if (loop.rounds === undefined || state.kind === 'needs-you' || !isOpen(task)) return null;
+  return workStep(loop)?.id === step || judgesRound(loop, step) ? { number: roundsNow(task).length + 1, of: loop.rounds } : null;
+}
+
+const STOPPED: Record<Exclude<Next, 'go on' | 'ask'>, (rounds: number) => string> = {
+  'used up': (rounds) => `${rounds === 1 ? 'The only round is' : rounds === 2 ? 'Both rounds are' : `All ${rounds} rounds are`} used, and the goal is not reached.`,
+  'same again': () => 'The same thing failed again after lgtm asked the adviser.',
+  'no adviser': () => 'The last rounds brought it no further, and this team does not ask the adviser.',
+};
+
+function failRound(task: Task, { why, failures, commit }: Extract<TaskEvent, { kind: 'failed' }>, at: number): Task {
   const step = stepOf(task);
+  const { did = '', ...rest } = task;
+  const failed: Failure[] = failures?.length ? failures : [step.who === LGTM ? { kind: 'check', name: step.name, errors: errorLinesOf(why) } : { kind: 'review', name: step.name, says: why }];
+  const round: Round = { number: roundsNow(task).length + 1, at, step: step.id, failed, did, ...(commit && { commit }) };
+  const next = afterRound([...roundsNow(task), round], task.loop.rounds!, task.loop.adviser);
+  const after: Task = { ...rest, rounds: [...(task.rounds ?? []), next === 'ask' ? { ...round, advice: null } : round] };
+  if (next !== 'go on' && next !== 'ask') return { ...after, state: { kind: 'needs-you', why: `${STOPPED[next](task.loop.rounds!)} Failed last: ${failedWords(failed)}` } };
+  const again = enter(after, workStep(task.loop)!.id);
+  return next === 'ask' ? askAdviser(again, at, true) : again;
+}
+
+function failStep(task: Task, event: Extract<TaskEvent, { kind: 'failed' }>, at: number): Task {
+  const { why, change } = event;
+  const step = stepOf(task);
+  if (judgesRound(task.loop, step.id)) return failRound(task, event, at);
+  // The worker says that it can't be done, and a fresh one would only try the same.
+  if (task.loop.rounds !== undefined && workStep(task.loop)?.id === step.id) return { ...task, state: { kind: 'needs-you', why: `${step.who} says that it can't be done. ${why}` } };
   const count = (ofStep(task.fails, step.id) ?? 0) + 1;
   const failed = { ...task, fails: { ...task.fails, [step.id]: count } };
   if (count < step.tries) return enter(failed, (change ? changeStep(task.loop) : undefined) ?? step.if_fails ?? step.id);
@@ -377,7 +425,7 @@ function failStep(task: Task, why: string, at: number, change = false): Task {
 
 const withoutOneMore = ({ oneMoreStep: _, ...task }: Task): Task => task;
 
-const triesFromZero = ({ namesAsked: _, ...task }: Task): Task => ({ ...task, fails: {} });
+const triesFromZero = ({ namesAsked: _, ...task }: Task): Task => ({ ...roundsFromOne(task), fails: {} });
 
 /** Never after your yes, because the way back would cost you a second one. */
 export function mayAskForNames(task: Task): boolean {
@@ -446,7 +494,7 @@ function decisionText(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 
 
 function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answered' }>, at: number): Task {
   const { decisions, state } = task;
-  const { under } = event;
+  const { under, mine } = event;
   const text = decisionText(task, event);
   const open = asksOf(task)?.open ?? [];
   const answers = event.kind === 'answered' ? event.question : undefined;
@@ -457,7 +505,7 @@ function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answe
   const same = decisions.findLastIndex((decision) => decision.text === text);
   // "Yes", "No" and "Yes" again to one question must end with "Yes", because a fresh agent finds only the decisions.
   const asked = open.find(({ number }) => number === answers)?.question;
-  const isOverruled = asked !== undefined && decisions.slice(same + 1).some((decision) => decision.text.includes(asked));
+  const isOverruled = asked !== undefined && decisions.slice(same + 1).some((decision) => decision.answers === asked);
   const known = isOverruled ? -1 : same;
   const number = known < 0 ? decisions.length + 1 : known + 1;
   if (under !== undefined) {
@@ -469,26 +517,33 @@ function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answe
   }
   const after = under === undefined ? undefined : decisions[under - 1]!.id;
   const old = decisions[known];
-  const moves = !!old && after !== undefined && old.after !== after;
+  const change = { ...(after !== undefined && { after }), ...(mine && { mine }) };
+  const changes = !!old && ((after !== undefined && old.after !== after) || (!!mine && !old.mine));
   // Only words that name no question of the agent can be about the one of your chat.
   const ofChat = answers === undefined ? task.question : undefined;
-  if (old && !moves && answers === undefined && ofChat === undefined) return task;
+  // Only the command or the page knows that. A requirement that came in between must not pass for an answer, because that one needs no proof.
+  const isAnswer = event.kind === 'decided' && event.answers;
+  if (isAnswer && ofChat === undefined) {
+    throw new NotAllowed(`No question of your chat waits for an answer in task ${task.id}. ${open.length ? `To answer the agent, add the number of its question: --answer ${open[0]!.number}` : 'Leave out --answer'}. Nothing changed.`);
+  }
+  const answered = asked ?? (isAnswer ? ofChat : undefined);
+  if (old && !changes && answers === undefined && ofChat === undefined) return task;
   const { question: _, options: __, ...rest } = task;
   const next: Task = {
     ...(ofChat === undefined ? task : rest),
-    ...(!old ? { decisions: [...decisions, { id: `d${number}`, text, ...(after && { after }), at }] } : moves && { decisions: decisions.with(known, { ...old, after }) }),
+    ...(!old ? { decisions: [...decisions, { id: `d${number}`, text, ...change, ...(answered !== undefined && { answers: answered }), at }] } : changes && { decisions: decisions.with(known, { ...old, ...change }) }),
   };
   if (state.kind !== 'running' || !state.asks || (old && answers === undefined && ofChat === undefined)) return next;
-  const heard: Heard = { decision: number, text: ofChat === undefined ? text : withQuestion(text, ofChat), ...(answers !== undefined && { answers }) };
+  const heard: Heard = { decision: number, text: ofChat === undefined ? text : withQuestion(text, ofChat), ...(answers !== undefined && { answers }), ...(asked !== undefined && { question: asked }) };
   return { ...next, state: { ...state, asks: { open: open.filter((one) => one.number !== answers), heard: [...state.asks.heard, heard] } } };
 }
 
-/** The agent's last message stays the same until it hears you. Then each question in it is open or answered, and every open one is in it. */
-function isSameMessage({ open, heard }: Asks, questions: Question[]): boolean {
-  const isAnswered = (question: string) => heard.some(({ text, answers }) => answers !== undefined && text.includes(question));
-  return questions.every(({ question }) => open.some((one) => one.question === question) || isAnswered(question))
-    && open.every((one) => questions.some(({ question }) => question === one.question));
-}
+/** What is still open of the agent's last message. That one stays the same until it hears you, so it can have questions that you answered already. */
+const stillOpen = ({ heard }: Pick<Asks, 'heard'>, questions: Question[]) => questions.filter(({ question }) =>
+  // An older lgtm did not save the words of the question on their own.
+  !heard.some((one) => (one.question === undefined ? one.answers !== undefined && one.text.includes(question) : one.question === question)));
+
+const isSameQuestion = (one: Question, other: Question) => one.question === other.question && JSON.stringify(one.options) === JSON.stringify(other.options);
 
 function workOnPart(task: Task, { part: number, done }: Extract<TaskEvent, { kind: 'part-worked' }>, at: number): Task {
   const { id, parts, partWork = {} } = task;
@@ -546,7 +601,8 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       const run = task.runs + 1;
       const heard = isAgent(stepOf(task)) ? { heardAt: at } : {};
       const again = state.kind === 'paused' && state.why !== undefined ? { again: true as const } : {};
-      return { ...task, runs: run, state: { kind: 'running', run, given: false, ...(event.model && { model: event.model }), ...heard, ...again } };
+      // Advice that takes too long is not waited for.
+      return { ...withoutAdvice(task), runs: run, state: { kind: 'running', run, given: false, ...(event.model && { model: event.model }), ...heard, ...again } };
     }
     case 'ran':
       if (state.kind !== 'running' || state.run !== event.run || !state.model || state.model.ran === event.model) return task;
@@ -588,13 +644,14 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       if (state.kind === 'away' && event.kind !== 'passed' && event.kind !== 'failed') return task;
       if (task.oneMoreStep && event.kind !== 'broke' && event.kind !== 'limit-hit') return apply(withoutOneMore(task), event, at);
       if (event.kind === 'passed') {
+        if (task.loop.rounds !== undefined && workStep(task.loop)?.id === task.step) task = { ...task, did: event.why };
         if (event.notDone !== undefined) return finishStep(handOver(task, event.notDone, at));
         if (stepOf(task).does !== 'test-together') return finishStep({ ...task, ...(event.pullRequest && { pullRequest: event.pullRequest }) });
         const { testedCommit: _, ...rest } = task;
         return finishStep({ ...rest, ...(event.testedCommit && { testedCommit: event.testedCommit }) });
       }
       if (event.kind === 'remarked') return { ...task, state: { kind: 'remarks', run: event.run, list: event.list } };
-      if (event.kind === 'failed') return failStep(task, event.why, at, event.change);
+      if (event.kind === 'failed') return failStep(task, event, at);
       if (event.kind === 'misnamed') return mayAskForNames(task) ? enter({ ...task, namesAsked: true }, stepOf(task).if_fails!) : refuse();
       if (event.kind === 'broke') {
         const { why, stop } = event;
@@ -668,10 +725,11 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       if (state.kind !== 'running' || state.run !== event.run) return task;
       if (!state.agent) return refuse();
       const { asks } = state;
-      if (asks && isSameMessage(asks, event.questions)) return task;
+      const asked = stillOpen({ heard: asks?.heard ?? [] }, event.questions);
+      if (asks && asked.length === asks.open.length && asked.every((one) => asks.open.some((other) => isSameQuestion(one, other)))) return task;
       let { questions = 0 } = task;
       // A question that it asks once more keeps its number, because the page may show it now.
-      const open = event.questions.map((one) => ({ ...one, number: asks?.open.find(({ question }) => question === one.question)?.number ?? ++questions }));
+      const open = asked.map((one) => ({ ...one, number: asks?.open.find(({ question }) => question === one.question)?.number ?? ++questions }));
       return { ...task, questions, state: { ...state, agent: state.agent, waiting: false, asks: { open, heard: asks?.heard ?? [] } } };
     }
     case 'decided':
@@ -720,7 +778,9 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       if (advice?.kind !== 'asked' || advice.ask !== event.ask) return task;
       if (event.kind === 'advice-moved') return { ...task, advice: { ...event.errand, kind: 'asked', ask: advice.ask } };
       if (event.kind === 'no-advice') return { ...task, advice: { kind: 'none', why: event.why } };
-      return { ...task, advice: { kind: 'given', text: event.text, late: at - advice.at > ADVICE_LATE_MS } };
+      const given: Task = { ...task, advice: { kind: 'given', text: event.text, late: at - advice.at > ADVICE_LATE_MS } };
+      // In a loop it goes to the next worker, and you read it with the rounds.
+      return state.kind === 'ready' && task.rounds ? { ...given, rounds: task.rounds.with(-1, { ...task.rounds.at(-1)!, advice: event.text }) } : given;
     }
     case 'abandoned':
       return isOpen(task) ? { ...withoutAdvice(task), state: { kind: 'abandoned', why: event.why } } : refuse();
@@ -737,6 +797,14 @@ export function doneWords({ loop, testedCommit }: Task): string {
 export type HistoryLine = { step: string; what: string; went: 'well' | 'badly' | null; why: string; proof: string[]; model?: StepModel };
 
 const openOf = (task: Task) => (asksOf(task)?.open ?? []).map(({ number, question }) => `question ${number}: ${question}`).join(' / ');
+
+function failedLine(before: Task, after: Task): string {
+  const step = stepOf(before);
+  const round = roundOf(before);
+  if (!round) return `${step.name} failed, try ${after.fails[step.id]} of ${step.tries}`;
+  if (!judgesRound(before.loop, step.id)) return `${step.name} stopped the loop in round ${round.number} of ${round.of}`;
+  return `${step.name} failed in round ${round.number} of ${round.of}${after.advice?.kind === 'asked' ? ', so lgtm asks the adviser' : ''}`;
+}
 
 export const NEW_TRY = 'You asked for another try';
 /** Your own words need no other proof. */
@@ -786,7 +854,7 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'remarked':
       return ofTry(before, line(`${step.name} passed, with ${event.list.length === 1 ? 'one thing' : `${event.list.length} things`} to fix first`, 'well', event.why, event.proof));
     case 'failed':
-      return ofTry(before, line(`${step.name} failed, try ${after.fails[step.id]} of ${step.tries}`, 'badly', event.why, event.proof));
+      return ofTry(before, line(failedLine(before, after), 'badly', event.why, event.proof));
     case 'misnamed':
       return line(`${step.name} went back to ${stepOf(after).name}, because a named test did not run`, 'badly', event.why, event.proof);
     case 'broke':
@@ -816,13 +884,13 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'asked':
       return line(`Question for you: ${event.question}`);
     case 'agent-asked':
-      return line(`${step.who} asks you ${openOf(after)}`);
+      return waitsForAnswer(after) ? line(`${step.who} asks you ${openOf(after)}`) : null;
     case 'went-ahead':
       return line(`${step.who} went on without your answer to ${openOf(before)}`);
     case 'decided':
     case 'answered': {
       const text = decisionText(before, event);
-      return line(event.under === undefined ? `You decided: ${text}` : `You decided, following from ${event.under}: ${text}`);
+      return line(`${['You decided', ...(event.under === undefined ? [] : [`following from ${event.under}`]), ...(event.mine ? ['and only you can judge it'] : [])].join(', ')}: ${text}`);
     }
     case 'linked': {
       const changed = after.after.filter((id) => after.afterWhy?.[id] !== before.afterWhy?.[id]);

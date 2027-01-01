@@ -9,7 +9,7 @@ import { runChecks } from '../../src/checks/checks.ts';
 import { differenceOf } from '../../src/checks/differences.ts';
 import { takePictures } from '../../src/checks/pictures.ts';
 import type { Link } from '../../src/core/links.ts';
-import { isAgent, quick, withMerge } from '../../src/core/loop.ts';
+import { isAgent, looped, quick, withMerge } from '../../src/core/loop.ts';
 import { FIRST_MODELS, modelFor, type Models, riskIn } from '../../src/core/models.ts';
 import type { Against, Shows, ShowsResult } from '../../src/core/proof.ts';
 import { READY_MADE } from '../../src/core/ready-made.ts';
@@ -27,7 +27,7 @@ const PROJECTS = ['shop', 'gamerank', 'reff-menu'];
 const TYPES = { name: 'Types', run: `node -e "console.log('no errors')"`, minutes: 1 };
 const TESTS = { name: 'Tests', run: 'node junit.mjs {results}', minutes: 1 };
 /** The agents, with the model in their files. */
-const AGENTS: Record<string, string | null> = { 'tech-lead': 'opus', 'ux-ui-designer': 'opus', 'code-reviewer': 'opus', researcher: 'sonnet', adviser: null };
+const AGENTS: Record<string, string | null> = { 'tech-lead': 'opus', 'ux-ui-designer': 'opus', 'code-reviewer': 'opus', researcher: 'sonnet', adviser: null, builder: null };
 const RAN: Record<string, string> = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5', opus: 'claude-opus-5-6' };
 
 const git = (folder: string, ...args: string[]) =>
@@ -114,6 +114,8 @@ type NewTask = {
   parts?: [risk: Risk, name: string, more?: Pick<Partial<Part>, 'changesDatabase' | 'decisions' | 'after'>][];
   team?: 'build' | 'design';
   quickly?: boolean;
+  /** So many rounds on its own. */
+  rounds?: number;
   ago: number;
   /** Another branch than main. The demo makes it. */
   target?: string;
@@ -258,7 +260,7 @@ function goOn({ store, lists, home, id, root, folder, shoot }: Place, { project,
       store.saveEvidence(id, { ...found, shows: inOrder, at, commit: tip(), base: store.task(id).base!, checks: [{ ...types, seconds: 6 }, { ...all, seconds: 48 }] });
       record(all.ok
         ? { kind: 'passed', run, why: 'All checks passed', proof: ['Types passed in 6 s', `Tests passed in 48 s, ${all.tests!.passed} tests passed and 0 failed`] }
-        : { kind: 'failed', run, why: 'Failed: Tests', proof: ['Types passed in 6 s', `Tests failed in 48 s:\n${all.end}`] });
+        : { kind: 'failed', run, why: 'Failed: Tests', failures: (all.tests?.names ?? []).map((name) => ({ kind: 'test', name })), proof: ['Types passed in 6 s', `Tests failed in 48 s:\n${all.end}`] });
     },
     wait(minutes: number) {
       at += minutes * MINUTE;
@@ -314,7 +316,7 @@ export async function seed(demo: string) {
   // Each task has its number at once, and what happens to it goes on beside the others.
   const running: (Promise<void> | void)[] = [];
   function task(one: NewTask): number {
-    const { project, title, decisions, parts = [], team = 'build', quickly = false, ago, target, after = [], then } = one;
+    const { project, title, decisions, parts = [], team = 'build', quickly = false, rounds, ago, target, after = [], then } = one;
     const id = store.nextId();
     const root = folders[project]!;
     const folder = `${root}.worktrees/task-${id}`;
@@ -325,7 +327,7 @@ export async function seed(demo: string) {
       project, title, after, team: name, chat: chatOf(id), target: target ?? 'main',
       decisions: decisions.map((text, i): Decision => (typeof text === 'string' ? { id: `d${i + 1}`, text } : { id: `d${i + 1}`, text: text[1], after: `d${text[0]}` })),
       parts: parts.map(([risk, name, more], i): Part => ({ id: `p${i + 1}`, name, risk, changesDatabase: false, ...more })),
-      loop: withMerge(quickly ? quick({ adviser, steps }) : { adviser, steps }),
+      loop: withMerge(rounds ? looped({ adviser, steps }, rounds) : quickly ? quick({ adviser, steps }) : { adviser, steps }),
       place: { kind: 'copy', folder, branch: `lgtm/task-${id}`, address: `task-${id}.localhost`, firstPort: 4600 + id * 10 },
     }, now - ago);
     running.push(then(goOn({ store, lists, home, id, root, folder, shoot }, one)));
@@ -440,7 +442,7 @@ export async function seed(demo: string) {
     },
   });
 
-  // 6 stopped, 7 asks, 8 and 9 are at work, 10 asks for a permission, and 11 waits for 6.
+  // 6 stopped, 7 asks, 8 and 9 are at work, 9 in the third round of a loop, 10 asks for a permission, and 11 waits for 6.
   const stopped = task({
     project: 'gamerank', title: 'Import the scores from the old site', ago: 3 * HOUR,
     decisions: ['Every score from before 2024 is imported', 'A score that exists already is skipped'],
@@ -480,9 +482,22 @@ export async function seed(demo: string) {
     },
   });
   task({
-    project: 'gamerank', title: 'Weekly mail to game makers', ago: 12 * MINUTE, target: 'newsletter',
+    project: 'gamerank', title: 'Weekly mail to game makers', ago: 84 * MINUTE, target: 'newsletter', rounds: 5,
     decisions: ['One mail each Monday, with the place of each game', 'A maker can stop the mail with one click'],
-    then: (go) => go.agentWorks(),
+    files: { 'src/mail.js': 'export const mail = (maker) => ({ to: maker.mail, text: `Your games: ${maker.places}` });\n' },
+    tests: ['sends one mail each Monday', '!stops the mail with one click'], shows: [test(1, 'sends one mail each Monday'), test(2, 'stops the mail with one click')],
+    async then(go) {
+      go.pass(8);
+      go.write();
+      go.pass(31, 'The mail has a link that stops it', []);
+      await go.check();
+      go.write({ 'src/mail.js': 'export const mail = (maker) => ({ to: maker.mail, text: `Your games: ${maker.places}`, stop: `/stop/${maker.id}` });\n' });
+      go.pass(26, 'The link now has the id of the maker', []);
+      await go.check();
+      go.wait(3);
+      go.record({ kind: 'advised', ask: 1, text: 'Both rounds changed the link, but the page behind it asks for a sign-in first.\n\n1. Let the link carry a key of its own.\n2. Stop the mail without a sign-in when that key is right.' });
+      go.agentWorks();
+    },
   });
   task({
     project: 'shop', title: 'Pay with PromptPay', ago: 50 * MINUTE,
@@ -686,7 +701,7 @@ export async function seed(demo: string) {
   add.run('shop', 'keep', 'Write the test for the price first, then the price', null, 1, lineId, now - 28 * HOUR);
   // Tasks 5 and 6 needed rework, and the others did not.
   const give = db.prepare("INSERT INTO lessons_given (task_id, run, lesson_id, step, at) SELECT task_id, 1, ?, step, at FROM history WHERE task_id = ? AND kind = 'started' ORDER BY id LIMIT 1");
-  for (const [lesson, id] of [[1, 5], [1, 6], [1, 9], [2, 8], [2, 10]] as const) give.run(lesson, id);
+  for (const [lesson, id] of [[1, 5], [1, 6], [1, 13], [2, 8], [2, 10]] as const) give.run(lesson, id);
   db.close();
   return { home, code, claude };
 }

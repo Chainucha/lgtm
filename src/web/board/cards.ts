@@ -91,6 +91,9 @@ export const whereOf = (item: Item): string => [item.project, intoOf(item)].filt
 /** What it does right now, as far as Orca says so. */
 export const doingOf = ({ item }: Card): string => chatsOf(item).find(({ doing }) => doing)?.doing ?? '';
 
+/** A list is quiet about work that goes well, and only the round of a loop is news there. */
+export const saysStatus = ({ alert, item }: Pick<Card, 'alert' | 'item'>) => alert !== 'grey' || (item.kind === 'task' && !!item.task.round);
+
 export const isPrivate = (item: Item) => item.kind === 'session' && item.session.private;
 
 function read(item: Item, group: Group, tasks: ReadonlyMap<number, TaskLine>): Card {
@@ -128,7 +131,12 @@ function read(item: Item, group: Group, tasks: ReadonlyMap<number, TaskLine>): C
   if (task.waitsForChat) return { ...base, alert, mark: 'working', status: 'Waits for your chat', title, about };
   if (task.answered) return { ...base, alert, mark: 'waiting', status: 'Waiting', title, about };
   const [mark, status] = STATE[task.state];
-  return { ...base, ...withHelpers(item, { alert, mark, status }), title, about };
+  const now = withHelpers(item, { alert, mark, status });
+  if (!task.round) return { ...base, ...now, title, about };
+  const round = `Round ${task.round.number} of ${task.round.of}`;
+  // At work the round says enough, also far away. While it waits, that comes first.
+  if (mark === 'working') return { ...base, ...now, status: now.status.replace(status, round), short: round, title, about };
+  return { ...base, ...now, status: `${status}, ${round.toLowerCase()}`, short: status, title, about };
 }
 
 export function cardsOf(groups: Groups): Card[] {

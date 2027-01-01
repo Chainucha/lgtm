@@ -772,9 +772,16 @@ async function reviewDesk(demo) {
   check((await middle.getByText('Your terminal, edits search.js').isVisible()) && (await middle.locator('[data-helper]').count()) === 2, 'A task at work does not show who works and what they do');
   check(!(await busy.getByText('Nothing handed over yet').count()) && (await busy.locator('[data-step-block]').count()) === 7, 'A task at work says that nothing is handed over, or draws its steps twice');
   await busy.go('#/task/9');
-  check((await busy.getByRole('region', { name: 'At work' }).getByText('tech-lead, searches the code').isVisible()), 'An agent that lgtm started is not named');
+  check((await busy.getByRole('region', { name: 'At work' }).getByText('builder, searches the code').isVisible()), 'An agent that lgtm started is not named');
   check(await busy.getByText('Merges into newsletter', { exact: true }).isVisible(), 'The page of a task does not say into which branch it merges');
+  const rounds = busy.getByRole('region', { name: 'Rounds' });
+  const said = await rounds.textContent();
+  const inOrder = ['Round 3 of 5', 'Round 1, Check failed', 'Round 2, Check failed'].map((words) => said.indexOf(words));
+  check(inOrder.every((at, i) => at >= 0 && (!i || at > inOrder[i - 1])) && said.split('stops the mail with one click').length === 3, `The page of a loop does not show what failed in each round: ${said}`);
+  await rounds.getByText('What it tried, and the advice after it').click();
+  check(await rounds.getByText('Let the link carry a key of its own.').isVisible(), 'The round after which the adviser helped does not say what it said');
   await busy.go('#/');
+  check(await busy.getByText('Round 3 of 5').first().isVisible(), 'The card of a task in a loop does not say its round');
   check(await busy.getByText('gamerank, into newsletter').first().isVisible(), 'The card of a task for another branch than main does not name that branch');
   // The agent asks, and your terminal started it. The question stands there once.
   await busy.go('#/task/10');
@@ -2694,7 +2701,7 @@ async function models(demo) {
     await picture('models-history');
     await page.answer('/api/tasks/9', (one) => ({ ...one, models: one.models.map((row) => ({ ...row, auto: { by: 'LGTM_MODEL', name: 'haiku' } })) }));
     await open(9);
-    check(!(await section.getByRole('combobox').count()) && (await section.getByText('haiku, from LGTM_MODEL').count()) === 2, `${where}: a choice that LGTM_MODEL would not follow is offered`);
+    check(!(await section.getByRole('combobox').count()) && (await section.getByText('haiku, from LGTM_MODEL').count()) === 3, `${where}: a choice that LGTM_MODEL would not follow is offered`);
 
     await page.go('#/teams');
     const loop = (name) => page.getByRole('list', { name: `Steps of ${name}` }).locator('[data-step]');

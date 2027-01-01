@@ -33,6 +33,12 @@ test('every card says its status in words, and only what needs you has colour', 
   expect(cards.find(({ key }) => key === 'task 2')!.about).toBe('1 of 2 decisions needs your eyes');
 });
 
+test('a card in a loop says its round, also while nobody works', () => {
+  const round = { number: 2, of: 5 };
+  const cards = cardsOf(groupWork([task(1, { round }), task(2, { round, state: 'ready' })], [], NOW));
+  expect(cards.map((card) => [card.status, shortOf(card), card.mark])).toEqual([['Round 2 of 5', 'Round 2 of 5', 'working'], ['Waiting, round 2 of 5', 'Waiting', 'waiting']]);
+});
+
 test('a card names the branch that its work goes to only when that is not the main branch', () => {
   const cards = cardsOf(groupWork([task(1), task(2, { target: 'feature' })], [], NOW));
   expect(cards.map(({ item }) => whereOf(item))).toEqual(['shop', 'shop, into feature']);

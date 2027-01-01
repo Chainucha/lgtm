@@ -44,8 +44,9 @@ export type LessonsAnswer = {
 export type Adviser = ReturnType<typeof createAdviser>;
 
 export function createAdviser({ store, tokens, host, limits, knowledge, wiki, lessonsAfter, folderOf, model }: Options) {
-  /** The agents this server follows, so that one nobody waits for any more is stopped. */
-  const following = new Map<string, Agent>();
+  const keyOf = (task: number, ask: number) => `${task}/${ask}`;
+  /** The agents this server follows, so that one nobody waits for any more is stopped. Those of an earlier server are in it from the start, because the next round of a loop can begin before the first look at them. */
+  const following = new Map<string, Agent>(store.openTasks().flatMap(({ id, advice }) => (advice?.kind === 'asked' && advice.agent ? [[keyOf(id, advice.ask), advice.agent] as const] : [])));
   let busy = false;
 
   const isFull = () => agentsAtWork(store.tasksInPlay(), limits) >= limits.agentsAtOnce;
@@ -65,7 +66,7 @@ export function createAdviser({ store, tokens, host, limits, knowledge, wiki, le
     const now = store.task(task.id).advice;
     if (now?.kind !== 'asked' || now.ask !== advice.ask) return;
     const { ask, kind: _, byItself: __, ...errand } = advice;
-    const key = `${task.id}/${ask}`;
+    const key = keyOf(task.id, ask);
     if (errand.agent) following.set(key, errand.agent);
     const news = await moveErrand(host, errand, {
       role: ROLE, folder: task.place.folder, title: agentTitle(task.id, 'advice'), isWhole: isAdvice, ...(model && { model }),
@@ -164,9 +165,17 @@ export function createAdviser({ store, tokens, host, limits, knowledge, wiki, le
       if (busy) return;
       busy = true;
       try {
-        for (const task of store.openTasks()) await advise(task);
+        for (const task of store.openTasks()) {
+          try {
+            await advise(task);
+          } catch (error) {
+            // A loop waits until the adviser begins, so it has to hear that this never happens.
+            const { advice } = store.task(task.id);
+            if (advice?.kind === 'asked') store.record(task.id, { kind: 'no-advice', ask: advice.ask, why: (error as Error).message });
+          }
+        }
         await learn();
-        const wanted = new Set(store.openTasks().flatMap(({ id, advice }) => (advice?.kind === 'asked' ? [`${id}/${advice.ask}`] : [])));
+        const wanted = new Set(store.openTasks().flatMap(({ id, advice }) => (advice?.kind === 'asked' ? [keyOf(id, advice.ask)] : [])));
         for (const key of following.keys()) if (key !== 'lessons' && !wanted.has(key)) await stop(key);
       } catch (error) {
         console.error(`Adviser: ${(error as Error).message}`);

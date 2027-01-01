@@ -9,9 +9,9 @@ lgtm starts an agent for some steps of a team. An agent is a Markdown file with 
 | [`tech-lead.md`](../../templates/agents/tech-lead.md) | The plan in the **Build** team |
 | [`code-reviewer.md`](../../templates/agents/code-reviewer.md) | Code review in the **Build** and **Design** teams |
 | [`ux-ui-designer.md`](../../templates/agents/ux-ui-designer.md) | The plan in the **Design** team |
-| [`builder.md`](../../templates/agents/builder.md) | No ready-made team. Choose it for **Do** when an agent should [do the work](#let-an-agent-do-the-work) |
+| [`builder.md`](../../templates/agents/builder.md) | The work [in a loop](tasks.md#let-a-task-work-in-a-loop). Choose it for **Do** in a team when an agent should always [do the work](#let-an-agent-do-the-work) |
 | [`researcher.md`](../../templates/agents/researcher.md) | The plan and the work in the **Research** team |
-| [`adviser.md`](../../templates/agents/adviser.md) | Advice when a task fails twice, lessons, and the last look in the **Research** team |
+| [`adviser.md`](../../templates/agents/adviser.md) | Advice when a task fails twice or a loop comes no further, lessons, and the last look in the **Research** team |
 
 Each one is only a prompt. It needs no skills, plugins or other files.
 
@@ -45,7 +45,7 @@ Claude can use these agents in your other chats too, because they are in your us
 
 ## Let an agent do the work
 
-In the ready-made teams, Claude does the **Do** step of Build and Design in your own chat. An agent can do it too. Open **Teams**, choose the step, and choose `builder` or another agent that edits files. Then your chat stays free, and each try of the step starts with a fresh agent.
+In the ready-made teams, Claude does the **Do** step of Build and Design in your own chat. An agent can do it too. Open **Teams**, choose the step, and choose `builder` or another agent that edits files. Then your chat stays free, and each try of the step starts with a fresh agent. A task [in a loop](tasks.md#let-a-task-work-in-a-loop) uses `builder` for this by itself.
 
 - **It works on the branch of the task and commits there.** If it finishes with files in no commit, lgtm asks it once to commit them or to name them as left out. The task page shows what is still in no commit.
 - **It can ask you.** The task page, the board and your phone show the question, and the task waits. Your answer goes to the same agent, and it goes on where it stopped. What you decide without answering the question reaches the agent together with the answer. Answer there, and not in the terminal of the agent. If you wrote in its terminal all the same, the question stays open until the agent is finished or asks something else. If that agent is gone, a fresh one starts the step again and reads your answer with the other decisions. An agent that waits for your answer does not count in **Agents at once**.

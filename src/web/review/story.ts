@@ -1,4 +1,4 @@
-import { type Step, YOU } from '../../core/loop.ts';
+import { judgesRound, type Step, YOU } from '../../core/loop.ts';
 import { modelWords } from '../../core/models.ts';
 import type { Go, PathLine } from '../../core/path.ts';
 import { modelName } from '../agents/agents.ts';
@@ -7,7 +7,7 @@ import { ago, timeOf } from '../words.ts';
 import type { Chosen } from './useModelChoices.ts';
 
 /** The part of a review that the drawing of its steps needs. */
-export type Route = Pick<Review, 'path' | 'loop' | 'state' | 'steps' | 'waits' | 'pausedUntil'>;
+export type Route = Pick<Review, 'path' | 'loop' | 'state' | 'steps' | 'waits' | 'pausedUntil' | 'rounds'>;
 type Tone = 'text-red' | 'text-amber' | 'text-text' | 'text-dim';
 
 const goesOf = (path: PathLine[]) => path.flatMap(({ go }) => (go ? [go] : []));
@@ -69,12 +69,16 @@ export function stateOf({ path, loop, state, steps, waits, pausedUntil }: Route,
   }
 }
 
+/** In a loop the rounds are limited, and not the tries of a step that looks at the work. */
+const endsRound = ({ loop, rounds }: Pick<Route, 'loop' | 'rounds'>, id: string) => !!rounds && judgesRound({ adviser: false, steps: loop, rounds: rounds.of }, id);
+
 /** The words beside a step: its tries, where a line goes back or when it failed. A run and a try are not the same, so a step without a line stays silent until then. */
-export function triesOf({ path, loop }: Pick<Route, 'path' | 'loop'>, i: number): string {
+export function triesOf({ path, loop, rounds }: Pick<Route, 'path' | 'loop' | 'rounds'>, i: number): string {
   const { id, who, tries, if_fails } = loop[i]!;
   const bad = goesOf(path).filter((go) => go.step === id && isBad(go));
   const last = bad.at(-1);
   if (who === YOU) return last ? `you asked ${times(bad.length)}` : if_fails ? 'if you want changes' : '';
+  if (endsRound({ loop, rounds }, id)) return bad.length ? `failed ${times(bad.length)}` : rounds!.of === 1 ? '1 round' : `up to ${rounds!.of} rounds`;
   if (last?.went === 'failed') return `failed ${last.tryNo}\u00a0of\u00a0${tries}`;
   return if_fails ? (tries === 1 ? '1 try' : `${tries} tries`) : '';
 }
@@ -98,6 +102,7 @@ export function sayStep(route: Route, i: number, now: number): string {
   const where = steps[i]!.state === 'past' ? `Done${text && `, ${text}`}` : steps[i]!.state === 'next' ? 'Still to come' : text;
   const again = who === YOU
     ? if_fails && `If you want changes, back to ${nameIn(loop, if_fails)}.`
+    : endsRound(route, id) ? `If it fails, back to ${nameIn(loop, if_fails)} for the next round.`
     : `If it fails, ${if_fails ? `back to ${nameIn(loop, if_fails)}` : 'it is tried again'}, ${tries === 1 ? '1 try' : `${tries} tries`}.`;
   return [`Step ${i + 1} of ${steps.length}. ${where}.`, bad && (who === YOU ? `You asked for changes ${times(bad)}.` : `Failed ${times(bad)}.`), again].filter(Boolean).join(' ');
 }
@@ -130,5 +135,13 @@ export function sayLine({ go, what }: PathLine, loop: Step[]): string {
   const step = go && loop.find(({ id }) => id === go.step);
   if (!step || step.who === YOU || (go.went !== 'passed' && go.went !== 'failed')) return what.replace(TIME, (time) => timeOf(Date.parse(time)));
   const long = ago(go.from, go.to);
-  return [`${step.name} ${go.went}`, go.went === 'failed' && `try ${go.tryNo} of ${step.tries}`, long !== 'now' && long].filter(Boolean).join(', ');
+  return [`${step.name} ${go.went}`, go.went === 'failed' && (go.round === undefined ? `try ${go.tryNo} of ${step.tries}` : `round ${go.round}`), long !== 'now' && long].filter(Boolean).join(', ');
+}
+
+/** How far a loop is, in one line. */
+export function roundsHead({ of, reached, failed }: NonNullable<Review['rounds']>, now: number | null): string {
+  if (now !== null) return `Round ${now} of ${of}`;
+  if (reached !== null) return `The goal was reached in round ${reached} of ${of}`;
+  const last = failed.findLast(({ isOld }) => !isOld);
+  return last ? `Stopped after round ${last.number} of ${of}` : `Up to ${of} ${of === 1 ? 'round' : 'rounds'} on its own`;
 }

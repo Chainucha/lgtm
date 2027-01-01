@@ -89,13 +89,17 @@ This command is for PowerShell on Windows, and it leaves a file alone that you a
 
 If an agent is missing, the task stops at its step.
 
-There are two more teams. **Design** plans with `ux-ui-designer`, and **Research** works with `researcher`. `builder` is in no team. Choose it on the **Teams** page when an agent should do the work in place of your chat. When a task of any team fails twice, lgtm asks `adviser` for advice.
+There are two more teams. **Design** plans with `ux-ui-designer`, and **Research** works with `researcher`. `builder` does the work [in a loop](#let-it-work-alone), and in a team where you choose it on the **Teams** page. When a task of any team fails twice, lgtm asks `adviser` for advice.
+
+## Let it work alone
+
+Type `/lgtm loop 5` to let lgtm work for up to 5 rounds without you. Claude first agrees with you on a goal that lgtm can check. Then an agent does the work, lgtm runs the checks, and another agent reviews the code. If something fails, the next round starts with a fresh agent that knows what the earlier rounds tried. You look when the goal is reached or the rounds are used up. See [Let a task work in a loop](docs/guide/tasks.md#let-a-task-work-in-a-loop).
 
 ## Commands you may need
 
 | Command | What it does |
 |---|---|
-| `lgtm history 3` | Shows what happened in task 3 |
+| `lgtm history 3` | Shows what happened in task 3. With `--whole`, nothing in it is cut |
 | `lgtm retry 3` | Tries the step again that stopped |
 | `lgtm abandon 3 --why "reason"` | Ends task 3 and keeps its branch and folder |
 | `lgtm remove 3` | Deletes the project copy of ended task 3, and keeps its branch |

@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
 import { alertOf, mayOfferToStopAsking } from './alert.ts';
-import { loopProblems, quick, withMerge } from './loop.ts';
+import { looped, loopedProblem, loopProblems, quick, savingProblems, withMerge } from './loop.ts';
 import { READY_MADE } from './ready-made.ts';
 import { nextInQueue, projectIsFull, queueOf, queueWords, waitsFor } from './schedule.ts';
-import { apply, createTask, NotAllowed, RETRY_AFTER_MS, type NewTask, type Part, type Task, type TaskEvent } from './task.ts';
+import { ADVICE_LATE_MS, apply, createTask, NotAllowed, RETRY_AFTER_MS, type NewTask, type Part, roundOf, roundsNow, type Task, type TaskEvent } from './task.ts';
 import { label, walk } from './walk.ts';
 
 const build = READY_MADE.build!;
@@ -216,6 +216,9 @@ custom.steps.splice(1, 0, { id: 'copy', name: 'Copy', who: 'language-checker', h
 const loops = {
   ...Object.fromEntries(Object.entries(READY_MADE).flatMap(([id, team]) => [[`${id}, standard`, team], [`${id}, quick`, quick(team)], [`${id}, merged by lgtm`, withMerge(team)], [`${id}, quick, merged by lgtm`, withMerge(quick(team))]])),
   'a custom loop': custom,
+  'build, in a loop': withMerge(looped(build, 3)),
+  'build, in a loop without the adviser': looped({ ...build, adviser: false }, 3),
+  'research, in a loop': looped(READY_MADE.research!, 2),
 };
 
 test.each(Object.entries(loops))('%s: every path is safe', (_name, loop) => {
@@ -230,6 +233,7 @@ test.each(Object.entries(loops))('%s: every path is safe', (_name, loop) => {
     }
     if (event.kind === 'broke') expect(to.step).toBe(from.step);
     if (event.kind === 'misnamed') expect(to.fails).toEqual(from.fails);
+    if (loop.rounds !== undefined) expect(roundsNow(to).length).toBeLessThanOrEqual(loop.rounds);
     for (const step of loop.steps) expect(to.fails[step.id] ?? 0).toBeLessThanOrEqual(step.tries);
   }
 
@@ -304,4 +308,92 @@ test('when your terminal hands over, a part it began counts as finished, and a p
   const again = play(handedOver, start, fail(3), start);
   expect(apply(again, works(2), 12).partWork!.p2).toEqual({ startedAt: 12 });
   expect(play(atDo, { ...pass(2), notDone: null } as TaskEvent).partWork).toEqual(atDo.partWork);
+});
+
+test('a loop gives the work to an agent and puts code review before your check, and the rest stays', () => {
+  const steps = (team = build) => looped(team, 5).steps.map(({ id, who, if_fails }) => [id, who, if_fails]);
+  expect(steps()).toEqual([['plan', 'tech-lead', undefined], ['do', 'builder', undefined], ['check', 'lgtm', 'do'], ['review', 'code-reviewer', 'do'], ['you', 'you', 'do']]);
+  expect(steps(READY_MADE.research)).toEqual([['plan', 'researcher', undefined], ['do', 'researcher', undefined], ['check', 'lgtm', 'do'], ['you', 'you', 'do'], ['review', 'adviser', 'do']]);
+  expect(looped(build, 5)).toMatchObject({ rounds: 5, adviser: true });
+  for (const team of Object.values(READY_MADE)) expect(loopProblems(looped(team, 5))).toEqual([]);
+
+  const early = structuredClone(build);
+  early.steps = [early.steps[0]!, early.steps[1]!, { ...early.steps[4]!, if_fails: 'do' }, { ...early.steps[2]!, if_fails: 'review' }, early.steps[3]!, { id: 'docs', name: 'Docs', who: 'main', hands_over: 'Text', tries: 2 }];
+  expect(steps(early)).toEqual([['plan', 'tech-lead', undefined], ['do', 'builder', undefined], ['check', 'lgtm', 'do'], ['review', 'code-reviewer', 'do'], ['you', 'you', 'do'], ['docs', 'main', undefined]]);
+});
+
+test('a team without a check before yours can not have a loop', () => {
+  const blind = { ...build, steps: build.steps.filter(({ id }) => id !== 'check') };
+  expect(loopedProblem(build)).toBeNull();
+  expect(loopedProblem(blind)).toContain('only its checks can say that the goal is reached');
+  expect(savingProblems({ ...blind, loop: 5 })).toMatchObject([{ path: ['loop'] }]);
+  expect(savingProblems(blind)).toEqual([]);
+});
+
+const inLoop = (rounds = 5, more: Partial<NewTask> = {}) => play(make(1, { loop: looped(build, rounds), ...more }), start, pass(1));
+const broken = (run: number, ...names: string[]): TaskEvent => ({ kind: 'failed', run, why: 'Failed', proof: [], commit: 'c1', failures: names.map((name) => ({ kind: 'test', name })) });
+/** One whole round in which these tests fail. */
+const round = (task: Task, ...names: string[]) => play(task, start, pass(task.runs + 1), start, broken(task.runs + 2, ...names));
+
+test('a failed round goes back to Do, keeps what happened, and uses up no tries of its steps', () => {
+  const once = round(inLoop(), 'a');
+  expect(once).toMatchObject({ step: 'do', state: { kind: 'ready' }, fails: {}, rounds: [{ number: 1, step: 'check', failed: [{ kind: 'test', name: 'a' }], did: 'it works', commit: 'c1' }] });
+  expect(once.advice).toBeUndefined();
+  expect(roundOf(once)).toEqual({ number: 2, of: 5 });
+  const reviewed = play(once, start, pass(4), start, pass(5), start, fail(6));
+  expect(reviewed.rounds![1]).toMatchObject({ number: 2, step: 'review', failed: [{ kind: 'review', name: 'Code review', says: 'a test broke' }] });
+});
+
+test('the next round waits for the adviser, and no longer than it may', () => {
+  const wanted = round(round(inLoop(), 'a'), 'a');
+  expect(wanted).toMatchObject({ step: 'do', state: { kind: 'ready' }, advice: { kind: 'asked', ask: 1, byItself: true } });
+  expect(wanted.rounds!.at(-1)!.advice).toBeNull();
+  // Its time begins when the adviser does.
+  const began = 60 * MINUTE;
+  expect(waitsFor(wanted, [wanted], limits, began)).toBe('the adviser');
+  const asked = play(wanted, { kind: 'advice-moved', ask: 1, errand: { at: began, given: true, agent: { id: 'a', chat: 'c' } } });
+  expect(waitsFor(asked, [asked], limits, began + ADVICE_LATE_MS)).toBe('the adviser');
+  expect(waitsFor(asked, [asked], limits, began + ADVICE_LATE_MS + 1)).toBeNull();
+
+  const given = play(asked, { kind: 'advised', ask: 1, text: 'try the other way' });
+  expect(waitsFor(given, [given], limits, 1)).toBeNull();
+  expect(given.rounds!.map(({ advice }) => advice)).toEqual([undefined, 'try the other way']);
+
+  const late = apply(asked, start, began + ADVICE_LATE_MS + 1);
+  expect(late.advice).toBeUndefined();
+  expect(play(late, { kind: 'advised', ask: 1, text: 'too late' })).toBe(late);
+  // With room for one agent, its own adviser must not keep the late round from starting.
+  expect(waitsFor(asked, [asked], { ...limits, agentsAtOnce: 1 }, began + ADVICE_LATE_MS + 1)).toBeNull();
+});
+
+test('an adviser that a loop waits for gets the next place before the steps of other tasks', () => {
+  const one = { ...limits, agentsAtOnce: 1 };
+  const wanted = round(round(inLoop(), 'a'), 'a');
+  const [other, busy] = [make(2), play(make(3), start)];
+  expect(waitsFor(wanted, [wanted, other, busy], one, 0)).toBe('the adviser, which waits for one of the 1 agents at work to finish');
+  expect(waitsFor(other, [wanted, other], one, 0)).toContain('agents at work');
+  expect(waitsFor(other, [wanted, other], limits, 0)).toBeNull();
+});
+
+test('a worker that can not do it stops the loop with its reason', () => {
+  const stopped = play(inLoop(), start, { ...fail(2), why: 'The list has no dates' } as TaskEvent);
+  expect(stopped).toMatchObject({ step: 'do', state: { kind: 'needs-you', why: "builder says that it can't be done. The list has no dates" } });
+  expect(stopped.rounds).toBeUndefined();
+  expect(stopped.advice).toBeUndefined();
+});
+
+test('another try, your changes and work that comes back after your yes begin to count from one, and the record stays', () => {
+  const stopped = round(round(inLoop(2), 'a', 'b'), 'a');
+  expect(stopped.state).toEqual({ kind: 'needs-you', why: 'Both rounds are used, and the goal is not reached. Failed last: the test "a"' });
+  const again = play(stopped, { kind: 'retried', why: '' });
+  expect(again).toMatchObject({ step: 'do', state: { kind: 'ready' }, roundsBefore: 2 });
+  expect(roundOf(again)).toEqual({ number: 1, of: 2 });
+  expect(round(again, 'a')).toMatchObject({ step: 'do', state: { kind: 'ready' }, rounds: [{ number: 1 }, { number: 2 }, { number: 1 }] });
+
+  const yours = (more: Partial<NewTask> = {}) => { const task = round(inLoop(3, more), 'a'); return play(task, start, pass(4), start, pass(5), start, pass(6)); };
+  expect(yours()).toMatchObject({ step: 'you', state: { kind: 'your-turn' } });
+  expect(play(yours(), { kind: 'changes-requested', why: 'bigger' })).toMatchObject({ step: 'do', roundsBefore: 1 });
+  const together = play(yours({ loop: withMerge(looped(build, 3)) }), { kind: 'approved', parts: [] }, start, fail(7));
+  expect(together).toMatchObject({ step: 'do', fails: { 'lgtm:together': 1 }, roundsBefore: 1 });
+  expect(round(together, 'a').advice).toBeUndefined();
 });

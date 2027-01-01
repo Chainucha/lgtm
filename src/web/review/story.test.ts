@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { quick, type Step } from '../../core/loop.ts';
 import type { Go, PathLine } from '../../core/path.ts';
 import { READY_MADE } from '../../core/ready-made.ts';
-import { cameTo, modelNote, modelProblem, type Route, sayLine, sayModel, sayStep, stateOf, triesOf, wentBack, whyAgain } from './story.ts';
+import { cameTo, modelNote, modelProblem, roundsHead, type Route, sayLine, sayModel, sayStep, stateOf, triesOf, wentBack, whyAgain } from './story.ts';
 
 const MINUTE = 60_000;
 const NOW = new Date(2026, 11, 25, 14, 5).getTime();
@@ -39,6 +39,26 @@ test.each<[string[], string]>([
   [['do failed 1', 'do now'], 'Do failed once, so Do ran again.'],
 ])('%j is told in one look', (goes, text) => {
   expect(whyAgain(route(goes))).toBe(text);
+});
+
+test('in a loop the rounds are limited, and not the tries of a step that looks at the work', () => {
+  const rounds = { of: 5, reached: null, failed: [] };
+  const fresh = route(['do now'], { rounds });
+  expect([triesOf(fresh, 0), triesOf(fresh, 1)]).toEqual([triesOf(route(['do now']), 0), 'up to 5 rounds']);
+  expect(sayStep(fresh, 1, NOW)).toContain('If it fails, back to Do for the next round.');
+  const twice = route(['do passed', 'check failed 1 do', 'do passed', 'check failed 2 do', 'do passed', 'check failed 3 do', 'do now'], { rounds });
+  expect(triesOf(twice, 1)).toBe('failed 3 times');
+  const line = twice.path[5]!;
+  expect(sayLine({ ...line, go: { ...line.go!, round: 3 } as Go }, loop)).toContain('round 3');
+});
+
+test.each([
+  ['Round 2 of 5', 2, null, [1]],
+  ['The goal was reached in round 3 of 5', null, 3, [1, 2]],
+  ['Stopped after round 2 of 5', null, null, [1, 2]],
+  ['Up to 5 rounds on its own', null, null, []],
+])('the rounds say "%s"', (text, now, reached, failed) => {
+  expect(roundsHead({ of: 5, reached, failed: failed.map((number) => ({ number, at: number, step: 'Check', failed: ['test a'], did: '', isOld: false })) }, now)).toBe(text);
 });
 
 test('a finished step says only what is not normal, and the line it went back over is known', () => {

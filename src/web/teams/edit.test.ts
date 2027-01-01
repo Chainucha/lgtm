@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { quick, type Team } from '../../core/loop.ts';
 import { READY_MADE } from '../../core/ready-made.ts';
 import type { Role } from '../../server/teams.ts';
-import { addStep, changeStep, failText, idFor, modeOf, moveStep, problemsOf, removeStep, waysBack, withMode } from './edit.ts';
+import { addStep, changeStep, failText, idFor, modeOf, moveStep, problemsOf, removeStep, sameTeam, waysBack, withLoop, withMode } from './edit.ts';
 
 const { build, research } = READY_MADE as Record<'build' | 'research', Team>;
 const roles = ['tech-lead', 'code-reviewer', 'researcher', 'adviser'].map((name): Role => ({ name, description: '', canRunCommands: name !== 'researcher', where: 'user' }));
@@ -19,6 +19,14 @@ test('Custom appears with an edit and leaves when the loop is the same again', (
   expect(modeOf('build', changeStep(build, 'plan', { model: 'opus' }))).toBe('custom');
   expect(modeOf('build', withMode('build', edited, 'quick'))).toBe('quick');
   expect(modeOf('docs', build)).toBeNull();
+});
+
+test('rounds are an edit to save, and only a team with a check can have them', () => {
+  const edited = withLoop(build, 5);
+  expect([sameTeam(build, edited), sameTeam(build, withLoop(edited, null)), edited.loop, 'loop' in withLoop(edited, null)]).toEqual([false, true, 5, false]);
+  expect([modeOf('build', edited), withMode('build', edited, 'quick').loop]).toEqual(['standard', 5]);
+  expect(told(edited)).toEqual([]);
+  expect(told(withLoop(removeStep(build, 'check'), 5)).length).toBeGreaterThan(0);
 });
 
 test('a way back that a move or a removal breaks is kept and named', () => {

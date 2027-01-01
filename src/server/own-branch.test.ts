@@ -84,7 +84,7 @@ beforeEach(() => {
   const place = (task: { id: number; projectFolder: string }) => choosePlace(task, store.openTasks(), async () => true);
   const queue = createQueue({ store, limits, folderOf, choosePlace: place, oneAtATime: (work) => work() });
   const driver = createDriver({
-    store, host: orca.host, chats: orca.chats, post, limits, letIn: queue.letIn, knownFor: () => NOTHING_KNOWN, leftOut: async () => [], models,
+    store, host: orca.host, chats: orca.chats, post, limits, letIn: queue.letIn, knownFor: () => NOTHING_KNOWN, testsOf: async () => null, leftOut: async () => [], models,
     async makePlace(task) {
       const folder = folderOf(task.project);
       if (task.place.kind === 'copy') await makeCopy(folder, task.place, 'leave', async () => startOf(folder, await targetOf(folder, task), landingOf(task.loop)));
@@ -100,7 +100,7 @@ beforeEach(() => {
   const command = createCommands({
     home, store, post, limits, stopWork: driver.stop, versionOf, leftOut: async () => [], removeCopy: async () => {}, choosePlace: place, models,
     startFrom: createStartFrom({ task: store.task, folderOf }), targetOf: (task) => targetOf(folderOf(task.project), task), findProject: projects.find,
-    knownFor: () => NOTHING_KNOWN, askAdviser: store.task, readTasks: () => '',
+    knownFor: () => NOTHING_KNOWN, askAdviser: store.task, isInstalled: () => true, readTasks: () => '',
   });
   lgtmIn = (cwd, ...args) => command({ args, cwd, terminal: 't', claude: orca.pidIn('t') });
 });

@@ -1,9 +1,9 @@
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { brief, decisionsText, historyText, type Known, knownText } from '../core/brief.ts';
+import { brief, decisionsText, historyText, type Known, knownText, roundLines } from '../core/brief.ts';
 import { landingFor } from '../core/landing.ts';
 import { type Link, linkCommand, readLink } from '../core/links.ts';
-import { isCheckedNext, isMaker, landingOf, MAIN, quick, withMerge } from '../core/loop.ts';
+import { BUILDER, isCheckedNext, isMaker, landingOf, looped, loopedProblem, MAIN, MOST_ROUNDS, quick, type Team, withMerge } from '../core/loop.ts';
 import { modelWords } from '../core/models.ts';
 import { readNotDone, wrongPart } from '../core/not-done.ts';
 import { isClear, PART, partFrom } from '../core/parts.ts';
@@ -11,7 +11,7 @@ import { judge } from '../core/proof.ts';
 import { readShows, SHOWS_FORMS } from '../core/shows.ts';
 import { branchOf, type Place } from '../core/place.ts';
 import { goesOnWords, isWaiting, type Limits, projectIsFull, queueWords, waitsFor, waitsForTasks } from '../core/schedule.ts';
-import { apply, asksOf, type Decision, doneWords, isOpen, NotAllowed, parentProblem, type Part, stepOf, stoppedTerminal, type Task, type TaskEvent, tryAgain, waitsForAnswer } from '../core/task.ts';
+import { apply, asksOf, type Decision, doneWords, isOpen, NotAllowed, parentProblem, type Part, roundOf, stepOf, stoppedTerminal, type Task, type TaskEvent, tryAgain, waitsForAnswer } from '../core/task.ts';
 import { findEnvFiles } from '../folders/env-files.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type Project, readTeam } from '../store/files.ts';
@@ -42,17 +42,19 @@ type Options = {
   readTasks: () => string;
   choosePlace: (task: { id: number; projectFolder: string }) => Promise<Place>;
   models: Pick<StepModels, 'all'>;
+  /** Whether Claude finds this agent when it starts in the folder of the project. */
+  isInstalled: (agent: string, projectFolder: string) => boolean;
 };
 
-const USAGE = `lgtm start "title" --handover "what was rejected and why, which files matter, what the user cares about" [--decision "text"]... [--decision "under 1 | text"]... [--part "low|medium|high[, database][, for 1 2][, after 1] | name"]... [--after "3 | what it needs from task 3"]... [--quick] [--team name] [--project folder] [--into branch] [--leave]
+const USAGE = `lgtm start "title" --handover "what was rejected and why, which files matter, what the user cares about" [--decision "text"]... [--decision "under 1 | text"]... [--decision "mine | text"]... [--part "low|medium|high[, database][, for 1 2][, after 1] | name"]... [--after "3 | what it needs from task 3"]... [--quick | --loop 5 | --loop off] [--team name] [--project folder] [--into branch] [--leave]
 lgtm link <task> --after "3 | what it needs from task 3"...
 lgtm unlink <task> --after <task>...
-lgtm decide <task> "what the user decided" [--under <number of an earlier decision>] [--answer <number of the agent's question>]
+lgtm decide <task> "what the user decided"|"mine | what only the user can judge" [--under <number of an earlier decision>] [--answer [<number of the agent's question>]]
 lgtm ask <task> "question for the user" [--option "answer to choose"]...
 lgtm done <task> --run <number> --why "text" --not-done "what you left out and why"|"3 | why"|nothing... [--proof "text"]... [--shows "one of the lines below"]... [--leave] [--failed]
 ${SHOWS_FORMS.map((form) => `     --shows "${form}"`).join('\n')}
 lgtm part <task> <number of a part> [--done]
-lgtm history <task> [--all] [--line <number>]
+lgtm history <task> [--all | --whole] [--line <number>]
 lgtm here <task>
 lgtm retry <task> [--why "text"]
 lgtm abandon <task> --why "text"
@@ -82,17 +84,40 @@ function readPart(input: string, index: number, known: number): Part {
   return part;
 }
 
-/** "under 1 | text" follows from the first --decision of the same command. */
+const MARK = String.raw`(?:mine|under\s+[^\s,|]+)`;
+const MARKED = new RegExp(String.raw`^\s*(${MARK}(?:\s*[,|]\s*${MARK})*)\s*\|([\s\S]*)$`, 'i');
+/** Only the user can judge "mine | text", and "under 1 | text" follows from decision 1. "mine, under 1 | text" is both. */
+function readMarks(input: string): { text: string; under?: number; mine?: true } {
+  const [, marks, rest] = MARKED.exec(input) ?? [];
+  if (marks === undefined) return { text: input };
+  const all = marks.split(/[,|]/).map((mark) => mark.trim().toLowerCase());
+  const unders = all.filter((mark) => mark !== 'mine').map((mark) => Number(mark.slice('under'.length)));
+  const text = rest!.trim();
+  if (unders.length > 1 || !unders.every(Number.isInteger) || !text) throw new NotAllowed(`Write a decision as "text", "under 1 | text", "mine | text" or "mine, under 1 | text", not "${input}"`);
+  return { text, ...(unders.length && { under: unders[0]! }), ...(all.includes('mine') && { mine: true }) };
+}
+
+/** Here "under 1" means the first --decision of the same command. */
 function readDecision(input: string, index: number): Decision {
-  const id = `d${index + 1}`;
-  const found = /^\s*under\s+(\S+)\s*\|\s*([\s\S]*)$/i.exec(input);
-  if (!found) return { id, text: input };
-  const under = Number(found[1]);
-  const text = found[2]!.trim();
-  if (!Number.isInteger(under) || !text) throw new NotAllowed(`Write a decision as "text" or "under 1 | text", not "${input}"`);
-  const problem = parentProblem(index + 1, under);
+  const { under, ...decision } = readMarks(input);
+  const problem = under === undefined ? null : parentProblem(index + 1, under);
   if (problem) throw new NotAllowed(`${problem}: "${input}"`);
-  return { id, text, after: `d${under}` };
+  return { id: `d${index + 1}`, ...decision, ...(under !== undefined && { after: `d${under}` }) };
+}
+
+/** How many rounds the task gets, or null for a normal one. The rounds of a team only say what to ask for, because a loop needs a goal that the user agreed on. */
+function readRounds(input: string | undefined, isQuick: boolean, team: Team): number | null {
+  if (input === undefined) {
+    if (isQuick || team.loop === undefined) return null;
+    throw new NotAllowed(`Nothing started. The team ${team.name} works in rounds. Agree on the goal with the user first, and then start with --loop ${team.loop}, or with --loop off for a normal task`);
+  }
+  const wanted = input.trim().toLowerCase();
+  if (wanted === 'off') return null;
+  if (wanted === 'auto') throw new NotAllowed(`Nothing started. --loop auto comes in a later version of lgtm. Give a number of rounds, from 1 to ${MOST_ROUNDS}: --loop 5`);
+  const rounds = /^\d+$/.test(wanted) ? Number(wanted) : 0;
+  if (rounds < 1 || rounds > MOST_ROUNDS) throw new NotAllowed(`Nothing started. Give --loop a number of rounds from 1 to ${MOST_ROUNDS}, such as --loop 5, or --loop off. Not "${input}"`);
+  if (isQuick) throw new NotAllowed('Nothing started. Use --quick or --loop, not both. Quick has no code review, and a loop needs it');
+  return rounds;
 }
 
 /** Takes an option such as `--under 2` out of the words. Everything else belongs to the decision, also words that look like an option. */
@@ -124,7 +149,7 @@ const ENV_FILES: Record<Project['env_files'], string> = {
   copy: 'This project has .env files. A copy of the project gets them too, because General in Settings says so. lgtm does not start the site by itself, because they may belong to the real site. The settings of the project can change that.',
 };
 
-export function createCommands({ home, store, post, limits, stopWork, versionOf, leftOut, removeCopy, startFrom, targetOf, findProject, choosePlace, knownFor, askAdviser, readTasks, models }: Options) {
+export function createCommands({ home, store, post, limits, stopWork, versionOf, leftOut, removeCopy, startFrom, targetOf, findProject, choosePlace, knownFor, askAdviser, readTasks, models, isInstalled }: Options) {
   const taskFrom = (input: string | undefined) => store.task(readId(input, 'lgtm history 3'));
 
   /** For a command that does the task's work: lgtm tells this chat from then on. Outside a chat nobody can hear anything, so it changes nothing. */
@@ -229,7 +254,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
   const commands: Record<string, (args: string[], call: Call) => Promise<string> | string> = {
     async start(args, call) {
       const { values, positionals } = parseArgs({
-        args, allowPositionals: true, options: { decision: texts, part: texts, after: texts, quick: flag, team: text, project: text, into: text, handover: text, leave: flag },
+        args, allowPositionals: true, options: { decision: texts, part: texts, after: texts, quick: flag, loop: text, team: text, project: text, into: text, handover: text, leave: flag },
       });
       const title = positionals.join(' ').trim();
       if (!title) throw new NotAllowed('Give the task a title: lgtm start "title"');
@@ -248,8 +273,14 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
 
       const decisions = (values.decision ?? []).map(readDecision);
       const team = readTeam(home, values.team ? teamId(values.team) : project.team);
+      const rounds = readRounds(values.loop, !!values.quick, team);
+      const problem = rounds === null ? null : loopedProblem(team);
+      if (problem) throw new NotAllowed(`Nothing started. The team ${team.name} can't work in a loop: ${problem}`);
+      const loop = values.quick ? quick(team) : rounds === null ? { adviser: team.adviser, steps: team.steps } : looped(team, rounds);
+      if (rounds !== null && loop.steps.some(({ who }) => who === BUILDER) && !isInstalled(BUILDER, project.folder)) {
+        throw new NotAllowed(`Nothing started. In a loop the agent ${BUILDER} does the work of this chat, and Claude does not find it. Copy ${join(import.meta.dirname, '../../templates/agents', `${BUILDER}.md`)} to .claude/agents in your user folder, and then start the task again`);
+      }
       const id = store.nextId();
-      const loop = values.quick ? quick(team) : { adviser: team.adviser, steps: team.steps };
       const { into, main, leaves } = from;
       const usual = landingFor(project);
       const landing = landingFor(project, into === main);
@@ -285,6 +316,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
           : '',
         ...(await workLeftOut(task, after)),
         leaves.length ? `Not in this task, because it is in no commit: ${namedFiles(leaves)}.` : '',
+        rounds === null ? '' : `It works in a loop of up to ${rounds} ${rounds === 1 ? 'round' : 'rounds'}. The user looks when the goal is reached, or when it needs them.`,
         `Steps: ${task.loop.steps.map((step) => `${step.name}${modelOf(step.id)}`).join(', ')}.`,
         isNew ? `Checks: ${project.checks.map((check) => check.name).join(', ') || 'none found'}. They are in ${join(home, 'projects', `${projectId}.yaml`)}.` : '',
         isNew ? MERGES[project.merge] : '',
@@ -303,15 +335,22 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
     unlink: (args) => changeLinks(args, 'lgtm unlink 5 --after 3', (after) => ({ kind: 'unlinked', after: after.map((id) => readId(id, '--after 3')) })),
 
     async decide(args, call) {
-      const { words: rest, number: under } = takeNumber(args, '--under', 'an earlier decision');
+      // Without a number it answers the question that the chat itself asked with lgtm ask.
+      const bare = args.findIndex((arg, i) => arg === '--answer' && (args[i + 1] ?? '--').startsWith('--'));
+      const { words: rest, number: under } = takeNumber(bare < 0 ? args : args.toSpliced(bare, 1), '--under', 'an earlier decision');
       const { words: [id, ...words], number: question } = takeNumber(rest, '--answer', "the agent's question");
       const decision = words.join(' ').trim();
       if (!decision) throw new NotAllowed('Say what was decided: lgtm decide 3 "text"');
+      const said = { ...readMarks(decision), ...(under !== undefined && { under }) };
+      // A goal would count as reached without proof when the agent that works on it could say what needs none.
+      if (said.mine || bare >= 0) {
+        const caller = await post.callerOf(call);
+        if (caller && isOurs(caller.id)) throw new NotAllowed('Nothing was saved. lgtm started you for one step, and only the user can say what needs no proof. To ask them, end your turn with the line that the brief names');
+      }
       const task = await movesTo(taskFrom(id), call);
-      const said = { text: decision, ...(under !== undefined && { under }) };
       if (question !== undefined) return change(task, { kind: 'answered', question, ...said }, 'Saved.');
       const isNoAnswer = waitsForAnswer(task) && task.question === undefined;
-      return change(task, { kind: 'decided', ...said }, isNoAnswer ? 'Saved as a decision, and not as an answer to the agent.' : 'Saved.');
+      return change(task, { kind: 'decided', ...said, ...(bare >= 0 && { answers: true as const }) }, isNoAnswer ? 'Saved as a decision, and not as an answer to the agent.' : 'Saved.');
     },
 
     async ask(args, call) {
@@ -382,7 +421,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
     },
 
     async history(args, call) {
-      const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { all: flag, line: text } });
+      const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { all: flag, whole: flag, line: text } });
       const task = taskFrom(positionals[0]);
       if (!values.line) await hasRead(task, call);
       const history = store.history(task.id);
@@ -391,12 +430,15 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
         if (!line) throw new NotAllowed(`Task ${task.id} has no line ${values.line}`);
         return [line.what, line.why, ...line.proof].filter(Boolean).join('\n');
       }
+      // What was cut for the agent of a step or for the adviser, whose texts have a limit.
+      if (values.whole) return task.state.kind === 'running' ? brief(task, history, knownFor(task), [], null, Infinity) : history.map(({ what, why, proof }) => [what, why, ...proof].filter(Boolean).join('\n')).join('\n\n');
       if (values.all) return `Task ${task.id}: ${task.title}\n${historyText(history, Infinity)}`;
       if (task.state.kind === 'running' && stepOf(task).who === MAIN) {
         const known = knownFor(task);
         store.lessons.given({ task: task.id, run: task.state.run, step: task.step }, known.lessons);
         return brief(task, history, known);
       }
+      const round = roundOf(task);
       const evidence = store.evidence(task.id);
       const decided = decisionsText(task);
       const judged = evidence ? judge(task.decisions, evidence, await versionOf(task.place.folder)) : [];
@@ -405,7 +447,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
         return `${i + 1}. ${decided[i]}: ${verdict}${outOfDate ? ', out of date' : ''}${by ? ` (${by})` : ''}`;
       });
       const advice = task.advice?.kind === 'given' ? [`The adviser says:\n${task.advice.text}`] : [];
-      return [`Task ${task.id}: ${task.title}`, `Now: ${where(task)}`, ...(evidence ? proof : decided.map((text, i) => `${i + 1}. ${text}`)), historyText(history), ...advice].join('\n');
+      return [`Task ${task.id}: ${task.title}`, `Now: ${where(task)}`, ...(round ? [`Round ${round.number} of ${round.of}`] : []), ...roundLines(task), ...(evidence ? proof : decided.map((text, i) => `${i + 1}. ${text}`)), historyText(history), ...advice].join('\n');
     },
 
     async retry(args, call) {

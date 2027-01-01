@@ -1,5 +1,8 @@
 import { expect, test } from 'vitest';
+import { adviceRequest } from './advice.ts';
 import { brief, knownText, NOTHING_KNOWN, type OnceCheck } from './brief.ts';
+import { lengthInCommand, LONGEST_TEXT } from './fit.ts';
+import { looped } from './loop.ts';
 import { READY_MADE } from './ready-made.ts';
 import { apply, createTask, describe, type HistoryLine, type Part, type TaskEvent } from './task.ts';
 
@@ -52,4 +55,72 @@ test('the text for Do lets the rest of a split task start on its own, and links 
   expect(text).toContain('Part 2 can be a task of its own.');
   expect(text).toContain('When they split it, start the rest with lgtm start, and name it with --not-done here.');
   expect(text).not.toContain('--after');
+});
+
+const LONG = 'The "filter" drops the row at C:\\shop\\"list".\n'.repeat(400);
+/** A task in its 21st round, in which every text is as long as it gets. */
+function longLoop(rounds: number, { at = 'do', text = LONG, decision = 'Keep the "filter" in the link' } = {}) {
+  let task = createTask(3, { project: 'shop', title: 'Filter', decisions: [{ id: 'd1', text: decision }], parts: [], loop: { ...looped(READY_MADE.build!, 20), rounds: 100 }, handover: text, chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: 'C:/shop' } }, 0);
+  const history: HistoryLine[] = [];
+  const go = (event: TaskEvent) => {
+    const next = apply(task, event, 0);
+    history.push(...[describe(task, event, next)].filter((line) => line !== null));
+    task = next;
+  };
+  const passes = (why: string) => { go({ kind: 'started' }); go({ kind: 'passed', run: task.runs, why, proof: [text] }); };
+  passes('a plan');
+  for (let i = 1; i <= rounds; i++) {
+    passes(`try ${i} ${text}`);
+    passes('all green');
+    go({ kind: 'started' });
+    go({ kind: 'failed', run: task.runs, why: `fault ${i} ${text}`, proof: [text] });
+    if (task.advice?.kind === 'asked') go({ kind: 'advised', ask: task.advice.ask, text });
+  }
+  while (task.step !== at) passes('ok');
+  go({ kind: 'started' });
+  const lesson = { id: 1, project: 'shop', kind: 'keep' as const, text, cause: null, task: 1, line: 1, at: 0, state: 'in use' as const };
+  const known = { ...NOTHING_KNOWN, lessons: [lesson] };
+  return { task, history, known, told: (most?: number) => brief(task, history, known, [], null, most) };
+}
+const REST = '(cut. All of it: lgtm history 3 --whole)';
+
+test.each([['the worker', 'do', 20], ['the worker after many tries', 'do', 60], ['the reviewer', 'review', 20], ['the worker of the first round', 'do', 0]])('the brief of %s fits into one command, and says what it cut', (_name, at, rounds) => {
+  const { task, told } = longLoop(rounds, { at });
+  const text = told();
+  expect(lengthInCommand(text)).toBeLessThanOrEqual(LONGEST_TEXT);
+  // The room is used, and not thrown away.
+  expect(lengthInCommand(text)).toBeGreaterThan(LONGEST_TEXT - 500);
+  expect(text).toContain(REST);
+  expect(text).toContain('Decided by the user:\n1. Keep the "filter" in the link\n');
+  expect(text).toContain('LGTM: failed - why, in one sentence');
+  const lines = text.split('\n').filter((line) => /^- (Earlier, r|R)ound \d+\. The worker said: try/.test(line));
+  expect(lines).toHaveLength(at === 'do' ? rounds : 0);
+  if (at === 'do' && rounds) for (const [i, line] of lines.entries()) expect(line).toMatch(new RegExp(`ound ${i + 1}\\. The worker said: try ${i + 1} .* failed: Code review: fault ${i + 1} `));
+  if (at === 'do') expect(text).toContain('NOT DONE: nothing');
+  expect(told(Infinity)).not.toContain(REST);
+  expect(told(Infinity).split(LONG).length).toBeGreaterThan(2);
+  expect(task.handover).toBe(LONG);
+});
+
+test('a text without room is left out, when the decisions take almost all of it', () => {
+  const { task, history, known } = longLoop(3);
+  const withDecisions = (length: number) => ({ ...task, decisions: [{ id: 'd1', text: 'x'.repeat(length) }] });
+  const bare = lengthInCommand(brief({ ...withDecisions(1), handover: '' }, [], NOTHING_KNOWN, [], null));
+  for (let left = 0; left <= 1_000; left += 50) {
+    const text = brief(withDecisions(LONGEST_TEXT - bare - left), history, known, [], null);
+    expect(lengthInCommand(text), `${left} left`).toBeLessThanOrEqual(LONGEST_TEXT);
+  }
+});
+
+test('a brief that fits is not cut, and has the whole line of each round', () => {
+  const { told } = longLoop(3, { text: 'The filter drops a row. '.repeat(12) });
+  expect(told()).toBe(told(Infinity));
+});
+
+test('the request to the adviser fits into one command too', () => {
+  const { task, history, known } = longLoop(20);
+  const text = adviceRequest({ ...task, state: { kind: 'ready' } }, history, known);
+  expect(lengthInCommand(text)).toBeLessThanOrEqual(LONGEST_TEXT);
+  expect(text.match(/^- Round \d+\. The worker said/gm)).toHaveLength(20);
+  expect(text).toContain('start with "**Advice:**"');
 });

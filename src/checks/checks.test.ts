@@ -38,6 +38,13 @@ const run = (shows: Shows[], checks = suggestChecks(folder).checks) =>
     clean: (text) => text.replaceAll('s3cret-value', '[hidden]'), signal: new AbortController().signal,
   });
 
+test('a check without test names keeps what all of its output says went wrong, and not only the end', async () => {
+  write('types.js', "for (let i = 0; i < 3; i++) console.log('a.ts(' + i + ',1): error TS2322'); for (let i = 0; i < 90; i++) console.log('see the log'); process.exit(1);");
+  const { checks: [types] } = await run([], [{ name: 'Types', run: 'node types.js', minutes: 1 }]);
+  expect(types!.end).not.toContain('TS2322');
+  expect(types!.errors).toMatchObject({ count: 3, kinds: [expect.any(String)] });
+});
+
 test('runs the tests of a real project and looks up the named ones', async () => {
   const evidence = await run([
     { decision: 'd1', kind: 'test', what: 'says hello' },
@@ -45,7 +52,8 @@ test('runs the tests of a real project and looks up the named ones', async () =>
     { decision: 'd3', kind: 'test', what: 'made up' },
     { decision: 'd4', kind: 'page', what: '/' },
   ]);
-  expect(evidence.checks).toMatchObject([{ name: 'Tests', ok: false, tests: { passed: 1, failed: 1 } }]);
+  expect(evidence.checks).toMatchObject([{ name: 'Tests', ok: false, tests: { passed: 1, failed: 1, names: ['counts'] } }]);
+  expect(evidence.checks[0]).not.toHaveProperty('errors');
   expect(evidence.shows.map(({ result }) => result)).toEqual(['passed', 'failed', 'missing', 'missing']);
   expect(evidence.shows.map(({ misnamed }) => !!misnamed)).toEqual([false, false, true, false]);
   expect(evidence.steady).toBe(true);

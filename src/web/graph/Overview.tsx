@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { type Card, doingOf, shortOf } from '../board/cards.ts';
+import { type Card, doingOf, saysStatus, shortOf } from '../board/cards.ts';
 import { useHeld } from '../board/useHeld.ts';
 import { NowCard } from '../NowCard.tsx';
 import { heldWords } from '../Needs.tsx';
@@ -43,7 +43,7 @@ export function AlsoAtWork({ title = 'Also at work', graph, cards, now }: { titl
     <div ref={list}>
       <h2 className="text-title">{title}</h2>
       {working.length
-        ? <ul className="mt-2">{working.map((card) => <WorkRow key={card.key} card={card} now={now} rest={doingOf(card) || shortOf(card)} />)}</ul>
+        ? <ul className="mt-2">{working.map((card) => <WorkRow key={card.key} card={card} now={now} rest={doingOf(card) || (saysStatus(card) ? '' : shortOf(card))} />)}</ul>
         : <p className="mt-1 text-soft">Nothing else is at work.</p>}
     </div>
   );

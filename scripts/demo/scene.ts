@@ -50,7 +50,7 @@ const agent = (task: number, project: string, step: string, more: Pick<Chat, 'sa
   id: `s-task-${task}`, pid: 3000 + task, folder: folderOf(project), where: 'agent', title: agentTitle(task, step), asked: '', helpers: [], helpersUnreadable: false, ...more,
 });
 const agents: Chat[] = [
-  agent(9, 'gamerank', 'Plan', { said: '', doing: 'Searches the code', state: 'working', since: start - 12 * MINUTE }),
+  agent(9, 'gamerank', 'Do', { said: '', doing: 'Searches the code', state: 'working', since: start - 12 * MINUTE }),
   agent(10, 'shop', 'Code review', { said: 'May I run npm audit?', doing: '', state: 'waiting', since: start - 3 * MINUTE }),
 ];
 

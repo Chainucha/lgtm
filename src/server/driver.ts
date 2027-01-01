@@ -2,13 +2,15 @@ import { isDeepStrictEqual } from 'node:util';
 import { readQuestions, readResult } from '../core/answer.ts';
 import { brief, type Known, minuteOf } from '../core/brief.ts';
 import { NeedsWork, NeedsYou } from '../core/landing.ts';
-import { isBeforeYou, isCheckedNext, isMaker, isPlanner, landingOf, LGTM, looksAfterYou, MAIN, workStep, YOU } from '../core/loop.ts';
+import { isBeforeYou, isCheckedNext, isMaker, isPlanner, judgesRound, landingOf, LGTM, looksAfterYou, MAIN, workStep, YOU } from '../core/loop.ts';
 import { answersFor, reminderWords, stepWords } from '../core/message.ts';
 import { givenModel, readModels, riskOfPlan } from '../core/models.ts';
 import { readNotDone } from '../core/not-done.ts';
 import { leftOutOf } from '../core/parts.ts';
 import { type Evidence, whatFailed } from '../core/proof.ts';
+import { failedWords, missing } from '../core/rounds.ts';
 import { readShows } from '../core/shows.ts';
+import type { TestChange } from '../core/test-list.ts';
 import { isWaiting, type Limits, waitsFor, waitsForTasks, waitsToGoOn } from '../core/schedule.ts';
 import { branchOf } from '../core/place.ts';
 import { asksOf, isOpen, mayAskForNames, type PullRequest, RETRY_AFTER_MS, stepOf, type Task, type TaskEvent, waitsForAnswer } from '../core/task.ts';
@@ -51,6 +53,8 @@ type Options = {
   knownFor: (task: Task) => Known;
   /** The files that a merge of the task's branch would leave out. */
   leftOut: (task: Task) => Promise<string[]>;
+  /** Which tests are gone or skipped since the task began, or null when nobody can say. */
+  testsOf: (task: Task) => Promise<TestChange | null>;
   models: Pick<StepModels, 'of' | 'list'>;
   /** Says when a task used more tokens than it may. */
   tokens: Pick<TokenCounter, 'over' | 'limitOf'>;
@@ -63,6 +67,8 @@ const SILENT_MS = 5 * 60_000;
 const MISSES_BEFORE_YOU = 10;
 /** After this many a fresh agent gets your answer. */
 const TRIES_TO_TELL = 5;
+
+const MOST_NAMED = 30;
 
 const AGAIN = 'Send the whole result again. Start with "LGTM: passed - why" or "LGTM: failed - why".';
 
@@ -109,7 +115,7 @@ function lookAt({ chat }: Task, inOrca: Session[] | null, running: Chat[] | null
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Moves every open task on by one step at a time. It keeps nothing itself, so a new server continues from the store. */
-export function createDriver({ store, host, post, chats, limits, letIn, makePlace, check, testTogether, merge, origin, versionOf, commitOf, baseOf, knownFor, leftOut, models, tokens }: Options) {
+export function createDriver({ store, host, post, chats, limits, letIn, makePlace, check, testTogether, merge, origin, versionOf, commitOf, baseOf, knownFor, leftOut, testsOf, models, tokens }: Options) {
   const busy = new Set<number>();
   const reminded = new Set<string>();
   /** Since when an agent has ended its turn and said nothing. */
@@ -152,7 +158,17 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
     if (result.kind === 'passed' && misnamed.length && mayAskForNames(task)) {
       return { kind: 'misnamed', run, why: misnamed.map(({ what, note }) => `${what}: ${note}`).join('\n'), proof: [] };
     }
-    return { ...result, run, proof: checkLines(evidence) };
+    if (!judgesRound(task.loop, task.step)) return { ...result, run, proof: checkLines(evidence) };
+    // In a loop nobody looks at a claim, so each decision needs its proof now. You may have decided more meanwhile.
+    const failures = missing(store.task(task.id).decisions, evidence);
+    if (!failures.length) return { kind: 'passed', run, why: `${result.why}, and every decision that lgtm can check is shown`, proof: checkLines(evidence) };
+    return { kind: 'failed', run, why: `Failed: ${failedWords(failures, MOST_NAMED)}`, proof: checkLines(evidence), failures, commit };
+  }
+
+  /** What keeps the goal of a loop from being reached although its code review passed: another version than the checks saw, or a newer decision. */
+  async function stillMissing({ id, place }: Task) {
+    const evidence = store.evidence(id);
+    return evidence ? missing(store.task(id).decisions, evidence, await versionOf(place.folder)) : [];
   }
 
   /** Its evidence goes into the history only. The page shows the one you approved. */
@@ -253,7 +269,8 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
     const known = knownFor(task);
     // A step that began before lgtm knew models has none.
     const model = givenModel((task.state.kind === 'running' && task.state.model) || (await models.of(task.id)));
-    const agent = await host.startAgent({ role: who, folder, title: agentTitle(task.id, name), text: brief(task, store.history(task.id), known, models.list()), ...(model && { model }) });
+    const tests = judgesRound(task.loop, task.step) ? await testsOf(task).catch(() => null) : null;
+    const agent = await host.startAgent({ role: who, folder, title: agentTitle(task.id, name), text: brief(task, store.history(task.id), known, models.list(), tests), ...(model && { model }) });
     const { state } = store.record(task.id, { kind: 'launched', run, agent, version });
     // The task may have been abandoned while the agent was starting.
     if (state.kind !== 'running' || state.run !== run) return host.stopAgent(agent);
@@ -318,7 +335,10 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
       const touched = !checked && before !== undefined && before !== (await versionOf(task.place.folder));
       const why = touched ? `${result.why} (Files in the folder changed while ${stepOf(task).who} worked)` : result.why;
       const outcome = { run, why, proof: [text] };
-      if (!result.passed) store.record(task.id, { kind: 'failed', ...outcome });
+      const isJudge = judgesRound(task.loop, task.step);
+      const failures = isJudge && result.passed ? await stillMissing(task) : [];
+      if (!result.passed) store.record(task.id, { kind: 'failed', ...outcome, ...(isJudge && { commit: await commitOf(task.place.folder) }) });
+      else if (failures.length) store.record(task.id, { kind: 'failed', run, why: `It found no fault, but the goal is not reached: ${failedWords(failures, MOST_NAMED)}`, proof: [text], failures, commit: await commitOf(task.place.folder) });
       else if (remarks.length) store.record(task.id, { kind: 'remarked', ...outcome, list: remarks });
       else store.record(task.id, { kind: 'passed', ...outcome, ...(isWork && { notDone: readNotDone(result.notDone, task.parts) }) });
     }
@@ -361,7 +381,8 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
       // lgtm can stop after it told the agent and before it saved that. Telling it now would cut its work off, so that waits for the end of its turn.
       // Then it can hear an answer twice, which costs one short turn and changes nothing.
       const seen = await host.look(agent);
-      const last = seen === 'gone' ? null : await host.readAnswer(agent);
+      // Claude can end the process of an agent after it asked the next thing. That question still counts.
+      const last = seen === 'gone' ? await host.readAnswer(agent).catch(() => null) : await host.readAnswer(agent);
       if ((seen === 'working' || seen === 'waiting') && last === null) return store.heard(id, seen === 'waiting');
       // It can have heard you already and ask the next thing. Telling it now would make it forget that question.
       const questions = last === null ? [] : questionsIn(store.task(id), last);

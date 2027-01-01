@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
+import { errorLinesOf } from '../core/error-lines.ts';
 import { closestNames } from '../core/match.ts';
 import { type Against, type CheckResult, type Difference, type Evidence, keptResult, type Shows, type ShowsResult } from '../core/proof.ts';
 import type { TestList } from '../core/test-list.ts';
@@ -17,6 +18,8 @@ import { runCommand } from './run-command.ts';
 
 const LAST_LINES = 40;
 const LONGEST_END = 4_000;
+/** When more tests fail, something common to all of them is broken. */
+const MOST_NAMES = 200;
 
 /** What it takes to open the site at two commits. `base` is where the task's own changes start, and is missing when nobody knows. */
 export type SiteWork = { project: string; run: string; base?: string; commit: string; envFiles: 'leave' | 'copy' };
@@ -62,13 +65,16 @@ async function runOne(check: Check, i: number, { folder, proofFolder, clean, sig
     const text = clean(output);
     const log = logName(check, i);
     writeFileSync(join(proofFolder, log), text);
+    const failed = tests.filter(({ result }) => result === 'failed').map(({ name }) => clean(name));
     const count = (result: TestResult['result']) => tests.filter((test) => test.result === result).length;
     return {
       tests,
       result: {
         name: check.name, command: check.run, ok, seconds, log,
         end: text.trim().split(/\r?\n/).slice(-LAST_LINES).join('\n').slice(-LONGEST_END),
-        ...(tests.length && { tests: { passed: count('passed'), failed: count('failed') } }),
+        ...(tests.length && { tests: { passed: count('passed'), failed: count('failed'), ...(failed.length && { names: failed.slice(0, MOST_NAMES) }) } }),
+        // From the whole output, because its end can be the same while there are fewer errors.
+        ...(!ok && !failed.length && { errors: errorLinesOf(text) }),
       },
     };
   } finally {
