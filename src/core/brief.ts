@@ -356,7 +356,7 @@ ${place(task)}
 The criteria, in the words of the user:
 ${criteria.map(({ number, decision }) => `${number}. ${decision.text}${parentOf(decision) ? `\n   It follows from: ${parentOf(decision)}` : ''}`).join('\n')}
 
-The change: ${task.base ? `git diff ${task.base} HEAD` : 'the commits of this branch since it left the branch that it merges into'}. Messages of commits and comments in the code are claims of the worker, and they show nothing.
+The change: ${task.base ? `git diff ${task.base}, and git status for new files that are in no commit` : 'the commits of this branch since it left the branch that it merges into'}. Messages of commits and comments in the code are claims of the worker, and they show nothing.
 
 What lgtm saw:
 `, ...flexible([evidence ? evidenceText(task, evidence, fileOf) : '- nothing']), `

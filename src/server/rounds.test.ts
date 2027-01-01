@@ -1093,6 +1093,7 @@ test('a decision that no test can show is judged by a fresh agent after the chec
   expect(told).toContain('2. The error says what to do next\n3. Also on the phone\n   It follows from: The error says what to do next\n');
   expect(told).toContain('The check Tests passed, with 3 tests that passed. Command: npm test');
   expect(told).toContain('the test "keeps the filter": passed');
+  expect(told).toContain('git diff c');
   for (const own of ['it filters', 'LGTM:', 'Nothing was rejected', '1. Keep the filter']) expect(told).not.toContain(own);
   expect(task()).toMatchObject({ step: 'review', judged: { version: 'v1', rulings: [{ decision: 'd2', verdict: 'met', says: 'errors.ts:12 names the button' }, { decision: 'd3', verdict: 'met' }] } });
   expect(await lgtm('history', '1')).toContain('2. The error says what to do next (an agent judges it): met (an agent says: errors.ts:12 names the button)');
