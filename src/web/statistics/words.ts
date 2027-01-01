@@ -18,7 +18,7 @@ export const ofWords = (values: Usual, say: (value: number) => string = lasted, 
 const LANDED_WORDS: Record<Landed, (n: number) => string> = {
   merged: (n) => `${n} ${n === 1 ? 'is' : 'are'} merged`,
   open: (n) => `${n} ended with an open pull request`,
-  nothing: (n) => `${n} had nothing to merge`,
+  nothing: (n) => `${n} had nothing left to merge`,
   hand: (n) => `${n} ${n === 1 ? 'was' : 'were'} yours to merge`,
 };
 

@@ -160,8 +160,22 @@ describe('the time of a swarm', () => {
 
   it('is yours after lgtm could not join the work, until you ask for another try', () => {
     const task = swarm([30, own(2)], [40, mateDone], [41, { kind: 'join-stuck', why: 'The folder is gone' }], [341, { kind: 'retried', why: '' }], [343, joined], [343, all(2)], [343, over]);
-    expect(worksOf(task).do).toMatchObject({ ms: 36, tries: 1 });
-    expect([waitsOf(task), did(task).lost]).toEqual([{ answer: 300, other: 2 }, 0]);
+    expect(worksOf(task).do).toEqual(made(38));
+    expect([waitsOf(task), did(task).lost]).toEqual([{ answer: 300 }, 0]);
+  });
+
+  it('goes on after that while another agent still works', () => {
+    const third = (event: MateEvent): TaskEvent => ({ kind: 'mate', mate: 3, event });
+    const task = play([
+      [0, { kind: 'swarm-set', most: 3 }], [0, start], [5, 'passed'],
+      [5, { kind: 'split', from: 'c', first: { parts: ['p1'], files: ['a/'] }, mates: [{ parts: ['p2'], files: ['b/'], place: place('b') }, { parts: ['p3'], files: ['c/'], place: place('c') }] }],
+      [5, start], [5, { kind: 'launched', run: 2, agent: { id: 'a1', chat: 'c1' } }],
+      [5, mate({ kind: 'place-ready' })], [5, mate({ kind: 'started' })], [5, mate({ kind: 'launched', run: 3, agent: { id: 'a2', chat: 'c2' } })],
+      [5, third({ kind: 'place-ready' })], [5, third({ kind: 'started' })], [5, third({ kind: 'launched', run: 4, agent: { id: 'a3', chat: 'c3' } })],
+      [10, own(2)], [15, mateDone], [20, { kind: 'join-stuck', why: 'The folder is gone' }], [22, { kind: 'retried', why: '' }], [23, joined],
+      [120, { kind: 'mate-done', mate: 3, run: 4, tip: 't', done }], [121, { kind: 'mate-joined', mate: 3 }], [121, all(2)], [121, over],
+    ], { parts: ['p1', 'p2', 'p3'] });
+    expect([worksOf(task).do, waitsOf(task)]).toEqual([made(114), { answer: 2 }]);
   });
 
   it('with a question of the first agent ends at its own answer, and not at one for another agent', () => {

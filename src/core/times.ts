@@ -22,7 +22,7 @@ export const sumOf = ({ steps }: Times, part: Exclude<keyof StepTime, 'step'>) =
 type Span = [from: number, to: number];
 
 /** After these lines nobody works on the step until it starts again. */
-const ENDS_WORK: LineKind[] = ['passed', 'remarked', 'failed', 'broke', 'misnamed', 'limit-hit', 'place-failed', 'sent-away', 'overtaken', 'closed', 'join-stuck', 'abandoned'];
+const ENDS_WORK: LineKind[] = ['passed', 'remarked', 'failed', 'broke', 'misnamed', 'limit-hit', 'place-failed', 'sent-away', 'overtaken', 'closed', 'abandoned'];
 
 /** From each line that opens to the next one that closes. What is still open lasts until `end`. */
 function between(history: HistoryRow[], end: number, opens: (line: HistoryRow, i: number) => boolean, ...closes: LineKind[]): Span[] {
@@ -57,8 +57,9 @@ export function stretchesOf(loop: Loop, history: HistoryRow[], path: PathLine[],
   if (open && last) pieces.push({ step: path.at(-1)?.go?.step ?? last.step, from: last.at, to: end, atWork });
 
   const checks: Span[] = path.flatMap(({ go }) => (go && whoOf.get(go.step)?.who === YOU && (go.went !== 'now' || open) ? [[go.from, go.went === 'now' ? end : go.to]] : []));
-  // Your chat can also go on without your answer, and then the question waits for nobody any more. It can ask while an agent works or while the task is in the queue, and that goes on without you.
-  const ofChat = between(lines, end, ({ kind }) => kind === 'asked', 'decided', ...ENDS_WORK);
+  // Your chat can also go on without your answer, and then the question waits for nobody any more. It can ask while an agent works or while the task is in the queue. That goes on without you, and the question stays open until your chat has its own turn.
+  const isOver = ({ kind, step }: HistoryRow) => kind === 'decided' || (!!kind && ENDS_WORK.includes(kind) && whoOf.get(step)?.who === MAIN);
+  const ofChat = lines.flatMap(({ kind, at }, i): Span[] => (kind === 'asked' ? [[at, lines.slice(i + 1).find(isOver)?.at ?? end]] : []));
   // An agent can ask several things at once, and it goes on when it has all answers. In a swarm the later ones can be for another agent, and no line has a number that says so.
   const isSwarm = lines.some(({ kind }) => kind === 'split');
   const ofAgents = lines.flatMap(({ kind, at }, i): Span[] => {

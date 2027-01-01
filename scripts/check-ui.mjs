@@ -3277,7 +3277,7 @@ async function statisticsPage(demo, size) {
 
   check(await page.getByText('“Usual” is the middle value: half of the tasks took more, half less.').isVisible(), `${where} does not say what is usual`);
   const got = await wordsOf(part(page, 'How much got done'));
-  check(got.includes('Tasks done 14 12 are merged and 2 had nothing to merge. 5 more ended without being done, 1 of them as an attempt that you did not pick.') && got.includes('From start to end 1 h 26 min usual of 14, longest 15 h 47 min') && got.includes('Of that, waited for you 33 min usual of 14, longest 14 h 6 min'), `${where} says ${got}`);
+  check(got.includes('Tasks done 14 12 are merged and 2 had nothing left to merge. 5 more ended without being done, 1 of them as an attempt that you did not pick.') && got.includes('From start to end 1 h 26 min usual of 14, longest 15 h 47 min') && got.includes('Of that, waited for you 33 min usual of 14, longest 14 h 6 min'), `${where} says ${got}`);
   check(/\d+ open tasks are not in these numbers yet\./.test(got), `${where} does not say that open tasks are missing`);
   // Under 5 each one stands there, and a phone has a list where a computer has a table.
   const time = await wordsOf(part(page, 'Where the time goes'));

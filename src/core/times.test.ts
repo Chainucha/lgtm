@@ -25,8 +25,8 @@ function inMinutes(times: Times) {
 }
 
 /** Plays a task, each event at its minute, and tells the times in minutes. An `old` history has lines without a kind. */
-function timesAt(events: Events, now: number, { old = false, landing = null as Landing | null, team = READY_MADE.build! } = {}) {
-  let task = createTask(1, { project: 'shop', title: 'Filter', decisions: [], parts: [], loop: withMerge(quick(team), landing), chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: 'C:/shop' } }, 0);
+function timesAt(events: Events, now: number, { old = false, landing = null as Landing | null, team = READY_MADE.build!, loop = withMerge(quick(team), landing) } = {}) {
+  let task = createTask(1, { project: 'shop', title: 'Filter', decisions: [], parts: [], loop, chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: 'C:/shop' } }, 0);
   const history: HistoryRow[] = [{ at: 0, kind: 'created', step: task.step, what: 'Task created: Filter', went: null, why: '', proof: [] }];
   for (const [minute, one] of events) {
     const event: TaskEvent = typeof one === 'string' ? { kind: one, run: task.runs, why: '', proof: [] } : one;
@@ -72,6 +72,16 @@ test('a question counts until its answer, also when two were asked', () => {
 
 test('a question that nobody answered ends when your chat went on without the answer', () => {
   expect(timesAt([[0, start], [5, ask], [20, 'passed'], [20, start], [90, 'passed'], [100, yes]], 100).steps).toEqual({ do: { agent: 5, you: 15 }, check: { checks: 70 }, you: { you: 10 } });
+});
+
+test('a question that your chat asked during the plan is your time from the start of Do', () => {
+  const asks: Events = [[0, start], [5, ask], [20, 'passed'], [30, start], [630, answer], [640, 'passed']];
+  expect(timesAt(asks, 640, { loop: withMerge(READY_MADE.build!) }).steps).toEqual({ plan: { agent: 20 }, do: { waits: 10, agent: 10, you: 600 } });
+});
+
+test('a question that your chat never heard the answer to does not count in its next try', () => {
+  const events: Events = [[0, start], [5, ask], [20, 'passed'], [20, start], [22, 'failed'], [22, start], [62, 'passed']];
+  expect(timesAt(events, 62).steps.do).toEqual({ agent: 45, you: 15 });
 });
 
 test('a question of an agent counts until you answer it, and other words of yours do not end that', () => {

@@ -30,8 +30,8 @@ test('what became of the tasks that are done is said for each of them, and merge
   };
   expect(says({ merged: 14 })).toBe('All are merged.');
   expect(says({ merged: 1 })).toBe('It is merged.');
-  expect(says({ merged: 12, open: 1, nothing: 1, hand: 1 })).toBe('12 are merged, 1 ended with an open pull request, 1 had nothing to merge and 1 was yours to merge.');
-  expect(says({ open: 2, nothing: 3, hand: 2 })).toBe('2 ended with an open pull request, 3 had nothing to merge and 2 were yours to merge.');
+  expect(says({ merged: 12, open: 1, nothing: 1, hand: 1 })).toBe('12 are merged, 1 ended with an open pull request, 1 had nothing left to merge and 1 was yours to merge.');
+  expect(says({ open: 2, nothing: 3, hand: 2 })).toBe('2 ended with an open pull request, 3 had nothing left to merge and 2 were yours to merge.');
   expect(says({ merged: 1, hand: 6 })).toBe('1 is merged and 6 were yours to merge.');
   expect(says({ merged: 2 }, { all: 5, notPicked: 1 })).toBe('All are merged. 3 more ended without being done, 1 of them as an attempt that you did not pick.');
   expect(says({}, { all: 2 })).toBe('2 ended without being done.');
