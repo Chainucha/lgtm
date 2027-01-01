@@ -87,7 +87,7 @@ export type TaskLine = {
 export type Older = Pick<Against, 'label' | 'note'> & { looks: { picture: Picture; difference: Difference | null }[] };
 
 /** A thing lgtm looked at, with how it looked earlier. Evidence from before lgtm compared pictures has nothing in `against`. */
-export type Shown = Omit<ShowsResult, 'pictures' | 'against'> & { pictures: Picture[]; against: Older[]; /** When you deleted its pictures. */ deletedAt?: number };
+export type Shown = Omit<ShowsResult, 'pictures' | 'against'> & { pictures: Picture[]; against: Older[]; /** It had pictures, and none is left. When you deleted them, or null when nobody knows, such as after going back to a backup. */ deletedAt?: number | null };
 
 /**
  * A round that failed. `step` is the name of the one that failed, and `isOld` means that it was before you last looked. `help` is what lgtm asked after it,
@@ -428,11 +428,11 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
   function withPictures({ against = [], ...shows }: ShowsResult, task: number, run: number): Shown {
     const read = (file: string | null) => (file === null ? [] : readPictures(proofFolder, task, run, [file]));
     const pictures = readPictures(proofFolder, task, run, shows.pictures);
-    const deletedAt = shows.pictures.length > 0 && !pictures.length ? store.cleaning.picturesDeletedAt(task) : null;
+    const deletedAt = shows.pictures.length > 0 && !pictures.length ? store.cleaning.picturesDeletedAt(task) : undefined;
     return {
       ...shows,
       pictures,
-      ...(deletedAt !== null && { deletedAt }),
+      ...(deletedAt !== undefined && { deletedAt }),
       against: against.map(({ label, note, pictures, differences }) => ({
         label, note, looks: pictures.flatMap((file, i) => read(file).map((picture) => ({ picture, difference: differences[i] ?? null }))),
       })),

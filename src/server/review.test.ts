@@ -506,8 +506,8 @@ test('a page whose pictures you deleted says when, and everything else about it 
   const shows = [{ decision: 'd1', kind: 'page' as const, what: '/', result: 'passed' as const, note: 'Fine', pictures: ['now-1-phone.png'], against: [{ label: 'Before' as const, note: '', pictures: ['before-1-phone.png'], differences: [null] }] }];
   store.saveEvidence(id, { run: 4, at: 4, version: 'v1', steady: true, checks: [], shows });
   const before = (await reviews.read(id)).decisions[0]!;
-  // A file can be gone for another reason, and then nobody knows when.
-  expect(before.shows[0]).not.toHaveProperty('deletedAt');
+  // After you go back to a backup from before you deleted them, nobody knows when.
+  expect(before.shows[0]!.deletedAt).toBeNull();
   store.inOneGo(() => store.cleaning.clearPictures(id, 1_234));
   const after = (await reviews.read(id)).decisions[0]!;
   expect(after).toEqual({ ...before, shows: [{ ...before.shows[0]!, deletedAt: 1_234 }] });

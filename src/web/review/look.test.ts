@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { Difference } from '../../core/proof.ts';
 import type { Shown } from '../api.ts';
-import { comparisons, differenceFrom, framed, isPick, olderNotes, pickedIn, pickedKey, pickFor, pickText, sawText, startOf, step, UNDO } from './look.ts';
+import { comparisons, deletedText, differenceFrom, framed, isPick, olderNotes, pickedIn, pickedKey, pickFor, pickText, sawText, startOf, step, UNDO } from './look.ts';
 
 const picture = { size: 'phone' as const, src: '/p.png', width: 1, height: 1 };
 const box = { x: 0, y: 0, width: 8, height: 8 };
@@ -20,6 +20,11 @@ test('a page stands with its older looks, and "Now" is the last', () => {
   expect(page).toMatchObject({ kind: 'page', title: '/' });
   expect(page!.looks.map(({ key }) => key)).toEqual(['Before', 'Last try', 'Now']);
   expect([pickedIn(page!, UNDO), pickedIn(page!, 'Larger')]).toEqual(['Before', null]);
+});
+
+test('a look whose pictures are gone says so, with the day when somebody knows it', () => {
+  const textOf = (more: Partial<Shown>) => comparisons([shown({ pictures: [], ...more })])[0]!.looks.map(({ deletedAt }) => deletedAt === undefined ? null : deletedText(deletedAt));
+  expect([textOf({}), textOf({ deletedAt: null }), textOf({ deletedAt: new Date(2026, 1, 5).getTime() })]).toEqual([[null], ['No picture is left.'], [expect.stringMatching(/^The pictures were deleted on 5 February/)]]);
 });
 
 test('steps of a flow are numbered, and none can be picked', () => {
