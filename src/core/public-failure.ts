@@ -47,10 +47,10 @@ const PLAIN_WORDS = new Set('string number boolean undefined null unknown never 
 /** One of these alone never names a project, and leaving it out would spoil the names of tools. */
 const COMMON = /^(?:node|modules?|tests?|types?|errors?|typescript|eslint)$/i;
 
-/** The last part of a path, when it is the name of a file. */
+/** What kind of file a path names. Its own name can be that of a customer, and nobody needs it to look something up. */
 const fileName = (path: string): string => {
-  const last = path.split(/[\\/]/).at(-1)!.trim();
-  return /^[\w$@+-][\w$@+.-]*\.[a-z]\w*$/i.test(last) ? last : LEFT_OUT;
+  const [, kind] = /[^\s\\/](\.(?:[cm]?[jt]sx?|json|css|scss|html|vue|svelte))$/i.exec(path.trim()) ?? [];
+  return kind ? `file${kind.toLowerCase()}` : LEFT_OUT;
 };
 
 function isPublicQuote(text: string, { isPublic }: Own): boolean {

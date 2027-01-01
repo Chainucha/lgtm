@@ -19,7 +19,7 @@ test('the researcher gets the failed checks without any name of the user or the 
     check({ ok: true, end: 'TypeError: x is not iterable' }),
   );
   expect(said).toEqual({
-    failure: `A test of the project failed.\nThe program says:\nError: No room for ..., ..., ..., ... or a ...\n  at node_modules/zod/index.js:1:1\n\nA check of the project failed.\ntypescript says:\na.ts(1,1): error TS2304: Cannot find name '...'.`,
+    failure: `A test of the project failed.\nThe program says:\nError: No room for ..., ..., ..., ... or a ...\n  at node_modules/zod/index.js:1:1\n\nA check of the project failed.\ntypescript says:\nfile.ts(1,1): error TS2304: Cannot find name '...'.`,
     versions: ['zod 4.6.7'],
   });
 });

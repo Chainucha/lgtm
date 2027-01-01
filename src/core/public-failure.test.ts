@@ -101,16 +101,16 @@ const STACK = `ZodError: Too deep in customer jane
 
 test.each([
   ['tsc', TSC, `typescript says:
-invoice.ts(2,22): error TS2834: Relative import paths need explicit file extensions in ECMAScript imports when '--moduleResolution' is 'node16' or 'nodenext'. Consider adding an extension to the import path.
-invoice.ts(3,19): error TS2307: Cannot find module '...' or its corresponding type declarations.
-invoice.ts(4,19): error TS2307: Cannot find module 'zod/v5' or its corresponding type declarations.
-...-bank.ts(6,33): error TS2322: Type '...' is not assignable to type 'number'.
-invoice.ts(7,55): error TS2339: Property '...' does not exist on type '...'.
-invoice.ts(10,6): error TS2345: Argument of type '...' is not assignable to parameter of type '...'.
+file.ts(2,22): error TS2834: Relative import paths need explicit file extensions in ECMAScript imports when '--moduleResolution' is 'node16' or 'nodenext'. Consider adding an extension to the import path.
+file.ts(3,19): error TS2307: Cannot find module '...' or its corresponding type declarations.
+file.ts(4,19): error TS2307: Cannot find module 'zod/v5' or its corresponding type declarations.
+file.ts(6,33): error TS2322: Type '...' is not assignable to type 'number'.
+file.ts(7,55): error TS2339: Property '...' does not exist on type '...'.
+file.ts(10,6): error TS2345: Argument of type '...' is not assignable to parameter of type '...'.
   Types of parameters '...' and '...' are incompatible.
   Type '...' is not assignable to type 'string'.`],
   ['tsc with colours and source', TSC_PRETTY, `typescript says:
-invoice.ts(6,33): error TS2322: Type 'number' is not assignable to type 'string'.`],
+file.ts(6,33): error TS2322: Type 'number' is not assignable to type 'string'.`],
   ['ESLint', ESLINT, `eslint says:
 3:10 '...' is assigned a value but never used (no-unused-vars)
 8:3 React Hook "..." is called conditionally (react-hooks/rules-of-hooks)
