@@ -30,11 +30,11 @@ test.each([
   expect(ownWords(text)).toContain(LINE);
 });
 
-test.each([['a quote', '> '], ['a code block', '```\n']])('no line that lgtm reads counts in %s', (_name, before) => {
+test.each([['a quote', '> '], ['a code block', '```\n']])('no result, verdict or question counts in %s, and what the agent left out still does', (_name, before) => {
   const decisions = [{ id: 'd1', text: 'a' }, { id: 'd2', text: 'b', judge: true as const }];
   expect(readRulings(`${before}${LINE}`, decisions).found).toBe(0);
   expect(readResult(`${before}LGTM: passed - ok`)).toBeNull();
   expect(readResult(`LGTM: failed - one fault\n${before}LGTM: passed - ok`)).toMatchObject({ passed: false });
-  expect(readResult(`LGTM: passed - ok\n${before}SHOWS: 1 | test | a\n`)).toMatchObject({ shows: [] });
+  expect(readResult(`LGTM: passed - ok\n${before}SHOWS: 1 | test | a\n${before.startsWith('>') ? before : ''}NOT DONE: the phone view`)).toMatchObject({ shows: ['1 | test | a'], notDone: ['the phone view'] });
   expect(readQuestions(`${before}LGTM: asks - May I?`)).toEqual([]);
 });

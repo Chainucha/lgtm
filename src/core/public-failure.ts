@@ -11,9 +11,9 @@ const COLOURS = /\u001B\[[\d;]*[A-Za-z]/g;
 const TYPESCRIPT = /^(?:(.*?)(?:\((\d+,\d+)\): |:(\d+:\d+) - ))?error (TS\d+): (.*)$/;
 /** TypeScript explains an error in lines below it. Lines of source look different. */
 const TYPESCRIPT_MORE = /^\s{2,}((?:Types?|Property|Argument|Overload|The|Object|Index|Source|Target|Call|Construct)\b.*)$/;
-const ESLINT = /^\s*(\d+:\d+)\s+error\s+(\S.*?)\s{2,}(\S+)\s*$/;
-/** Their text can come from the settings or the comments of a project. */
-const RULE_WITH_OWN_TEXT = /restrict|deprecated|comment/;
+const ESLINT = /^\s*\d+:\d+\s+error\s+\S.*?\s{2,}(\S+)\s*$/;
+/** What the system and public tools call a failure. */
+const SYSTEM_CODE = /\b(?:E(?:NOENT|ACCES|PERM|EXIST|MFILE|NOTDIR|ISDIR|ADDRINUSE|CONNREFUSED|CONNRESET|TIMEDOUT|NOTFOUND|PIPE)|ERR_[A-Z_]{4,40}|SQLITE_[A-Z_]{4,30})\b/;
 const CODE = /^error\[E\d{4}\]|\berror (?:CS|MSB|NU)\d{4}\b|^npm (?:ERR!|error) code E[A-Z\d]+$/;
 const THROWN = /^\s*(?:Uncaught |Caused by: )?([A-Z]\w*(?:Error|Exception)|Error)(?: \[(ERR_[A-Z\d_]+)\])?: (.*)$/;
 const FRAME = /^\s*(?:at|❯) /;
@@ -78,7 +78,7 @@ function withoutOwn(message: string, own: Own): string | null {
   const hold = (text: string) => `\uE000${String.fromCharCode(0xE100 + held.push(text) - 1)}`;
   let text = message
     .replace(/[\uE000-\uF8FF]/g, '')
-    .replace(/(?<![\p{L}\p{N}])(["'`])(.*?)\1(?![\p{L}\p{N}])/gu, (_, sign: string, inside: string) => hold(`${sign}${isPublicQuote(inside, own) ? inside : LEFT_OUT}${sign}`));
+    .replace(/(?<![\p{L}\p{N}])(["'`])(.*?)\1(?![\p{L}\p{N}])/gu, (_, sign: string, inside: string) => hold(`${sign}${isPublicQuote(inside, own) ? inside.replace(/^((?:@[^/]+\/)?[^/:]+)\/.*$/, `$1/${LEFT_OUT}`) : LEFT_OUT}${sign}`));
   // A value with a quote of its own ends its quotes too early.
   if (/["'`“”„‘«»]|’/.test(text.replace(/(?<=\p{L})['’](?=\p{L})/gu, ''))) return null;
   for (let before = ''; before !== text;) [before, text] = [text, text.replace(/\{[^{}]*\}|\[[^[\]]*\]/g, () => hold(LEFT_OUT))];
@@ -115,8 +115,11 @@ function sentenceIn(line: string, own: Own): string | null {
   return `${kind ? `${kind}: ` : ''}${plain.startsWith('is not') ? `${LEFT_OUT} ` : ''}${plain}`;
 }
 
-/** The words of a package end where it names a value of the project. */
-const beforeValue = (message: string) => message.replace(/(?::\s|\s\(|[{[]).*$/, ` ${LEFT_OUT}`);
+/**
+ * What TypeScript says. It puts names in single quotes, and only a list after a colon stands without them. A type with text in it has quotes of its own,
+ * and then nobody can tell where a name ends, so only the number of the error stays.
+ */
+const ofTypescriptWords = (message: string, own: Own): string => (/["`]/.test(message) ? LEFT_OUT : (withoutOwn(message, own) ?? LEFT_OUT).replace(/:\s.*$/, `: ${LEFT_OUT}`));
 
 /**
  * What the output of a failed check says that is no secret: the words of public tools, and where in a public package it went wrong.
@@ -134,18 +137,18 @@ export function publicFailure(output: string, own: Own): string {
     if (ofTypescript) {
       const [, path, at, pretty, code, message] = ofTypescript;
       const place = path === undefined ? '' : `${fileName(path)}(${at ?? pretty!.replace(':', ',')}): `;
-      found.typescript.push(`${place}error ${code}: ${withoutOwn(message!, own) ?? LEFT_OUT}`);
+      found.typescript.push(`${place}error ${code}: ${ofTypescriptWords(message!, own)}`);
       continue;
     }
     if (more !== undefined) {
-      found.typescript.push(`  ${withoutOwn(more, own) ?? LEFT_OUT}`);
+      found.typescript.push(`  ${ofTypescriptWords(more, own)}`);
       continue;
     }
-    const [, at, message, rule] = ESLINT.exec(line) ?? [];
+    const rule = ESLINT.exec(line)?.[1];
     if (rule) {
       const plugin = rule.includes('/') ? rule.slice(0, rule.lastIndexOf('/')) : null;
       const packages = plugin === null ? [] : plugin.startsWith('@') ? [`${plugin}/eslint-plugin`, plugin.replace('/', '/eslint-plugin-'), plugin.slice(1)] : [`eslint-plugin-${plugin}`];
-      if (/^[@\w/-]+$/.test(rule) && (plugin === null || packages.some(own.isPublic))) found.eslint.push(`${at} ${(!RULE_WITH_OWN_TEXT.test(rule) && withoutOwn(message!, own)) || LEFT_OUT} (${rule})`);
+      if (/^[@\w/-]+$/.test(rule) && (plugin === null || packages.some(own.isPublic))) found.eslint.push(rule);
       continue;
     }
     const code = CODE.exec(line)?.[0];
@@ -158,11 +161,13 @@ export function publicFailure(output: string, own: Own): string {
     const frames = thrown ? framesAfter(lines.slice(i + 1), own) : [];
     const sentence = sentenceIn(line, own);
     // An error that code of the project threw has words of the project.
-    const ofPackage = frames[0]?.of === 'public' ? beforeValue(withoutOwn(thrown![3]!, own) ?? LEFT_OUT) : null;
-    if (!sentence && !ofPackage) continue;
-    found.other.push(sentence ?? `${thrown![1]}${thrown![2] ? ` [${thrown![2]}]` : ''}: ${ofPackage}`);
+    const isOfPackage = frames[0]?.of === 'public';
+    if (!sentence && !isOfPackage) continue;
+    // The words of a package can name a table or a server of the project, so only its kind of error and the code in it stay.
+    const known = thrown?.[2] ?? SYSTEM_CODE.exec(thrown?.[3] ?? '')?.[0];
+    found.other.push(sentence ?? `${thrown![1]}${known ? ` [${known}]` : ''}`);
     found.other.push(...frames.flatMap(({ path }) => (path ? [`  at ${path}`] : [])).slice(0, MOST_FRAMES));
   }
-  const says = (who: string, all: string[]) => (all.length ? [`${who} says:\n${[...new Set(all)].slice(0, MOST_LINES).join('\n')}`] : []);
-  return withoutNames([...says('typescript', found.typescript), ...says('eslint', found.eslint), ...says('The program', found.other)].join('\n\n'), own);
+  const says = (head: string, all: string[]) => (all.length ? [`${head}:\n${[...new Set(all)].slice(0, MOST_LINES).join('\n')}`] : []);
+  return withoutNames([...says('typescript says', found.typescript), ...says('These rules of eslint failed', found.eslint), ...says('The program says', found.other)].join('\n\n'), own);
 }

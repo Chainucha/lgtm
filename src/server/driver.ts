@@ -129,6 +129,8 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 export function createDriver({ store, host, post, chats, limits, letIn, makePlace, check, testTogether, merge, origin, versionOf, commitOf, baseOf, knownFor, leftOut, testsOf, models, proofOf, isInstalled, factsOf, tokens }: Options) {
   const busy = new Set<number>();
   const reminded = new Set<string>();
+  /** The runs of a judge whose files were others at the last look. */
+  const changed = new Set<string>();
   /** Since when an agent has ended its turn and said nothing. */
   const silent = new Map<string, number>();
   /** The tasks whose agent gets your answers at this moment. */
@@ -309,14 +311,17 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
     if (ran) store.record(id, { kind: 'ran', run, model: ran });
   }
 
-  /** The files can change and change back while an agent judges them. Then the run keeps both versions, and its verdict fits no files any more. */
+  /** The files can change and change back while an agent judges them. Then the run keeps both versions, and its verdict fits no files any more. Once is not enough, because a tool can write a file for a moment. */
   async function watchJudged(task: Task, run: number, agent: Agent): Promise<void> {
     const key = `${task.id}/${run}/files`;
     if (Date.now() - (readAt.get(key) ?? 0) < WATCH_EVERY_MS) return;
     readAt.set(key, Date.now());
     const now = await versionOf(task.place.folder).catch(() => null);
     const began = task.state.kind === 'running' ? task.state.version : undefined;
-    if (now !== null && began !== undefined && now !== began && began === store.evidence(task.id)?.version) store.record(task.id, { kind: 'launched', run, agent, version: `${began} to ${now}` });
+    if (now === null || began === undefined) return;
+    if (now === began) return void changed.delete(key);
+    if (!changed.has(key)) return void changed.add(key);
+    if (began === store.evidence(task.id)?.version) store.record(task.id, { kind: 'launched', run, agent, version: `${began} to ${now}` });
   }
 
   /** Only the lines about the criteria count. Whatever else the agent says, also "passed", changes nothing. */
@@ -333,6 +338,7 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
     }
     reminded.delete(key);
     readAt.delete(`${task.id}/${run}/files`);
+    changed.delete(`${task.id}/${run}/files`);
     await keepModel(task.id, run, agent);
     if (until !== null) store.record(task.id, { kind: 'limit-hit', run, until });
     // An error of Claude has no such line either, so a fresh agent gets one more try before it costs a round.

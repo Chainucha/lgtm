@@ -1203,8 +1203,10 @@ test.each<[string, () => Promise<void>]>([
   ['changed while it looked and changed back', async () => {
     await until('code-reviewer');
     version = 'v2';
-    later(60_000);
-    await round();
+    for (let i = 0; i < 2; i++) {
+      later(60_000);
+      await round();
+    }
     version = 'v1';
     connect();
   }],
@@ -1218,6 +1220,21 @@ test.each<[string, () => Promise<void>]>([
   await judged(SAYS_MET);
   await reviewed(CLEAN);
   expect(task().state.kind).toBe('your-turn');
+});
+
+test('a file that a tool writes for a moment while the judge looks costs no round', async () => {
+  await start('--decision', NEXT_STEP);
+  await tries();
+  await until('code-reviewer');
+  for (const now of ['v2', 'v1', 'v3', 'v1']) {
+    version = now;
+    later(60_000);
+    await round();
+  }
+  await judged(SAYS_MET);
+  await reviewed(CLEAN);
+  expect(task().state.kind).toBe('your-turn');
+  expect(roundsSeen()).toEqual([]);
 });
 
 test('a verdict is gone when somebody else was to judge the decision meanwhile', async () => {

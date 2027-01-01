@@ -32,10 +32,9 @@ export function readQuestions(message: string): Question[] {
 
 /** Reads the result line an agent was asked for, or null when it is missing. `models` are the names in Settings. */
 export function readResult(text: string, models?: string[]): Answer | null {
-  const own = ownWords(text);
-  const last = [...own.matchAll(RESULT)].at(-1);
+  const last = [...ownWords(text).matchAll(RESULT)].at(-1);
   if (!last) return null;
-  const linesOf = (pattern: RegExp) => [...own.matchAll(pattern)].map(([, line]) => line!);
-  // A fault or a part that gets lost is worse than one too many, so these two are read in the whole message.
+  const linesOf = (pattern: RegExp) => [...text.matchAll(pattern)].map(([, line]) => line!);
+  // Only the result decides something. The other lines are pointers and claims, and one that gets lost is worse than one too many, so they are read in the whole message.
   return { passed: last[1]!.toLowerCase() === 'passed', why: last[2] || 'No reason given', ...readParts(text, models), models: linesOf(MODEL), shows: linesOf(SHOWS), notDone: linesOf(NOT_DONE), fixFirst: readFixFirst(text) };
 }
