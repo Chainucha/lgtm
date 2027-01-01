@@ -1,12 +1,12 @@
 import { errorLinesOf } from './error-lines.ts';
 import { isAtOrigin, wordsFor } from './landing.ts';
 import type { Link } from './links.ts';
-import { changeStep, isAgent, isBeforeYou, isMaker, judgesRound, landingOf, LGTM, type Loop, MAIN, ofStep, planned, type Step, usesTokens, workStep, YOU } from './loop.ts';
+import { changeStep, isAgent, isBeforeYou, isMaker, judgesRound, landingOf, LGTM, type Loop, MAIN, ofStep, planned, type Rounds, type Step, usesTokens, workStep, YOU } from './loop.ts';
 import { type Models, modelWords, type StepModel } from './models.ts';
 import type { Place } from './place.ts';
 import type { Shows } from './proof.ts';
-import { afterRound, type Failure, failedWords, type Next, type Round } from './rounds.ts';
-import { amount, overWords } from './weigh.ts';
+import { afterRound, type Failure, failedWords, MOST_ON_AUTO, type Next, type Round, roundName } from './rounds.ts';
+import { amount, type OverLimit, overWords } from './weigh.ts';
 
 export type Risk = 'low' | 'medium' | 'high';
 /** `decisions` are the ids of the ones it makes true, and `after` those of the earlier parts it waits for. An older part has neither. */
@@ -107,7 +107,7 @@ export type TaskState =
   /** The step passed, but its agent would fix the things in `list` before the task goes on. You choose. `run` names the look that found them. */
   | { kind: 'remarks'; run: number; list: string[] }
   /** `unjudged` means nobody found a mistake in the work, so another try repeats only this step. `over` is there when the limit of tokens stopped the task before this step. */
-  | { kind: 'needs-you'; why: string; unjudged?: true; over?: { used: number; limit: number } }
+  | { kind: 'needs-you'; why: string; unjudged?: true; over?: OverLimit }
   /** The work is at origin and not in the main branch there yet. `says` is what lgtm saw last, and `asks` means that it needs you. */
   | { kind: 'away'; run: number; since: number; says: string; asks: boolean }
   | { kind: 'done' }
@@ -248,7 +248,7 @@ export type TaskEvent =
   | ({ kind: 'misnamed'; run: number } & Outcome)
   | { kind: 'limit-hit'; run: number; until: number }
   /** The task used more weighted tokens than its limit, so its next step does not start. For a task that stopped already, the limit in Settings is another one now. */
-  | { kind: 'over-limit'; used: number; limit: number }
+  | ({ kind: 'over-limit' } & OverLimit)
   /** You chose how many weighted tokens this task may use. Null means no limit. */
   | { kind: 'limit-set'; limit: number | null }
   /** The limit in Settings changed, and the task that stopped for it is within the new one. */
@@ -386,14 +386,14 @@ function finishStep(task: Task): Task {
 export const roundsNow = ({ rounds = [], roundsBefore = 0 }: Pick<Task, 'rounds' | 'roundsBefore'>): Round[] => rounds.slice(roundsBefore);
 
 /** The round that runs now, or null when none does. */
-export function roundOf(task: Task): { number: number; of: number } | null {
+export function roundOf(task: Task): { number: number; of: Rounds } | null {
   const { loop, step, state } = task;
   if (loop.rounds === undefined || state.kind === 'needs-you' || !isOpen(task)) return null;
   return workStep(loop)?.id === step || judgesRound(loop, step) ? { number: roundsNow(task).length + 1, of: loop.rounds } : null;
 }
 
-const STOPPED: Record<Exclude<Next, 'go on' | 'ask'>, (rounds: number) => string> = {
-  'used up': (rounds) => `${rounds === 1 ? 'The only round is' : rounds === 2 ? 'Both rounds are' : `All ${rounds} rounds are`} used, and the goal is not reached.`,
+const STOPPED: Record<Exclude<Next, 'go on' | 'ask'>, (rounds: Rounds) => string> = {
+  'used up': (rounds) => rounds === 'auto' ? `lgtm stops a loop on auto after ${MOST_ON_AUTO} rounds, and the goal is not reached.` : `${rounds === 1 ? 'The only round is' : rounds === 2 ? 'Both rounds are' : `All ${rounds} rounds are`} used, and the goal is not reached.`,
   'same again': () => 'The same thing failed again after lgtm asked the adviser.',
   'no adviser': () => 'The last rounds brought it no further, and this team does not ask the adviser.',
 };
@@ -486,10 +486,10 @@ export function parentProblem(number: number, under: number): string | null {
 
 const withQuestion = (text: string, question: string) => (text.includes(question) ? text : answerText(text, question));
 
-/** An answer to an agent is saved with its question. A fresh agent finds only the decisions, and "No" says nothing there. */
+/** An answer is saved with its question. A fresh agent finds only the decisions, and "No" says nothing there. */
 function decisionText(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answered' }>): string {
-  const asked = event.kind === 'answered' ? asksOf(task)?.open.find(({ number }) => number === event.question) : undefined;
-  return asked ? withQuestion(event.text, asked.question) : event.text;
+  const asked = event.kind === 'answered' ? asksOf(task)?.open.find(({ number }) => number === event.question)?.question : event.answers && task.question;
+  return asked ? withQuestion(event.text, asked) : event.text;
 }
 
 function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answered' }>, at: number): Task {
@@ -505,7 +505,8 @@ function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answe
   const same = decisions.findLastIndex((decision) => decision.text === text);
   // "Yes", "No" and "Yes" again to one question must end with "Yes", because a fresh agent finds only the decisions.
   const asked = open.find(({ number }) => number === answers)?.question;
-  const isOverruled = asked !== undefined && decisions.slice(same + 1).some((decision) => decision.answers === asked);
+  const question = asked ?? (event.kind === 'decided' && event.answers ? task.question : undefined);
+  const isOverruled = question !== undefined && decisions.slice(same + 1).some((decision) => decision.answers === question);
   const known = isOverruled ? -1 : same;
   const number = known < 0 ? decisions.length + 1 : known + 1;
   if (under !== undefined) {
@@ -524,7 +525,7 @@ function decide(task: Task, event: Extract<TaskEvent, { kind: 'decided' | 'answe
   // Only the command or the page knows that. A requirement that came in between must not pass for an answer, because that one needs no proof.
   const isAnswer = event.kind === 'decided' && event.answers;
   if (isAnswer && ofChat === undefined) {
-    throw new NotAllowed(`No question of your chat waits for an answer in task ${task.id}. ${open.length ? `To answer the agent, add the number of its question: --answer ${open[0]!.number}` : 'Leave out --answer'}. Nothing changed.`);
+    throw new NotAllowed(`No question of your chat waits for an answer in task ${task.id}. ${open.length ? `To answer the agent, add the number of its question: --answer ${open[0]!.number}` : 'Leave out --answer, and write "mine | text" when it needs no proof because only the user can judge it'}. Nothing changed.`);
   }
   const answered = asked ?? (isAnswer ? ofChat : undefined);
   if (old && !changes && answers === undefined && ofChat === undefined) return task;
@@ -661,15 +662,16 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       }
       return { ...task, state: { kind: 'paused', until: event.until } };
     case 'over-limit': {
-      const { used, limit } = event;
+      const { used, limit, uncounted } = event;
       const stopped = state.kind === 'needs-you' ? state.over : undefined;
-      if (stopped?.used === used && stopped.limit === limit) return task;
+      if (stopped?.used === used && stopped.limit === limit && stopped.uncounted === uncounted) return task;
       if ((!stopped && state.kind !== 'ready' && state.kind !== 'paused') || !usesTokens(stepOf(task)) || task.oneMoreStep) return refuse();
-      return { ...task, state: { kind: 'needs-you', why: overWords(used, limit), unjudged: true, over: { used, limit } } };
+      return { ...task, state: { kind: 'needs-you', why: overWords(event), unjudged: true, over: { used, limit, ...(uncounted && { uncounted }) } } };
     }
     case 'limit-set': {
       if (!isOpen(task)) return refuse();
       const { limit } = event;
+      if (limit === null && task.loop.rounds === 'auto') throw new NotAllowed(`Task ${task.id} works in a loop on auto, and that always has a limit of tokens. Choose a higher one instead`);
       const used = state.kind === 'needs-you' ? state.over?.used : undefined;
       if (used !== undefined && limit !== null && limit <= used) throw new NotAllowed(`The task used ${amount(used)} weighted tokens already, so choose a higher limit`);
       if (used !== undefined) return enter({ ...task, tokenLimit: limit }, task.step);
@@ -802,8 +804,8 @@ function failedLine(before: Task, after: Task): string {
   const step = stepOf(before);
   const round = roundOf(before);
   if (!round) return `${step.name} failed, try ${after.fails[step.id]} of ${step.tries}`;
-  if (!judgesRound(before.loop, step.id)) return `${step.name} stopped the loop in round ${round.number} of ${round.of}`;
-  return `${step.name} failed in round ${round.number} of ${round.of}${after.advice?.kind === 'asked' ? ', so lgtm asks the adviser' : ''}`;
+  if (!judgesRound(before.loop, step.id)) return `${step.name} stopped the loop in ${roundName(round)}`;
+  return `${step.name} failed in ${roundName(round)}${after.advice?.kind === 'asked' ? ', so lgtm asks the adviser' : ''}`;
 }
 
 export const NEW_TRY = 'You asked for another try';
@@ -872,13 +874,13 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'limit-hit':
       return ofTry(before, line(`${step.name} paused until ${new Date(event.until).toISOString()}`, null, 'Usage limit reached'));
     case 'over-limit':
-      return before.state.kind === 'needs-you' ? null : line(`${step.name} did not start, because the task is over its limit of tokens`, null, overWords(event.used, event.limit));
+      return before.state.kind === 'needs-you' ? null : line(`${step.name} did not start, because ${event.uncounted ? 'lgtm can\'t count the tokens' : 'the task is over its limit of tokens'}`, null, overWords(event));
     case 'limit-set':
       return line(event.limit === null ? 'You removed the limit of tokens for this task' : `You set the limit of this task to ${amount(event.limit)} weighted tokens`);
     case 'limit-lifted':
       return line(`The limit is ${event.limit === null ? 'off' : `${amount(event.limit)} weighted tokens`} now, so the task goes on`);
     case 'one-more-step':
-      return line('You let one more step run, although the task is over its limit of tokens');
+      return line('You let one more step run, although ' + (before.state.kind === 'needs-you' && before.state.over?.uncounted ? "lgtm can't count the tokens" : 'the task is over its limit of tokens'));
     case 'parts-set':
       return line(`Parts set: ${after.parts.map((part) => `${part.name} (${part.risk})`).join(', ') || 'none'}`, null, leftOutWords(event.leftOut));
     case 'asked':

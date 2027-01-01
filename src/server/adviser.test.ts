@@ -70,7 +70,7 @@ function connect() {
     startFrom: async () => ({ into: 'main', main: 'main', leaves: [] }), targetOf: async () => 'main',
     findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: 'hand' as const, pull_request: { then: 'you' as const, how: 'merge' as const }, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
     choosePlace: async () => ({ kind: 'normal', folder: 'C:/shop' }),
-    knownFor: knowledge.for, askAdviser: adviser.ask, isInstalled: () => true, readTasks: adviser.readTasks, models,
+    knownFor: knowledge.for, askAdviser: adviser.ask, isInstalled: () => true, readTasks: adviser.readTasks, models, tokens: { limitOf: () => null },
   });
   // Every start needs a handover, and only its own tests are about that.
   lgtm = (...args) => command({ args: args[0] === 'start' ? [...args, '--handover', 'Nothing was rejected'] : args, cwd: 'C:/shop', terminal: 'main-1', claude: orca.pidIn('main-1') });

@@ -1,11 +1,13 @@
-import { mkdtempSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { NOTHING_KNOWN } from '../core/brief.ts';
 import type { ErrorLines } from '../core/error-lines.ts';
+import { MOST_ROUNDS } from '../core/loop.ts';
 import { FIRST_MODELS } from '../core/models.ts';
 import type { Evidence } from '../core/proof.ts';
+import { MOST_ON_AUTO } from '../core/rounds.ts';
 import { ADVICE_LATE_MS, RETRY_AFTER_MS, type Task } from '../core/task.ts';
 import type { TestChange } from '../core/test-list.ts';
 import { fakeHost } from '../host/fake.ts';
@@ -17,6 +19,7 @@ import { createCommands } from './commands.ts';
 import { createDriver, type TestedTogether } from './driver.ts';
 import { createModels } from './models.ts';
 import { createPost } from './post.ts';
+import { createTokens } from './tokens.ts';
 
 const WORKED = 'LGTM: passed - it filters\nSHOWS: 1 | test | keeps the filter\nNOT DONE: nothing';
 const CLEAN = 'LGTM: passed - no faults';
@@ -31,7 +34,10 @@ let lgtm: (...args: string[]) => Promise<string>;
 let round: () => Promise<void>;
 let driverOnly: () => Promise<void>;
 /** What the adviser learns about the limit of tokens, when it is not `over`. */
-let countTokens: () => Promise<{ used: number; limit: number } | null>;
+let countTokens: (id: number) => Promise<{ used: number; limit: number } | null>;
+/** The limit in Settings. */
+let inSettings: number | undefined;
+let tokens: ReturnType<typeof createTokens>;
 /** The tests that fail from now on. */
 let failing: string[];
 /** What the type check finds from now on, or null when it is no check of the project. */
@@ -57,21 +63,23 @@ function connect() {
   const post = createPost({ store, runs: orca.runs });
   const models = createModels({ task: store.task, list: () => FIRST_MODELS, inFile: () => null, newestCommit: async () => null, foundIn: async () => [] });
   const knownFor = () => NOTHING_KNOWN;
-  const adviser = createAdviser({ store, tokens: { over: () => countTokens() }, host: orca.host, limits, knowledge: { for: knownFor }, wiki: () => null, lessonsAfter: () => null, folderOf: () => 'C:/shop' });
+  tokens = createTokens({ store, folders: () => [home], limit: () => inSettings });
+  const adviser = createAdviser({ store, tokens: { over: (id) => countTokens(id) }, host: orca.host, limits, knowledge: { for: knownFor }, wiki: () => null, lessonsAfter: () => null, folderOf: () => 'C:/shop' });
   const driver = createDriver({
     store, host: orca.host, post, chats: orca.chats, limits, letIn: async () => {}, makePlace: async () => {}, check: async (task, run) => seen(run, task), versionOf: async () => version, commitOf: async () => `c${store.task(1).runs}`,
     baseOf: async (_, base) => base, origin: { look: async () => ({ state: 'merged' }), mergeThere: async () => ({ state: 'merged' }), follow: async () => '', leave: async () => {} },
-    testTogether: async (_task, _commit, run) => testTogether(run), merge: async () => ({ state: 'merged', into: 'main' }), knownFor, leftOut: async () => [], testsOf: async () => testChange, models, tokens: { over: async () => over, limitOf: () => null },
+    testTogether: async (_task, _commit, run) => testTogether(run), merge: async () => ({ state: 'merged', into: 'main' }), knownFor, leftOut: async () => [], testsOf: async () => testChange, models, tokens: { over: (id) => (over ? Promise.resolve(over) : tokens.over(id)), limitOf: tokens.limitOf },
   });
   const command = createCommands({
     home, store, post, limits, stopWork: driver.stop, versionOf: async () => version, leftOut: async () => [], removeCopy: async () => {},
     startFrom: async () => ({ into: 'main', main: 'main', leaves: [] }), targetOf: async () => 'main',
     findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: 'lgtm' as const, pull_request: { then: 'you' as const, how: 'merge' as const }, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
-    choosePlace: async () => ({ kind: 'normal', folder: 'C:/shop' }), knownFor, askAdviser: adviser.ask, readTasks: adviser.readTasks, models, isInstalled: () => hasBuilder,
+    choosePlace: async () => ({ kind: 'normal', folder: 'C:/shop' }), knownFor, askAdviser: adviser.ask, readTasks: adviser.readTasks, models, tokens, isInstalled: () => hasBuilder,
   });
   lgtm = (...args) => command({ args: args[0] === 'start' && !args.includes('--handover') ? [...args, '--handover', 'Nothing was rejected'] : args, cwd: 'C:/shop', terminal: 'main-1', claude: orca.pidIn('main-1') });
   driverOnly = driver.round;
   round = async () => {
+    if (writes) leavesTranscripts();
     await driver.round();
     await adviser.round();
   };
@@ -83,7 +91,9 @@ beforeEach(() => {
   orca = fakeHost();
   orca.opens('main-1');
   [failing, version, steady, hasBuilder, testChange, over, agentsAtOnce] = [[], 'v1', true, true, null, null, 2];
-  countTokens = async () => over;
+  countTokens = async (id) => over ?? tokens.over(id);
+  inSettings = undefined;
+  writes = true;
   typeErrors = null;
   testTogether = async (run) => ({ state: 'tested', into: 'main', commit: 'm1', evidence: seen(run, { shows: [] }) });
   connect();
@@ -92,6 +102,19 @@ afterEach(() => {
   store.close();
   vi.useRealTimers();
 });
+
+/** Whether Claude writes transcripts that lgtm can read. */
+let writes = true;
+/** Each agent said something, which weighs nothing here. */
+function leavesTranscripts(): void {
+  for (let i = 1; i <= orca.agents().length; i++) saysIn(`chat of agent-${i}`, 'hello', 0);
+}
+function saysIn(chat: string, message: string, weighted: number): void {
+  const folder = join(home, 'projects', 'shop');
+  mkdirSync(folder, { recursive: true });
+  const said = { id: `${message} of ${chat}`, model: 'claude-opus-5-6', usage: { input_tokens: 0, output_tokens: weighted / 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } };
+  appendFileSync(join(folder, `${chat}.jsonl`), `${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: said })}\n`);
+}
 
 const later = (ms: number) => vi.useFakeTimers({ now: Date.now() + ms, toFake: ['Date'] });
 const task = () => store.task(1);
@@ -486,7 +509,7 @@ test('an answer to a question needs no proof, and any other decision during the 
   await lgtm('decide', '1', 'mine | It feels calm');
   await lgtm('decide', '1', 'mine, under 1 | Also on the phone');
   await lgtm('decide', '1', 'Sort by name');
-  expect(task().decisions.slice(1)).toMatchObject([{ answers: 'May I delete the old cache file?' }, { text: 'Today', answers: 'Which date?' }, { text: 'It feels calm', mine: true }, { after: 'd1', mine: true }, { text: 'Sort by name' }]);
+  expect(task().decisions.slice(1)).toMatchObject([{ answers: 'May I delete the old cache file?' }, { text: 'Today\nYour answer to: Which date?', answers: 'Which date?' }, { text: 'It feels calm', mine: true }, { after: 'd1', mine: true }, { text: 'Sort by name' }]);
   expect(await lgtm('history', '1')).toContain('You decided, and only you can judge it: It feels calm');
   await tries();
   expect(roundsSeen()).toEqual(['1 check: 6. Sort by name']);
@@ -506,7 +529,7 @@ test('a requirement that comes in while a question of the chat is open needs pro
   await lgtm('ask', '1', 'May I delete the old cache file?');
   await lgtm('decide', '1', 'The list must export to CSV');
   expect(task().decisions.at(-1)).not.toHaveProperty('answers');
-  await expect(lgtm('decide', '1', 'Yes', '--answer')).rejects.toThrow('No question of your chat waits for an answer in task 1. Leave out --answer. Nothing changed.');
+  await expect(lgtm('decide', '1', 'Yes', '--answer')).rejects.toThrow('No question of your chat waits for an answer in task 1. Leave out --answer, and write "mine | text"');
   await tries();
   expect(roundsSeen()).toEqual(['1 check: 2. The list must export to CSV']);
 });
@@ -642,14 +665,14 @@ test('work that fails together with main comes back with a new count of rounds a
 });
 
 test.each([
-  ['auto', '--loop auto comes in a later version'], ['0', 'from 1 to 20'], ['21', 'from 1 to 20'], ['two', 'from 1 to 20'],
+  ['automatic', '--loop auto'], ['0', 'from 1 to 20'], ['21', 'from 1 to 20'], ['two', 'from 1 to 20'],
 ])('--loop %s starts nothing', async (input, said) => {
   await expect(lgtm('start', 'One', '--loop', input)).rejects.toThrow(said);
   expect(store.openTasks()).toEqual([]);
 });
 
 test('a loop is not for Quick, and needs its worker', async () => {
-  await expect(lgtm('start', 'One', '--quick', '--loop', '3')).rejects.toThrow('Use --quick or --loop, not both');
+  for (const rounds of ['3', 'auto']) await expect(lgtm('start', 'One', '--quick', '--loop', rounds)).rejects.toThrow('Use --quick or --loop, not both');
   hasBuilder = false;
   await expect(lgtm('start', 'One', '--loop', '3')).rejects.toThrow(/the agent builder does the work.*templates.agents.builder\.md to \.claude\/agents in your user folder/);
   // Its work is done by another agent already.
@@ -665,4 +688,201 @@ test('a team with rounds of its own starts nothing before the user agreed on the
   for (const [title, ...option] of [['Two', '--loop', 'off'], ['Three', '--quick'], ['Four', '--quick', '--loop', 'off']] as const) expect(await lgtm('start', title, ...option)).not.toContain('in a loop');
   await lgtm('start', 'Five', '--loop', '7');
   expect(store.openTasks().map(({ loop }) => loop.rounds)).toEqual([1, undefined, undefined, undefined, 7]);
+});
+
+const MILLION = 1_000_000;
+/** The newest agent used this many weighted tokens. Output counts five times. */
+function uses(weighted: number): void {
+  saysIn(`chat of agent-${orca.agents().length}`, 'm', weighted);
+}
+const startAuto = (...more: string[]) => start('--loop', 'auto', ...more);
+/** The worker of a round uses tokens and finishes, and these tests fail after it. */
+async function triesWith(weighted: number, ...names: string[]): Promise<string> {
+  await until('builder');
+  uses(weighted);
+  return tries(...names);
+}
+/** Each round is better than the one before, so that nothing but a limit can stop the loop. */
+const fewer = (count: number) => Array.from({ length: count }, (_, i) => `test ${i}`);
+
+test('on auto a loop reaches its goal after more rounds than a number may give, and says its round and its limit', async () => {
+  const said = await startAuto();
+  expect(said).toContain('It works in a loop on auto');
+  expect(said).toContain('Its limit is 15 million weighted tokens. Over it, the task stops before its next step and asks the user.');
+  const most = MOST_ROUNDS + 4;
+  for (let left = most; left > 0; left--) expect(await tries(...fewer(left))).toContain(`and this is round ${most - left + 1}. The user looks when the goal is reached`);
+  expect(await tries()).toContain(`this is round ${most + 1}.`);
+  await reviewed(CLEAN);
+  expect(task()).toMatchObject({ step: 'you', state: { kind: 'your-turn' }, loop: { rounds: 'auto' } });
+  expect(task().rounds).toHaveLength(most);
+  expect(task().advice).toBeUndefined();
+  expect(store.history(1).map(({ what }) => what)).toContain('Check failed in round 24');
+});
+
+test('on auto a loop that always finds something else stops after its last safety, and says so only then', async () => {
+  const said = await startAuto();
+  for (let i = 1; i <= MOST_ON_AUTO; i++) {
+    await tries();
+    await reviewed(`LGTM: failed - fault ${i}`);
+    if (i % 2 === 0 && i < MOST_ON_AUTO) expect(await advised()).toContain('tries its work round after round until its goal is reached');
+  }
+  expect(why()).toBe('lgtm stops a loop on auto after 30 rounds, and the goal is not reached. Failed last: Code review: fault 30');
+  expect(said + store.history(1).slice(0, -1).map(({ what, why }) => what + why).join()).not.toContain('after 30 rounds');
+
+  await lgtm('retry', '1');
+  expect(await until('builder')).toContain('this is round 1.');
+});
+
+test('on auto the same again after the advice stops the loop, and so does a worker that can not do it', async () => {
+  await startAuto();
+  await tries('sorts');
+  await tries('sorts');
+  await advised();
+  await tries('sorts');
+  expect(why()).toContain('The same thing failed again after lgtm asked the adviser.');
+  await lgtm('retry', '1');
+  await until('builder');
+  orca.says('LGTM: failed - the list has no dates');
+  await round();
+  expect(why()).toBe("builder says that it can't be done. the list has no dates");
+});
+
+test('a loop on auto stops when lgtm can not count its tokens any more, and asks before each step', async () => {
+  writes = false;
+  await startAuto();
+  await tries(...fewer(9));
+  await round();
+  const over = { used: 0, limit: 15 * MILLION, uncounted: true };
+  expect(task()).toMatchObject({ step: 'do', state: { kind: 'needs-you', over } });
+  expect(why()).toBe("lgtm can't count the tokens of this task any more, so its limit of 15 million can't stop it");
+  expect(working()).toEqual([]);
+  expect(await lgtm('retry', '1')).toContain("One more step may start, although lgtm can't count the tokens.");
+  await tries(...fewer(8));
+  await round();
+  expect(task()).toMatchObject({ step: 'do', state: { over } });
+  // Another limit changes nothing about that.
+  store.record(1, { kind: 'limit-set', limit: 20 * MILLION });
+  await round();
+  expect(task()).toMatchObject({ state: { over: { limit: 20 * MILLION, uncounted: true } } });
+  writes = true;
+  await lgtm('retry', '1');
+  await tries(...fewer(7));
+  expect(await until('builder')).toContain('this is round 4.');
+});
+
+test('agents that crash before their first word do not look like tokens that can not be counted', async () => {
+  await startAuto();
+  writes = false;
+  for (let i = 0; i < 2; i++) {
+    await until('builder');
+    orca.becomes('gone');
+    await round();
+    later(RETRY_AFTER_MS + 1_000);
+  }
+  expect(why()).not.toContain('count');
+  await lgtm('retry', '1');
+  expect(await until('builder')).toContain('this is round 1.');
+});
+
+test('a loop with a number goes on without a count', async () => {
+  writes = false;
+  await start();
+  await tries(...fewer(3));
+  await tries(...fewer(2));
+  expect(await until('builder')).toContain('this is round 3 of 5');
+});
+
+test('without any limit a loop on auto stops at the one that Settings suggests, in the middle of a round, and a yes to one more step lasts one step', async () => {
+  await startAuto();
+  await triesWith(9 * MILLION, 'sorts', 'filters');
+  await triesWith(7 * MILLION);
+  await round();
+  expect(task()).toMatchObject({ step: 'review', state: { kind: 'needs-you', over: { used: 16 * MILLION, limit: 15 * MILLION } } });
+  expect(working()).toEqual([]);
+  expect(roundsSeen()).toEqual(['1 check: sorts, filters']);
+  const history = await lgtm('history', '1');
+  expect(history).toContain('\nRound 1. The worker said: it filters. Check failed: the test "sorts", the test "filters"\n1. Keep the filter: proven');
+
+  await lgtm('retry', '1');
+  await reviewed(FAULT);
+  await round();
+  expect(task()).toMatchObject({ step: 'do', state: { kind: 'needs-you', over: {} } });
+  expect(roundsSeen()).toHaveLength(2);
+  store.record(1, { kind: 'limit-set', limit: 20 * MILLION });
+  expect(await until('builder')).toContain('this is round 3.');
+});
+
+test('the limit in Settings counts on auto, also when it changes, and turning it off brings back the suggested one', async () => {
+  inSettings = 8 * MILLION;
+  expect(await lgtm('limit')).toBe('A loop on auto stops and asks the user when it is over 8 million weighted tokens.');
+  expect(await startAuto()).toContain('Its limit is 8 million weighted tokens.');
+  await triesWith(9 * MILLION, 'sorts', 'filters');
+  await round();
+  expect(why()).toBe('The task used 9 million weighted tokens, and its limit is 8 million');
+  inSettings = 8.5 * MILLION;
+  await round();
+  expect(why()).toContain('its limit is 8.5 million');
+  inSettings = undefined;
+  await round();
+  await triesWith(7 * MILLION, 'sorts');
+  await round();
+  expect(task().state).toMatchObject({ kind: 'needs-you', over: { used: 16 * MILLION, limit: 15 * MILLION } });
+  expect(await lgtm('limit')).toContain('15 million weighted tokens');
+});
+
+test('the limit that you set for a task on auto wins over the one in Settings, and can not be taken away', async () => {
+  await startAuto();
+  await triesWith(16 * MILLION, 'sorts', 'filters');
+  await round();
+  expect(() => store.record(1, { kind: 'limit-set', limit: null })).toThrow('that always has a limit of tokens');
+  expect(task().state).toMatchObject({ kind: 'needs-you', over: {} });
+  store.record(1, { kind: 'limit-set', limit: 18 * MILLION });
+  for (const settings of [undefined, MILLION]) {
+    inSettings = settings;
+    expect(tokens.of(1)!.limit).toBe(18 * MILLION);
+  }
+  await triesWith(3 * MILLION, 'sorts');
+  await round();
+  expect(task().state).toMatchObject({ kind: 'needs-you', over: { used: 19 * MILLION, limit: 18 * MILLION } });
+});
+
+test('what the adviser used counts, so the next round does not start over the limit, and the advice stays', async () => {
+  await startAuto();
+  await triesWith(7 * MILLION, 'sorts');
+  await triesWith(7 * MILLION, 'sorts');
+  await until('adviser');
+  uses(2 * MILLION);
+  await advised();
+  await round();
+  expect(task()).toMatchObject({ step: 'do', state: { kind: 'needs-you', over: { used: 16 * MILLION, limit: 15 * MILLION } }, rounds: [{}, { advice: ADVICE }] });
+  expect(tokens.of(1)!.rows).toContainEqual(expect.objectContaining({ who: 'adviser', used: 2 * MILLION }));
+  store.record(1, { kind: 'limit-set', limit: 30 * MILLION });
+  expect(await until('builder')).toContain('clear it first');
+});
+
+test('over the limit nobody asks the adviser either', async () => {
+  await startAuto();
+  await triesWith(7 * MILLION, 'sorts');
+  await triesWith(9 * MILLION, 'sorts');
+  await round();
+  expect(orca.agents().map(({ role }) => role)).not.toContain('adviser');
+  expect(task()).toMatchObject({ step: 'do', state: { kind: 'needs-you', over: { used: 16 * MILLION } } });
+});
+
+test('a loop with a number still has no limit of its own', async () => {
+  expect(await start()).not.toContain('weighted tokens');
+  await triesWith(90 * MILLION, 'sorts', 'filters');
+  expect(await until('builder')).toContain('this is round 2 of 5');
+  await tokens.round();
+  expect(tokens.of(1)).toMatchObject({ used: 90 * MILLION, limit: null });
+  expect(store.record(1, { kind: 'limit-set', limit: null }).tokenLimit).toBeNull();
+});
+
+test('a team on auto starts nothing before the user agreed on the goal and knows the limit', async () => {
+  const { team, version: file } = readTeamFiles(home).find(({ id }) => id === 'build')!;
+  saveTeam(home, 'build', file, { ...team!, loop: 'auto' });
+  await expect(lgtm('start', 'One')).rejects.toThrow('tell them the limit that lgtm limit prints. Then start with --loop auto, or with --loop off for a normal task');
+  expect(store.openTasks()).toEqual([]);
+  await lgtm('start', 'One', '--loop', 'auto');
+  expect(task().loop.rounds).toBe('auto');
 });

@@ -4,6 +4,7 @@ import type { SessionLine, TaskLine } from '../api.ts';
 import { helpersAtWork } from '../agents/helpers.ts';
 import { waitingOf } from '../graph/links.ts';
 import { MAIN } from '../../core/loop.ts';
+import { roundTitle } from '../../core/rounds.ts';
 import { count, timeOf } from '../words.ts';
 import { canShow, chatsOf, type Groups, type Item, keepOrder, lineOf, PRIVATE, titleOf } from '../work.ts';
 
@@ -133,7 +134,7 @@ function read(item: Item, group: Group, tasks: ReadonlyMap<number, TaskLine>): C
   const [mark, status] = STATE[task.state];
   const now = withHelpers(item, { alert, mark, status });
   if (!task.round) return { ...base, ...now, title, about };
-  const round = `Round ${task.round.number} of ${task.round.of}`;
+  const round = roundTitle(task.round);
   // At work the round says enough, also far away. While it waits, that comes first.
   if (mark === 'working') return { ...base, ...now, status: now.status.replace(status, round), short: round, title, about };
   return { ...base, ...now, status: `${status}, ${round.toLowerCase()}`, short: status, title, about };

@@ -1,5 +1,6 @@
-import { isOpen, type Task } from '../core/task.ts';
-import { weigh } from '../core/weigh.ts';
+import { isOpen } from '../core/task.ts';
+import { limitFor } from '../core/tokens.ts';
+import { type OverLimit, weigh } from '../core/weigh.ts';
 import { filesOfChat, readSaid } from '../host/usage.ts';
 import type { Store } from '../store/store.ts';
 import type { TokenRow } from '../store/tokens.ts';
@@ -49,8 +50,7 @@ export function createTokens({ store, folders, limit }: Options) {
     store.tokens.looked(chat, { unread, isCut, settled: ({ to, missing }) => to !== null && began - to >= (missing ? GIVE_UP_MS : SETTLED_MS) });
   }
 
-  /** The limit that counts for a task, in weighted tokens. Your own one for the task wins over the one in Settings. */
-  const limitOf = ({ tokenLimit }: Task): number | null => (tokenLimit === undefined ? (limit() ?? null) : tokenLimit);
+  const limitOf = (task: Parameters<typeof limitFor>[0]): number | null => limitFor(task, limit());
 
   function of(id: number): TokensView | null {
     const count = store.tokens.of(id);
@@ -77,14 +77,15 @@ export function createTokens({ store, folders, limit }: Options) {
       }
     },
 
-    /** Looks at the newest numbers before a step starts. Null when it may start, also when a transcript can't be read. */
-    async over(id: number): Promise<{ used: number; limit: number } | null> {
+    /** Looks at the newest numbers before a step starts. Null when it may start, also when a transcript can't be read. Only a loop on auto stops then, because there nobody looks and the limit is what ends it. */
+    async over(id: number): Promise<OverLimit | null> {
       const task = store.task(id);
       const most = limitOf(task);
       if (most === null || task.oneMoreStep) return null;
       for (const chat of new Set(store.tokens.open().filter((span) => span.task === id).map((span) => span.chat))) await read(chat);
       const used = of(id)?.used ?? 0;
-      return used > most ? { used, limit: most } : null;
+      if (used > most) return { used, limit: most };
+      return task.loop.rounds === 'auto' && store.tokens.isBlind(id) ? { used, limit: most, uncounted: true } : null;
     },
   };
 }

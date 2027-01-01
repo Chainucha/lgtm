@@ -61,11 +61,12 @@ The numbers after `for` are decisions. The number after `after` is the earlier p
 
 ## Let a task work in a loop
 
-In a loop, lgtm works round after round without you until the goal is reached or the rounds are used up. Type `/lgtm loop 5` for up to 5 rounds. Claude writes the goal as decisions that lgtm can check, shows it to you, and starts only after your yes.
+In a loop, lgtm works round after round without you until the goal is reached or the rounds are used up. Type `/lgtm loop 5` for up to 5 rounds, or `/lgtm loop auto` to give no number. Claude writes the goal as decisions that lgtm can check, shows it to you, and starts only after your yes.
 
 | Option of `lgtm start` | What it does |
 |---|---|
 | `--loop 5` | Up to 5 rounds. You can choose 1 to 20 |
+| `--loop auto` | Rounds until the goal is reached, with a [limit of tokens](#a-loop-on-auto) |
 | `--loop off` | No loop, when the team has one of its own |
 
 To ask for a loop in every task of a team, set **Rounds on its own** on the [Teams](board.md#teams) page. Claude then agrees on the goal with you before each start, because `lgtm start` without `--loop` starts nothing in that team. `--loop off` and `--quick` start a normal task.
@@ -82,7 +83,7 @@ The plan comes first, once. Then each round has these steps:
 
 The task stops and needs you when:
 
-- all rounds are used
+- all rounds are used, or the task is [over its limit of tokens](#a-task-is-over-its-limit-of-tokens)
 - the same thing fails again after the adviser helped. When no advice came, lgtm asks again instead
 - lgtm would ask the adviser about a failed check, but the team has none
 - the worker says that it can't be done
@@ -90,6 +91,18 @@ The task stops and needs you when:
 The page then says why, and shows each round with what failed in it and what it tried. You can try again, with a hint or with new advice, or abandon the task. A new try counts from round 1, and the earlier rounds stay on the page. The same happens when you ask for changes.
 
 A program that fails, the usage limit, the [limit of tokens](#a-task-is-over-its-limit-of-tokens) and a question of the agent cost no round. A loop can use many tokens, so keep a limit.
+
+### A loop on auto
+
+`/lgtm loop auto` sets no number of rounds. The card says "Round 4, auto" while it runs, and everything else is as above. A loop on auto always has a limit of tokens. The first of these counts:
+
+1. the limit that you set on the page of the task
+2. the [limit in Settings](settings.md#limit-the-tokens-of-a-task)
+3. 15 million weighted tokens
+
+Claude tells you the limit before you say yes, and `lgtm limit` prints it. lgtm looks at it before each step that uses tokens and before it asks the adviser. Over the limit the task stops. You can raise the limit on the page of the task, or let one more step run. You can't remove it. When you turn the limit off in Settings, the loop goes on with 15 million.
+
+If nothing else stops it, a loop on auto stops after 30 rounds.
 
 ## The model of each step
 
@@ -186,17 +199,17 @@ When an agent stops before it is finished, or Claude or Git fails, nobody has ju
 
 ### A task is over its limit of tokens
 
-You can [set a limit](settings.md#limit-the-tokens-of-a-task) for the tokens of each task. It is off at first. Over the limit, a task stops before its next step that uses tokens. A step that runs still ends, and lgtm still does its own steps, such as the checks and the merge. The page says how much the task used and what its limit is.
+You can [set a limit](settings.md#limit-the-tokens-of-a-task) for the tokens of each task. It is off at first, and only a [loop on auto](#a-loop-on-auto) has one all the same. Over the limit, a task stops before its next step that uses tokens. A step that runs still ends, and lgtm still does its own steps, such as the checks and the merge. The page says how much the task used and what its limit is.
 
 - **Raise it** gives this task a higher limit. The page suggests a number, and you can change it.
-- **Remove the limit** lets this task go on without one.
+- **Remove the limit** lets this task go on without one. A [loop on auto](#a-loop-on-auto) always keeps one, so it has no such button.
 - **Let one more step run** keeps the limit. The task does one step that uses tokens and then asks you again. What you said for that step before still counts. `lgtm retry` does the same.
 
 You can also change the limit in Settings. When the task is within the new one, it goes on by itself. A limit that you set for the task still counts more than the one in Settings.
 
 A task over its limit can also stop because its work failed. lgtm then does not ask the adviser by itself, but you still can.
 
-If lgtm can't count all tokens of a task, the task goes on, and the limit works with what lgtm could count.
+If lgtm can't count all tokens of a task, the task goes on, and the limit works with what lgtm could count. A loop on auto stops when lgtm finds no tokens of its last two agents, because its limit could not end it. lgtm then asks you before each step.
 
 ### Claude does not trust the folder
 

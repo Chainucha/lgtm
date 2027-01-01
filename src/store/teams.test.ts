@@ -203,6 +203,8 @@ test('rounds can be added, changed and taken out, and the comments stay', () => 
   const after = change('docs', (one) => { one.loop = 5; });
   expect(after).toContain('loop: 5');
   expect(change('docs', (one) => { one.loop = 3; })).toContain('loop: 3');
+  expect(change('docs', (one) => { one.loop = 'auto'; })).toContain('loop: auto');
+  expect(readTeam(home, 'docs').loop).toBe('auto');
   expect(change('docs', (one) => { delete one.loop; })).toBe(before);
 });
 
@@ -213,7 +215,8 @@ test.each([
   ['no steps', { name: 'T', steps: [] }, ['steps'], 'needs at least one step'],
   ['too many tries', { name: 'T', steps: [{ ...work, tries: 9 }, you] }, ['steps', 0, 'tries'], 'use a whole number, 1 to 5'],
   ['no tries', { name: 'T', steps: [{ ...work, tries: 0 }, you] }, ['steps', 0, 'tries'], 'use a whole number, 1 to 5'],
-  ['too many rounds', { name: 'T', loop: 21, steps: [work, you] }, ['loop'], 'use a whole number, 1 to 20'],
+  ['too many rounds', { name: 'T', loop: 21, steps: [work, you] }, ['loop'], 'use a whole number, 1 to 20, or auto'],
+  ['rounds in other words', { name: 'T', loop: 'always', steps: [work, you] }, ['loop'], 'use a whole number, 1 to 20, or auto'],
   ['a step id with a slash', { name: 'T', steps: [{ ...work, id: 'a/b' }, you] }, ['steps', 0, 'id'], 'use only small letters, numbers and dashes'],
   ['your step without a way back', { name: 'T', steps: [work, { ...you, if_fails: undefined }] }, ['steps', 1, 'if_fails'], 'say which step makes the changes you ask for'],
 ])('%s is refused, and nothing is written', (_name, team, path, message) => {

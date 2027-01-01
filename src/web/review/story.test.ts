@@ -46,6 +46,7 @@ test('in a loop the rounds are limited, and not the tries of a step that looks a
   const fresh = route(['do now'], { rounds });
   expect([triesOf(fresh, 0), triesOf(fresh, 1)]).toEqual([triesOf(route(['do now']), 0), 'up to 5 rounds']);
   expect(sayStep(fresh, 1, NOW)).toContain('If it fails, back to Do for the next round.');
+  expect(triesOf(route(['do now'], { rounds: { ...rounds, of: 'auto' } }), 1)).toBe('rounds on auto');
   const twice = route(['do passed', 'check failed 1 do', 'do passed', 'check failed 2 do', 'do passed', 'check failed 3 do', 'do now'], { rounds });
   expect(triesOf(twice, 1)).toBe('failed 3 times');
   const line = twice.path[5]!;
@@ -59,6 +60,15 @@ test.each([
   ['Up to 5 rounds on its own', null, null, []],
 ])('the rounds say "%s"', (text, now, reached, failed) => {
   expect(roundsHead({ of: 5, reached, failed: failed.map((number) => ({ number, at: number, step: 'Check', failed: ['test a'], did: '', isOld: false })) }, now)).toBe(text);
+});
+
+test.each([
+  ['Round 4, auto', 4, null, [1, 2, 3]],
+  ['The goal was reached in round 4', null, 4, [1, 2, 3]],
+  ['Stopped after round 2', null, null, [1, 2]],
+  ['Rounds on its own, until the goal is reached', null, null, []],
+])('the rounds on auto say "%s"', (text, now, reached, failed) => {
+  expect(roundsHead({ of: 'auto', reached, failed: failed.map((number) => ({ number, at: number, step: 'Check', failed: ['test a'], did: '', isOld: false })) }, now)).toBe(text);
 });
 
 test('a finished step says only what is not normal, and the line it went back over is known', () => {

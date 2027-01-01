@@ -37,6 +37,8 @@ test('a card in a loop says its round, also while nobody works', () => {
   const round = { number: 2, of: 5 };
   const cards = cardsOf(groupWork([task(1, { round }), task(2, { round, state: 'ready' })], [], NOW));
   expect(cards.map((card) => [card.status, shortOf(card), card.mark])).toEqual([['Round 2 of 5', 'Round 2 of 5', 'working'], ['Waiting, round 2 of 5', 'Waiting', 'waiting']]);
+  const auto = { number: 4, of: 'auto' as const };
+  expect(cardsOf(groupWork([task(1, { round: auto }), task(2, { round: auto, state: 'ready' })], [], NOW)).map(({ status }) => status)).toEqual(['Round 4, auto', 'Waiting, round 4, auto']);
 });
 
 test('a card names the branch that its work goes to only when that is not the main branch', () => {

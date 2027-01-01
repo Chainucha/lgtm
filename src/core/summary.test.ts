@@ -82,6 +82,8 @@ test('"Decision needed" is one thing: your answer, your yes, or another try', ()
 
 test('"Decision needed" for a task over its limit of tokens is about the limit', () => {
   const over = play(start, pass(1), { kind: 'over-limit', used: 16_200_000, limit: 15_000_000 });
+  const auto = { ...over, loop: { ...over.loop, rounds: 'auto' as const } };
+  expect(short(auto, { alert: 'red' }).needed?.text).toMatch(/^Raise its limit\. The task used/);
   expect(short(over, { alert: 'red' }).needed).toEqual({ text: 'Raise or remove its limit. The task used 16.2 million weighted tokens, and its limit is 15 million', kind: 'raise' });
 });
 

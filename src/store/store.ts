@@ -80,6 +80,8 @@ const SCHEMA = [
   'SELECT 1;',
   // Nothing changes in the tables. An older lgtm knows no rounds, and would stop a loop after two failed checks, so it must not open this.
   'SELECT 1;',
+  // Nothing changes in the tables. An older lgtm knows no loop on auto, and would let it go on without any limit, so it must not open this.
+  'SELECT 1;',
 ];
 
 // An open task, or one that an open task comes after.

@@ -16,7 +16,7 @@ export function adviceRequest(task: Task, history: HistoryLine[], known: Known):
   const isForWorker = task.state.kind === 'ready' && roundsNow(task).length > 0;
   const failed = history.filter((line) => (isForWorker ? judgesRound(task.loop, line.step) : line.step === step.id) && line.went === 'badly').slice(-FAILS_BEFORE_ADVICE);
   const stopped = task.state.kind === 'needs-you';
-  return fitRounds(task, (rounds) => [`Mode: Advise. ${isForWorker ? `lgtm asks for the next worker of a loop. Task ${task.id} tries its work in up to ${task.loop.rounds} rounds, and the last ones brought it no further.` : `lgtm asks for the user. ${stopped ? `Task ${task.id} stopped at the step "${step.name}": ${task.state.kind === 'needs-you' ? task.state.why : ''}` : `Task ${task.id} waits for the user's check, and the user wants a second look first.`}`}
+  return fitRounds(task, (rounds) => [`Mode: Advise. ${isForWorker ? `lgtm asks for the next worker of a loop. Task ${task.id} tries its work ${task.loop.rounds === 'auto' ? 'round after round until its goal is reached' : `in up to ${task.loop.rounds} rounds`}, and the last ones brought it no further.` : `lgtm asks for the user. ${stopped ? `Task ${task.id} stopped at the step "${step.name}": ${task.state.kind === 'needs-you' ? task.state.why : ''}` : `Task ${task.id} waits for the user's check, and the user wants a second look first.`}`}
 Don't change any file, the wiki included. Don't do the step yourself.
 
 Task: ${task.title}

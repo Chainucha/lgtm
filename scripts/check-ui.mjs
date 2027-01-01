@@ -2845,6 +2845,12 @@ async function overLimit(demo, size) {
   await open();
   const removed = await press(bar(page).getByRole('button', { name: 'Remove the limit' }), 'Saved. Do is next.');
   check(removed === '/api/tasks/6/token-limit {"limit":null}', `${where}: removing sent ${removed}`);
+  change((review) => ({ ...stopped(review), rounds: { of: 'auto', reached: null, failed: [] } }));
+  await page.go('#/task/6');
+  check(await page.getByText('A loop on auto always has a limit.').isVisible(), `${where}: a loop on auto does not say that it always has a limit`);
+  check(!(await bar(page).getByRole('button', { name: 'Remove the limit' }).count()), `${where}: a loop on auto offers to remove its limit`);
+  await tooWideOrSmall(page, size, `${where} on auto`);
+  await proof(page, `over-limit-auto-${size.width}`);
   await open();
   const once = await press(page.getByRole('button', { name: 'Let one more step run' }), 'Do is next, and then the limit counts again.');
   check(once === '/api/tasks/6/retry {"why":""}', `${where}: one more step sent ${once}`);

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { amount, SUGGESTED_LIMIT } from '../../core/weigh.ts';
 import type { GeneralLine, GeneralToSave, Settings, SettingsAnswer } from '../../server/settings.ts';
 import { isHere } from '../api.ts';
 import { NumberField, OneOf, Part, SwitchRow, TextField } from './fields.tsx';
@@ -45,12 +46,12 @@ export function GeneralForm({ line, title, intro, teams, locked, load }: Props) 
       />
       <SwitchRow
         at="token_limit.on" label="Limit the tokens of each task" on={text.token_limit.on} onChange={(on) => set('token_limit', on ? FIRST_LIMIT : NO_LIMIT)}
-        info="Before each step lgtm looks at what the task used so far. Over the limit the task stops and asks you. A step that runs is never cut off, so a task can use more than its limit. You can raise the limit for one task on its page."
+        info={`Before each step lgtm looks at what the task used so far. Over the limit the task stops and asks you. A step that runs is never cut off, so a task can use more than its limit. You can raise the limit for one task on its page. A loop on auto always has a limit. When this is off, it gets ${amount(SUGGESTED_LIMIT)}.`}
       />
       {text.token_limit.on && (
         <NumberField
           at="token_limit" value={text.token_limit.millions} onChange={(millions) => set('token_limit', { on: true, millions })} to={MOST.millions} part label="Limit for each task, in million weighted tokens"
-          info="Weighted by price, as input tokens of the same model: output counts 5 times, and what is read from the cache counts at most a tenth. It is no amount of money. 15 million is a good start."
+          info={`Weighted by price, as input tokens of the same model: output counts 5 times, and what is read from the cache counts at most a tenth. It is no amount of money. ${amount(SUGGESTED_LIMIT)} is a good start.`}
         />
       )}
       <TextField {...field('wiki')} label="Wiki folder (optional)" info="The folder that has the index.md of your wiki. New tasks get the pages that fit, and the adviser adds lessons to it." />

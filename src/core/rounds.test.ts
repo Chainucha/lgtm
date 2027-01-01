@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest';
 import type { CheckResult, Evidence, ShowsResult } from './proof.ts';
 import { errorLinesOf } from './error-lines.ts';
-import { afterRound, type Failure, failedWords, missing, type Next, type Round } from './rounds.ts';
+import { MOST_ROUNDS } from './loop.ts';
+import { afterRound, type Failure, failedWords, missing, MOST_ON_AUTO, type Next, type Round } from './rounds.ts';
 import type { Decision } from './task.ts';
 
 const named = (kind: Failure['kind']) => (name: string): Failure => ({ kind, name });
@@ -54,6 +55,16 @@ test.each<[string, Rounds, Next, number?]>([
   // Without an adviser only the number of rounds ends a row of failed reviews.
   const isReviewLast = all.at(-1)!.includes(review);
   expect(afterRound(rounds, most, false)).toBe(next === 'ask' || next === 'same again' ? (isReviewLast ? 'go on' : 'no adviser') : next);
+});
+
+test('on auto the same things stop a loop, and after them only the last safety does', () => {
+  expect(afterRound(roundsOf([[A], [A, asked], [A]]), 'auto', true)).toBe('same again');
+  expect(afterRound(roundsOf([[A], [A]]), 'auto', true)).toBe('ask');
+  expect(afterRound(roundsOf([[A], [A]]), 'auto', false)).toBe('no adviser');
+  // Always something else, so that nothing ever counts as the same again.
+  const many = (count: number) => roundsOf(Array.from({ length: count }, (_, i) => [t(`test ${i}`)]));
+  expect(afterRound(many(MOST_ROUNDS + 5), 'auto', true)).toBe('ask');
+  expect([afterRound(many(MOST_ON_AUTO - 1), 'auto', true), afterRound(many(MOST_ON_AUTO), 'auto', true)]).toEqual(['ask', 'used up']);
 });
 
 test('an adviser that gave nothing may be asked again', () => {

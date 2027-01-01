@@ -94,7 +94,7 @@ function connect() {
     startFrom: async () => startsFrom, targetOf: async ({ target = 'main' }) => target,
     findProject: async () => (projectsAsked++, { id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: mergeBy, pull_request: pullRequest, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
     choosePlace: async () => place,
-    knownFor: () => NOTHING_KNOWN, askAdviser: (id) => store.record(id, { kind: 'advice-asked' }), isInstalled: () => true, readTasks: () => '', models,
+    knownFor: () => NOTHING_KNOWN, askAdviser: (id) => store.record(id, { kind: 'advice-asked' }), isInstalled: () => true, readTasks: () => '', models, tokens,
   });
   // Every start needs a handover, and only its own tests are about that.
   const told = (args: string[]) => (args[0] === 'start' && !args.includes('--handover') ? [...args, '--handover', 'Nothing was rejected'] : args);
@@ -3019,12 +3019,21 @@ test('an agent at Do knows the rules for commits, says which part it is at, and 
   expect(store.task(1).partWork).toEqual({ p1: { startedAt: expect.any(Number), doneAt: expect.any(Number) } });
   await expect(fromChat(agent, 'ask', '1', 'Which colour?')).rejects.toThrow('end your turn with the line that the brief names');
   // It can save a decision, but it can't say that one needs no proof.
+  const wrong = [['mine | Filter the list'], ['Blue', '--answer'], ['--answer', '--under', '1', 'Blue']];
+  for (const args of wrong) await expect(fromChat(agent, 'decide', '1', ...args)).rejects.toThrow('only the user can say what needs no proof');
   await lgtm('ask', '1', 'Which colour?');
-  for (const args of [['mine | Filter the list'], ['Blue', '--answer'], ['--answer', '--under', '1', 'Blue']]) {
-    await expect(fromChat(agent, 'decide', '1', ...args)).rejects.toThrow('only the user can say what needs no proof');
-  }
+  for (const args of [...wrong, ['Keep the filter']]) await expect(fromChat(agent, 'decide', '1', ...args)).rejects.toThrow("the user's chat waits for an answer");
   expect(store.task(1).question).toBe('Which colour?');
-  await lgtm('decide', '1', 'Blue', '--answer');
+  await lgtm('decide', '1', '--answer', 'Yes');
+  await lgtm('ask', '1', 'Also at night?');
+  await lgtm('decide', '1', 'Yes', '--answer');
+  expect(store.task(1).decisions.slice(-2).map(({ answers }) => answers)).toEqual(['Which colour?', 'Also at night?']);
+  for (const word of ['No', 'Yes']) {
+    await lgtm('ask', '1', 'Also at night?');
+    await expect(lgtm('decide', '1', word, '--answer', '#1')).rejects.toThrow("the agent's question alone: --answer 1");
+    await lgtm('decide', '1', word, '--answer');
+  }
+  expect(store.task(1).decisions.at(-1)!.text).toMatch(/^Yes/);
   await expect(fromChat(agent, 'done', '1', '--run', '1', '--why', 'ok', '--not-done', 'nothing')).rejects.toThrow('Do is the work of builder');
   await fromChat(agent, 'history', '1');
   expect(store.task(1)).toMatchObject({ chat: { id: 'chat of main-1' } });

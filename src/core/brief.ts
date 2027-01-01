@@ -3,7 +3,7 @@ import { branchOf } from './place.ts';
 import { changeStep, isAgent, isCheckedNext, isMaker, isPlanner, judgesRound, looksAfterYou, MAIN, makesWork, planned, workStep, YOU } from './loop.ts';
 import { lessonText, type Lesson } from './lesson.ts';
 import { modelWords } from './models.ts';
-import { failedWords } from './rounds.ts';
+import { failedWords, roundName } from './rounds.ts';
 import { SAYS_RULE, SHOWS_FORMS } from './shows.ts';
 import { type HistoryLine, NEW_TRY, roundOf, saidByYou, stepOf, type Task } from './task.ts';
 import type { TestChange } from './test-list.ts';
@@ -250,7 +250,7 @@ function loopRule(task: Task, rounds: string[]): Piece[] {
   const advice = task.rounds?.length === task.roundsBefore ? undefined : task.rounds?.at(-1)?.advice;
   const hasReview = task.loop.steps.some((step) => isAgent(step) && judgesRound(task.loop, step.id));
   return [`
-This task runs in a loop, and this is round ${round.number} of ${round.of}. The user looks when the goal is reached, and not before.
+This task runs in a loop, and this is ${roundName(round)}. The user looks when the goal is reached, and not before.
 The goal: all checks pass${hasReview ? ', lgtm sees something that shows each decision, and code review finds no fault' : ', and lgtm sees something that shows each decision'}.
 ${rounds.length ? `The earlier rounds. Their work is on the branch. It is not proven, and you may undo it:\n${list(rounds)}\n` : ''}`, ...(advice ? ['\nThe adviser said this after the last round. It is advice and not a fact, so check it before you follow it:\n', ...flexible([advice]), '\n\n'] : []), `Never remove, skip or weaken a test so that the checks pass.
 When a decision can't be met, start your last message with "LGTM: failed", and say which one and why. That is a good answer too, and the user then decides.

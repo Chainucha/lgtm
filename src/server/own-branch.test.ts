@@ -98,7 +98,7 @@ beforeEach(() => {
   });
   round = driver.round;
   const command = createCommands({
-    home, store, post, limits, stopWork: driver.stop, versionOf, leftOut: async () => [], removeCopy: async () => {}, choosePlace: place, models,
+    home, store, post, limits, stopWork: driver.stop, versionOf, leftOut: async () => [], removeCopy: async () => {}, choosePlace: place, models, tokens: { limitOf: () => null },
     startFrom: createStartFrom({ task: store.task, folderOf }), targetOf: (task) => targetOf(folderOf(task.project), task), findProject: projects.find,
     knownFor: () => NOTHING_KNOWN, askAdviser: store.task, isInstalled: () => true, readTasks: () => '',
   });
