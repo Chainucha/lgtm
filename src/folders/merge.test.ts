@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { beforeEach, expect, test } from 'vitest';
 import { NeedsYou } from '../core/landing.ts';
 import { mergeStateOf } from './copy.ts';
@@ -214,6 +214,72 @@ test.runIf(process.platform === 'win32')('that holds also where the folder has i
   writeFileSync(join(project, 'src/LIST/seed.local'), 'the only copy');
   expect(await joinWork(project, 'main', tip, 'm')).toMatchObject({ state: 'clash', why: expect.stringContaining('src/list') });
   expect(read('src/LIST/seed.local')).toBe('the only copy');
+});
+
+test.each(['src/list', 'src/list/inner'])('a file in a repository inside stays in the way, because Git does not look in there: %s', async (inner) => {
+  const [list, aside] = [join(project, inner), join(dirname(project), `${basename(project)}-aside`)];
+  mkdirSync(list, { recursive: true });
+  git(list, 'init', '-q');
+  git(list, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'inside', '--allow-empty');
+  git(project, 'add', inner);
+  git(project, 'commit', '-qm', 'a repository inside');
+  renameSync(list, aside);
+  const tip = fileForFolder();
+  rmSync(list, { recursive: true, force: true });
+  renameSync(aside, list);
+  writeFileSync(join(list, '.git/info/exclude'), '*.local\n');
+  writeFileSync(join(list, 'seed.local'), 'the only copy');
+  expect(git(project, 'status', '--porcelain')).toBe('');
+  expect((await mergeTrouble(project, tip, 'main', HERE))?.unsaved).toContain('src/list');
+  expect(await joinWork(project, 'main', tip, 'm')).toMatchObject({ state: 'clash', why: expect.stringContaining('src/list') });
+  expect(read(`${inner}/seed.local`)).toBe('the only copy');
+  // Once it is empty, nothing can get lost.
+  rmSync(list, { recursive: true, force: true });
+  mkdirSync(list);
+  expect(await joinWork(project, 'main', tip, 'm')).toEqual({ state: 'joined' });
+});
+
+test('a repository inside that only moves to another commit is not in the way', async () => {
+  const list = join(project, 'src/list');
+  mkdirSync(list, { recursive: true });
+  git(list, 'init', '-q');
+  const commitInside = () => git(list, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'inside', '--allow-empty');
+  commitInside();
+  git(project, 'add', 'src/list');
+  git(project, 'commit', '-qm', 'a repository inside');
+  const first = git(list, 'rev-parse', 'HEAD');
+  git(project, 'switch', '-qc', 'lgtm/task-1-2');
+  commitInside();
+  git(project, 'add', 'src/list');
+  git(project, 'commit', '-qm', 'its next commit');
+  git(project, 'switch', '-q', 'main');
+  git(list, 'checkout', '-q', first);
+  expect(await joinWork(project, 'main', at('lgtm/task-1-2'), 'm')).toEqual({ state: 'joined' });
+});
+
+test.runIf(process.platform === 'win32')('a staged file in a folder with its name in other letters stays in the way', async () => {
+  folderHere();
+  git(project, 'mv', 'src/list', 'src/other');
+  git(project, 'commit', '-qm', 'gone');
+  const tip = fileForFolder();
+  mkdirSync(join(project, 'src/LIST'));
+  writeFileSync(join(project, 'src/LIST/new.ts'), 'the only copy');
+  git(project, 'add', '.');
+  expect((await mergeTrouble(project, tip, 'main', HERE))?.unsaved).toContain('src/list');
+  expect(read('src/LIST/new.ts')).toBe('the only copy');
+});
+
+test.runIf(process.platform === 'win32')('an umlaut in other letters is the same folder too', async () => {
+  folderHere();
+  git(project, 'switch', '-qc', 'lgtm/task-1-2');
+  writeFileSync(join(project, 'src/l\u00e4den'), 'now a file');
+  git(project, 'add', '-A');
+  git(project, 'commit', '-qm', 'a file');
+  git(project, 'switch', '-q', 'main');
+  mkdirSync(join(project, 'src/L\u00c4DEN'));
+  writeFileSync(join(project, 'src/L\u00c4DEN/seed.local'), 'the only copy');
+  expect(await joinWork(project, 'main', at('lgtm/task-1-2'), 'm')).toMatchObject({ state: 'clash', why: expect.stringContaining('src/l\u00e4den') });
+  expect(read('src/L\u00c4DEN/seed.local')).toBe('the only copy');
 });
 
 test('a file that one agent took out of Git and kept is in the way of nobody', async () => {

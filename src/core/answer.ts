@@ -36,12 +36,12 @@ export function readQuestions(message: string): Question[] {
 
 /**
  * A plan, with the lines about its files that the planner sent when lgtm asked for them. The plan stands, so nothing else of that answer counts.
- * It stays without them when the planner could not say them, or when their numbers mean other parts than those of the plan.
+ * It stays without them when the planner could not say them, when their numbers mean other parts than those of the plan, or when a change of the database comes up only now.
  */
 export function withFiles(plan: string, answer: string): string {
   const partsIn = (text: string) => readParts(text).parts.map(({ name, changesDatabase, after }) => ({ name, changesDatabase, after }));
   const [own, others] = [partsIn(plan), partsIn(answer)];
-  const isOther = own.length > 0 && others.length > 0 && JSON.stringify(own) !== JSON.stringify(others);
+  const isOther = own.length ? others.length > 0 && JSON.stringify(own) !== JSON.stringify(others) : others.some(({ changesDatabase }) => changesDatabase);
   if (isOther || readQuestions(answer).length || readResult(answer)?.passed === false) return plan;
   return [plan, ...linesOf(answer, FILES).map((line) => `FILES: ${line}`), ...linesOf(answer, SHARES).map((line) => `SHARES: ${line}`)].join('\n');
 }

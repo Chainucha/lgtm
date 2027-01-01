@@ -5,7 +5,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { isAtOrigin, type Landing, NeedsYou } from '../core/landing.ts';
 import type { Place } from '../core/place.ts';
-import { addEnvFiles, branchesOf, findCopy, git, gitSays, installPackages, isCopy, linksIn, mainBranch, namedFiles, nameIn, pathsTo, removeCopy, sureMain } from './copy.ts';
+import { addEnvFiles, branchesOf, findCopy, git, gitSays, installPackages, isCopy, linksIn, lookIn, mainBranch, namedFiles, nameIn, pathsTo, removeCopy, sureMain } from './copy.ts';
 import { findEnvFiles } from './env-files.ts';
 import { type AtOrigin, fetchMain, lastSeen, push, readBranch } from './origin.ts';
 
@@ -307,9 +307,10 @@ async function refuseUnsafeMove(project: string, branch: string): Promise<void> 
 /** Files in this folder with unsaved work that a move from one commit to another would overwrite. It takes no lock, so it never disturbs your own Git commands. */
 async function filesInTheWay(folder: string, from: string, to: string): Promise<string[]> {
   const list = async (...args: string[]) => (await git(folder, '--no-optional-locks', ...args)).split('\0').filter(Boolean);
-  const [moved, fresh, changed, added] = await Promise.all([
+  const [moved, fresh, turned, changed, added] = await Promise.all([
     list('diff', '--name-only', '--no-renames', '-z', from, to),
     list('diff', '--name-only', '--no-renames', '--diff-filter=A', '-z', from, to),
+    list('diff', '--name-only', '--no-renames', '--diff-filter=T', '-z', from, to),
     list('diff', '--name-only', '--no-renames', '-z', 'HEAD'),
     list('ls-files', '--others', '--exclude-standard', '--full-name', '-z'),
   ]);
@@ -318,13 +319,19 @@ async function filesInTheWay(folder: string, from: string, to: string): Promise<
   const unsaved = [...changed, ...added].filter((file) => moved.some((other) => within(file, other) || within(other, file)));
   // A file that Git ignores here has no copy anywhere. On Windows a file that only changes the case of its name is there already.
   const old = new Set(moved.filter((file) => !fresh.includes(file)).map((file) => file.toLowerCase()));
+  // Git makes room for a file by itself when all of a folder is in a commit. Git does not list every other file, such as one in a repository inside, so the disk decides.
+  const isOnlyOld = async (path: string) => {
+    if (!lstatSync(path).isDirectory()) return false;
+    const { files, links } = await lookIn(path);
+    return !links.length && files.every((file) => old.has(nameIn(folder, file).toLowerCase()));
+  };
+  // A repository inside that becomes a file goes away with all that is in it.
   const ignored: string[] = [];
+  for (const file of turned) if (lstatSync(join(folder, file), { throwIfNoEntry: false })?.isDirectory() && !(await isOnlyOld(join(folder, file)))) ignored.push(file);
   for (const file of fresh) {
     const path = pathsTo(file).find((one) => !old.has(one.toLowerCase()) && existsSync(join(folder, one)) && (one === file || !statSync(join(folder, one)).isDirectory()));
     if (path === undefined) continue;
-    // Git makes room for a file by itself when all of a folder is in a commit. The folder can have its name in other letters.
-    const isFree = statSync(join(folder, path)).isDirectory() && !(await list('ls-files', '--others', '-z', '--', `:(top,literal,icase)${path}`)).length;
-    if (!isFree) ignored.push(path);
+    if (!(await isOnlyOld(join(folder, path)))) ignored.push(path);
   }
   return [...new Set([...unsaved, ...ignored])];
 }

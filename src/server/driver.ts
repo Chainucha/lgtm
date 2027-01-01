@@ -416,8 +416,6 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
       if (about === 'files') plans.set(`${task.id}/${run}`, text);
       return host.tellAgent(agent, words);
     }
-    for (const [about] of reminders) reminded.delete(keyOf(about));
-    plans.delete(`${task.id}/${run}`);
 
     const remarks = last.list.length ? [...last.list, ...(last.more ? ['There may be more. Press the row of steps to read its message.'] : [])]
       : last.unread ? ['It would fix something first, but lgtm could not read what. Press the row of steps to read its message.'] : [];
@@ -454,6 +452,9 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
       else if (remarks.length) store.record(task.id, { kind: 'remarked', ...outcome, list: remarks });
       else store.record(task.id, { kind: 'passed', ...outcome, ...(isWork && { notDone: readNotDone(result.notDone, task.parts) }) });
     }
+    // Only now, because all of this is done again when something in it fails.
+    for (const [about] of reminders) reminded.delete(keyOf(about));
+    plans.delete(`${task.id}/${run}`);
     await host.stopAgent(agent).catch(() => {});
   }
 
@@ -539,7 +540,9 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
     }
     heard(task, state === 'waiting');
     if (stepOf(task).does === 'judge') await watchJudged(task, run, agent);
-    const isWhole = (text: string) => stepOf(task).does === 'judge' ? !readRulings(text, store.task(task.id).decisions).problems.length : readResult(text) !== null || questionsIn(task, text).length > 0;
+    const plan = plans.get(`${task.id}/${run}`);
+    const isWhole = (text: string) => stepOf(task).does === 'judge' ? !readRulings(text, store.task(task.id).decisions).problems.length
+      : readResult(text) !== null || questionsIn(task, text).length > 0 || (plan !== undefined && withFiles(plan, text) !== plan);
     const answer = await answerOf(host, agent, state, isWhole);
     const key = `${task.id}/${run}`;
     if (answer === null && state === 'idle') {

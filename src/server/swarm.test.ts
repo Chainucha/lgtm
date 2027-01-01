@@ -41,6 +41,8 @@ let checksPass: boolean;
 let over: { used: number; limit: number } | null;
 /** What a test changes in the folders of a swarm. */
 let folders: Partial<SwarmFolders>;
+/** lgtm can't read the folder of a task for a moment. */
+let folderFails: boolean;
 
 const git = (folder: string, ...args: string[]) => execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 function write(folder: string, file: string, text = file): void {
@@ -70,7 +72,7 @@ function connect() {
     makePlace: async (task) => {
       if (task.place.kind === 'copy') await makeCopy(project, task.place, 'leave', async () => store.beginAt(task.id, await startOf(project, await targetOf(project, task), landingOf(task.loop))));
     },
-    versionOf, commitOf, baseOf: async (folder, base, task) => baseOf(folder, base, await targetOf(folder, task)), check: async (_, run) => seen(run),
+    versionOf: async (folder) => { if (folderFails) throw new Error('no folder'); return versionOf(folder); }, commitOf, baseOf: async (folder, base, task) => baseOf(folder, base, await targetOf(folder, task)), check: async (_, run) => seen(run),
     testTogether: async () => ({ state: 'nothing', into: 'main' }), merge: async () => ({ state: 'merged', into: 'main' }),
     origin: { look: async () => ({ state: 'merged' }), mergeThere: async () => ({ state: 'merged' }), follow: async () => '', leave: async () => {} },
   });
@@ -106,7 +108,7 @@ beforeEach(() => {
   orca = fakeHost();
   orca.opens('t');
   limits = { agentsAtOnce: 8, openTasksPerProject: () => 3 };
-  [hasBuilder, checksPass, over, folders] = [true, true, null, {}];
+  [hasBuilder, checksPass, over, folders, folderFails] = [true, true, null, {}, false];
   connect();
 });
 afterEach(() => store.close());
@@ -249,6 +251,27 @@ describe('how many agents', () => {
       expect(task().swarm!.split).toEqual({ why: 'The plan does not say which files each part changes' });
       expect([working(), task().fails]).toEqual([1, {}]);
       expect(lines().filter((line) => /failed|could not/.test(line))).toEqual([]);
+    });
+
+    test('the first plan is kept until the result is saved', async () => {
+      const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+      onTestFinished(() => said.mockRestore());
+      await asked();
+      folderFails = true;
+      orca.says(`LGTM: passed - the files\n${FILES}`);
+      await driver.round();
+      expect([said.mock.calls.length > 0, task().step]).toEqual([true, 'plan']);
+      folderFails = false;
+      await until(() => agent(1) && agent(2));
+      expect(agent(1)!.told[0]).toContain('THE WHOLE PLAN');
+      expect(planner().told).toHaveLength(2);
+    });
+
+    test('the lines count also while a command of the planner still runs', async () => {
+      await asked();
+      Object.assign(planner(), { state: 'resting', answer: FILES });
+      await until(() => agent(1) && agent(2), 6);
+      expect(agent(1)!.told[0]).toContain('THE WHOLE PLAN');
     });
 
     test('a planner that never answers holds nothing up', async () => {

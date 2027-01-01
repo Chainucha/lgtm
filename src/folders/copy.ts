@@ -165,7 +165,7 @@ const isHere = async (folder: string, name: string) => samePath(await realpath(j
 
 type Inside = { files: string[]; links: string[] };
 /** All files and links in a folder. Of a folder with one of these names it gives only the Git repositories in it. It goes through no link, and on Windows a junction is one too. */
-async function lookIn(folder: string, leaveOut: string[] = [], found: Inside = { files: [], links: [] }, isLeftOut = false): Promise<Inside> {
+export async function lookIn(folder: string, leaveOut: string[] = [], found: Inside = { files: [], links: [] }, isLeftOut = false): Promise<Inside> {
   for (const entry of await readdir(folder, { withFileTypes: true })) {
     const path = join(folder, entry.name);
     // Windows also calls a file a link that only waits in a cloud, so what it really is decides.
