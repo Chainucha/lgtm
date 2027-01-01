@@ -8,6 +8,7 @@ import { notOpened, openPage } from './browser.ts';
 import { startOutside } from './outside.ts';
 
 const STOP_MS = 10_000;
+const MISSES = 5;
 const LGTM = join(import.meta.dirname, '../..');
 
 type Said = { ok: boolean; text: string };
@@ -34,12 +35,15 @@ async function start({ launch = startOutside, home = HOME, port = PORT }: Option
   } catch (error) {
     return { ok: false, text: `lgtm did not start. ${(error as Error).message}. Run "npm start" in ${LGTM} instead, and keep that terminal open.` };
   }
+  let misses = 0;
   for (const end = Date.now() + START_MS; Date.now() < end; await sleep(100)) {
     // Looked at first, because lgtm can become live between the two.
     const isStarting = processes.isAlive(starter);
     const at = await lgtmAt(port);
     if (at === 'live') return { ok: true, text: 'lgtm is live.' };
-    if (!at && !isStarting) return { ok: false, text: `lgtm did not start. ${why(home)}` };
+    misses = at || isStarting ? 0 : misses + 1;
+    // Another start can be the one that runs, and for a moment it answers nobody while its server takes the port.
+    if (misses === MISSES) return { ok: false, text: `lgtm did not start. ${why(home)}` };
   }
   return { ok: false, text: `lgtm did not start within a minute. ${why(home)}` };
 }

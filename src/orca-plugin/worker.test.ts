@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import { APP_HEADER } from '../address.ts';
+import { APP_HEADER, STARTS_HEADER } from '../address.ts';
 import { serverEnvironment } from '../start-server.ts';
 import { startLgtm, watchLgtm } from './worker.ts';
 
@@ -54,7 +54,9 @@ test('Orca starts lgtm only when it is set up and off', async () => {
   const home = homeWithToken();
   const off = await serverWith({});
   const live = await serverWith({ [APP_HEADER]: '1' });
+  const starting = await serverWith({ [STARTS_HEADER]: '1' });
   expect(await startLgtm({ home, port: live, start })).toBe(false);
+  expect(await startLgtm({ home, port: starting, start })).toBe(false);
   expect(await startLgtm({ home: join(home, 'none'), port: off, start })).toBe(false);
   expect(started).toEqual([]);
   expect(await startLgtm({ home, port: off, start })).toBe(true);

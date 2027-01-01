@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { serve } from '@hono/node-server';
 import { becomes, lgtmAt, pageHost } from '../address.ts';
 import { notOpened, openPage } from '../cli/browser.ts';
+import { freePort } from '../cli/held-port.ts';
 import { runChecks } from '../checks/checks.ts';
 import { HOME, PORT } from '../config.ts';
 import { findCopy, makeCopy, mergeStateOf, type OwnFile, removeCopy, sureMain, targetOf } from '../folders/copy.ts';
@@ -311,6 +312,7 @@ const app = createApp({
   service: () => (service ??= start()),
 });
 
+await freePort();
 const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: PORT }, async () => {
   service ??= start();
   console.log(`lgtm is running on http://${pageHost(PORT)}. Press Ctrl+C to stop it.`);
