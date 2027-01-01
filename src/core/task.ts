@@ -1,9 +1,10 @@
 import { isAtOrigin, wordsFor } from './landing.ts';
 import type { Link } from './links.ts';
-import { changeStep, isAgent, isBeforeYou, isMaker, landingOf, type Loop, MAIN, ofStep, planned, type Step, usesTokens, workStep, YOU } from './loop.ts';
+import { changeStep, isAgent, isBeforeYou, isMaker, judgesRound, landingOf, LGTM, type Loop, MAIN, ofStep, planned, type Step, usesTokens, workStep, YOU } from './loop.ts';
 import { type Models, modelWords, type StepModel } from './models.ts';
 import type { Place } from './place.ts';
 import type { Shows } from './proof.ts';
+import { afterRound, type Failure, failedWords, type Next, type Round } from './rounds.ts';
 import { amount, overWords } from './weigh.ts';
 
 export type Risk = 'low' | 'medium' | 'high';
@@ -15,9 +16,9 @@ export type NotDone = { text: string; part?: string };
 export type PartWork = { startedAt?: number; doneAt?: number };
 /**
  * `after` is the id of the earlier decision this one follows from. `at` is when it was saved.
- * Decisions saved before lgtm kept these have neither.
+ * Decisions saved before lgtm kept these have neither. `mine` means that only you can judge it, so no check has to show it.
  */
-export type Decision = { id: string; text: string; after?: string; at?: number };
+export type Decision = { id: string; text: string; after?: string; at?: number; mine?: true };
 
 /** An agent, in the words of the host. The core only keeps it. An older one ran in a terminal and has neither, and then the host says that it is gone. */
 export type AgentRef = { id: string; chat: string };
@@ -141,6 +142,12 @@ export type Task = {
   state: TaskState;
   runs: number;
   fails: Record<string, number>;
+  /** Every round of a loop that failed, the oldest first. Only a task in a loop has them. */
+  rounds?: Round[];
+  /** How many of those are from before you last looked. They no longer count, and they stay as a record. */
+  roundsBefore?: number;
+  /** What the worker of this round said it did. */
+  did?: string;
   /** Your own limit for this task in weighted tokens, or null for none. Without one the limit in Settings counts. */
   tokenLimit?: number | null;
   /** You let one more step run over the limit. It stays until that step has a result of its own, so the usage limit or a crash does not use it up. */
@@ -216,8 +223,11 @@ export type TaskEvent =
   | ({ kind: 'passed'; run: number; testedCommit?: string; pullRequest?: PullRequest; notDone?: NotDone[] | null } & Outcome)
   /** The step passed, and `list` is what its agent would fix first. */
   | ({ kind: 'remarked'; run: number; list: string[] } & Outcome)
-  /** `change` means that only other work helps, so it goes back to who can change it, wherever the step goes else. */
-  | ({ kind: 'failed'; run: number; change?: true } & Outcome)
+  /**
+   * `change` means that only other work helps, so it goes back to who can change it, wherever the step goes else.
+   * `failures` is what lgtm saw itself in a round of a loop, and `commit` the newest one then.
+   */
+  | ({ kind: 'failed'; run: number; change?: true; failures?: Failure[]; commit?: string } & Outcome)
   /** lgtm pushes the task's branch now, or it is at origin. What comes after can still fail, so each is saved on its own. */
   | { kind: 'pushing' | 'pushed'; run: number }
   /** The work is at origin now. `did` is for the history. */
@@ -354,9 +364,13 @@ function askAdviser(task: Task, at: number, byItself?: true): Task {
   return { ...task, asks: ask, advice: { kind: 'asked', ask, at, given: false, ...(byItself && { byItself }) } };
 }
 
+/** You looked at the work or asked for another try, so the loop counts from one again. */
+const roundsFromOne = ({ did: _, ...task }: Task): Task => (task.rounds ? { ...task, roundsBefore: task.rounds.length } : task);
+
 function enter(task: Task, id: string): Task {
   const yours = stepOf(task, id).who === YOU;
-  return { ...withoutAdvice(task), step: id, state: yours ? { kind: 'your-turn', approved: [] } : { kind: 'ready' } };
+  const comesBack = isBeforeYou(task.loop, id) && !isBeforeYou(task.loop, task.step);
+  return { ...withoutAdvice(comesBack ? roundsFromOne(task) : task), step: id, state: yours ? { kind: 'your-turn', approved: [] } : { kind: 'ready' } };
 }
 
 function finishStep(task: Task): Task {
@@ -366,8 +380,40 @@ function finishStep(task: Task): Task {
   return next ? enter({ ...task, fails }, next.id) : { ...withoutAdvice(task), fails, state: { kind: 'done' } };
 }
 
-function failStep(task: Task, why: string, at: number, change = false): Task {
+/** The failed rounds that count now. */
+export const roundsNow = ({ rounds = [], roundsBefore = 0 }: Pick<Task, 'rounds' | 'roundsBefore'>): Round[] => rounds.slice(roundsBefore);
+
+/** The round that runs now, or null when none does. */
+export function roundOf(task: Task): { number: number; of: number } | null {
+  const { loop, step, state } = task;
+  if (loop.rounds === undefined || state.kind === 'needs-you' || !isOpen(task)) return null;
+  return workStep(loop)?.id === step || judgesRound(loop, step) ? { number: roundsNow(task).length + 1, of: loop.rounds } : null;
+}
+
+const STOPPED: Record<Exclude<Next, 'go on' | 'ask'>, (rounds: number) => string> = {
+  'used up': (rounds) => `${rounds === 1 ? 'The only round is' : rounds === 2 ? 'Both rounds are' : `All ${rounds} rounds are`} used, and the goal is not reached.`,
+  'same again': () => 'The same thing failed again after lgtm asked the adviser.',
+  'no adviser': () => 'The last rounds brought it no further, and this team does not ask the adviser.',
+};
+
+function failRound(task: Task, { why, failures, commit }: Extract<TaskEvent, { kind: 'failed' }>, at: number): Task {
   const step = stepOf(task);
+  const { did = '', ...rest } = task;
+  const failed = failures?.length ? failures : [{ kind: step.who === LGTM ? 'check' : 'review', name: step.name, says: why } as const];
+  const round: Round = { number: roundsNow(task).length + 1, at, step: step.id, failed, did, ...(commit && { commit }) };
+  const next = afterRound([...roundsNow(task), round], task.loop.rounds!, task.loop.adviser);
+  const after: Task = { ...rest, rounds: [...(task.rounds ?? []), next === 'ask' ? { ...round, advice: null } : round] };
+  if (next !== 'go on' && next !== 'ask') return { ...after, state: { kind: 'needs-you', why: `${STOPPED[next](task.loop.rounds!)} Failed last: ${failedWords(failed)}` } };
+  const again = enter(after, workStep(task.loop)!.id);
+  return next === 'ask' ? askAdviser(again, at, true) : again;
+}
+
+function failStep(task: Task, event: Extract<TaskEvent, { kind: 'failed' }>, at: number): Task {
+  const { why, change } = event;
+  const step = stepOf(task);
+  if (judgesRound(task.loop, step.id)) return failRound(task, event, at);
+  // The worker says that it can't be done, and a fresh one would only try the same.
+  if (task.loop.rounds !== undefined && workStep(task.loop)?.id === step.id) return { ...task, state: { kind: 'needs-you', why: `${step.who} says that it can't be done. ${why}` } };
   const count = (ofStep(task.fails, step.id) ?? 0) + 1;
   const failed = { ...task, fails: { ...task.fails, [step.id]: count } };
   if (count < step.tries) return enter(failed, (change ? changeStep(task.loop) : undefined) ?? step.if_fails ?? step.id);
@@ -377,7 +423,7 @@ function failStep(task: Task, why: string, at: number, change = false): Task {
 
 const withoutOneMore = ({ oneMoreStep: _, ...task }: Task): Task => task;
 
-const triesFromZero = ({ namesAsked: _, ...task }: Task): Task => ({ ...task, fails: {} });
+const triesFromZero = ({ namesAsked: _, ...task }: Task): Task => ({ ...roundsFromOne(task), fails: {} });
 
 /** Never after your yes, because the way back would cost you a second one. */
 export function mayAskForNames(task: Task): boolean {
@@ -546,7 +592,8 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       const run = task.runs + 1;
       const heard = isAgent(stepOf(task)) ? { heardAt: at } : {};
       const again = state.kind === 'paused' && state.why !== undefined ? { again: true as const } : {};
-      return { ...task, runs: run, state: { kind: 'running', run, given: false, ...(event.model && { model: event.model }), ...heard, ...again } };
+      // Advice that takes too long is not waited for.
+      return { ...withoutAdvice(task), runs: run, state: { kind: 'running', run, given: false, ...(event.model && { model: event.model }), ...heard, ...again } };
     }
     case 'ran':
       if (state.kind !== 'running' || state.run !== event.run || !state.model || state.model.ran === event.model) return task;
@@ -588,13 +635,14 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       if (state.kind === 'away' && event.kind !== 'passed' && event.kind !== 'failed') return task;
       if (task.oneMoreStep && event.kind !== 'broke' && event.kind !== 'limit-hit') return apply(withoutOneMore(task), event, at);
       if (event.kind === 'passed') {
+        if (task.loop.rounds !== undefined && workStep(task.loop)?.id === task.step) task = { ...task, did: event.why };
         if (event.notDone !== undefined) return finishStep(handOver(task, event.notDone, at));
         if (stepOf(task).does !== 'test-together') return finishStep({ ...task, ...(event.pullRequest && { pullRequest: event.pullRequest }) });
         const { testedCommit: _, ...rest } = task;
         return finishStep({ ...rest, ...(event.testedCommit && { testedCommit: event.testedCommit }) });
       }
       if (event.kind === 'remarked') return { ...task, state: { kind: 'remarks', run: event.run, list: event.list } };
-      if (event.kind === 'failed') return failStep(task, event.why, at, event.change);
+      if (event.kind === 'failed') return failStep(task, event, at);
       if (event.kind === 'misnamed') return mayAskForNames(task) ? enter({ ...task, namesAsked: true }, stepOf(task).if_fails!) : refuse();
       if (event.kind === 'broke') {
         const { why, stop } = event;
@@ -720,7 +768,9 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       if (advice?.kind !== 'asked' || advice.ask !== event.ask) return task;
       if (event.kind === 'advice-moved') return { ...task, advice: { ...event.errand, kind: 'asked', ask: advice.ask } };
       if (event.kind === 'no-advice') return { ...task, advice: { kind: 'none', why: event.why } };
-      return { ...task, advice: { kind: 'given', text: event.text, late: at - advice.at > ADVICE_LATE_MS } };
+      const given: Task = { ...task, advice: { kind: 'given', text: event.text, late: at - advice.at > ADVICE_LATE_MS } };
+      // In a loop it goes to the next worker, and you read it with the rounds.
+      return state.kind === 'ready' && task.rounds ? { ...given, rounds: task.rounds.with(-1, { ...task.rounds.at(-1)!, advice: event.text }) } : given;
     }
     case 'abandoned':
       return isOpen(task) ? { ...withoutAdvice(task), state: { kind: 'abandoned', why: event.why } } : refuse();
@@ -737,6 +787,14 @@ export function doneWords({ loop, testedCommit }: Task): string {
 export type HistoryLine = { step: string; what: string; went: 'well' | 'badly' | null; why: string; proof: string[]; model?: StepModel };
 
 const openOf = (task: Task) => (asksOf(task)?.open ?? []).map(({ number, question }) => `question ${number}: ${question}`).join(' / ');
+
+function failedLine(before: Task, after: Task): string {
+  const step = stepOf(before);
+  const round = roundOf(before);
+  if (!round) return `${step.name} failed, try ${after.fails[step.id]} of ${step.tries}`;
+  if (!judgesRound(before.loop, step.id)) return `${step.name} stopped the loop in round ${round.number} of ${round.of}`;
+  return `${step.name} failed in round ${round.number} of ${round.of}${after.advice?.kind === 'asked' ? ', so lgtm asks the adviser' : ''}`;
+}
 
 export const NEW_TRY = 'You asked for another try';
 /** Your own words need no other proof. */
@@ -786,7 +844,7 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
     case 'remarked':
       return ofTry(before, line(`${step.name} passed, with ${event.list.length === 1 ? 'one thing' : `${event.list.length} things`} to fix first`, 'well', event.why, event.proof));
     case 'failed':
-      return ofTry(before, line(`${step.name} failed, try ${after.fails[step.id]} of ${step.tries}`, 'badly', event.why, event.proof));
+      return ofTry(before, line(failedLine(before, after), 'badly', event.why, event.proof));
     case 'misnamed':
       return line(`${step.name} went back to ${stepOf(after).name}, because a named test did not run`, 'badly', event.why, event.proof);
     case 'broke':

@@ -1,5 +1,5 @@
 import { isAgent, LGTM } from './loop.ts';
-import { asksOf, isOpen, namesOf, stepOf, type Task, waitsForAnswer } from './task.ts';
+import { ADVICE_LATE_MS, asksOf, isOpen, namesOf, stepOf, type Task, waitsForAnswer } from './task.ts';
 
 export type Limits = {
   agentsAtOnce: number;
@@ -59,6 +59,9 @@ export function waitsFor(task: Task, all: Task[], limits: Limits, at: number): s
     return `the usage limit, until ${new Date(task.state.until).toISOString()}`;
   }
 
+  // Only a loop goes on by itself after advice.
+  if (task.state.kind === 'ready' && task.advice?.kind === 'asked' && at - task.advice.at <= ADVICE_LATE_MS) return 'the adviser';
+
   const since = task.databaseSince;
   if (since !== undefined) {
     const first = all.find(
@@ -80,7 +83,8 @@ export function waitsFor(task: Task, all: Task[], limits: Limits, at: number): s
     if (other) return `the ${stepOf(other).does === 'merge' ? 'merge' : 'checks'} of task ${other.id}`;
   }
 
-  return isAgent(stepOf(task)) ? isFull(agentsAtWork(all, limits) + all.filter(goesOn).length, limits) : null;
+  // Its own adviser ends when the step begins.
+  return isAgent(stepOf(task)) ? isFull(agentsAtWork(all, limits) + all.filter(goesOn).length - Number(adviserAtWork(task)), limits) : null;
 }
 
 /** The first of these tasks that can't go on before the queue does. It is in the queue, or it waits for one that is. */

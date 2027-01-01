@@ -1,6 +1,6 @@
 import { isBeforeYou, LGTM, looksAfterYou, type Loop } from './loop.ts';
 import type { Place } from './place.ts';
-import { apply, createTask, isOpen, mayAskForNames, NotAllowed, type Part, stepOf, type Task, type TaskEvent } from './task.ts';
+import { apply, createTask, isOpen, mayAskForNames, NotAllowed, type Part, roundsNow, stepOf, type Task, type TaskEvent } from './task.ts';
 
 /** One yes of yours. `part` is the name of what you approved, because another plan uses the same ids for other work. */
 export type Yes = { part?: string; commit?: string; alone: boolean };
@@ -109,6 +109,8 @@ export function label(task: Task): string {
   const more = Object.entries(task.fails).map(([id, n]) => `${id} failed ${n}`);
   if (task.oneMoreStep && isOpen(task)) more.push('one more step may start');
   if (task.namesAsked && isOpen(task)) more.push('asked for test names');
+  const rounds = roundsNow(task).map(({ step, advice }) => `${stepOf(task, step).name}${advice === undefined ? '' : ' and asked the adviser'}`);
+  if (rounds.length && isOpen(task)) more.push(`failed rounds: ${rounds.join(', ')}`);
   if (parts.length) more.push(`parts: ${parts.map(({ name }) => name).join(' and ')}`);
   if (state.kind === 'your-turn' && state.approved.length) more.push(`approved so far: ${[...state.approved].sort().join(' and ')} at ${state.commit ?? 'no commit'}`);
   if (approvedCommit) more.push(`approved commit: ${approvedCommit}`);

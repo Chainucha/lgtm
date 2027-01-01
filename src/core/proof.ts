@@ -26,8 +26,11 @@ export type Difference = { kind: 'same'; faint?: true } | { kind: 'areas' | 'mov
  */
 export type Against = { label: 'Before' | 'Last try'; pictures: (string | null)[]; differences: (Difference | null)[]; note: string };
 
-/** `kept` means that lgtm did not run the check this time. The rest is the result of an earlier run, at `at`. */
-export type CheckResult = { name: string; command: string; ok: boolean; seconds: number; log: string; end: string; isNew?: boolean; tests?: { passed: number; failed: number }; kept?: { at: number } };
+/**
+ * `kept` means that lgtm did not run the check this time. The rest is the result of an earlier run, at `at`.
+ * `names` are those of the tests that failed. Older evidence has only their number.
+ */
+export type CheckResult = { name: string; command: string; ok: boolean; seconds: number; log: string; end: string; isNew?: boolean; tests?: { passed: number; failed: number; names?: string[] }; kept?: { at: number } };
 /**
  * `misnamed` means the checks listed their tests and none has this name, so the worker can correct it.
  * `cutOff` means that a part of the page scrolls on its own, so a picture does not show all of it.
@@ -63,8 +66,9 @@ export function lastSeen(all: Evidence[], history: { kind: string | null; at: nu
 export type Verdict = 'proven' | 'check failed' | 'yours to judge' | 'claim only';
 export type Judged = { decision: Decision; verdict: Verdict; outOfDate: boolean; shows: ShowsResult[] };
 
-function verdictOf(shows: ShowsResult[]): Verdict {
+function verdictOf({ mine }: Decision, shows: ShowsResult[]): Verdict {
   if (shows.some(({ result }) => result === 'failed')) return 'check failed';
+  if (mine) return 'yours to judge';
   const found = shows.filter(({ result }) => result === 'passed');
   if (found.some(({ kind }) => kind !== 'test')) return 'yours to judge';
   // One missing pointer means that part of the decision was never shown.
@@ -75,7 +79,7 @@ export function judge(decisions: Decision[], evidence: Evidence | null, versionN
   const outOfDate = evidence !== null && (!evidence.steady || evidence.version !== versionNow);
   return decisions.map((decision) => {
     const shows = evidence?.shows.filter((item) => item.decision === decision.id) ?? [];
-    return { decision, verdict: verdictOf(shows), outOfDate: outOfDate && shows.length > 0, shows };
+    return { decision, verdict: verdictOf(decision, shows), outOfDate: outOfDate && shows.length > 0, shows };
   });
 }
 

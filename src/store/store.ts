@@ -78,6 +78,8 @@ const SCHEMA = [
      WHERE open = 1 AND json_extract(body, '$.chat.id') IS NOT NULL AND json_extract(body, '$.terminal') IS NOT NULL;`,
   // Nothing changes in the tables. An older lgtm would leave an agent that asked you waiting for ever, so it must not open this.
   'SELECT 1;',
+  // Nothing changes in the tables. An older lgtm knows no rounds, and would stop a loop after two failed checks, so it must not open this.
+  'SELECT 1;',
 ];
 
 // An open task, or one that an open task comes after.
@@ -101,6 +103,7 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
     case 'remarked':
       return { ...event, why: clean(event.why), proof: event.proof.map(clean), list: event.list.map(clean) };
     case 'failed':
+      return { ...event, why: clean(event.why), proof: event.proof.map(clean), ...(event.failures && { failures: event.failures.map((one) => ({ ...one, name: clean(one.name), ...(one.says && { says: clean(one.says) }) })) }) };
     case 'broke':
     case 'misnamed':
       return { ...event, why: clean(event.why), proof: event.proof.map(clean) };
