@@ -23,6 +23,7 @@ import { type Agent, AgentGone, agentTitle, type Chat, type Host, NotTrusted, ty
 import { isTooFull, limitEnds, TOO_FULL } from '../host/usage-limit.ts';
 import type { Store } from '../store/store.ts';
 import { answerOf } from './errand.ts';
+import type { FactsOf } from './facts.ts';
 import type { Landed, Landings, Tell } from './landings.ts';
 import type { StepModels } from './models.ts';
 import type { Post } from './post.ts';
@@ -63,6 +64,8 @@ type Options = {
   proofOf: (task: Task, run: number) => string;
   /** Whether Claude finds this agent when it starts in this folder. */
   isInstalled: (agent: string, folder: string) => boolean;
+  /** What of a failure can be looked up outside. */
+  factsOf: FactsOf;
   /** Says when a task used more tokens than it may. */
   tokens: Pick<TokenCounter, 'over' | 'limitOf'>;
 };
@@ -123,7 +126,7 @@ function lookAt({ chat }: Task, inOrca: Session[] | null, running: Chat[] | null
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Moves every open task on by one step at a time. It keeps nothing itself, so a new server continues from the store. */
-export function createDriver({ store, host, post, chats, limits, letIn, makePlace, check, testTogether, merge, origin, versionOf, commitOf, baseOf, knownFor, leftOut, testsOf, models, proofOf, isInstalled, tokens }: Options) {
+export function createDriver({ store, host, post, chats, limits, letIn, makePlace, check, testTogether, merge, origin, versionOf, commitOf, baseOf, knownFor, leftOut, testsOf, models, proofOf, isInstalled, factsOf, tokens }: Options) {
   const busy = new Set<number>();
   const reminded = new Set<string>();
   /** Since when an agent has ended its turn and said nothing. */
@@ -170,7 +173,7 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
     // In a loop nobody looks at a claim, so each decision needs its proof now. You may have decided more meanwhile.
     const failures = missing(store.task(task.id).decisions, evidence);
     if (!failures.length) return { kind: 'passed', run, why: `${result.why}, and every decision that lgtm can check is shown`, proof: checkLines(evidence) };
-    return { kind: 'failed', run, why: `Failed: ${failedWords(failures, MOST_NAMED)}`, proof: checkLines(evidence), failures, ...(await roundEnded(task)), commit };
+    return { kind: 'failed', run, why: `Failed: ${failedWords(failures, MOST_NAMED)}`, proof: checkLines(evidence), failures, ...(!factsOf(task, evidence).failure && { nothingToLookUp: true as const }), ...(await roundEnded(task)), commit };
   }
 
   /** What a loop can ask for only when its agent is there, and the newest commit of the round that failed. */

@@ -127,7 +127,7 @@ test('the request to the adviser fits into one command too', () => {
 
 test('the requests to the researcher and to a brainstorm fit into one command, and each agent of a brainstorm gets its own way', () => {
   const { task, history, known } = longLoop(20);
-  const ask = (rung: 'researcher' | 'brainstorm', helper = 0) => helpRequest({ ...task, state: { kind: 'ready' } }, history, known, { rung, helper, versionsIn: () => ['zod 4.6.7'] });
+  const ask = (rung: 'researcher' | 'brainstorm', helper = 0) => helpRequest({ ...task, state: { kind: 'ready' } }, history, known, { rung, helper, facts: () => ({ failure: LONG, versions: ['zod 4.6.7'] }) });
   for (const text of [ask('researcher'), ask('brainstorm')]) expect(lengthInCommand(text)).toBeLessThanOrEqual(LONGEST_TEXT);
   expect(ask('researcher')).toContain('The versions of the packages that it names:\n- zod 4.6.7\n');
   expect(ask('brainstorm').match(/^- Round \d+\. The worker said/gm)).toHaveLength(20);

@@ -38,16 +38,16 @@ function failedLast(task: Task, history: HistoryLine[]): string {
 const startWith = (rung: Rung) => `Start your last message with "**${HELP[rung].starts}:**".`;
 
 /** It hears nothing of the goal, because what it knows could end up in a search. */
-function factsRequest(task: Task, history: HistoryLine[], versions: string[]): string {
+function factsRequest(task: Task, { failure, versions }: { failure: string; versions: string[] }): string {
   return fitRounds(task, () => [`lgtm asks for facts. An agent tries again and again to get past a failure, and comes no further.
-Don't change or create any file, and don't solve the failure yourself.
+Don't change or create any file, and don't solve the failure yourself. Don't read the files of the project either. All that you need is in this message.
 
-The failure:
-`, ...flexible([failedLast(task, history)]), `
+The failure, with "..." in the place of everything that belongs to the project:
+`, ...flexible([failure]), `
 
 ${versions.length ? `The versions of the packages that it names:\n${versions.map((one) => `- ${one}`).join('\n')}\n\n` : ''}One question: what do the documentation, the source or the known problems of these tools say about this failure?
 
-A search leaves this computer. So nothing in a search may name the user, the project or its files, or hold code or text of the project. Search for the names and versions of public tools, and for their own error messages without the parts that come from this project.
+A search and the address of a page leave this computer. So nothing in a search or in an address that you open may name the user, the project or its files, or hold code or text of the project. Search for the names and versions of public tools, and for their own error messages. Open only public pages.
 
 Answer with facts, one line for each, and a link for each that you opened. Say which version a fact is about. Leave out what you only suppose. "Nothing found" is a good answer, and then say in one line where you looked.
 The worker of the next round reads your last message, so stay under 300 words. ${startWith('researcher')}`], LONGEST_TEXT);
@@ -76,13 +76,13 @@ Give one proposal: what to do differently, with the files that matter, and why i
 The worker of the next round reads your last message, so stay under 200 words. ${startWith('brainstorm')}`], LONGEST_TEXT);
 }
 
-/** What an agent gets that helps a task. `versions` are those of the packages that the last failure names. */
-export function helpRequest(task: Task, history: HistoryLine[], known: Known, { rung, helper, versionsIn }: { rung: Rung; helper: number; versionsIn: (folder: string, text: string) => string[] }): string {
+/** What an agent gets that helps a task. `facts` gives all that a researcher may hear about the last failure. */
+export function helpRequest(task: Task, history: HistoryLine[], known: Known, { rung, helper, facts }: { rung: Rung; helper: number; facts: () => { failure: string; versions: string[] } }): string {
   switch (rung) {
     case 'adviser':
       return adviceRequest(task, history, known);
     case 'researcher':
-      return factsRequest(task, history, versionsIn(task.place.folder, failedLast(task, history)));
+      return factsRequest(task, facts());
     case 'brainstorm':
       return proposalRequest(task, history, helper);
   }

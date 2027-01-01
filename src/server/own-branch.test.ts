@@ -18,6 +18,7 @@ import { addReadyMadeTeams, readSettings } from '../store/files.ts';
 import { openStore, type Store } from '../store/store.ts';
 import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
+import { createFacts } from './facts.ts';
 import { createLandings } from './landings.ts';
 import { createModels } from './models.ts';
 import { createPost } from './post.ts';
@@ -84,7 +85,7 @@ beforeEach(() => {
   const place = (task: { id: number; projectFolder: string }) => choosePlace(task, store.openTasks(), async () => true);
   const queue = createQueue({ store, limits, folderOf, choosePlace: place, oneAtATime: (work) => work() });
   const driver = createDriver({
-    store, host: orca.host, chats: orca.chats, post, limits, letIn: queue.letIn, proofOf: () => 'C:/proof', isInstalled: () => true, knownFor: () => NOTHING_KNOWN, testsOf: async () => null, leftOut: async () => [], models,
+    store, host: orca.host, chats: orca.chats, post, limits, letIn: queue.letIn, proofOf: () => 'C:/proof', factsOf: createFacts(() => ({ name: 'Shop', folder: 'C:/shop' })), isInstalled: () => true, knownFor: () => NOTHING_KNOWN, testsOf: async () => null, leftOut: async () => [], models,
     async makePlace(task) {
       const folder = folderOf(task.project);
       if (task.place.kind === 'copy') await makeCopy(folder, task.place, 'leave', async () => startOf(folder, await targetOf(folder, task), landingOf(task.loop)));

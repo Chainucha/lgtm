@@ -50,7 +50,7 @@ test.each<[string, Rounds, Next, number?]>([
   ['the checks pass now, and a criterion is not met at the first look', [[A], [X]], 'go on'],
   ['the same criterion is not met twice', [[X], [X]], 'adviser'],
   ['the same criterion again, with a failed test between', [[X], [A, asked], [X]], 'adviser'],
-  ['the same criterion after the advice and a failed test', [[X], [X, asked], [A, asked], [X]], 'researcher'],
+  ['the same criterion after the advice and a failed test', [[X], [X, asked], [A, asked], [X]], 'brainstorm'],
   ['another criterion is not met', [[X], [Y]], 'adviser'],
   ['one of two criteria is met now', [[X, Y], [Y]], 'go on'],
   ['a criterion is not met after a failed review', [[review], [X]], 'adviser'],
@@ -70,6 +70,12 @@ test.each<[string, Rounds, Next, number?]>([
   ['fewer errors, and a test that fails now', [[types('error a\nerror b')], [types('error a'), A]], 'adviser'],
   ['fewer checks fail, with another message', [[types('x'), A], [types('y')]], 'go on'],
   ['the same decision without proof', [[decision('1. calm')], [decision('1. calm')]], 'adviser'],
+  ...(['decision', 'criterion', 'picture', 'folder'] as const).map((kind): [string, Rounds, Next] => {
+    const one = named(kind)('x');
+    return [`nothing to look up after the advice, because only a ${kind} failed`, [[one], [one, asked], [one]], 'brainstorm'];
+  }),
+  ['something to look up after the advice, because a check failed too', [[types('x'), X], [types('x'), X, asked], [types('x'), X]], 'researcher'],
+  ['a skipped researcher does not count as asked', [[A, X], [A, X, asked], [X], [X, ideas], [A, X]], 'researcher'],
 ])('%s', (_name, all, wanted, most = 9) => {
   const rounds = roundsOf(all);
   expect(next(rounds, most, true)).toBe(wanted);
@@ -132,6 +138,14 @@ test.each<[string, Rounds, Rung[], ReturnType<typeof afterRound>]>([
   ['after failed reviews only the adviser counts', [[review], [review]], [asked], { next: 'go on', had: [], leftOut: [asked] }],
 ])('help without its agent: %s', (_name, all, notInstalled, after) => {
   expect(afterRound(roundsOf(all), 9, true, notInstalled)).toEqual(after);
+});
+
+test('a failed test whose output has nothing to look up skips the researcher, and says so', () => {
+  const after = (all: Rounds, notInstalled: Rung[] = []) => afterRound(roundsOf(all), 9, true, notInstalled, false);
+  expect(after([[A], [A]])).toEqual({ next: asked, had: [], leftOut: [] });
+  expect(after([[A], [A, asked], [A]])).toEqual({ next: ideas, had: [asked], leftOut: [], noFacts: true });
+  expect(after([[A], [A, asked], [A]], [facts])).toEqual({ next: ideas, had: [asked], leftOut: [], noFacts: true });
+  expect(after([[A], [A, asked], [A, ideas], [A]])).toEqual({ next: 'same again', had: [asked, ideas], leftOut: [], noFacts: true });
 });
 
 const check = (more: Partial<CheckResult> = {}): CheckResult => ({ name: 'Tests', command: 'npm test', ok: true, seconds: 1, log: '', end: '', ...more });

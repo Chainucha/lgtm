@@ -16,6 +16,7 @@ import { CHECK, fakeGithub } from '../host/fake-github.ts';
 import { createGithub, type Github } from '../host/github.ts';
 import { openStore, type Store } from '../store/store.ts';
 import { createDriver } from './driver.ts';
+import { createFacts } from './facts.ts';
 import { createLandings, type Landings } from './landings.ts';
 import { createModels } from './models.ts';
 import { createPost } from './post.ts';
@@ -89,7 +90,7 @@ function drive(landing: Landing) {
   orca.opens('t');
   const passes = (run: number): Evidence => ({ run, at: 0, version: 'v1', steady: true, checks: [], shows: [] });
   const { round } = createDriver({
-    store: saved, host: orca.host, chats: orca.chats, post: createPost({ store: saved, runs: orca.runs }), limits, letIn: async () => {}, makePlace: async () => {}, proofOf: () => 'C:/proof', isInstalled: () => true, knownFor: () => NOTHING_KNOWN, testsOf: async () => null, leftOut: async () => [],
+    store: saved, host: orca.host, chats: orca.chats, post: createPost({ store: saved, runs: orca.runs }), limits, letIn: async () => {}, makePlace: async () => {}, proofOf: () => 'C:/proof', factsOf: createFacts(() => ({ name: 'Shop', folder: 'C:/shop' })), isInstalled: () => true, knownFor: () => NOTHING_KNOWN, testsOf: async () => null, leftOut: async () => [],
     versionOf: async () => 'v1', commitOf: async () => at(project, 'main'), baseOf: async (_, base) => base, check: async (_, run) => passes(run),
     async testTogether(task, commit, run) {
       const together = await putTogether(project, commit, 'Merge lgtm task 1', 'leave', await landings.targetFor(task));

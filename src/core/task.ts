@@ -232,8 +232,9 @@ export type TaskEvent =
   /**
    * `change` means that only other work helps, so it goes back to who can change it, wherever the step goes else.
    * `failures` is what lgtm saw itself in a round of a loop, and `commit` the newest one then. `notInstalled` is the help that has no agent here.
+   * `nothingToLookUp` means that the output of the checks has no words of a public tool.
    */
-  | ({ kind: 'failed'; run: number; change?: true; failures?: Failure[]; commit?: string; notInstalled?: Rung[] } & Outcome)
+  | ({ kind: 'failed'; run: number; change?: true; failures?: Failure[]; commit?: string; notInstalled?: Rung[]; nothingToLookUp?: true } & Outcome)
   /** lgtm pushes the task's branch now, or it is at origin. What comes after can still fail, so each is saved on its own. */
   | { kind: 'pushing' | 'pushed'; run: number }
   /** The work is at origin now. `did` is for the history. */
@@ -460,18 +461,18 @@ const STOPPED: Record<Exclude<Next, 'go on' | Rung>, (rounds: Rounds, had: Rung[
   'no adviser': () => 'The last rounds brought it no further, and this team does not ask the adviser.',
 };
 
-function failRound(task: Task, { why, failures, commit, notInstalled }: Extract<TaskEvent, { kind: 'failed' }>, at: number): Task {
+function failRound(task: Task, { why, failures, commit, notInstalled, nothingToLookUp }: Extract<TaskEvent, { kind: 'failed' }>, at: number): Task {
   const step = stepOf(task);
   const { did = '', ...rest } = task;
   const failed: Failure[] = failures?.length ? failures : [step.who === LGTM ? { kind: 'check', name: step.name, errors: errorLinesOf(why) } : { kind: 'review', name: step.name, says: why }];
   const round: Round = { number: roundsNow(task).length + 1, at, step: step.id, failed, did, ...(commit && { commit }) };
-  const { next, had, leftOut }: After = afterRound([...roundsNow(task), round], task.loop.rounds!, task.loop.adviser, notInstalled);
-  const after: Task = { ...rest, rounds: [...(task.rounds ?? []), { ...round, ...(leftOut.length && { leftOut }) }] };
+  const { next, had, leftOut, noFacts }: After = afterRound([...roundsNow(task), round], task.loop.rounds!, task.loop.adviser, notInstalled, !nothingToLookUp);
+  const after: Task = { ...rest, rounds: [...(task.rounds ?? []), { ...round, ...(leftOut.length && { leftOut }), ...(noFacts && { noFacts }) }] };
   if (next === 'go on' || isRung(next)) {
     const again = enter(after, workStep(task.loop)!.id);
     return next === 'go on' ? again : askHelp(again, at, next);
   }
-  const reasons = [STOPPED[next](task.loop.rounds!, had), leftOutWords(leftOut), `Failed last: ${failedWords(failed)}`];
+  const reasons = [STOPPED[next](task.loop.rounds!, had), leftOutWords(leftOut, noFacts), `Failed last: ${failedWords(failed)}`];
   return { ...after, state: { kind: 'needs-you', why: reasons.filter(Boolean).join(' ') } };
 }
 

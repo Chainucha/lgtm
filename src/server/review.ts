@@ -396,11 +396,12 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       of: loop.rounds,
       reached: isBeforeYou(loop, step) ? null : roundsNow(task).length + 1,
       failed: rounds.map((round, i) => {
-        const { number, at, did, leftOut = [] } = round;
+        const { number, at, did, leftOut = [], noFacts } = round;
+        const skipped = leftOutWords(leftOut, noFacts);
         const help = helpOf(round);
         return {
           number, at, did, step: nameOf(round.step), failed: round.failed.map((one) => (one.kind === 'review' && one.says) || failedWords([one])), isOld: i < roundsBefore,
-          ...(help && { help: { rung: help.rung, said: saidBy(help) } }), ...(leftOut.length && { leftOut: leftOutWords(leftOut) }),
+          ...(help && { help: { rung: help.rung, said: saidBy(help) } }), ...(skipped && { leftOut: skipped }),
         };
       }),
     };

@@ -18,6 +18,7 @@ import { readTeamFiles, saveTeam } from '../store/teams.ts';
 import { createAdviser } from './adviser.ts';
 import { createCommands } from './commands.ts';
 import { createDriver, type TestedTogether } from './driver.ts';
+import { createFacts } from './facts.ts';
 import { createModels } from './models.ts';
 import { createPost } from './post.ts';
 import { createTokens } from './tokens.ts';
@@ -54,9 +55,12 @@ let over: { used: number; limit: number } | null;
 let agentsAtOnce: number;
 let testTogether: (run: number) => Promise<TestedTogether>;
 
+/** What the checks print when a test fails. */
+let output = '';
+const PRINTS = 'expected 1, got 2 for Jane\nTypeError: cache.get is not a function';
 const seen = (run: number, { shows }: Pick<Task, 'shows'>): Evidence => ({
   run, at: Date.now(), version, steady,
-  checks: [{ name: 'Tests', command: 'npm test', ok: !failing.length, seconds: 1, log: '', end: failing.length ? 'expected 1, got 2' : '', tests: { passed: 3, failed: failing.length, ...(failing.length && { names: failing }) } },
+  checks: [{ name: 'Tests', command: 'npm test', ok: !failing.length, seconds: 1, log: '', end: failing.length ? output : '', tests: { passed: 3, failed: failing.length, ...(failing.length && { names: failing }) } },
     ...(typeErrors ? [{ name: 'Types', command: 'tsc', ok: false, seconds: 1, log: '', end: 'see the log\n'.repeat(60), errors: typeErrors }] : [])],
   shows: shows.map((one) => ({ ...one, result: 'passed', note: '', pictures: [] })),
 });
@@ -68,11 +72,11 @@ function connect() {
   const models = createModels({ task: store.task, list: () => FIRST_MODELS, inFile: () => null, newestCommit: async () => null, foundIn: async () => [] });
   const knownFor = () => NOTHING_KNOWN;
   tokens = createTokens({ store, folders: () => [home], limit: () => inSettings });
-  const adviser = createAdviser({ store, tokens: { over: (id) => countTokens(id) }, host: orca.host, limits, knowledge: { for: knownFor }, wiki: () => null, lessonsAfter: () => null, folderOf: () => 'C:/shop' });
+  const adviser = createAdviser({ store, tokens: { over: (id) => countTokens(id) }, host: orca.host, limits, knowledge: { for: knownFor }, wiki: () => null, lessonsAfter: () => null, factsOf: createFacts(() => ({ name: 'Shop', folder: 'C:/shop' })), folderOf: () => 'C:/shop' });
   const driver = createDriver({
     store, host: orca.host, post, chats: orca.chats, limits, letIn: async () => {}, makePlace: async () => {}, check: async (task, run) => seen(run, task), versionOf: async () => version, commitOf: async () => `c${store.task(1).runs}`,
     baseOf: async (_, base) => base, origin: { look: async () => ({ state: 'merged' }), mergeThere: async () => ({ state: 'merged' }), follow: async () => '', leave: async () => {} },
-    testTogether: async (_task, _commit, run) => testTogether(run), merge: async () => ({ state: 'merged', into: 'main' }), proofOf: () => 'C:/proof', isInstalled: (agent) => !absent.includes(agent), knownFor, leftOut: async () => [], testsOf: async () => testChange, models, tokens: { over: (id) => (over ? Promise.resolve(over) : tokens.over(id)), limitOf: tokens.limitOf },
+    testTogether: async (_task, _commit, run) => testTogether(run), merge: async () => ({ state: 'merged', into: 'main' }), proofOf: () => 'C:/proof', factsOf: createFacts(() => ({ name: 'Shop', folder: 'C:/shop' })), isInstalled: (agent) => !absent.includes(agent), knownFor, leftOut: async () => [], testsOf: async () => testChange, models, tokens: { over: (id) => (over ? Promise.resolve(over) : tokens.over(id)), limitOf: tokens.limitOf },
   });
   const command = createCommands({
     home, store, post, limits, stopWork: driver.stop, versionOf: async () => version, leftOut: async () => [], removeCopy: async () => {},
@@ -99,6 +103,7 @@ beforeEach(() => {
   inSettings = undefined;
   writes = true;
   typeErrors = null;
+  output = PRINTS;
   testTogether = async (run) => ({ state: 'tested', into: 'main', commit: 'm1', evidence: seen(run, { shows: [] }) });
   connect();
 });
@@ -301,12 +306,13 @@ test('the same again after the advice gets facts, then the ideas of three agents
   await advised();
   await tries('sorts');
   const asked = await researched(`${FACTS} s3cret`);
-  expect(asked).toContain('Failed: the test "sorts"');
-  expect(asked).toContain('expected 1, got 2');
-  expect(asked).toContain('nothing in a search may name the user, the project or its files, or hold code or text of the project');
+  expect(asked).toContain('A test of the project failed.\nThe program says:\nTypeError: ... is not a function\n');
+  expect(asked).toContain('nothing in a search or in an address that you open may name the user, the project or its files, or hold code or text of the project');
+  expect(asked).toContain("Don't read the files of the project either. All that you need is in this message.");
+  expect(asked).toContain('Open only public pages.');
   expect(asked).toContain('"Nothing found" is a good answer');
   // What it does not know can't end up in a search.
-  for (const own of ['Filter the list', 'Keep the filter', 'C:/shop']) expect(asked).not.toContain(own);
+  for (const own of ['Filter the list', 'Keep the filter', 'C:/shop', 'sorts', 'Jane', 'cache.get', 'it filters']) expect(asked).not.toContain(own);
   const withFacts = await tries('sorts');
   expect(withFacts).toContain('The researcher looked this up after the last round');
   expect(withFacts).toContain('https://zod.dev/cache [hidden]');
@@ -1069,6 +1075,29 @@ test('a team on auto starts nothing before the user agreed on the goal and knows
   expect(store.openTasks()).toEqual([]);
   await lgtm('start', 'One', '--loop', 'auto');
   expect(task().loop.rounds).toBe('auto');
+});
+
+test('a failure without anything to look up goes from the adviser to the brainstorm, and the page says why', async () => {
+  output = 'expected 1, got 2';
+  await start('--loop', '9');
+  await triesAfter(advised);
+  await proposed(...IDEAS);
+  expect(task().rounds!.at(-1)).toMatchObject({ help: { rung: 'brainstorm' }, noFacts: true });
+  await tries('sorts');
+  expect(why()).toBe('The same thing failed again after lgtm asked the adviser and three agents for new ideas. lgtm did not ask researcher, because there is nothing to look up in this failure. Failed last: the test "sorts"');
+  expect(orca.agents().map(({ role }) => role)).not.toContain('researcher');
+});
+
+test('a criterion that stays not met is nothing to look up', async () => {
+  await start('--loop', '9', '--decision', NEXT_STEP);
+  for (const help of [async () => {}, async () => {}, advised]) {
+    await help();
+    await tries();
+    await judged('NOT MET: 2 | src/customers.ts:12 says nothing to Jane');
+  }
+  await round();
+  expect(thinking()).not.toHaveLength(0);
+  expect(orca.agents().map(({ role }) => role)).not.toContain('researcher');
 });
 
 const NEXT_STEP = 'judge | The error says what to do next';

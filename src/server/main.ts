@@ -28,6 +28,7 @@ import { createAdviser } from './adviser.ts';
 import { createApp, type Service } from './app.ts';
 import { createCommands } from './commands.ts';
 import { createDriver } from './driver.ts';
+import { createFacts } from './facts.ts';
 import { createFoundIn } from './found.ts';
 import { createKnowledge } from './knowledge.ts';
 import { createLandings } from './landings.ts';
@@ -84,10 +85,12 @@ function start(): Service {
   const wiki = () => settings.now().wiki ?? null;
   const knowledge = createKnowledge({ store, wiki, projects: projects.all, proofFolder });
   const tokens = createTokens({ store, folders: configFolders, limit: () => settings.now().token_limit });
+  const factsOf = createFacts(projects.get);
   const adviser = createAdviser({
     store, tokens, host, limits, knowledge, wiki,
     lessonsAfter: () => settings.now().lessons_after ?? null,
     folderOf: (project) => projects.get(project).folder,
+    factsOf,
     ...(model && { model }),
   });
   const cleanFor = (task: Task) => (text: string) => blankOut(text, projects.secretsOf(task.project));
@@ -189,6 +192,7 @@ function start(): Service {
     testsOf,
     models,
     isInstalled,
+    factsOf,
     proofOf,
   });
   const command = createCommands({

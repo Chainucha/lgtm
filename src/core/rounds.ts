@@ -13,18 +13,18 @@ export type Failure = { kind: 'check' | 'test' | 'picture' | 'decision' | 'crite
 
 /**
  * A round that failed. `number` counts from 1, and again from 1 after you looked. `step` is the one that failed, and `did` is what the worker said it did.
- * `help` is there when lgtm asked for help after this round. `leftOut` names the help that it skipped there, because its agent is not installed.
+ * `help` is there when lgtm asked for help after this round. `leftOut` names the help that it skipped there, because its agent is not installed, and `noFacts` that it skipped the researcher, because there was nothing to look up.
  * `advice` is what an older lgtm kept in the place of `help`, when it knew only the adviser. Null means that none came.
  */
-export type Round = { number: number; at: number; step: string; failed: Failure[]; did: string; commit?: string; help?: Help; leftOut?: Rung[]; advice?: string | null };
+export type Round = { number: number; at: number; step: string; failed: Failure[]; did: string; commit?: string; help?: Help; leftOut?: Rung[]; noFacts?: true; advice?: string | null };
 
 /**
  * One of the ladder means that lgtm asks that now. `same again` means that nothing is left to ask about it, and `nobody` that no agent was there to ask.
  * `no adviser` means that the team wants no help.
  */
 export type Next = 'go on' | Rung | 'used up' | 'same again' | 'nobody' | 'no adviser';
-/** `had` is what lgtm asked about the same failure before, and `leftOut` what it would have asked now, but its agent is not installed. */
-export type After = { next: Next; had: Rung[]; leftOut: Rung[] };
+/** `had` is what lgtm asked about the same failure before, and `leftOut` what it would have asked now, but its agent is not installed. `noFacts` means that it was the turn of the researcher, and nothing in the failure can be looked up. */
+export type After = { next: Next; had: Rung[]; leftOut: Rung[]; noFacts?: true };
 
 export const isRung = (next: Next): next is Rung => LADDER.some((rung) => rung === next);
 
@@ -102,8 +102,9 @@ function askedBefore(before: Round[], now: Round): Rung[] {
 /**
  * What comes after the last of these rounds, which failed. `rounds` holds those since you last looked, and `most` is how many the loop may have.
  * `adviser` is false for a team that wants no help, and `notInstalled` names the help whose agent is not installed.
+ * `hasFacts` is false when the output of the checks has nothing that can be looked up. Any other failure is only about the project.
  */
-export function afterRound(rounds: Round[], most: Rounds, adviser: boolean, notInstalled: Rung[] = []): After {
+export function afterRound(rounds: Round[], most: Rounds, adviser: boolean, notInstalled: Rung[] = [], hasFacts = true): After {
   const just = (next: Next): After => ({ next, had: [], leftOut: [] });
   if (rounds.length >= (most === 'auto' ? MOST_ON_AUTO : most)) return just('used up');
   const now = rounds.at(-1)!;
@@ -116,9 +117,11 @@ export function afterRound(rounds: Round[], most: Rounds, adviser: boolean, notI
   if (!isStuck && !before.some((one) => isEqual(one, now))) return just('go on');
   if (!adviser) return just('no adviser');
   const had = askedBefore(before, now);
-  const left = LADDER.filter((rung) => !had.includes(rung));
+  const canLookUp = hasFacts && now.failed.some(({ kind }) => kind === 'check' || kind === 'test');
+  const left = LADDER.filter((rung) => !had.includes(rung) && (rung !== 'researcher' || canLookUp));
   const next = left.find((rung) => !notInstalled.includes(rung));
-  return { next: next ?? (had.length ? 'same again' : 'nobody'), had, leftOut: next ? left.slice(0, left.indexOf(next)) : left };
+  const noFacts = !canLookUp && !had.includes('researcher') && next !== 'adviser';
+  return { next: next ?? (had.length ? 'same again' : 'nobody'), had, leftOut: next ? left.slice(0, left.indexOf(next)) : left, ...(noFacts && { noFacts }) };
 }
 
 const NAMED = 8;

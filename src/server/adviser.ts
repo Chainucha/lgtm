@@ -9,9 +9,9 @@ import { type Agent, agentTitle, type Host, LESSONS_TITLE } from '../host/host.t
 import type { Learning, Uses } from '../store/lessons.ts';
 import type { Store } from '../store/store.ts';
 import { moveErrand } from './errand.ts';
+import type { FactsOf } from './facts.ts';
 import type { Knowledge } from './knowledge.ts';
 import type { TokenCounter } from './tokens.ts';
-import { versionsIn } from './versions.ts';
 
 const ROLE = HELP.adviser.agent;
 const MOST_TASKS = 5;
@@ -29,6 +29,7 @@ type Options = {
   /** Reads by itself once this many ended tasks wait. Null means only when you ask. */
   lessonsAfter: () => number | null;
   folderOf: (project: string) => string;
+  factsOf: FactsOf;
   model?: string;
 };
 
@@ -45,7 +46,7 @@ export type LessonsAnswer = {
 };
 export type Adviser = ReturnType<typeof createAdviser>;
 
-export function createAdviser({ store, tokens, host, limits, knowledge, wiki, lessonsAfter, folderOf, model }: Options) {
+export function createAdviser({ store, tokens, host, limits, knowledge, wiki, lessonsAfter, folderOf, factsOf, model }: Options) {
   /** The agents this server follows, so that one nobody waits for any more is stopped. Those of an earlier server are in it from the start, because the next round of a loop can begin before the first look at them. */
   const following = new Map<string, Agent>(store.openTasks().flatMap(helpersAtWork).map(({ key, agent }) => [key, agent]));
   let busy = false;
@@ -84,7 +85,7 @@ export function createAdviser({ store, tokens, host, limits, knowledge, wiki, le
       role, folder: task.place.folder, title: agentTitle(id, `${does.toLowerCase()}${helpersOf(rung) > 1 ? ` ${helper + 1}` : ''}`), isWhole: isHelp(rung), ...(model && { model }),
       // Only the next round of a loop waits for it. You can still read late advice.
       ...(task.state.kind === 'ready' && { mostMs: lateMs }),
-      text: () => helpRequest(task, store.history(id), knowledge.for(task), { rung, helper, versionsIn }),
+      text: () => helpRequest(task, store.history(id), knowledge.for(task), { rung, helper, facts: () => factsOf(task, store.evidence(id)) }),
     });
     if (!news) return;
     if (news.kind === 'moved') {

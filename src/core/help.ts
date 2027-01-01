@@ -47,8 +47,9 @@ export const isHelp = (rung: Rung) => (text: string): boolean => new RegExp(Stri
 
 const LIST = new Intl.ListFormat('en-GB');
 export const namesOfRungs = (rungs: Rung[]): string => LIST.format(rungs.map((rung) => HELP[rung].name));
-/** Empty when every agent is there. */
-export function leftOutWords(rungs: Rung[]): string {
+/** Why lgtm skipped help. Empty when it skipped none. `noFacts` means that nothing in the failure can be looked up. */
+export function leftOutWords(rungs: Rung[], noFacts = false): string {
   const agents = rungs.map((rung) => HELP[rung].agent);
-  return agents.length ? `lgtm did not ask ${LIST.format(agents)}, because ${agents.length === 1 ? 'this agent is' : 'these agents are'} not installed.` : '';
+  const missing = agents.length ? `lgtm did not ask ${LIST.format(agents)}, because ${agents.length === 1 ? 'this agent is' : 'these agents are'} not installed.` : '';
+  return [missing, noFacts && `lgtm did not ask ${HELP.researcher.agent}, because there is nothing to look up in this failure.`].filter(Boolean).join(' ');
 }
