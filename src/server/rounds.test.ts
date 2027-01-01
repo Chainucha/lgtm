@@ -272,6 +272,36 @@ test('a failed code review begins the next round with its whole message, and two
   expect(task().state.kind).toBe('your-turn');
 });
 
+test('failed code reviews alone never stop the loop before its rounds are used, and the adviser helps after each two', async () => {
+  await start();
+  for (let i = 1; i <= 5; i++) {
+    await tries();
+    await reviewed(`Fault number ${i}.\nLGTM: failed - fault ${i}`);
+    if (i === 2 || i === 4) await advised();
+  }
+  expect(why()).toBe('All 5 rounds are used, and the goal is not reached. Failed last: Code review: fault 5');
+  expect(task().rounds!.map(({ advice }) => advice)).toEqual([undefined, ADVICE, undefined, ADVICE, undefined]);
+});
+
+test('from its second look on the reviewer first says whether the earlier faults are gone, until a review finds none', async () => {
+  await start();
+  await tries();
+  expect(await reviewed(FAULT)).not.toContain('Code review of this task failed before');
+  await tries('sorts');
+  await advised();
+  await tries();
+  const told = await until('code-reviewer');
+  expect(told).toContain('Code review of this task failed before. Say first for each fault below whether it is gone');
+  expect(told).toContain('\nReview 1: one fault in filter.ts:12\nThe filter drops the last row.');
+  // It finds no fault, and the round fails all the same.
+  version = 'v2';
+  await reviewed(CLEAN);
+  expect(roundsSeen().at(-1)).toBe('3 review: Files changed after the checks');
+  await advised();
+  await tries();
+  expect(await reviewed(CLEAN)).not.toContain('failed before');
+});
+
 test('a decision without proof makes the round fail, and the failure names it', async () => {
   await start('--decision', 'Show the newest first');
   await tries();

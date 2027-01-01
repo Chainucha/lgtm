@@ -42,24 +42,32 @@ const hasName = (one: Failure, other: Failure) => one.kind === other.kind && one
 const isSame = (one: Failure, other: Failure) => hasName(one, other) && (!one.errors || !other.errors || isSameError(one.errors, other.errors));
 const has = ({ failed }: Round, one: Failure) => failed.some((other) => isSame(one, other));
 
-/** Fewer things fail or a check names fewer errors, and nothing new does. Or all checks pass now and only the code review failed. */
+/** Fewer things fail or a check names fewer errors, and nothing new does. After a failed code review all checks passed, so any that fails now is new. */
 function isProgress(before: Round, now: Round): boolean {
-  if (isReview(before) || isReview(now)) return !isReview(before);
   const pairs = now.failed.map((one) => ({ one, old: before.failed.find((other) => hasName(one, other)) }));
   if (pairs.some(({ old }) => !old)) return false;
   if (now.failed.length < before.failed.length) return true;
   const isLess = ({ one, old }: (typeof pairs)[number]) => !!one.errors && !!old?.errors && isLessError(old.errors, one.errors);
   return pairs.some(isLess) && pairs.every((pair) => isLess(pair) || isSame(pair.one, pair.old!));
 }
-/** Nobody can tell whether two reviews found the same, so they never count as equal here. Two in a row are no progress. */
-const isEqual = (one: Round, other: Round) => !isReview(one) && one.failed.length === other.failed.length && one.failed.every((failure) => has(other, failure));
+const isEqual = (one: Round, other: Round) => one.failed.length === other.failed.length && one.failed.every((failure) => has(other, failure));
 const shares = (one: Round, other: Round) => one.failed.some((failure) => has(other, failure));
+
+/**
+ * Nobody can tell whether two reviews found the same, and a later one often finds other faults that are real. So they never stop the loop.
+ * After each two in a row the adviser helps, and this counts those since it did last.
+ */
+function failedReviews(rounds: Round[]): number {
+  const since = rounds.findLastIndex((round, i) => !isReview(round) || (i < rounds.length - 1 && typeof round.advice === 'string'));
+  return rounds.length - 1 - since;
+}
 
 /** What comes after the last of these rounds, which failed. `rounds` holds those since you last looked, and `most` is how many there may be. */
 export function afterRound(rounds: Round[], most: number, adviser: boolean): Next {
   if (rounds.length >= most) return 'used up';
   const now = rounds.at(-1)!;
   const before = rounds.slice(0, -1);
+  if (isReview(now)) return failedReviews(rounds) < 2 ? 'go on' : adviser ? 'ask' : 'no adviser';
   const isStuck = before.length > 0 && !isProgress(before.at(-1)!, now);
   if (!isStuck && !before.some((one) => isEqual(one, now))) return 'go on';
   if (!adviser) return 'no adviser';

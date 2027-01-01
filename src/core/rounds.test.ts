@@ -33,7 +33,11 @@ test.each<[string, Rounds, Next, number?]>([
   ['better after the advice', [[A, B], [A, B, asked], [A]], 'go on'],
   ['the checks pass now and code review fails', [[A], [review]], 'go on'],
   ['two failed reviews in a row', [[review], [review]], 'ask'],
-  ['a third failed review, after the advice', [[review], [review, asked], [review]], 'same again'],
+  ['a third failed review, after the advice', [[review], [review, asked], [review]], 'go on'],
+  ['a fourth one', [[review], [review, asked], [review], [review]], 'ask'],
+  ['a fifth one', [[review], [review, asked], [review], [review, asked], [review]], 'go on'],
+  ['the last round, also when only the review failed', [[review], [review, asked], [review]], 'used up', 3],
+  ['a failed review between two failures of the same test', [[A], [A, asked], [review], [A]], 'same again'],
   ['two failed reviews with a failed check between them', [[review], [A, asked], [review]], 'go on'],
   ['the checks break after a failed review', [[review], [A]], 'ask'],
   ['the same message of a check without tests', [[types('x')], [types('x'), asked], [types('x')]], 'same again'],
@@ -54,6 +58,9 @@ test('an adviser that gave nothing may be asked again', () => {
   const rounds = roundsOf([[A], [A], [A]]);
   rounds[1]!.advice = null;
   expect(afterRound(rounds, 9, true)).toBe('ask');
+  const reviews = roundsOf([[review], [review], [review]]);
+  reviews[1]!.advice = null;
+  expect(afterRound(reviews, 9, true)).toBe('ask');
 });
 
 const check = (more: Partial<CheckResult> = {}): CheckResult => ({ name: 'Tests', command: 'npm test', ok: true, seconds: 1, log: '', end: '', ...more });

@@ -74,11 +74,11 @@ The plan comes first, once. Then each round has these steps:
 
 1. **Do.** The agent `builder` does the work, a fresh one in each round. If you don't have it, lgtm does not start the loop and says how to [install it](agents.md#install-them). Where a team has another agent for this step, that one stays.
 2. **Check.** lgtm runs the checks, the tests and the pages. Every decision needs proof. What the worker says is not enough.
-3. **Code review.** It comes before your check, and not again after your yes. The reviewer also hears which tests are gone or skipped since the task began, and that is a fault unless a decision asks for it. A team without `code-reviewer` has none in a loop either.
+3. **Code review.** It comes before your check, and not again after your yes. From its second look on, the reviewer first says whether the earlier faults are gone. The reviewer also hears which tests are gone or skipped since the task began, and that is a fault unless a decision asks for it. A team without `code-reviewer` has none in a loop either.
 
 **The goal is reached** when all of this passes for the same files. Then the task is ready for you, as any other. Decisions that only you can judge wait for you and never cost a round. What you answer to a question needs no proof either. Anything else that you decide while the loop runs does, and `lgtm decide 3 "mine | text"` marks one that only you can judge.
 
-**When a round fails,** the next worker gets what failed, and one line for each earlier round. Fewer failed tests, or fewer errors of a check, are progress. If two rounds in a row bring it no further, or the same thing fails again, lgtm asks the adviser and gives the next worker the advice. It gives the adviser 2 minutes from the moment that it begins. When all places for agents are taken, the adviser gets the next free one.
+**When a round fails,** the next worker gets what failed, and one line for each earlier round. Fewer failed tests, or fewer errors of a check, are progress. If two rounds in a row bring it no further, or the same thing fails again, lgtm asks the adviser and gives the next worker the advice. Two code reviews can't be compared, so after each two that fail in a row lgtm asks the adviser and goes on. It gives the adviser 2 minutes from the moment that it begins. When all places for agents are taken, the adviser gets the next free one.
 
 The task stops and needs you when:
 

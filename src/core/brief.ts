@@ -238,6 +238,21 @@ When a decision can't be met, start your last message with "LGTM: failed", and s
 `;
 }
 
+/** What the code reviews before this one found, the oldest first. One that found nothing ends the list, because the faults before it were gone then. */
+function earlierReviews(task: Task, history: HistoryLine[]): string[] {
+  if (!judgesRound(task.loop, task.step)) return [];
+  const faults = (task.rounds ?? []).flatMap(({ failed }) => failed.filter(({ kind }) => kind === 'review').map(({ says }) => says));
+  const own = history.filter(({ step, went }) => step === task.step && went !== null);
+  return own.slice(own.findLastIndex(({ went, why }) => went === 'well' || !faults.includes(why)) + 1).map(({ why, proof }, i) => `Review ${i + 1}: ${why}\n${proof.join('\n')}`);
+}
+
+function reviewsText(reviews: string[]): string {
+  if (!reviews.length) return '';
+  return `
+Code review of this task failed before. Say first for each fault below whether it is gone, with a run that shows it. Only then look for new ones.
+${reviews.map((review) => `\n${review}\n`).join('')}`;
+}
+
 const MOST_TESTS = 30;
 /** Before your yes nobody else would notice, because the checks pass without these tests. */
 function lostTests(change: TestChange | null): string {
@@ -266,6 +281,6 @@ ${numbered(parts(task))}
 ${fromChat(task)}
 What happened so far:
 ${historyText(history)}
-${handedOver(task, history)}${loopRule(task)}${judgesRound(task.loop, task.step) ? lostTests(tests) : ''}${knownText(known)}${fromOrigin(task)}
+${handedOver(task, history)}${loopRule(task)}${reviewsText(earlierReviews(task, history))}${judgesRound(task.loop, task.step) ? lostTests(tests) : ''}${knownText(known)}${fromOrigin(task)}
 ${step.who === MAIN ? forMain(task, task.state.run) : forAgent(task, models)}`;
 }
