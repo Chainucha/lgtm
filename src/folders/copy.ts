@@ -338,9 +338,12 @@ export async function findCopy(project: string, place: Copy): Promise<FoundCopy 
   return { folder: place.folder, risk: await commitsAtRisk(place.folder), ...(await filesAtRisk(project, place)) };
 }
 
+const leftOver = (folder: string) => `Git deleted only a part of ${folder}, and the rest is no copy of the project any more. Close the programs that use it, and delete that folder yourself`;
+
 /** `agreed` are the files of its own that you saw and that may go. */
 export async function removeCopy(project: string, place: Copy, agreed: OwnFile[] = []): Promise<void> {
   const copy = await findCopy(project, place);
+  if (!copy && existsSync(place.folder)) throw new Error(leftOver(place.folder));
   if (!copy) return;
   const { risk, unsaved, own } = copy;
   if (risk) throw new Error(`The copy was kept. ${risk}`);
@@ -356,6 +359,8 @@ export async function removeCopy(project: string, place: Copy, agreed: OwnFile[]
   try {
     await git(project, 'worktree', 'remove', place.folder);
   } catch (error) {
+    // Git forgets a copy before all of it is gone, for example when a program still uses a file in it.
+    if (!(await isCopy(project, place.folder))) throw new Error(leftOver(place.folder));
     throw new Error(`${(error as Error).message.trim()}${await putBack(links)}`);
   }
 }

@@ -1,4 +1,5 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -210,6 +211,24 @@ test('links come back when Git keeps the copy after all', async () => {
   expect(readFileSync(join(copy.folder, 'linked/mine.txt'), 'utf8')).toBe('mine');
   isWhole();
   unlinkSync(join(copy.folder, 'linked'));
+});
+
+test.runIf(process.platform === 'win32')('a copy that Git deletes only in part is never called gone, and no link comes back into what is left', async () => {
+  const { project, copy, outside, isWhole } = await copyAndOutside();
+  mkdirSync(join(copy.folder, 'packages/busy'), { recursive: true });
+  symlinkSync(outside, join(copy.folder, 'linked'), 'junction');
+  // Windows keeps a folder that a program works in.
+  const program = spawn(process.execPath, ['-e', 'console.log(1); setInterval(() => {}, 1000)'], { cwd: join(copy.folder, 'packages/busy'), stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+  await once(program.stdout, 'data');
+  try {
+    await expect(removeCopy(project, copy)).rejects.toThrow(`Git deleted only a part of ${copy.folder}`);
+    expect(existsSync(join(copy.folder, 'linked'))).toBe(false);
+    await expect(removeCopy(project, copy)).rejects.toThrow('Close the programs that use it, and delete that folder yourself');
+  } finally {
+    program.kill();
+    await once(program, 'exit');
+  }
+  isWhole();
 });
 
 test('a copy with a submodule keeps its links, because Git keeps such a copy', async () => {
