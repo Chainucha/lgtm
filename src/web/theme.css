@@ -161,6 +161,17 @@
   cursor: crosshair;
 }
 
+/* A card on the canvas has a fixed size, so its type grows neither for a finger nor with the font size of the browser. You zoom in instead. Nothing in it is smaller than 13 px. */
+.card-type {
+  --spacing: 4px;
+  --text-lead: 15px;
+  --text-lead--line-height: 22px;
+  --text-label: 13px;
+  --text-label--line-height: 18px;
+  --text-small: 13px;
+  --text-small--line-height: 18px;
+}
+
 @keyframes appear {
   from { opacity: 0; }
 }

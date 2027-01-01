@@ -1,6 +1,8 @@
 # UI spec: the Board, and the shell that all pages share
 
-> Since 29 December 2026 the board opens by **Importance**, a bento of tiles that is described in the README. It took the place of **Overall**, which this spec still drew. Project and Team are as below.
+> Since 29 December 2026 the board opens by **Importance**, a bento of tiles that is described in the README. It took the place of **Overall**, which this spec still drew.
+>
+> Since 1 January 2027 the cards of Project and Team look like those tiles. Part 3.1 to 3.4 describes them as they are now. The rest of this page is the plan from before, and sizes in it can be older.
 
 For one person who runs 2 or 3 projects alone. The Board answers **what needs me now?** and leads to one action: open the review, or show the terminal.
 
@@ -127,87 +129,85 @@ You write normal classes, text is sharp at all three steps, and the card keeps i
 
 | | Far | Middle | Close |
 |---|---|---|---|
-| Live card | 160 × 94 | 320 × 188 | 512 × 301 |
-| Older card | 160 × 43 | 320 × 86 | 512 × 138 |
+| Live card | 160 × 78 | 320 × 156 | 512 × 250 |
+| Older card | 160 × 35 | 320 × 70 | 512 × 112 |
 | Lane head | 26 high | 52 | 83 |
 | Note | 130 × 85 | 260 × 170 | 416 × 272 |
 
-Frame: `<article className="group relative size-full rounded-lg border border-faint bg-raised shadow-card">`. The title is a `<button>` with `after:absolute after:inset-0`, so the whole card is one target. Other buttons in the card get `relative z-10 nodrag`.
+The card is `rounded-lg bg-raised`, without a border or a shadow. The title is a `<button>` with `after:absolute after:inset-0`, so the whole card is one target. Other buttons in the card get `relative z-10 nodrag`.
+
+Middle and Close are the two lower forms of a tile of Importance. `Words.tsx` draws the words of both, and the height of the tile or card decides the space around them. What differs is why each one exists: a tile is a link, and a card opens its details and can be dragged.
+
+Type comes from the tokens in `theme.css`: title `text-lead` (15 px), everything else 13 px. `card-type` holds these sizes on every device, because a card can't grow with its words.
 
 ### 3.2 A task
-Far, `px-2.5 py-2`. Status is `card.short`, title `text-[13px] leading-[17px] font-medium line-clamp-3`, the track 3 px high:
+Far, 160 × 78. The short status, and the title on up to 3 lines. What needs you has a strip of its picture at the left:
 
-    +----------------------+
-    | (o) Ready for you    |
-    | Slice 5b: the 5a     |
-    | follow-ups           |
-    | ■■■■ ■■■■ ▬▬▬▬ ---- |
-    +----------------------+
-Middle, `p-4`. Title 2 lines, `card.about` 2 lines in `soft`, the track 4 px high at the bottom:
+    +----+-----------------+
+    |::::| Ready for you   |
+    |::::| Slice 5b: the   |
+    |::::| 5a follow-ups   |
+    +----+-----------------+
+Middle, `p-3`, with an edge of 80 px:
 
-    +------------------------------------------+
-    | (o) Ready for you                  6 min |
-    | Slice 5b: the 5a follow-ups              |
-    | 4 of 6 decisions proven                  |
-    |                                          |
-    | ■■■■■■■■ ■■■■■■■■ ■■■■■■■■ ▬▬▬▬▬▬▬▬ ---- |
-    | Step 4 of 5                 shop, task 3 |
-    +------------------------------------------+
-Close, `p-5`. Title 20 px on 2 lines, `about` 3 lines, steps with names, buttons `h-9`:
+    +----------+-------------------------------+
+    |::::::::::| (o) Ready for you             |
+    |::::::::::| Slice 5b: the 5a follow-ups   |
+    |::::::::::| shop, task 3, 6 min           |
+    |::::::::::| 4 of 6 decisions proven       |
+    +----------+-------------------------------+
+    |   [v]    | (o) Working, 2 helpers        |
+    |    |     | Slice 5c: the small fixes     |
+    |   [>_]   | shop, task 4, now             |
+    |    Do    | Runs npm test                 |
+    |    |     |                               |
+    |   [=]    |                               |
+    +----------+-------------------------------+
+Close, `p-4`, with an edge of 128 px:
 
-    +----------------------------------------------------------+
-    | (o) Ready for you                                  6 min |
-    | Slice 5b: the 5a follow-ups                              |
-    | 4 of 6 decisions proven                                  |
-    | shop, task 3, Build                                      |
-    | ■■■■■■■■ ■■■■■■■■ ■■■■■■■■ ▬▬▬▬▬▬▬▬▬ -------------      |
-    | Plan     Do       Check    You check  Code review        |
-    | [eye Open review] [>_ Show terminal]  Heard from 2 min ago |
-    +----------------------------------------------------------+
-- Time: `<Time at={item.at} now={now} />` from `SessionRow.tsx`, in `dim`. Its class is fixed to `text-soft` today, so let it take a class.
-- Place: the lane already says part of it. Project view `task 3`, Team `shop, task 3`.
-- `StepTrack` reads `task.steps`. Past `bg-dim`, now `bg-text` and 6 px high, next `bg-line`. `role="img"`, `aria-label="Step 4 of 5, You check"`. More than 6 steps at Close: only the name of the step it is on.
-- Right of the buttons, one line: `Heard from 2 min ago` when `task.heardAt` is set (`Heard from just now` below a minute), else `4 of 6 decisions proven` when `task.proven` is set and `about` doesn't say it already.
+    +-------------+--------------------------------------------+
+    |:::::::::::::| (o) Ready for you                          |
+    |:::::::::::::| Slice 5b: the 5a follow-ups                |
+    |:::::::::::::| shop, task 3, 6 min                        |
+    |:::::::::::::| 4 of 6 decisions proven                    |
+    |:::::::::::::| [v]-[v]-[v]-[ You check ]-[ ]-[ ]          |
+    |:::::::::::::| [eye Open review] [>_ Show terminal]       |
+    +-------------+--------------------------------------------+
+- **The edge.** What needs you shows its page. A task without one, and all work that goes on without you, shows its steps. So a page on the board always means that something waits for you.
+- **The steps.** At Middle they stand in the edge: the step before, the step of now with its name on up to 2 lines, and the next one. At Close the steps stand in a row above the buttons, with finished ones as a number when there is no room for all, and the edge only has the block of now. The steps are read aloud once, as `Step 2 of 7, Do`.
+- **The place.** The project only in Team, because the lane of Project says it. Then `into <branch>` when that is not the main branch, the number, and the time. Long names are cut off, the number and the time never.
+- **The text.** At Middle one or two lines: the reason why it waits, what it does now, or what it needs from you. Work that goes on without a reason and without news has no text there, because status and steps say it. Close always has the text, and what it does now below the steps.
+- **A contest** has a line for each attempt in place of the steps. At Middle its title then has one line, and next to three attempts there is no room for a text.
+- **The buttons** are only at Close. The first one is filled when the card needs you.
 
 ### 3.3 A chat
-Far has status and title as above, without a track. Middle and Close:
+It has no page and no steps, so its words take the whole width. One that needs you has its icon in the edge, so it stands out like a task does.
 
-    +------------------------------------------+
-    | (?) Waits for you                  6 min |
-    | Filter the ranking by Genre              |
-    | Should I also delete the old table?      |
-    | feature/genre                       shop |
-    +------------------------------------------+
-    +----------------------------------------------------------+
-    | (?) Waits for you                                  6 min |
-    | Filter the ranking by Genre                              |
-    | shop, feature/genre                                      |
-    | You asked  Let people filter the list by Genre, and ...  |
-    | It said    The filter works. Should I also delete the    |
-    |            old table?                                    |
-    | [>_ Show terminal]                                       |
-    +----------------------------------------------------------+
-- Middle: `about` gets 3 lines, because there is no track. Bottom left `session.branch`, else `session.workspace`, with `truncate`.
-- Close: `You asked` and `It said` in `dim`, 2 lines each, cleaned with `lines` from `work.ts` (export it). While it waits for you, `It said` shows the last 2 lines, because the question is at the end. Terminal closed (`!session.open`): no button, but `Its terminal is closed.` in `dim`.
-- **Outside your projects:** icon `Lock`, title `A chat outside your projects`, below it `lgtm doesn't show what it is about.` `Show terminal` still works. No branch and no texts.
-- **Older card at Middle**, `px-4 py-2.5 bg-quiet`: line 1 title 15 px `truncate` and the time, lines 2 and 3 `about` in 13 px `dim`. At Far: title, then the time. At Close: also project and branch. An older task looks the same and has no track.
+    +----------+-------------------------------+
+    |          | (?) Waits in the terminal     |
+    |   (?)    | Filter the ranking by Genre   |
+    |          | shop, 6 min                   |
+    |          | Should I also delete the old  |
+    |          | table?                        |
+    +----------+-------------------------------+
+- Close: `You asked` on 1 line and `It said` on 2, the end of what it said, because a question stands there. Terminal closed: no button, but `Its terminal is closed.`
+- **Private:** a `Lock` before the title `Private chat`, and a sentence that lgtm doesn't show what it is about.
+- **Older card**, `bg-quiet`, for tasks and chats: title and time at Far. At Middle also one line of text, at Close two.
 
 ### 3.4 States
 | State | Look | Icon |
 |---|---|---|
-| Needs you, amber | `border-2 border-amber`, status `text-amber font-medium`, title `font-bold` | `Eye` ready, `MessageSquare` waits in Orca, `GitMerge` ready to merge |
+| Needs you, amber | `border-2 border-amber`, status `text-amber font-medium` | `Eye` ready, `MessageSquare` asks, `GitMerge` ready to merge |
 | Needs you, red | The same in `red` | `OctagonAlert` stopped, `Unplug` gone silent |
-| Working, code review | `raised`, status in `soft` | `CircleDot`. It doesn't spin: `Heard from` says more |
-| Waiting | `raised`, title in `soft`, status in `dim` | `Clock` |
-| Finished, not looked at yet | `raised`, title `font-bold text-text`. News, so no colour | `CircleCheck` |
-| Older | `OLD` size, `quiet`, no shadow, title in `soft`. Its status shows only when it says something: `Done`, `Abandoned`, `Stopped halfway`, `Finished, not looked at yet`. `Looked at` is hidden text, because the lane says `older` once | none, `CirclePause` for halfway |
-| Hover | `bg-lift border-line` | |
+| Working | Status in `soft` | `CircleDot` |
+| Waiting | Status and title in `soft` | `Clock` |
+| Finished, not looked at yet | Status in `text` | `CircleCheck` |
+| Older | The small card, `quiet`, title in `soft`. Its status shows only when it says something | none |
+| Hover, or its details are open | `bg-lift` | |
 | Focus | `outline-2 outline-offset-2 outline-ring`, for keyboard only | |
-| Selected, so open | `bg-lift border-ring` while its details are open | |
-| Found | `ring-4 ring-ring`, until the next click or key | |
-| Dragged | `shadow-float`, 2% larger, on top. Its lane shows a dashed empty place | |
+| Dragged | `shadow-float`, 2% larger, on top. Its lane shows an empty place | |
 
-Amber and red keep their border in every state, so a selected card still says it needs you.
+On the board of Importance the place of a tile says what matters. Here only the frame does, so amber and red keep it in every state.
 
 ### 3.5 Click: the card opens in place
 A click opens `Details` over the card, at any zoom. It doesn't jump to Orca at once: a click on a map must not pull another window to the front. What needs you has a one-click button in the panel.

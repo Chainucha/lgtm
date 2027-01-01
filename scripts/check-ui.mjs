@@ -853,10 +853,16 @@ async function board(demo) {
     await page.waitForTimeout(500);
     const at = await page.locator('[data-id="task 8"]').evaluate((node) => ({ place: node.style.transform, size: `${node.offsetWidth}x${node.offsetHeight}` }));
     check(at.place === `translate(${SPOT.x}px, ${SPOT.y}px)` && at.size === '320x156', `${level}: a card you placed is at ${JSON.stringify(at)}`);
-    const cut = await page.locator('.react-flow__node-card article').evaluateAll((all) => all.filter((card) => card.scrollHeight > card.clientHeight + 1 || [...card.querySelectorAll('button, p, img, [role=img]')].some((part) => part.getBoundingClientRect().bottom > card.getBoundingClientRect().bottom)).map((card) => card.textContent.slice(0, 40)));
+    const cut = await page.locator('.react-flow__node-card article').evaluateAll((all) => all.filter((card) => [card, ...card.querySelectorAll('div')].some((part) => part.scrollHeight > part.clientHeight + 1 || part.scrollWidth > part.clientWidth + 1) || [...card.querySelectorAll('button, p, img, [role=img]')].some((part) => part.getBoundingClientRect().bottom > card.getBoundingClientRect().bottom)).map((card) => card.textContent.slice(0, 40)));
     check(!cut.length, `${level}: the words of a card are cut off: ${cut.join(' | ')}`);
     const drawn = await page.locator('.react-flow__node-card article').evaluateAll((all) => all.filter((card) => /border-(red|amber)/.test(card.className) && !card.querySelector('[data-picture]')).length);
     check(!drawn, `${level}: ${drawn} cards that need you have no picture`);
+    // At Far a card has no room for the steps.
+    const still = await page.locator('[data-id="task 8"]').getByRole('img', { name: /^Step 2 of \d+, Do$/ }).count();
+    check(still === (level === 'far' ? 0 : 1), `${level}: a card at work has ${still} drawings of its steps`);
+    // A card is drawn in screen pixels at its level, whatever the zoom is.
+    const tiny = await page.locator('.react-flow__node-card article').evaluateAll((all) => [...new Set(all.flatMap((card) => [...card.querySelectorAll('*')]).filter((one) => [...one.childNodes].some((node) => node.nodeType === 3 && node.data.trim())).filter((one) => parseFloat(getComputedStyle(one).fontSize) < 13).map((one) => one.textContent.slice(0, 30)))]);
+    check(!tiny.length, `${level}: words on a card are smaller than 13 px: ${tiny.join(' | ')}`);
   }
   await page.go('');
   check((await loudCards()) === waiting, 'The page forgets that you hid the list');
@@ -1057,8 +1063,8 @@ async function reasons(demo) {
     await page.keyboard.press('2');
     await page.waitForTimeout(500);
     check((await about.textContent()).startsWith(WHY), 'At normal size a card does not say why its task waits');
-    const [words, steps] = await Promise.all([about, page.locator('[data-id="task 11"] [role=img]')].map((one) => one.boundingBox()));
-    check(words.height < 20 && words.y + words.height <= steps.y, `The reason on a card lies on its steps: ${JSON.stringify([words, steps])}`);
+    const [words, steps, all] = await Promise.all([about, page.locator('[data-id="task 11"] [role=img]'), page.locator('[data-id="task 11"] article')].map((one) => one.boundingBox()));
+    check(words.height < 38 && steps.x + steps.width <= words.x && words.y + words.height < all.y + all.height - 8, `The reason on a card lies on its steps, or is cut off: ${JSON.stringify([words, steps, all])}`);
   }
   tasks((all) => all.map(({ afterWhy: _, ...task }) => task));
   await page.go('');
@@ -3020,7 +3026,7 @@ async function contestCards(demo) {
     for (const key of ['1', '2', '3']) {
       await page.keyboard.press(key);
       await page.waitForTimeout(500);
-      const cut = await card.locator('article').evaluate((one) => one.scrollHeight > one.clientHeight + 1 || [...one.querySelectorAll('button, p, img, li')].some((part) => part.getBoundingClientRect().bottom > one.getBoundingClientRect().bottom));
+      const cut = await card.locator('article').evaluate((one) => [one, ...one.querySelectorAll('div')].some((part) => part.scrollHeight > part.clientHeight + 1) || [...one.querySelectorAll('button, p, img, li')].some((part) => part.getBoundingClientRect().bottom > one.getBoundingClientRect().bottom));
       check(!cut, `The card of a contest that ${what} is cut off at level ${key}`);
       await card.screenshot({ path: join(WEB, `../../dist/proof/contest-card-${what.replaceAll(' ', '-')}-${key}.png`) });
     }

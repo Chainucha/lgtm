@@ -24,7 +24,7 @@ Work has three forms on a computer. It opens in the one you used last.
 **Board** shows your tasks and all your other Claude chats, in Orca and outside it. **View** changes how the board is grouped:
 
 - **Importance** is the default. What needs you takes two thirds of the board, with one tile for each task. Beside it is what is at work. Below that are three lines you can open: what waits for its turn, finished chats, and older work.
-- **Project** and **Team** show your work as cards on a canvas. Click a card to open it in place. Drag cards where you want them, add notes, and press Ctrl+Z to undo. While the sidebar is open, what waits for you is only there, so each task shows once.
+- **Project** and **Team** show your work as cards on a canvas. A card that needs you has a coloured frame and a picture of its page. Work that goes on without you shows its steps instead. Zoom in, and a card shows more of its steps, and its buttons. Click a card to open it in place. Drag cards where you want them, add notes, and press Ctrl+Z to undo. While the sidebar is open, what waits for you is only there, so each task shows once.
 
 Nothing on the board moves while your mouse is on it. Press N to go to the next task that needs you.
 

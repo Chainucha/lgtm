@@ -2,7 +2,7 @@ import type { Node, NodeProps } from '@xyflow/react';
 import { memo, type MouseEvent } from 'react';
 import type { TaskLine } from '../api.ts';
 import { AtLevel, useLevel } from '../board/AtLevel.tsx';
-import { frameOf, newsOf } from '../board/Card.tsx';
+import { frameOf } from '../board/Card.tsx';
 import { besideStatus, type Card, shortOf, ZOOM } from '../board/cards.ts';
 import { StatusMark } from '../shell/StatusMark.tsx';
 import { WorkPicture } from '../shell/WorkPicture.tsx';
@@ -11,6 +11,8 @@ import { type GraphLane, HEAD, type Line, NODE } from './layout.ts';
 export type TaskNode = Node<{ task: TaskLine; card: Card; name: string; look: 'normal' | 'chosen' | 'linked' | 'faded'; stop: boolean; onPick: (id: number, byKey: boolean) => void }, 'card'>;
 export type LaneNode = Node<{ lane: GraphLane }, 'lane'>;
 export type LinesNode = Node<{ lines: Line[]; chosen: number[] }, 'lines'>;
+
+const newsOf = (card: Card) => (card.alert !== 'grey' || card.mark === 'finished' ? 'font-bold' : card.mark === 'waiting' ? 'font-medium text-soft' : 'font-medium');
 
 export const TaskView = memo(function TaskView({ data: { task, card, name, look, stop, onPick } }: NodeProps<TaskNode>) {
   const level = useLevel();

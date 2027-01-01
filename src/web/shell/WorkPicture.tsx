@@ -3,18 +3,18 @@ import { useState } from 'react';
 import type { Card } from '../board/cards.ts';
 import { ALERT_TEXT } from '../words.ts';
 import { ICON } from './StatusMark.tsx';
-import { Arrow, iconAt, lookAt, type Stepped } from './StepRow.tsx';
-import { fitSteps, type Widths, widthOf } from './steps.ts';
+import { Arrow, iconAt, lookAt, type Stepped, whereIn } from './StepRow.tsx';
+import { around, fitSteps, type Widths, widthOf } from './steps.ts';
 import { useWidth } from './useWidth.ts';
 
 /** What a drawing needs of the work on a card. Its chat can need you while the task itself doesn't know that yet. */
 export const steppedOf = ({ item, alert, mark }: Card): Stepped | null => (item.kind === 'task' ? { steps: item.task.steps, alert, asks: mark === 'asks' } : null);
 
-/** `strip` is the left edge of a card that is seen from far away. `top` and `side` fill the place that a tile has for them. */
-type Size = 'large' | 'small' | 'strip' | 'top' | 'side';
+/** `strip` is the left edge of a card that is seen from far away. `top`, `side` and `steps` fill the place that a tile or a card has for them. */
+type Size = 'large' | 'small' | 'strip' | 'top' | 'side' | 'steps';
 /** `flow` draws the steps, also where there is a picture. */
 type Props = { card: Card; size: Size; flow?: boolean };
-const BOX = { large: 'h-44 w-full', small: 'h-12 w-16 rounded-md', strip: 'h-full w-10', top: 'size-full', side: 'size-full' };
+const BOX = { large: 'h-44 w-full', small: 'h-12 w-16 rounded-md', strip: 'h-full w-10', top: 'size-full', side: 'size-full', steps: 'size-full' };
 /** A row of blocks says all it has to say in less room than a page. */
 const DRAWN = { ...BOX, large: 'h-32 w-full' };
 
@@ -31,14 +31,15 @@ export function WorkPicture({ card, size, flow = false }: Props) {
       />
     );
   }
+  if (size === 'steps' && steps?.steps.length) return <Column task={steps} />;
   return (
-    <span aria-hidden data-picture className={`${DRAWN[size]} flex shrink-0 items-center justify-center overflow-hidden ${size === 'top' || size === 'side' ? 'bg-quiet' : 'bg-well'}`}>
-      {!steps ? <Mark card={card} /> : size === 'large' || size === 'top' ? <AllSteps task={steps} /> : <ThisStep task={steps} arrows={size === 'small'} />}
+    <span aria-hidden data-picture className={`${DRAWN[size]} flex shrink-0 items-center justify-center overflow-hidden ${size === 'large' || size === 'small' ? 'bg-well' : 'bg-quiet'}`}>
+      {!steps?.steps.length ? <Mark card={card} /> : size === 'large' || size === 'top' ? <AllSteps task={steps} /> : <ThisStep task={steps} arrows={size === 'small'} />}
     </span>
   );
 }
 
-/** A chat has no steps. */
+/** A chat has no steps, and a task may have none either. */
 function Mark({ card: { mark, alert } }: { card: Card }) {
   const Icon = ICON[mark] ?? Check;
   return <Icon data-step-block className={`size-6 ${ALERT_TEXT[alert]}`} />;
@@ -72,6 +73,22 @@ const AllSteps = ({ task }: { task: Stepped }) => {
     </span>
   );
 };
+
+/** From top to bottom: the step behind it, the step it is at with its name, and the next one. Nothing else on the card says these, so this is read aloud. */
+const Column = ({ task }: { task: Stepped }) => (
+  <span role="img" aria-label={whereIn(task.steps)} data-picture className="flex size-full flex-col items-center justify-center overflow-hidden bg-quiet">
+    {around(task.steps).map((step, i) => {
+      const Icon = iconAt(task, step);
+      return (
+        <span key={i} data-step-block className="flex max-w-full flex-col items-center">
+          {i > 0 && <span className="my-px flex h-3.5 rotate-90 items-center"><Arrow width={14} /></span>}
+          <span className={`flex size-6 items-center justify-center rounded-md ${lookAt(task, step.state)}`}><Icon aria-hidden className="size-3.5" /></span>
+          {step.state === 'now' && <span className="my-0.5 line-clamp-2 max-w-full px-1 text-center text-label break-words">{step.name}</span>}
+        </span>
+      );
+    })}
+  </span>
+);
 
 /** Only where it is, with the end of the way there and the start of the way on. */
 function ThisStep({ task, arrows }: { task: Stepped; arrows: boolean }) {
