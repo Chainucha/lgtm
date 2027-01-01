@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Landing } from './landing.ts';
+import type { Landing, Then } from './landing.ts';
 import { looped, type Loop, quick, withJudge, withMerge, withoutJudge } from './loop.ts';
 import type { HistoryRow, LineKind } from './path.ts';
 import { READY_MADE } from './ready-made.ts';
@@ -40,7 +40,9 @@ function worksOf(task: Played) {
   return Object.fromEntries(Object.entries(did(task).works).map(([kind, { ms, ...work }]) => [kind, { ...work, ...(ms !== undefined && { ms: ms / MINUTE }) }]));
 }
 const waitsOf = (task: Played) => Object.fromEntries(Object.entries(did(task).waits).flatMap(([what, ms]) => (ms ? [[what, ms / MINUTE]] : [])));
-const good = (ms: number) => ({ tries: 1, fixes: 0, cut: 0, first: true, ms });
+/** One try without a fix. Nobody judges a step that makes the work, so that one does not pass the first time either. */
+const made = (ms: number) => ({ tries: 1, fixes: 0, cut: 0, again: 0, ms });
+const good = (ms: number) => ({ ...made(ms), first: true });
 
 /** Plan 5, Do 20, Check 2, your check 30, review 6, Test together 2, merge 1. */
 const whole: Events = [[0, start], [5, 'passed'], [5, start], [25, 'passed'], [25, start], [27, 'passed'], [57, yes], [57, start], [63, 'passed'], [63, start], [65, { kind: 'passed', run: 5, why: '', proof: [], testedCommit: 't' }], [65, start], [66, 'passed']];
@@ -64,6 +66,11 @@ describe('the kind of work of a step', () => {
     expect(kinds({ adviser: false, steps: [plan!, { ...work!, id: 'design', who: 'ux-ui-designer' }, work!, ...rest, { ...work!, id: 'notes' }] })).toBe('plan do do check you review other');
   });
 
+  it('is no plan when your chat begins to write in the first step and an agent goes on', () => {
+    const [, work, check, you] = READY_MADE.build!.steps;
+    expect(kinds({ adviser: false, steps: [{ ...work!, id: 'write', name: 'Write the code' }, { ...work!, id: 'polish', who: 'ux-ui-designer' }, check!, you!] })).toBe('do do check you');
+  });
+
   it('is known for a judge that the loop lost, and for nothing else that is gone', () => {
     const loop = withoutJudge(withJudge(looped(READY_MADE.build!, 5)), 'you');
     expect([kindOf(loop, 'lgtm:judge'), kindOf(loop, 'constructor')]).toEqual(['judge', 'other']);
@@ -73,14 +80,14 @@ describe('the kind of work of a step', () => {
 describe('the time', () => {
   it('goes to the steps and to the waits, and none of it to both', () => {
     const task = play(whole);
-    expect(worksOf(task)).toEqual({ plan: good(5), do: good(20), check: good(2), you: good(30), review: good(6), together: good(2), merge: good(1) });
+    expect(worksOf(task)).toEqual({ plan: made(5), do: made(20), check: good(2), you: good(30), review: good(6), together: good(2), merge: good(1) });
     expect(waitsOf(task)).toEqual({ check: 30 });
-    expect(did(task).all).toBe(66 * MINUTE);
+    expect(did(task)).toMatchObject({ all: 66 * MINUTE, lost: 0 });
   });
 
   it('of a step is that of all its tries together', () => {
     const task = play([[0, start], [5, 'passed'], [5, start], [25, 'passed'], [25, start], [27, 'failed'], [27, start], [37, 'passed'], [37, start], [40, 'passed'], [41, yes]], { loop: { ...build, steps: build.steps.slice(0, 4) } });
-    expect(worksOf(task)).toMatchObject({ do: { ms: 30, tries: 2, fixes: 0, first: true }, check: { ms: 5, tries: 2, fixes: 1, first: false } });
+    expect(worksOf(task)).toMatchObject({ do: { ms: 30, tries: 2, fixes: 0, again: 1 }, check: { ms: 5, tries: 2, fixes: 1, first: false } });
   });
 
   it('with a question or a stop is yours, and not that of the step', () => {
@@ -96,7 +103,7 @@ describe('the time', () => {
 
   it('of a pause for the usage limit is a wait, and the work before it counts', () => {
     const task = play([[0, start], [8, { kind: 'limit-hit', run: 1, until: 60 * MINUTE }], [60, start], [70, 'passed'], [70, start], [71, 'passed'], [72, yes]], { loop: quick(READY_MADE.build!) });
-    expect(worksOf(task).do).toEqual({ ms: 18, tries: 1, fixes: 0, cut: 1, first: true });
+    expect(worksOf(task).do).toEqual({ ...made(18), cut: 1 });
     expect(waitsOf(task)).toMatchObject({ other: 52 });
   });
 
@@ -104,9 +111,10 @@ describe('the time', () => {
     const lines = (...all: [minute: number, kind: LineKind][]): HistoryRow[] => all.map(([minute, kind]) => ({ at: minute * MINUTE, kind, step: 'plan', what: '', went: null, why: '', proof: [] }));
     const task = play([]);
     const night = { ...task, state: { kind: 'abandoned' as const, why: '' }, history: lines([0, 'created'], [0, 'started'], [700, 'started'], [710, 'passed']) };
-    expect(worksOf(night).plan).toEqual({ ms: 10, tries: 1, fixes: 0, cut: 1, first: true });
+    expect(worksOf(night).plan).toEqual({ ms: 10, tries: 1, fixes: 0, cut: 1, again: 0 });
+    expect(did(night).lost).toBe(700 * MINUTE);
     // Nobody knows a time here, so there is none, and no 0.
-    expect(worksOf({ ...night, history: lines([0, 'created'], [0, 'started']) }).plan).toEqual({ tries: 0, fixes: 0, cut: 1 });
+    expect(worksOf({ ...night, history: lines([0, 'created'], [0, 'started']) }).plan).toEqual({ tries: 0, fixes: 0, cut: 1, again: 0 });
     expect(worksOf({ ...night, history: lines([0, 'created'], [0, 'started'], [700, 'broke'], [700, 'started'], [705, 'passed']) }).plan).toMatchObject({ ms: 5, tries: 1, cut: 1 });
   });
 
@@ -114,9 +122,9 @@ describe('the time', () => {
     const question: TaskEvent = { kind: 'asked', question: 'Which date?' };
     const answered: TaskEvent = { kind: 'decided', text: 'Today' };
     const planned = play([[0, start], [5, question], [25, answered], [30, 'passed'], [30, { kind: 'abandoned', why: '' }]]);
-    expect([worksOf(planned).plan, waitsOf(planned)]).toEqual([good(30), {}]);
+    expect([worksOf(planned).plan, waitsOf(planned)]).toEqual([made(30), {}]);
     const queued = play([[5, question], [500, { kind: 'let-in', place: { kind: 'normal', folder: 'C:/shop' } }], [500, start], [510, answered], [520, 'passed'], [520, start], [521, 'passed'], [522, yes]], { loop: quick(READY_MADE.build!), turn: 1 });
-    expect([worksOf(queued).do, waitsOf(queued)]).toEqual([good(10), { queue: 500, answer: 10, check: 1 }]);
+    expect([worksOf(queued).do, waitsOf(queued)]).toEqual([made(10), { queue: 500, answer: 10, check: 1 }]);
   });
 });
 
@@ -137,7 +145,15 @@ describe('the time of a swarm', () => {
   ], { parts: ['p1', 'p2'] });
 
   it('counts once, as one try', () => {
-    expect(worksOf(swarm([15, own(2)], [25, mateDone], [26, joined], [26, all(2)], [26, over])).do).toEqual(good(21));
+    expect(worksOf(swarm([15, own(2)], [25, mateDone], [26, joined], [26, all(2)], [26, over])).do).toEqual(made(21));
+  });
+
+  it('of a piece that is finished counts, also when the same agent breaks later', () => {
+    const clashed: TaskEvent = { kind: 'mate-clashed', mate: 2, files: ['a'], why: 'The same line' };
+    const task = swarm([30, own(2)], [40, mateDone], [41, clashed], [41, start], [43, 'broke'], [44, start], [50, own(5)], [51, joined], [51, all(5)], [51, over]);
+    expect(worksOf(task).do).toEqual({ ...made(43), cut: 1 });
+    // Nobody knows how long the one that broke worked.
+    expect([waitsOf(task), did(task).lost]).toEqual([{ other: 1 }, 2 * MINUTE]);
   });
 
   it('is yours after lgtm could not join the work, until you ask for another try', () => {
@@ -149,14 +165,22 @@ describe('the time of a swarm', () => {
   it('with a question of the first agent ends at its own answer, and not at one for another agent', () => {
     const asks = (run: number): MateEvent & TaskEvent => ({ kind: 'agent-asked', run, questions: [{ question: 'Which date?' }] });
     const task = swarm([10, asks(2)], [30, { kind: 'answered', question: 1, text: 'Today' }], [35, mate(asks(3))], [50, { kind: 'answered', question: 2, text: 'Today' }], [60, own(2)], [60, mateDone], [60, joined], [60, all(2)], [60, over]);
-    expect([worksOf(task).do, waitsOf(task)]).toEqual([good(35), { answer: 20 }]);
+    expect([worksOf(task).do, waitsOf(task)]).toEqual([made(35), { answer: 20 }]);
   });
 });
 
 describe('the tries', () => {
+  it('of a step that makes the work have no result when its worker gave up', () => {
+    const task = play([[0, start], [5, 'failed'], [5, start], [9, 'passed'], [9, { kind: 'abandoned', why: '' }]]);
+    expect(worksOf(task).plan).toEqual({ ...made(9), cut: 1 });
+    expect(answer([task]).tries).toEqual([{ kind: 'plan', tries: 1, cut: 1, judged: null }]);
+    // An old history can have lost the start.
+    expect(worksOf({ ...task, history: task.history.filter(({ at, kind }) => at > 0 || kind !== 'started') }).plan).toEqual({ ...made(4), cut: 1 });
+  });
+
   it('say what had to be fixed first, and not what came after your changes', () => {
     const task = play([...whole.slice(0, 6), [57, again], [57, start], [67, 'passed'], [67, start], [68, 'passed'], [70, yes], [70, start], [75, 'failed']]);
-    expect(worksOf(task)).toMatchObject({ do: { tries: 2, fixes: 0, first: true }, you: { tries: 2, fixes: 1, first: false }, review: { tries: 1, fixes: 1, first: false } });
+    expect(worksOf(task)).toMatchObject({ do: { tries: 2, fixes: 0, again: 1 }, you: { tries: 2, fixes: 1, again: 1, first: false }, review: { tries: 1, fixes: 1, first: false } });
   });
 
   it('count a review with remarks as one to fix only when you let them be fixed', () => {
@@ -194,12 +218,25 @@ describe('the page', () => {
   it('takes the time only from tasks that are done, and the tries from all that ended', () => {
     const givenUp = play([[0, start], [2, 'failed'], [3, start], [4, { kind: 'abandoned', why: '' }]], { id: 2 });
     const { ended, time, tries, tasks } = answer([play(whole), givenUp, play(quickly, { id: 3, loop: quick(READY_MADE.build!) })]);
-    expect(ended).toEqual({ all: 3, done: 2, merged: 1, notPicked: 0 });
+    expect(ended).toEqual({ all: 3, done: 2, landed: { merged: 1, open: 0, nothing: 0, hand: 1 }, notPicked: 0 });
     expect(time.all).toEqual({ of: 2, each: [42 * MINUTE, 66 * MINUTE] });
     expect(time.works.find(({ kind }) => kind === 'plan')?.ms).toEqual({ of: 1, each: [5 * MINUTE] });
     expect(time.works.some(({ kind }) => kind === 'you')).toBe(false);
-    expect(tries.find(({ kind }) => kind === 'plan')).toEqual({ kind: 'plan', tasks: 2, tries: 2, fixes: 1, cut: 1, first: 1 });
-    expect(tasks.map(({ id, tries, reviews, fixes }) => [id, tries, reviews, fixes])).toEqual([[1, 6, 1, 0], [3, 2, 0, 0], [2, 1, 0, 0]]);
+    expect(tries.find(({ kind }) => kind === 'plan')).toEqual({ kind: 'plan', tries: 1, cut: 2, judged: null });
+    expect(tries.find(({ kind }) => kind === 'check')).toEqual({ kind: 'check', tries: 2, cut: 0, judged: { tasks: 2, fixes: 0, first: 2 } });
+    expect(tasks.map(({ id, reviews, fixes }) => [id, reviews, fixes])).toEqual([[1, 1, 0], [3, 0, 0], [2, 0, 0]]);
+  });
+
+  it('says how many steps of a task were done again, and none for a task in which all went well', () => {
+    const again: Events = [...whole.slice(0, 6), [57, { kind: 'changes-requested', why: 'more room' }], [57, start], [67, 'passed'], [67, start], [68, 'broke'], [69, start], [70, 'passed'], [71, yes], [71, start], [75, 'passed'], [75, { kind: 'abandoned', why: '' }]];
+    // Do, Check and your check. What broke before it had a result was not done.
+    expect(answer([play(whole), play(again, { id: 2 })]).tasks.map(({ id, again }) => [id, again])).toEqual([[2, 3], [1, 0]]);
+  });
+
+  it('says how many tasks have a try of which nobody knows when it stopped', () => {
+    const broke = (minute: number): Events => [[0, start], [minute, 'broke'], [minute + 1, start], [minute + 5, 'passed'], [minute + 5, start], [minute + 6, 'passed'], [minute + 7, yes]];
+    const loop = quick(READY_MADE.build!);
+    expect(answer([play(quickly, { loop }), play(broke(20), { id: 2, loop }), play(broke(0.5), { id: 3, loop })]).time.lost).toBe(1);
   });
 
   it('says 1 of a wait only for a task that had it', () => {
@@ -219,16 +256,23 @@ describe('the page', () => {
     const contest = { id: 1, of: 2, way: '' };
     const left: Events = [[0, start], [1, { kind: 'abandoned', why: '' }]];
     const lost: Played = { ...play(left, { id: 2 }), contest: { ...contest, letter: 'B' } };
-    const won = { ...contest, letter: 'A' as const, alone: true as const };
-    expect(answer([{ ...play(whole), contest: won }, lost, play(left, { id: 3 })]).ended).toEqual({ all: 3, done: 1, merged: 1, notPicked: 1 });
+    const won = { ...contest, letter: 'A' as const, alone: true as const, picked: true as const };
+    expect(answer([{ ...play(whole), contest: won }, lost, play(left, { id: 3 })]).ended).toMatchObject({ all: 3, done: 1, notPicked: 1 });
     // The one you picked can still be on its way, or you picked none.
     expect(answer([lost], { open: [{ project: 'shop', contest: won }] }).ended.notPicked).toBe(1);
+    // You gave up this one, so the other one went on alone and you never picked.
+    expect(answer([lost], { open: [{ project: 'shop', contest: { ...contest, letter: 'A', alone: true } }] }).ended.notPicked).toBe(0);
     expect(answer([lost, { ...lost, id: 1, contest: { ...contest, letter: 'A' } }]).ended.notPicked).toBe(0);
   });
 
-  it('knows that work which waits at origin for your merge was merged when the task is done', () => {
-    const landing: Landing = { kind: 'branch' };
-    expect(answer([play(whole, { loop: withMerge(READY_MADE.build!, landing) })]).ended.merged).toBe(1);
+  it('says merged only of work that lgtm merged or saw merged', () => {
+    const landed = (landing: Landing | null, events = whole) => Object.entries(answer([play(events, { loop: withMerge(READY_MADE.build!, landing) })]).ended.landed).flatMap(([how, n]) => (n ? [how] : [])).join();
+    const pull = (then: Then): Landing => ({ kind: 'pull-request', then, how: 'merge' });
+    for (const landing of [{ kind: 'here' }, { kind: 'push' }, { kind: 'branch' }, pull('you'), pull('checks')] satisfies Landing[]) expect(landed(landing)).toBe('merged');
+    expect(landed(pull('open'))).toBe('open');
+    const nothing: Events = whole.map((one) => (one[0] === 65 && one[1] !== start ? [65, 'passed'] : one));
+    expect([landed({ kind: 'here' }, nothing), landed(pull('open'), nothing)]).toEqual(['nothing', 'nothing']);
+    expect(landed(null, whole.slice(0, 9))).toBe('hand');
   });
 
   it('counts the tokens of tasks with a whole count, by kind of work and by model', () => {
@@ -239,7 +283,9 @@ describe('the page', () => {
       play(whole, { id: 3 }),
       play(whole, { id: 4, used: [row('do', 'opus', 7)] }),
     ]);
+    // The third one used none, so it has nothing to count.
     expect(tokens).toEqual({
+      tasks: 3,
       all: { of: 2, each: [7, 48] },
       kinds: [{ kind: 'plan', used: { of: 1, each: [11] } }, { kind: 'do', used: { of: 2, each: [7, 30] } }, { kind: 'help', used: { of: 1, each: [7] } }],
       models: [{ model: 'haiku', used: { of: 1, each: [1] } }, { model: 'opus', used: { of: 2, each: [7, 47] } }],

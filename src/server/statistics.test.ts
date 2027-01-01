@@ -44,9 +44,9 @@ test('the numbers come from the history, and only of tasks that ended', async ()
   done(0);
   store.create({ project: 'shop', title: 'Open', decisions: [], parts: [], loop: READY_MADE.build!, chat: { id: 'mine', pid: 1 }, place: { kind: 'normal', folder: 'C:/shop' } }, 0);
   const { ended, open, gone, time, tasks } = await statistics.read(everything, 999 * MINUTE);
-  expect({ ended, open, gone }).toEqual({ ended: { all: 1, done: 1, merged: 0, notPicked: 0 }, open: 1, gone: 0 });
+  expect({ ended, open, gone }).toEqual({ ended: { all: 1, done: 1, landed: { merged: 0, open: 0, nothing: 0, hand: 1 }, notPicked: 0 }, open: 1, gone: 0 });
   expect(time.all).toEqual({ of: 1, each: [20 * MINUTE] });
-  expect(tasks).toEqual([{ id: 1, project: 'shop', title: 'From 0', isDone: true, endedAt: 20 * MINUTE, all: 20 * MINUTE, yours: 9 * MINUTE, tries: 2, reviews: 0, fixes: 0, used: null }]);
+  expect(tasks).toEqual([{ id: 1, project: 'shop', title: 'From 0', isDone: true, endedAt: 20 * MINUTE, all: 20 * MINUTE, yours: 9 * MINUTE, again: 0, reviews: 0, fixes: 0, used: null }]);
 });
 
 test('what it knows of a task is read again after the task or its history changed', async () => {

@@ -9,7 +9,7 @@ import { Choice } from '../components/Choice.tsx';
 import { EmptyState, GhostCards } from '../shell/EmptyState.tsx';
 import { useMedia } from '../shell/useMedia.ts';
 import { count, dayOf, lasted } from '../words.ts';
-import { type Chosen, firstReviews, KIND, ofWords, queryOf, readChosen, usualWords, WAIT } from './words.ts';
+import { type Chosen, countedWords, doneWords, firstReviews, fixWords, KIND, ofWords, queryOf, readChosen, usualWords, WAIT } from './words.ts';
 
 /** Only the end of a task changes these numbers. */
 const EVERY_MS = 60_000;
@@ -31,17 +31,19 @@ export function StatisticsPage() {
   const { value, problem } = useRepeated<Statistics>(`/api/statistics${queryOf(chosen)}`, EVERY_MS);
   if (!value) return problem ? <EmptyState title="Nothing to show">{problem.message}</EmptyState> : <GhostCards />;
   const isOld = queryOf(value.chosen) !== queryOf(chosen);
+  const hasUsual = 'usual' in value.time.all || 'usual' in value.tokens.all;
   return (
     // The hidden names of the tables stay inside this part, or the window would scroll into nothing.
     <main className="relative mx-auto w-full max-w-4xl flex-1 space-y-8 p-4 sm:p-6">
       <header className="space-y-1">
         <Button asChild variant="ghost" size="sm" className="-ml-2 text-soft sm:hidden"><a href="#/settings"><ChevronLeft aria-hidden />Back to Settings</a></Button>
         <h1 className="text-title">Statistics</h1>
-        <p className="text-soft">What your tasks took, from their history. A task counts from the day it ended.</p>
+        <p className="text-soft">What your tasks took, from their history. A task counts on the day it ended.{hasUsual && ' “Usual” is the middle value: half of the tasks took more, half less.'}</p>
       </header>
       {value.projects.length > 0 ? (
         <>
           <Choices value={value} chosen={chosen} />
+          {isOld && problem && <p role="status">The numbers are still those of your last choice. {problem.message}</p>}
           <div aria-busy={isOld} className={`space-y-10 transition-opacity duration-(--fade) ${isOld ? 'opacity-60' : ''}`}><Numbers value={value} /></div>
         </>
       ) : (
@@ -85,16 +87,17 @@ function Numbers({ value }: { value: Statistics }) {
       {time.works.length > 0 && (
         <Part title="Where the time goes" about={`For each task that is done, all tries of a step together.${'usual' in time.all ? ' Each row has its own middle, so the rows do not add up to the time of a task.' : ''}`}>
           <Amounts name="Work of agents and lgtm" rows={time.works.map(({ kind, ms }) => ({ name: KIND[kind], values: ms }))} say={lasted} most="Longest" bars />
+          {time.lost > 0 && <p className={NOTE}>In {count(time.lost, 'task')} a try broke, and lgtm does not know when it stopped. That time is in no row here.</p>}
           {time.waits.length > 0 && <Amounts name="Waits" rows={time.waits.map(({ what, ms }) => ({ name: WAIT[what], values: ms }))} say={lasted} most="Longest" />}
         </Part>
       )}
       {tries.length > 0 && (
-        <Part title="What needed a fix" about={`${reviews ? `${reviews} ` : ''}A fix counts at the step that asked for it. Tasks that ended without being done count too.`}>
+        <Part title="What needed a fix" about={`${reviews ? `${reviews} ` : ''}${fixWords(tries)} Tasks that ended without being done count too.`}>
           <Tries rows={tries} />
-          {tries.some(({ cut }) => cut > 0) && <p className={NOTE}>A try has no result when a program, the usage limit or you ended it. Nobody judged its work, so it did not need a fix.</p>}
+          {tries.some(({ cut }) => cut > 0) && <p className={NOTE}>A try has no result when a program, the usage limit or you ended it, or when its worker gave up. Nobody judged its work, so that is no fix.</p>}
         </Part>
       )}
-      <Part title="What it used" about={tokens.all.of > 0 ? `lgtm has a whole count of ${tokens.all.of} of these ${count(ended.all, 'task')}, and only ${tokens.all.of === 1 ? 'that one is' : 'those are'} in here.` : ''}>
+      <Part title="What it used" about={countedWords(tokens.all.of, tokens.tasks)}>
         {tokens.all.of > 0 ? (
           <>
             <dl className="sm:w-fit sm:min-w-64"><Tile name="Weighted tokens for a task" says={usualWords(tokens.all, amount)} about={ofWords(tokens.all, amount, 'most')} /></dl>
@@ -102,19 +105,11 @@ function Numbers({ value }: { value: Statistics }) {
             <Amounts name="By model" rows={tokens.models.map(({ model, used }) => ({ name: model, values: used }))} say={amount} most="Most" />
             <p className={NOTE}>A weighted token costs as much as one input token of the same model. It is no amount of money, and the models can’t be compared by it, because their tokens cost different amounts.</p>
           </>
-        ) : <p className="rounded-lg bg-raised p-4">lgtm has a whole count of none of these tasks yet. A task that began before lgtm counted tokens has no count, and one that ended just now gets it in a minute.</p>}
+        ) : tokens.tasks > 0 && <p className="rounded-lg bg-raised p-4">lgtm has a whole count of none of these tasks yet. A task that began before lgtm counted tokens has no count, and one that ended just now gets it in a minute.</p>}
       </Part>
       <Part title={count(tasks.length, 'task')} about="The one that ended last comes first."><Tasks tasks={tasks} /></Part>
     </>
   );
-}
-
-function doneWords({ all, done, merged, notPicked }: Statistics['ended']): string {
-  const without = all - done;
-  return [
-    done > 0 && (merged === done ? 'All are merged.' : `${merged || 'None'} merged by lgtm.`),
-    without > 0 && `${without}${done ? ' more' : ''} ended without being done${notPicked ? `, ${notPicked} of them as an attempt that you did not pick` : ''}.`,
-  ].filter(Boolean).join(' ');
 }
 
 const Part = ({ title, about, children }: { title: string; about?: string; children: ReactNode }) => (
@@ -190,17 +185,18 @@ function Amounts({ name: title, rows, say, most, bars = false }: { name: string;
   );
 }
 
+const NOT_JUDGED = <><span aria-hidden>–</span><span className="sr-only">judges nothing</span></>;
 const zero = (n: number) => (n ? '' : 'text-soft');
 
 function Tries({ rows }: { rows: Statistics['tries'] }) {
   if (!useWide()) {
     return (
       <dl className="divide-y divide-faint rounded-lg bg-raised px-4">
-        {rows.map(({ kind, tasks, tries, fixes, cut, first }) => (
+        {rows.map(({ kind, tries, cut, judged }) => (
           <div key={kind} className="py-3">
             <dt className="font-medium">{KIND[kind]}</dt>
-            <dd className="tabular-nums">{count(tries, 'try', 'tries')}, {fixes} needed a fix{cut > 0 && `, and ${cut} more without a result`}</dd>
-            {tasks > 0 && <dd className={NOTE}>Good the first time in {first} of {count(tasks, 'task')}</dd>}
+            <dd className="tabular-nums">{count(tries, 'try', 'tries')}{judged && `, ${judged.fixes} asked for a fix`}{cut > 0 && `, and ${cut} more without a result`}</dd>
+            {!!judged?.tasks && <dd className={NOTE}>Passed the first time in {judged.first} of {count(judged.tasks, 'task')}</dd>}
           </div>
         ))}
       </dl>
@@ -212,17 +208,17 @@ function Tries({ rows }: { rows: Statistics['tries'] }) {
       <thead>
         <tr className="border-b border-line">
           <td />
-          {['Tries', 'Needed a fix', 'No result', 'Good the first time'].map((name, i) => <th key={name} scope="col" className={`${HEAD} pl-2 text-right ${i === 3 ? 'pr-4' : ''}`}>{name}</th>)}
+          {['Tries', 'Asked for a fix', 'No result', 'Passed the first time'].map((name, i) => <th key={name} scope="col" className={`${HEAD} pl-2 text-right ${i === 3 ? 'pr-4' : ''}`}>{name}</th>)}
         </tr>
       </thead>
       <tbody className="divide-y divide-faint">
-        {rows.map(({ kind, tasks, tries, fixes, cut, first }) => (
+        {rows.map(({ kind, tries, cut, judged }) => (
           <tr key={kind} className="hover:bg-lift">
             <th scope="row" className={`${CELL} pl-4 text-left font-medium`}>{KIND[kind]}</th>
             <td className={`${CELL} pl-2 text-right`}>{tries}</td>
-            <td className={`${CELL} pl-2 text-right ${zero(fixes)}`}>{fixes}</td>
+            <td className={`${CELL} pl-2 text-right ${zero(judged?.fixes ?? 0)}`}>{judged ? judged.fixes : NOT_JUDGED}</td>
             <td className={`${CELL} pl-2 text-right ${zero(cut)}`}>{cut}</td>
-            <td className={`${CELL} pr-4 pl-2 text-right`}>{tasks ? `${first} of ${count(tasks, 'task')}` : 'no result'}</td>
+            <td className={`${CELL} pr-4 pl-2 text-right ${judged ? '' : 'text-soft'}`}>{!judged ? NOT_JUDGED : judged.tasks ? `${judged.first} of ${count(judged.tasks, 'task')}` : 'no result'}</td>
           </tr>
         ))}
       </tbody>
@@ -230,8 +226,9 @@ function Tries({ rows }: { rows: Statistics['tries'] }) {
   );
 }
 
+const againWords = ({ again }: TaskRow) => again || 'none';
 const usedWords = ({ used }: TaskRow) => (used === null ? 'not known' : used ? amount(used) : 'none');
-const fixWords = ({ reviews, fixes }: TaskRow) => (reviews ? `${fixes} of ${reviews}` : 'no review');
+const reviewWords = ({ reviews, fixes }: TaskRow) => (reviews ? `${fixes} of ${reviews}` : 'no review');
 
 function Tasks({ tasks }: { tasks: TaskRow[] }) {
   const [all, setAll] = useState(false);
@@ -247,7 +244,7 @@ function Tasks({ tasks }: { tasks: TaskRow[] }) {
           <thead>
             <tr className="border-b border-line">
               <th scope="col" className={`${HEAD} pl-4 text-left`}>Task</th>
-              {['Time', 'Waited for you', 'Tries', 'Reviews asking for a fix', 'Weighted tokens'].map((name, i) => <th key={name} scope="col" className={`${HEAD} pl-4 text-right ${i === 3 ? 'w-28' : ''} ${i === 4 ? 'pr-4' : ''}`}>{name}</th>)}
+              {['Time', 'Waited for you', 'Steps done again', 'Reviews asking for a fix', 'Weighted tokens'].map((name, i) => <th key={name} scope="col" className={`${HEAD} pl-4 text-right ${i === 2 ? 'w-24' : ''} ${i === 3 ? 'w-28' : ''} ${i === 4 ? 'pr-4' : ''}`}>{name}</th>)}
             </tr>
           </thead>
           <tbody className="divide-y divide-faint">
@@ -256,8 +253,8 @@ function Tasks({ tasks }: { tasks: TaskRow[] }) {
                 <th scope="row" className="py-2 pl-4 text-left align-baseline font-medium">{name(task)}<p className={NOTE}>{about(task)}</p></th>
                 <td className={`${CELL} pl-4 text-right whitespace-nowrap`}>{lasted(task.all)}</td>
                 <td className={`${CELL} pl-4 text-right whitespace-nowrap`}>{task.yours ? lasted(task.yours) : 'not at all'}</td>
-                <td className={`${CELL} pl-4 text-right`}>{task.tries}</td>
-                <td className={`${CELL} pl-4 text-right whitespace-nowrap ${task.fixes ? '' : 'text-soft'}`}>{fixWords(task)}</td>
+                <td className={`${CELL} pl-4 text-right ${zero(task.again)}`}>{againWords(task)}</td>
+                <td className={`${CELL} pl-4 text-right whitespace-nowrap ${task.fixes ? '' : 'text-soft'}`}>{reviewWords(task)}</td>
                 <td className={`${CELL} pr-4 pl-4 text-right whitespace-nowrap ${task.used ? '' : 'text-soft'}`}>{usedWords(task)}</td>
               </tr>
             ))}
@@ -269,7 +266,7 @@ function Tasks({ tasks }: { tasks: TaskRow[] }) {
             <li key={task.id} className="space-y-2 py-3">
               <p className="font-medium">{name(task)}<span className={`block ${NOTE}`}>{about(task)}</span></p>
               <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-label font-normal">
-                {[['Time', lasted(task.all)], ['Waited for you', task.yours ? lasted(task.yours) : 'not at all'], ['Tries', task.tries], ['Reviews asking for a fix', fixWords(task)], ['Weighted tokens', usedWords(task)]].map(([name, says]) => (
+                {[['Time', lasted(task.all)], ['Waited for you', task.yours ? lasted(task.yours) : 'not at all'], ['Steps done again', againWords(task)], ['Reviews asking for a fix', reviewWords(task)], ['Weighted tokens', usedWords(task)]].map(([name, says]) => (
                   <div key={name} className="contents"><dt className="text-soft">{name}</dt><dd className="text-right tabular-nums">{says}</dd></div>
                 ))}
               </dl>

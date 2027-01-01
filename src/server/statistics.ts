@@ -25,8 +25,8 @@ export function createStatistics({ store }: { store: Store }) {
   const isKnown = ({ id, body, lastLine }: EndedTask) => known.get(id)?.lastLine === lastLine && known.get(id)?.body === body;
   function doneOf(one: EndedTask): Omit<Ended, 'used'> {
     if (isKnown(one)) return known.get(one.id)!.task;
-    const { task: { id, project, title, loop, rounds, step, state, contest }, history } = store.statistics.read(one);
-    const task = { id, project, title, loop, state, contest, done: doneBy({ loop, rounds, step, state }, history) };
+    const { task: { id, project, title, loop, rounds, step, state, contest, testedCommit }, history } = store.statistics.read(one);
+    const task = { id, project, title, loop, state, contest, testedCommit, done: doneBy({ loop, rounds, step, state }, history) };
     known.set(id, { body: one.body, lastLine: one.lastLine, task });
     return task;
   }
