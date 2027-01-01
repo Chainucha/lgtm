@@ -97,6 +97,7 @@ function start(): Service {
   const proofOf = (task: Task, run: number) => proofFolder(task.id, run);
   const newestCommit = (task: Task) => tipOf(projects.get(task.project).folder, branchOf(task.id));
   const claude = claudeFolder();
+  const isInstalled = (agent: string, folder: string) => hasFile(agent, { user: claude, folder });
   const models = createModels({
     task: store.task,
     list: () => settings.now().models,
@@ -187,6 +188,7 @@ function start(): Service {
     leftOut,
     testsOf,
     models,
+    isInstalled,
   });
   const command = createCommands({
     home: HOME,
@@ -207,7 +209,7 @@ function start(): Service {
     findProject: projects.find,
     choosePlace: placeFor,
     models, tokens,
-    isInstalled: (agent, folder) => hasFile(agent, { user: claude, folder }),
+    isInstalled,
   });
   const reviews = createReviews({
     proofFolder: PROOF,

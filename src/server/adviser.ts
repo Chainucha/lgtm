@@ -1,17 +1,19 @@
 import { dirname } from 'node:path';
-import { adviceRequest, isAdvice } from '../core/advice.ts';
+import { helpRequest } from '../core/advice.ts';
 import { readResult } from '../core/answer.ts';
+import { HELP, helpersOf, isHelp } from '../core/help.ts';
 import { askAgain, type Lesson, lessonRequest, readLessons, wikiRequest } from '../core/lesson.ts';
 import { agentsAtWork, type Limits } from '../core/schedule.ts';
-import { ADVICE_LATE_MS, NotAllowed, type Task } from '../core/task.ts';
+import { errandsOf, helperKey, helpersAtWork, NotAllowed, rungOf, type Task } from '../core/task.ts';
 import { type Agent, agentTitle, type Host, LESSONS_TITLE } from '../host/host.ts';
 import type { Learning, Uses } from '../store/lessons.ts';
 import type { Store } from '../store/store.ts';
 import { moveErrand } from './errand.ts';
 import type { Knowledge } from './knowledge.ts';
 import type { TokenCounter } from './tokens.ts';
+import { versionsIn } from './versions.ts';
 
-const ROLE = 'adviser';
+const ROLE = HELP.adviser.agent;
 const MOST_TASKS = 5;
 const AGAIN_AFTER_MS = 60 * 60_000;
 
@@ -44,9 +46,8 @@ export type LessonsAnswer = {
 export type Adviser = ReturnType<typeof createAdviser>;
 
 export function createAdviser({ store, tokens, host, limits, knowledge, wiki, lessonsAfter, folderOf, model }: Options) {
-  const keyOf = (task: number, ask: number) => `${task}/${ask}`;
   /** The agents this server follows, so that one nobody waits for any more is stopped. Those of an earlier server are in it from the start, because the next round of a loop can begin before the first look at them. */
-  const following = new Map<string, Agent>(store.openTasks().flatMap(({ id, advice }) => (advice?.kind === 'asked' && advice.agent ? [[keyOf(id, advice.ask), advice.agent] as const] : [])));
+  const following = new Map<string, Agent>(store.openTasks().flatMap(helpersAtWork).map(({ key, agent }) => [key, agent]));
   let busy = false;
 
   const isFull = () => agentsAtWork(store.tasksInPlay(), limits) >= limits.agentsAtOnce;
@@ -56,29 +57,41 @@ export function createAdviser({ store, tokens, host, limits, knowledge, wiki, le
     if (agent) await host.stopAgent(agent).catch(() => {});
   }
 
-  async function advise(task: Task): Promise<void> {
-    const { advice } = task;
-    if (advice?.kind !== 'asked' || (!advice.agent && isFull())) return;
-    const over = !advice.agent && advice.byItself ? await tokens.over(task.id) : null;
+  /** Moves one of the agents that help a task on by one step. */
+  async function advise(id: number, ask: number, helper: number): Promise<void> {
+    /** You may have answered while lgtm did something else, and then nobody waits for it any more. */
+    const read = () => {
+      const task = store.task(id);
+      const { advice } = task;
+      const one = errandsOf(advice).find((each) => each.helper === helper);
+      return advice?.kind === 'asked' && advice.ask === ask && one ? { task, advice, errand: one.errand } : null;
+    };
+    const first = read();
+    if (!first || (!first.errand.agent && isFull())) return;
+    const over = !first.errand.agent && first.advice.byItself ? await tokens.over(id) : null;
     if (over) {
-      return void store.record(task.id, { kind: 'no-advice', ask: advice.ask, why: `${over.uncounted ? "lgtm can't count the tokens of this task" : 'The task is over its limit of tokens'}, so lgtm did not ask the adviser` });
+      const who = HELP[rungOf(first.advice)].agent;
+      return void store.record(id, { kind: 'no-advice', ask, helper, unasked: true, why: `${over.uncounted ? "lgtm can't count the tokens of this task" : 'The task is over its limit of tokens'}, so lgtm did not ask the ${who}` });
     }
-    // You may have answered while lgtm counted.
-    const now = store.task(task.id).advice;
-    if (now?.kind !== 'asked' || now.ask !== advice.ask) return;
-    const { ask, kind: _, byItself: __, ...errand } = advice;
-    const key = keyOf(task.id, ask);
-    if (errand.agent) following.set(key, errand.agent);
-    const news = await moveErrand(host, errand, {
-      role: ROLE, folder: task.place.folder, title: agentTitle(task.id, 'advice'), isWhole: isAdvice, ...(model && { model }),
-      text: () => adviceRequest(task, store.history(task.id), knowledge.for(task)),
+    const now = read();
+    if (!now) return;
+    const { task, errand: { at, given, agent, waiting } } = now;
+    const rung = rungOf(now.advice);
+    const { agent: role, does, lateMs } = HELP[rung];
+    const key = helperKey(id, ask, helper);
+    if (agent) following.set(key, agent);
+    const news = await moveErrand(host, { at, given, ...(agent && { agent }), ...(waiting !== undefined && { waiting }) }, {
+      role, folder: task.place.folder, title: agentTitle(id, `${does.toLowerCase()}${helpersOf(rung) > 1 ? ` ${helper + 1}` : ''}`), isWhole: isHelp(rung), ...(model && { model }),
+      // Only the next round of a loop waits for it. You can still read late advice.
+      ...(task.state.kind === 'ready' && { mostMs: lateMs }),
+      text: () => helpRequest(task, store.history(id), knowledge.for(task), { rung, helper, versionsIn }),
     });
     if (!news) return;
     if (news.kind === 'moved') {
       if (news.errand.agent) following.set(key, news.errand.agent);
-      return void store.record(task.id, { kind: 'advice-moved', ask, errand: news.errand });
+      return void store.record(id, { kind: 'advice-moved', ask, helper, errand: news.errand });
     }
-    store.record(task.id, news.kind === 'answered' ? { kind: 'advised', ask, text: news.text } : { kind: 'no-advice', ask, why: news.why });
+    store.record(id, news.kind === 'answered' ? { kind: 'advised', ask, helper, text: news.text } : { kind: 'no-advice', ask, helper, why: news.why });
     await stop(key);
   }
 
@@ -166,17 +179,19 @@ export function createAdviser({ store, tokens, host, limits, knowledge, wiki, le
       if (busy) return;
       busy = true;
       try {
-        for (const task of store.openTasks()) {
-          try {
-            await advise(task);
-          } catch (error) {
-            // A loop waits until the adviser begins, so it has to hear that this never happens.
-            const { advice } = store.task(task.id);
-            if (advice?.kind === 'asked') store.record(task.id, { kind: 'no-advice', ask: advice.ask, why: (error as Error).message });
+        for (const { id, advice } of store.openTasks()) {
+          for (const { helper } of errandsOf(advice)) {
+            const ask = advice?.kind === 'asked' ? advice.ask : 0;
+            try {
+              await advise(id, ask, helper);
+            } catch (error) {
+              // A loop waits until each of them begins, so it has to hear that this never happens.
+              store.record(id, { kind: 'no-advice', ask, helper, why: (error as Error).message });
+            }
           }
         }
         await learn();
-        const wanted = new Set(store.openTasks().flatMap(({ id, advice }) => (advice?.kind === 'asked' ? [keyOf(id, advice.ask)] : [])));
+        const wanted = new Set(store.openTasks().flatMap(helpersAtWork).map(({ key }) => key));
         for (const key of following.keys()) if (key !== 'lessons' && !wanted.has(key)) await stop(key);
       } catch (error) {
         console.error(`Adviser: ${(error as Error).message}`);
@@ -227,5 +242,8 @@ export type AdviceView =
   | { kind: 'asked'; late: boolean; asksInTerminal: boolean }
   | { kind: 'given'; text: string; late: boolean }
   | { kind: 'none'; why: string };
-export const viewAdvice = ({ advice }: Task): AdviceView | null =>
-  advice?.kind === 'asked' ? { kind: 'asked', late: Date.now() - advice.at > ADVICE_LATE_MS, asksInTerminal: !!advice.waiting } : (advice ?? null);
+export function viewAdvice({ advice }: Task): AdviceView | null {
+  if (advice?.kind !== 'asked') return advice ?? null;
+  // What the next round of a loop waits for stands with the rounds.
+  return advice.rung ? null : { kind: 'asked', late: Date.now() - advice.at > HELP.adviser.lateMs, asksInTerminal: !!advice.waiting };
+}

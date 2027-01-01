@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { type Alert, alertOf, showsUntold } from '../core/alert.ts';
 import { type FileChange, sameLines } from '../core/changes.ts';
 import { branchOf } from '../core/place.ts';
+import { leftOutWords, type Rung, type Said, saidBy } from '../core/help.ts';
 import { circleProblem } from '../core/links.ts';
 import { isAtOrigin, type Landing } from '../core/landing.ts';
 import { isBeforeYou, landingOf, type Rounds, type Step, workStep, YOU } from '../core/loop.ts';
@@ -15,7 +16,7 @@ import { type Against, type CheckResult, type Difference, type Evidence, judge, 
 import { goesOnWords, isWaiting, type Limits, neverReady, placeInQueue, queueWords, takingRoom, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { type Summary, summaryOf } from '../core/summary.ts';
 import { answerText, asksOf, doneWords, fixStep, isOpen, NotAllowed, type Part, type PartWork, type PullRequest, questionOf, retryStep, roundOf, roundsNow, stepOf, stoppedTerminal, type Task, tryAgain, waitsForAnswer } from '../core/task.ts';
-import { failedWords, type Round } from '../core/rounds.ts';
+import { failedWords, helpOf, type Round } from '../core/rounds.ts';
 import type { TestChange } from '../core/test-list.ts';
 import { type Times, timesOf } from '../core/times.ts';
 import type { MergeTrouble } from '../folders/merge.ts';
@@ -80,8 +81,11 @@ export type Older = Pick<Against, 'label' | 'note'> & { looks: { picture: Pictur
 /** A thing lgtm looked at, with how it looked earlier. Evidence from before lgtm compared pictures has nothing in `against`. */
 export type Shown = Omit<ShowsResult, 'pictures' | 'against'> & { pictures: Picture[]; against: Older[] };
 
-/** A round that failed. `step` is the name of the one that failed, and `isOld` means that it was before you last looked. */
-export type RoundLine = Pick<Round, 'number' | 'at' | 'did' | 'advice'> & { step: string; failed: string[]; isOld: boolean };
+/**
+ * A round that failed. `step` is the name of the one that failed, and `isOld` means that it was before you last looked. `help` is what lgtm asked after it,
+ * and `leftOut` says what it could not ask.
+ */
+export type RoundLine = Pick<Round, 'number' | 'at' | 'did'> & { step: string; failed: string[]; isOld: boolean; help?: { rung: Rung; said: Said[] }; leftOut?: string };
 
 export type Review = Omit<TaskLine, 'decisions'> & {
   /** Only for a task in a loop: how many rounds it may have, and those that failed, the oldest first. `reached` is the round that reached the goal, while nothing came after it. */
@@ -391,9 +395,14 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     return {
       of: loop.rounds,
       reached: isBeforeYou(loop, step) ? null : roundsNow(task).length + 1,
-      failed: rounds.map(({ number, at, did, advice, step: failed, ...round }, i) => ({
-        number, at, did, step: nameOf(failed), failed: round.failed.map((one) => (one.kind === 'review' && one.says) || failedWords([one])), isOld: i < roundsBefore, ...(advice !== undefined && { advice }),
-      })),
+      failed: rounds.map((round, i) => {
+        const { number, at, did, leftOut = [] } = round;
+        const help = helpOf(round);
+        return {
+          number, at, did, step: nameOf(round.step), failed: round.failed.map((one) => (one.kind === 'review' && one.says) || failedWords([one])), isOld: i < roundsBefore,
+          ...(help && { help: { rung: help.rung, said: saidBy(help) } }), ...(leftOut.length && { leftOut: leftOutWords(leftOut) }),
+        };
+      }),
     };
   }
 

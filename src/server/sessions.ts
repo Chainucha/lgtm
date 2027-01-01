@@ -1,7 +1,8 @@
 import { homedir } from 'node:os';
 import { basename } from 'node:path';
+import { HELP } from '../core/help.ts';
 import { MAIN } from '../core/loop.ts';
-import { NotAllowed, stepOf, type Task, waitsForAnswer } from '../core/task.ts';
+import { helpersAtWork, NotAllowed, stepOf, type Task, waitsForAnswer } from '../core/task.ts';
 import { gitPlaceOf, isInside, samePath } from '../folders/copy.ts';
 import { blankOut } from '../store/secrets.ts';
 import type { Store } from '../store/store.ts';
@@ -24,7 +25,7 @@ export type SessionLine = {
   open: boolean;
   /** The lgtm task it works on. */
   task: number | null;
-  /** The name of the step, or "Advice", when lgtm started this chat for a task. */
+  /** The name of the step, or what an agent does that helps, such as "Advice", when lgtm started this chat for a task. */
   step: string | null;
   where: Chat['where'];
   /** Empty for a private chat. */
@@ -74,10 +75,10 @@ type Found = { sessions: Session[]; chats: Chat[] | null } & Pick<SessionList, '
 
 /** The agents that work for a task now, and what each does. */
 function agentsOf(task: Task): (Agent & { does: string })[] {
-  const { state, advice } = task;
+  const { state } = task;
   return [
     ...(state.kind === 'running' && state.agent ? [{ ...state.agent, does: stepOf(task).name }] : []),
-    ...(advice?.kind === 'asked' && advice.agent ? [{ ...advice.agent, does: 'Advice' }] : []),
+    ...helpersAtWork(task).map(({ agent, rung }) => ({ ...agent, does: HELP[rung].does })),
   ];
 }
 /** The same for all tasks, with the agent that reads ended ones. */
@@ -233,8 +234,8 @@ export function createSessions({ host, chats, openTasks, projects, secretsIn, pl
      * When Orca can't show it, it answers with the command that does.
      */
     async showTask(task: Task): Promise<ShowAnswer> {
-      const { state, advice, chat } = task;
-      const agent = state.kind === 'running' && state.agent && !waitsForAnswer(task) ? state.agent : advice?.kind === 'asked' && advice.waiting ? advice.agent : undefined;
+      const { state, chat } = task;
+      const agent = state.kind === 'running' && state.agent && !waitsForAnswer(task) ? state.agent : helpersAtWork(task).find(({ waiting }) => waiting)?.agent;
       if (agent?.id) return showAgent(agent, chat?.terminal);
       if (!chat) throw new NotAllowed(`lgtm does not know the chat of this task. Tell the right chat to run "lgtm here ${task.id}"`);
       if ((await inFront(chat.terminal)) || (await inFront(await listedFor(chat.id)))) return SHOWN;

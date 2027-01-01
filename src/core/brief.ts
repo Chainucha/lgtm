@@ -1,9 +1,10 @@
 import { fit, lengthInCommand, LONGEST_TEXT, type Piece, wholeOf } from './fit.ts';
+import { type Help, hasCome, saidBy } from './help.ts';
 import { branchOf } from './place.ts';
 import { changeStep, isAgent, isCheckedNext, isMaker, isPlanner, judgesRound, looksAfterYou, MAIN, makesWork, planned, workStep, YOU } from './loop.ts';
 import { lessonText, type Lesson } from './lesson.ts';
 import { modelWords } from './models.ts';
-import { failedWords, roundName } from './rounds.ts';
+import { failedWords, helpOf, roundName } from './rounds.ts';
 import { SAYS_RULE, SHOWS_FORMS } from './shows.ts';
 import { type HistoryLine, NEW_TRY, roundOf, saidByYou, stepOf, type Task } from './task.ts';
 import type { TestChange } from './test-list.ts';
@@ -243,16 +244,31 @@ export function fitRounds(task: Task, write: (rounds: string[]) => Piece[], most
   return fit(lengthInCommand(wholeOf(pieces)) <= most ? pieces : write(roundLines(task, ROUNDS_ROOM)), most, cutNote(task));
 }
 
+const BEFORE_HELP = {
+  adviser: 'The adviser said this after the last round. It is advice and not a fact, so check it before you follow it:',
+  researcher: 'The researcher looked this up after the last round. Open a link before you build on it, and check that it is about the version here:',
+};
+/** What came after the last round, with who said it. */
+function helpPieces(help: Help): Piece[] {
+  const came = saidBy(help).flatMap(({ who, text }) => (text === undefined ? [] : [{ who, text }]));
+  if (help.rung !== 'brainstorm') return [`\n${BEFORE_HELP[help.rung]}\n`, ...flexible([came[0]!.text]), '\n\n'];
+  const head = came.length > 1
+    ? `These ${came.length} proposals came after the last round, from agents that did not see each other. They are ideas and not facts. Choose one of them, and don't mix them. Say in your last message which one you chose, and why.`
+    : 'This proposal came after the last round. It is an idea and not a fact. Say in your last message whether you followed it, and why.';
+  return [`\n${head}\n`, ...came.flatMap(({ who, text }, i) => [`\nProposal ${i + 1}, from ${who}:\n`, ...flexible([text]), '\n']), '\n'];
+}
+
 /** What a worker in a loop needs on top of the rest. */
 function loopRule(task: Task, rounds: string[]): Piece[] {
   const round = roundOf(task);
   if (!round || workStep(task.loop)?.id !== task.step) return [];
-  const advice = task.rounds?.length === task.roundsBefore ? undefined : task.rounds?.at(-1)?.advice;
+  const last = task.rounds?.length === task.roundsBefore ? undefined : task.rounds?.at(-1);
+  const help = last && helpOf(last);
   const hasReview = task.loop.steps.some((step) => isAgent(step) && judgesRound(task.loop, step.id));
   return [`
 This task runs in a loop, and this is ${roundName(round)}. The user looks when the goal is reached, and not before.
 The goal: all checks pass${hasReview ? ', lgtm sees something that shows each decision, and code review finds no fault' : ', and lgtm sees something that shows each decision'}.
-${rounds.length ? `The earlier rounds. Their work is on the branch. It is not proven, and you may undo it:\n${list(rounds)}\n` : ''}`, ...(advice ? ['\nThe adviser said this after the last round. It is advice and not a fact, so check it before you follow it:\n', ...flexible([advice]), '\n\n'] : []), `Never remove, skip or weaken a test so that the checks pass.
+${rounds.length ? `The earlier rounds. Their work is on the branch. It is not proven, and you may undo it:\n${list(rounds)}\n` : ''}`, ...(help && hasCome(help) ? helpPieces(help) : []), `Never remove, skip or weaken a test so that the checks pass.
 When a decision can't be met, start your last message with "LGTM: failed", and say which one and why. That is a good answer too, and the user then decides.
 `];
 }

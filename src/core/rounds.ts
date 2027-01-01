@@ -1,4 +1,5 @@
 import { type ErrorLines, errorLinesOf, isLessError, isSameError } from './error-lines.ts';
+import { type Help, hasCome, LADDER, type Rung, wasAsked } from './help.ts';
 import type { Rounds } from './loop.ts';
 import { type Evidence, judge } from './proof.ts';
 import type { Decision } from './task.ts';
@@ -12,12 +13,26 @@ export type Failure = { kind: 'check' | 'test' | 'picture' | 'decision' | 'revie
 
 /**
  * A round that failed. `number` counts from 1, and again from 1 after you looked. `step` is the one that failed, and `did` is what the worker said it did.
- * `advice` is there when lgtm asked the adviser after this round. Null means that none came, and then lgtm may ask again.
+ * `help` is there when lgtm asked for help after this round. `leftOut` names the help that it skipped there, because its agent is not installed.
+ * `advice` is what an older lgtm kept in the place of `help`, when it knew only the adviser. Null means that none came.
  */
-export type Round = { number: number; at: number; step: string; failed: Failure[]; did: string; commit?: string; advice?: string | null };
+export type Round = { number: number; at: number; step: string; failed: Failure[]; did: string; commit?: string; help?: Help; leftOut?: Rung[]; advice?: string | null };
 
-/** `same again` means that the adviser helped with it before. `no adviser` means that the team does not ask it. */
-export type Next = 'go on' | 'ask' | 'used up' | 'same again' | 'no adviser';
+/**
+ * One of the ladder means that lgtm asks that now. `same again` means that nothing is left to ask about it, and `nobody` that no agent was there to ask.
+ * `no adviser` means that the team wants no help.
+ */
+export type Next = 'go on' | Rung | 'used up' | 'same again' | 'nobody' | 'no adviser';
+/** `had` is what lgtm asked about the same failure before, and `leftOut` what it would have asked now, but its agent is not installed. */
+export type After = { next: Next; had: Rung[]; leftOut: Rung[] };
+
+export const isRung = (next: Next): next is Rung => LADDER.some((rung) => rung === next);
+
+/** What lgtm asked after this round, also when an older one kept it. */
+export function helpOf({ help, advice }: Pick<Round, 'help' | 'advice'>): Help | undefined {
+  if (help || advice === undefined) return help;
+  return { rung: 'adviser', answers: [advice === null ? { none: 'No advice came' } : { text: advice }] };
+}
 
 /** The last safety of a loop on auto, when neither its failures nor its limit of tokens stopped it. */
 export const MOST_ON_AUTO = 30;
@@ -67,20 +82,37 @@ const shares = (one: Round, other: Round) => one.failed.some((failure) => has(ot
  * After each two in a row the adviser helps, and this counts those since it did last.
  */
 function failedReviews(rounds: Round[]): number {
-  const since = rounds.findLastIndex((round, i) => !isReview(round) || (i < rounds.length - 1 && typeof round.advice === 'string'));
+  const helped = (round: Round) => { const help = helpOf(round); return !!help && hasCome(help); };
+  const since = rounds.findLastIndex((round, i) => !isReview(round) || (i < rounds.length - 1 && helped(round)));
   return rounds.length - 1 - since;
 }
 
-/** What comes after the last of these rounds, which failed. `rounds` holds those since you last looked, and `most` is how many the loop may have. */
-export function afterRound(rounds: Round[], most: Rounds, adviser: boolean): Next {
-  if (rounds.length >= (most === 'auto' ? MOST_ON_AUTO : most)) return 'used up';
+/** What lgtm asked about one of the failures of `now`. Help that came late or not at all counts too, so that a loop never asks the same for ever. */
+function askedBefore(before: Round[], now: Round): Rung[] {
+  const all = before.filter((one) => shares(one, now)).map(helpOf).filter((help) => help !== undefined && wasAsked(help));
+  return LADDER.filter((rung) => all.some((help) => help?.rung === rung));
+}
+
+/**
+ * What comes after the last of these rounds, which failed. `rounds` holds those since you last looked, and `most` is how many the loop may have.
+ * `adviser` is false for a team that wants no help, and `notInstalled` names the help whose agent is not installed.
+ */
+export function afterRound(rounds: Round[], most: Rounds, adviser: boolean, notInstalled: Rung[] = []): After {
+  const just = (next: Next): After => ({ next, had: [], leftOut: [] });
+  if (rounds.length >= (most === 'auto' ? MOST_ON_AUTO : most)) return just('used up');
   const now = rounds.at(-1)!;
   const before = rounds.slice(0, -1);
-  if (isReview(now)) return adviser && failedReviews(rounds) >= 2 ? 'ask' : 'go on';
+  if (isReview(now)) {
+    if (!adviser || failedReviews(rounds) < 2) return just('go on');
+    return notInstalled.includes('adviser') ? { next: 'go on', had: [], leftOut: ['adviser'] } : just('adviser');
+  }
   const isStuck = before.length > 0 && !isProgress(before.at(-1)!, now);
-  if (!isStuck && !before.some((one) => isEqual(one, now))) return 'go on';
-  if (!adviser) return 'no adviser';
-  return before.some((one) => typeof one.advice === 'string' && shares(one, now)) ? 'same again' : 'ask';
+  if (!isStuck && !before.some((one) => isEqual(one, now))) return just('go on');
+  if (!adviser) return just('no adviser');
+  const had = askedBefore(before, now);
+  const left = LADDER.filter((rung) => !had.includes(rung));
+  const next = left.find((rung) => !notInstalled.includes(rung));
+  return { next: next ?? (had.length ? 'same again' : 'nobody'), had, leftOut: next ? left.slice(0, left.indexOf(next)) : left };
 }
 
 const NAMED = 8;

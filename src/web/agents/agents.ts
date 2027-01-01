@@ -1,5 +1,6 @@
 import type { Alert } from '../../core/alert.ts';
 import { type Branch, treeOf } from '../../core/decisions.ts';
+import { HELP, LADDER, type Rung } from '../../core/help.ts';
 import type { Helper } from '../../host/host.ts';
 import { type Loaded, Offline, type SessionLine, type TaskLine } from '../api.ts';
 import { type Card, chatStatus, type Mark, waitsForHelpers } from '../board/cards.ts';
@@ -59,10 +60,13 @@ function rowsOf(branches: Branch<HelperLine>[]): Row[] {
 
 const linesOf = (chat: SessionLine, under: string | null): HelperLine[] => chat.helpers.map((helper) => ({ ...helper, parent: helper.parent ?? under, state: helperState(helper, chat) }));
 
+const HELPS: Record<Rung, string> = { adviser: 'Gives advice', researcher: 'Looks up facts', brainstorm: 'Makes a proposal' };
+
 function agentLine(chat: SessionLine, task: TaskLine): HelperLine {
   const step = task.steps.find(({ name }) => name === chat.step);
+  const rung = LADDER.find((one) => HELP[one].does === chat.step);
   const state = isBusy(chat) ? (chat.state === 'waiting' ? 'waiting' : 'working') : chat.state === 'stopped' ? 'stopped' : 'finished';
-  return { id: chat.id, parent: null, type: step?.who ?? (chat.step ? 'adviser' : 'Chat'), about: step ? [`Does the step ${step.name}`, chat.doing].filter(Boolean).join('. ') : chat.step ? 'Gives advice' : titleOf(chat), model: null, startedAt: chat.since, heardAt: task.heardAt, state, agent: true };
+  return { id: chat.id, parent: null, type: step?.who ?? (rung ? HELP[rung].agent : 'Chat'), about: step ? [`Does the step ${step.name}`, chat.doing].filter(Boolean).join('. ') : rung ? HELPS[rung] : titleOf(chat), model: null, startedAt: chat.since, heardAt: task.heardAt, state, agent: true };
 }
 
 /** Null for a task without a chat. */

@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { readQuestions, readResult } from '../core/answer.ts';
 import { brief, type Known, minuteOf } from '../core/brief.ts';
+import { HELP, LADDER } from '../core/help.ts';
 import { NeedsWork, NeedsYou } from '../core/landing.ts';
 import { isBeforeYou, isCheckedNext, isMaker, isPlanner, judgesRound, landingOf, LGTM, looksAfterYou, MAIN, workStep, YOU } from '../core/loop.ts';
 import { answersFor, reminderWords, stepWords } from '../core/message.ts';
@@ -56,6 +57,8 @@ type Options = {
   /** Which tests are gone or skipped since the task began, or null when nobody can say. */
   testsOf: (task: Task) => Promise<TestChange | null>;
   models: Pick<StepModels, 'of' | 'list'>;
+  /** Whether Claude finds this agent when it starts in this folder. */
+  isInstalled: (agent: string, folder: string) => boolean;
   /** Says when a task used more tokens than it may. */
   tokens: Pick<TokenCounter, 'over' | 'limitOf'>;
 };
@@ -115,7 +118,7 @@ function lookAt({ chat }: Task, inOrca: Session[] | null, running: Chat[] | null
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Moves every open task on by one step at a time. It keeps nothing itself, so a new server continues from the store. */
-export function createDriver({ store, host, post, chats, limits, letIn, makePlace, check, testTogether, merge, origin, versionOf, commitOf, baseOf, knownFor, leftOut, testsOf, models, tokens }: Options) {
+export function createDriver({ store, host, post, chats, limits, letIn, makePlace, check, testTogether, merge, origin, versionOf, commitOf, baseOf, knownFor, leftOut, testsOf, models, isInstalled, tokens }: Options) {
   const busy = new Set<number>();
   const reminded = new Set<string>();
   /** Since when an agent has ended its turn and said nothing. */
@@ -162,7 +165,13 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
     // In a loop nobody looks at a claim, so each decision needs its proof now. You may have decided more meanwhile.
     const failures = missing(store.task(task.id).decisions, evidence);
     if (!failures.length) return { kind: 'passed', run, why: `${result.why}, and every decision that lgtm can check is shown`, proof: checkLines(evidence) };
-    return { kind: 'failed', run, why: `Failed: ${failedWords(failures, MOST_NAMED)}`, proof: checkLines(evidence), failures, commit };
+    return { kind: 'failed', run, why: `Failed: ${failedWords(failures, MOST_NAMED)}`, proof: checkLines(evidence), failures, ...(await roundEnded(task)), commit };
+  }
+
+  /** What a loop can ask for only when its agent is there, and the newest commit of the round that failed. */
+  async function roundEnded({ place: { folder } }: Task) {
+    const notInstalled = LADDER.filter((rung) => !isInstalled(HELP[rung].agent, folder));
+    return { commit: await commitOf(folder), ...(notInstalled.length && { notInstalled }) };
   }
 
   /** What keeps the goal of a loop from being reached although its code review passed: another version than the checks saw, or a newer decision. */
@@ -337,8 +346,8 @@ export function createDriver({ store, host, post, chats, limits, letIn, makePlac
       const outcome = { run, why, proof: [text] };
       const isJudge = judgesRound(task.loop, task.step);
       const failures = isJudge && result.passed ? await stillMissing(task) : [];
-      if (!result.passed) store.record(task.id, { kind: 'failed', ...outcome, ...(isJudge && { commit: await commitOf(task.place.folder) }) });
-      else if (failures.length) store.record(task.id, { kind: 'failed', run, why: `It found no fault, but the goal is not reached: ${failedWords(failures, MOST_NAMED)}`, proof: [text], failures, commit: await commitOf(task.place.folder) });
+      if (!result.passed) store.record(task.id, { kind: 'failed', ...outcome, ...(isJudge && (await roundEnded(task))) });
+      else if (failures.length) store.record(task.id, { kind: 'failed', run, why: `It found no fault, but the goal is not reached: ${failedWords(failures, MOST_NAMED)}`, proof: [text], failures, ...(await roundEnded(task)) });
       else if (remarks.length) store.record(task.id, { kind: 'remarked', ...outcome, list: remarks });
       else store.record(task.id, { kind: 'passed', ...outcome, ...(isWork && { notDone: readNotDone(result.notDone, task.parts) }) });
     }

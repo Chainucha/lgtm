@@ -89,7 +89,7 @@ function drive(landing: Landing) {
   orca.opens('t');
   const passes = (run: number): Evidence => ({ run, at: 0, version: 'v1', steady: true, checks: [], shows: [] });
   const { round } = createDriver({
-    store: saved, host: orca.host, chats: orca.chats, post: createPost({ store: saved, runs: orca.runs }), limits, letIn: async () => {}, makePlace: async () => {}, knownFor: () => NOTHING_KNOWN, testsOf: async () => null, leftOut: async () => [],
+    store: saved, host: orca.host, chats: orca.chats, post: createPost({ store: saved, runs: orca.runs }), limits, letIn: async () => {}, makePlace: async () => {}, isInstalled: () => true, knownFor: () => NOTHING_KNOWN, testsOf: async () => null, leftOut: async () => [],
     versionOf: async () => 'v1', commitOf: async () => at(project, 'main'), baseOf: async (_, base) => base, check: async (_, run) => passes(run),
     async testTogether(task, commit, run) {
       const together = await putTogether(project, commit, 'Merge lgtm task 1', 'leave', await landings.targetFor(task));

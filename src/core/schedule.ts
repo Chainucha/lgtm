@@ -1,5 +1,6 @@
+import { HELP } from './help.ts';
 import { isAgent, LGTM } from './loop.ts';
-import { ADVICE_LATE_MS, asksOf, isOpen, namesOf, stepOf, type Task, waitsForAnswer } from './task.ts';
+import { asksOf, errandsOf, helpersAtWork, isOpen, namesOf, rungOf, stepOf, type Task, waitsForAnswer } from './task.ts';
 
 export type Limits = {
   agentsAtOnce: number;
@@ -12,11 +13,22 @@ const agentAtWork = (task: Task) => task.state.kind === 'running' && isAgent(ste
 /** Its agent has all your answers coming, so it keeps the next place for an agent. */
 const goesOn = (task: Task) => !!asksOf(task) && !waitsForAnswer(task);
 
-const adviserAtWork = ({ advice }: Task) => advice?.kind === 'asked' && !!advice.agent;
-/** Only a loop goes on by itself after advice. Its adviser gets the next place for an agent, because other tasks could take every one before it. */
-const adviserIsNext = ({ state, advice }: Task) => state.kind === 'ready' && advice?.kind === 'asked' && !advice.agent;
+/** Only a loop goes on by itself after advice. The agents that help it get the next places, because other tasks could take every one before them. */
+const nextHelpers = ({ state, advice }: Task): number => (state.kind === 'ready' ? errandsOf(advice).filter(({ errand }) => !errand.agent).length : 0);
+const countOf = (all: Task[], of: (task: Task) => number) => all.reduce((sum, task) => sum + of(task), 0);
+const helping = (task: Task) => helpersAtWork(task).length;
 export const agentsAtWork = (all: Task[], { otherAgents }: Limits) =>
-  all.filter(agentAtWork).length + all.filter(adviserAtWork).length + (otherAgents?.() ?? 0);
+  all.filter(agentAtWork).length + countOf(all, helping) + (otherAgents?.() ?? 0);
+
+/** What the next round of a loop waits for, or null. Help that takes too long is not waited for. */
+function waitsForHelp(task: Task, all: Task[], limits: Limits, at: number): string | null {
+  const { state, advice } = task;
+  if (state.kind !== 'ready' || advice?.kind !== 'asked') return null;
+  const { waits, lateMs } = HELP[rungOf(advice)];
+  const place = nextHelpers(task) && !helping(task) ? isFull(agentsAtWork(all, limits), limits) : null;
+  if (place) return `${waits}, which waits for ${place}`;
+  return nextHelpers(task) || errandsOf(advice).some(({ errand }) => at - errand.at <= lateMs) ? waits : null;
+}
 
 const isFull = (atWork: number, { agentsAtOnce }: Limits): string | null => (atWork >= agentsAtOnce ? `one of the ${agentsAtOnce} agents at work to finish` : null);
 /** Why an agent can't get your answers yet, or null when it can. `telling` is how many others get theirs at this moment. */
@@ -61,11 +73,8 @@ export function waitsFor(task: Task, all: Task[], limits: Limits, at: number): s
     return `the usage limit, until ${new Date(task.state.until).toISOString()}`;
   }
 
-  if (adviserIsNext(task)) {
-    const place = isFull(agentsAtWork(all, limits), limits);
-    return `the adviser${place ? `, which waits for ${place}` : ''}`;
-  }
-  if (task.state.kind === 'ready' && task.advice?.kind === 'asked' && at - task.advice.at <= ADVICE_LATE_MS) return 'the adviser';
+  const help = waitsForHelp(task, all, limits, at);
+  if (help) return help;
 
   const since = task.databaseSince;
   if (since !== undefined) {
@@ -88,8 +97,8 @@ export function waitsFor(task: Task, all: Task[], limits: Limits, at: number): s
     if (other) return `the ${stepOf(other).does === 'merge' ? 'merge' : 'checks'} of task ${other.id}`;
   }
 
-  // Its own adviser ends when the step begins.
-  return isAgent(stepOf(task)) ? isFull(agentsAtWork(all, limits) + all.filter(goesOn).length + all.filter(adviserIsNext).length - Number(adviserAtWork(task)), limits) : null;
+  // The agents that help it end when the step begins.
+  return isAgent(stepOf(task)) ? isFull(agentsAtWork(all, limits) + all.filter(goesOn).length + countOf(all, nextHelpers) - helping(task), limits) : null;
 }
 
 /** The first of these tasks that can't go on before the queue does. It is in the queue, or it waits for one that is. */

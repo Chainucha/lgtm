@@ -12,7 +12,7 @@ import { roundTitle } from '../core/rounds.ts';
 import { readShows, SHOWS_FORMS } from '../core/shows.ts';
 import { branchOf, type Place } from '../core/place.ts';
 import { goesOnWords, isWaiting, type Limits, projectIsFull, queueWords, waitsFor, waitsForTasks } from '../core/schedule.ts';
-import { apply, asksOf, type Decision, doneWords, isOpen, NotAllowed, parentProblem, type Part, roundOf, stepOf, stoppedTerminal, type Task, type TaskEvent, tryAgain, waitsForAnswer } from '../core/task.ts';
+import { apply, asksOf, type Decision, doneWords, helpersAtWork, isOpen, NotAllowed, parentProblem, type Part, roundOf, stepOf, stoppedTerminal, type Task, type TaskEvent, tryAgain, waitsForAnswer } from '../core/task.ts';
 import { amount } from '../core/weigh.ts';
 import { findEnvFiles } from '../folders/env-files.ts';
 import { portIsFree } from '../folders/place.ts';
@@ -165,8 +165,8 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
   }
 
   /** An agent that lgtm started for one step can use these commands too, but it ends after that step. */
-  const isOurs = (chat: string) => store.agents.all().some((agent) => agent.chat === chat) || store.openTasks().some(({ state, advice }) =>
-    (state.kind === 'running' && state.agent?.chat === chat) || (advice?.kind === 'asked' && advice.agent?.chat === chat));
+  const isOurs = (chat: string) => store.agents.all().some((agent) => agent.chat === chat) || store.openTasks().some((task) =>
+    (task.state.kind === 'running' && task.state.agent?.chat === chat) || helpersAtWork(task).some(({ agent }) => agent.chat === chat));
 
   /**
    * What it prints holds everything a message is about. It counts once the chat took the message, or once the page asked you to do something about it.

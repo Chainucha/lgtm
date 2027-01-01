@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { adviceRequest } from './advice.ts';
+import { adviceRequest, helpRequest } from './advice.ts';
 import { brief, knownText, NOTHING_KNOWN, type OnceCheck } from './brief.ts';
 import { lengthInCommand, LONGEST_TEXT } from './fit.ts';
 import { looped } from './loop.ts';
@@ -123,4 +123,22 @@ test('the request to the adviser fits into one command too', () => {
   expect(lengthInCommand(text)).toBeLessThanOrEqual(LONGEST_TEXT);
   expect(text.match(/^- Round \d+\. The worker said/gm)).toHaveLength(20);
   expect(text).toContain('start with "**Advice:**"');
+});
+
+test('the requests to the researcher and to a brainstorm fit into one command, and each agent of a brainstorm gets its own way', () => {
+  const { task, history, known } = longLoop(20);
+  const ask = (rung: 'researcher' | 'brainstorm', helper = 0) => helpRequest({ ...task, state: { kind: 'ready' } }, history, known, { rung, helper, versionsIn: () => ['zod 4.6.7'] });
+  for (const text of [ask('researcher'), ask('brainstorm')]) expect(lengthInCommand(text)).toBeLessThanOrEqual(LONGEST_TEXT);
+  expect(ask('researcher')).toContain('The versions of the packages that it names:\n- zod 4.6.7\n');
+  expect(ask('brainstorm').match(/^- Round \d+\. The worker said/gm)).toHaveLength(20);
+  expect(new Set([0, 1, 2].map((helper) => /^Your way: .*$/m.exec(ask('brainstorm', helper))![0])).size).toBe(3);
+});
+
+test('three long proposals share the room of the brief, and each keeps its name', () => {
+  const { task, history, known } = longLoop(3);
+  const help = { rung: 'brainstorm' as const, answers: [{ text: LONG }, { none: 'gone' }, { text: LONG }] };
+  const text = brief({ ...task, rounds: task.rounds!.with(-1, { ...task.rounds!.at(-1)!, help }) }, history, known);
+  expect(lengthInCommand(text)).toBeLessThanOrEqual(LONGEST_TEXT);
+  expect(text).toContain('Proposal 1, from the tech-lead for the smallest fix:\n');
+  expect(text).toContain('Proposal 2, from the tech-lead for a wrong assumption:\n');
 });
