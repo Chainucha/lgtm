@@ -2,14 +2,14 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { NOTHING_KNOWN } from '../core/brief.ts';
 import { landingOf } from '../core/loop.ts';
 import { FIRST_MODELS } from '../core/models.ts';
 import { branchOf, type Place } from '../core/place.ts';
 import type { Evidence } from '../core/proof.ts';
 import { teamOf } from '../core/swarm.ts';
-import type { Task } from '../core/task.ts';
+import { openQuestionsOf, type Task } from '../core/task.ts';
 import { changesSince, commitOf, versionOf } from '../folders/snapshot.ts';
 import { findCopy, makeCopy, removeCopy, targetOf } from '../folders/copy.ts';
 import { baseOf, startOf, tipOf } from '../folders/merge.ts';
@@ -377,6 +377,24 @@ describe('joining', () => {
     expect(() => execFileSync(process.execPath, ['src/list/use.js'], { cwd: folderOf(1), stdio: 'pipe' })).not.toThrow();
   });
 
+  test('packages that can not be installed stop the task, and it goes on when you repaired them', async () => {
+    const clock = vi.spyOn(Date, 'now');
+    onTestFinished(() => clock.mockRestore());
+    await atWork(2);
+    finishes(1);
+    finishes(2, 'src/list/package-lock.json', 'no lock file');
+    const now = Date.now();
+    for (let i = 0; i < 12 && task().state.kind !== 'needs-you'; i++) {
+      clock.mockReturnValue(now + i * 600_000);
+      await driver.round();
+    }
+    expect(task().state).toMatchObject({ kind: 'needs-you', why: expect.stringContaining('the packages of the joined work could not be installed') });
+    git(folderOf(1), 'rm', '-q', 'src/list/package-lock.json');
+    git(folderOf(1), 'commit', '-qm', 'repaired');
+    await lgtm('retry', '1');
+    await until(() => task().step !== 'do');
+  });
+
   test('never into another branch that is open in the folder of the task', async () => {
     vi.spyOn(Date, 'now');
     await atWork(2);
@@ -707,4 +725,72 @@ test('in a loop only the first round is a swarm, and the next one fixes the join
   expect(agent(1)!.told[0]).toContain('Tests');
   expect(agent(1)!.told[0]).not.toContain('you are agent 1');
   for (const name of ['export', 'list', 'mail']) expect(inBranch(`src/${name}/a.ts`)).toBe(true);
+});
+
+/** The same numbers each time for a seed, from 0 to 1. */
+function dice(seed: number): () => number {
+  let now = seed * 7919 + 1;
+  return () => (now = (now * 48_271) % 2_147_483_647) / 2_147_483_647;
+}
+
+describe('agents that do anything in any order', () => {
+  test.each([[6, 8], [8, 2]])('two swarms come to an end and lose no commit, with the seed %i and %i places', async (seed, places) => {
+    const roll = dice(seed);
+    let clock = new Date(2027, 0, 4, 9).getTime();
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    onTestFinished(() => spy.mockRestore());
+    limits.agentsAtOnce = places;
+    await start();
+    await startAs('Sort the list');
+    const made: string[] = [];
+    let count = 0;
+    let most = 0;
+    const makes = (folder: string, file: string, text = file) => {
+      commit(folder, file, text);
+      made.push(git(folder, 'rev-parse', 'HEAD'));
+    };
+    /** What an agent does after it got its job. */
+    const does = ({ folder, told }: { folder: string; told: string[] }): { state: 'idle' | 'gone'; answer?: string } => {
+      const luck = roll();
+      const branch = /Run "git merge (\S+)"/.exec(told[0]!)?.[1];
+      if (branch && luck < 0.75) {
+        try {
+          git(folder, 'merge', branch);
+        } catch {
+          commit(folder, 'src/shared.ts', `solved ${++count}\n`);
+        }
+        return { state: 'idle', answer: WORKED };
+      }
+      if (luck < 0.55) {
+        if (roll() < 0.3) makes(folder, 'src/shared.ts', `line ${++count}\n`);
+        else makes(folder, `src/f${++count}.ts`);
+        return { state: 'idle', answer: WORKED };
+      }
+      if (luck < 0.65) {
+        makes(folder, `src/half${++count}.ts`);
+        return { state: 'idle', answer: 'LGTM: failed - no' };
+      }
+      if (luck < 0.75) return { state: 'gone' };
+      return { state: 'idle', answer: luck < 0.9 ? `LGTM: asks - Question ${++count}?` : "You've hit your session limit · resets 11:59pm" };
+    };
+    const isBusy = () => [1, 2].some((id) => ['plan', 'do'].includes(task(id).step));
+    for (let i = 0; i < 100 && isBusy(); i++) {
+      clock += 20_000;
+      await driver.round();
+      if (roll() < 0.15) restart();
+      most = Math.max(most, orca.agents().filter(({ closed, state }) => !closed && state === 'working').length);
+      for (const id of [1, 2]) {
+        if (task(id).state.kind === 'needs-you') await lgtm('retry', String(id));
+        for (const { number } of openQuestionsOf(task(id))) if (roll() < 0.5) await lgtm('decide', String(id), `Answer ${number}`, '--answer', String(number));
+      }
+      for (const one of orca.agents()) {
+        if (one.closed || one.state !== 'working' || roll() < 0.4) continue;
+        Object.assign(one, one.title.includes('Do') ? does(one) : { state: 'idle', answer: planOf(3) });
+      }
+      if (roll() < 0.1) clock += 26 * 3_600_000;
+    }
+    expect(isBusy()).toBe(false);
+    expect(made.filter((one) => !git(project, 'for-each-ref', '--contains', one, 'refs/heads'))).toEqual([]);
+    expect(most).toBeLessThanOrEqual(places);
+  }, 120_000);
 });

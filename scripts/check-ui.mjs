@@ -3164,7 +3164,7 @@ async function swarmPage(demo, size) {
   await page.go('#/task/27');
   await agentLines(page).waitFor();
   const lines = await agentLines(page).getByRole('listitem').evaluateAll((all) => all.map((one) => one.innerText.replace(/\s+/g, ' ')));
-  const wanted = [/^Agent 1, The button on a game Edits follow\.js$/, /^Agent 2, The mail with the news \d\d:\d\d Done\. lgtm joins its work when agent 1 is done$/, /^Agent 3, The list in the profile Edits profile\.html$/, /^Agent 4, The page in the help Waits for .*"Agents at once" in Settings says how many may work$/];
+  const wanted = [/^Agent 1, The button on a game Edits follow\.js$/, /^Agent 2, The mail with the news (?:\d+ \w+, )?\d\d:\d\d Done\. lgtm joins its work when agent 1 is done$/, /^Agent 3, The list in the profile Edits profile\.html$/, /^Agent 4, The page in the help Waits for .*"Agents at once" in Settings says how many may work$/];
   check(lines.length === 4 && wanted.every((one, i) => one.test(lines[i])), `${where}: the agents say ${lines.join(' | ')}`);
   check(await page.getByRole('heading', { name: /^2 agents are at work/ }).isVisible(), `${where}: the page does not say how many agents work`);
   check(!(await page.getByRole('switch', { name: 'Swarm' }).count()), `${where}: the switch is there although the work began`);
