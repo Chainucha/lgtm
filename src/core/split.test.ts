@@ -59,6 +59,21 @@ describe('splitOf', () => {
     'src/a.ts and src/b.ts', 'C:/other/a.ts', '/etc/hosts', '../other/a.ts', 'src/{a,b}.ts', 'src/a.ts:10', 'the page of tasks', '~/a.ts',
   ])('does not split when it can not read "%s"', (files) => expect(split([{ files }, { files: 'z.ts' }])).toContain("lgtm can't read"));
 
+  it.each(['src/a.ts, unknown', 'none, src/a.ts', 'src/a.ts, tbd.', 'src/a.ts; ???'])('does not split when the plan knows only some of the files: "%s"', (files) =>
+    expect(split([{ files }, { files: 'z.ts' }])).toContain("lgtm can't read"));
+
+  it('does not split when a second line of a part says that the plan does not know the rest', () => {
+    for (const lines of [['1 | src/a.ts', '1 | unknown'], ['1 | unknown', '1 | src/a.ts']]) expect(readPlannedFiles(lines, ['nothing'], [{ id: 'p1' }]).problem).toContain("lgtm can't read");
+    expect(readPlannedFiles(['1 | none', '1 | none'], ['nothing'], [{ id: 'p1' }]).problem).toBeUndefined();
+  });
+
+  it('takes a full stop behind a path for the end of the sentence', () => {
+    expect(split([{ files: 'src/a.ts, src/shared.ts.' }, { files: 'src/b.ts, src/shared.ts' }])).toBe('The parts belong together: parts 1 and 2 both change src/shared.ts');
+    const { files, problem } = readPlannedFiles(['1 | src/a.ts., `b.ts`., `c.ts.`, d.ts (new)., web/., .github/x.yml.'], ['nothing'], [{ id: 'p1' }]);
+    expect([problem, files.p1]).toEqual([undefined, ['src/a.ts', 'b.ts', 'c.ts', 'd.ts', 'web', '.github/x.yml']]);
+    expect(split([{ files: 'a.ts' }, { files: '.' }])).toContain('belong together');
+  });
+
   it.each(['1 | the type', '1 9 | the type', 'the type Order', '1 2', '1 2 |'])('does not split when it can not read what they share: "%s"', (line) =>
     expect(split([{ files: 'a.ts' }, { files: 'b.ts' }], { shares: [line] })).toContain("lgtm can't read"));
 

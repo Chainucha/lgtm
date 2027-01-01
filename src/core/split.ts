@@ -19,10 +19,13 @@ const cantRead = (line: string) => `lgtm can't read "${line.slice(0, SHORT)}"`;
 /** Words that stand where a path belongs and name none. */
 const NO_PATH = /^(?:-+|none|nothing|unknown|tbd|n\/a|\?+)$/i;
 
+/** A full stop ends the sentence, and Windows drops it from a name anyway. The one of "." and "src/." belongs to the path. */
+const withoutStop = (text: string) => text.replace(/(?<=[^.\\/])\.$/, '');
+
 /** One path as the plan names it, or null when it can't be one in the project. A pattern stands for the folder that it is about, and "" for the whole project. */
 function readPath(piece: string): string | null {
   const quoted = /^(["'`])(.+)\1(?:\s+\([^)]*\))?$/.exec(piece);
-  const text = quoted ? quoted[2]!.trim() : piece.replace(/\s+\([^)]*\)$/, '').replace(/[`"']/g, '');
+  const text = withoutStop(quoted ? quoted[2]!.trim() : piece.replace(/\s+\([^)]*\)$/, '').replace(/[`"']/g, ''));
   if (!text || (!quoted && /\s/.test(text)) || /[:{}<>|]/.test(text) || /^[\\/~]/.test(text)) return null;
   const isFolder = /[\\/]$/.test(text);
   const names = text.split(/[\\/]+/).filter((name) => name && name !== '.');
@@ -59,9 +62,12 @@ export function readPlannedFiles(files: string[], shares: string[], parts: Pick<
   for (const line of files) {
     const [numbers, names] = halvesOf(line);
     const ids = idsIn(numbers);
-    const pieces = names.split(/[,;]/).map((one) => one.trim()).filter((one) => one && !NO_PATH.test(one));
-    const paths = pieces.map(readPath);
-    if (!ids || !paths.every((path) => path !== null)) return stop(cantRead(`FILES: ${line}`));
+    const pieces = names.split(/[,;]/).map((one) => withoutStop(one.trim())).filter(Boolean);
+    const named = pieces.filter((one) => !NO_PATH.test(one));
+    const paths = named.map(readPath);
+    // "unknown" beside a path means that the plan does not know all files of the part.
+    const isMixed = (named.length > 0 && named.length < pieces.length) || ids?.some((id) => read.files[id] && !read.files[id].length !== !named.length);
+    if (!ids || isMixed || !paths.every((path) => path !== null)) return stop(cantRead(`FILES: ${line}`));
     for (const id of ids) read.files[id] = [...new Set([...(read.files[id] ?? []), ...paths])];
   }
   if (!shares.length) return stop('The plan does not say what its parts share');
