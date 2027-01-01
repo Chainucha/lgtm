@@ -20,7 +20,7 @@ const MIDDLE = { width: 820, height: 1180 };
 const NARROW = { width: 1100, height: 800 };
 const DESK = { width: 1280, height: 800 };
 const WIDE = { width: 1440, height: 900 };
-const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/queue', '#/agents', '#/teams', '#/lessons', '#/settings', '#/settings/shop', ...Array.from({ length: 24 }, (_, i) => `#/task/${i + 1}`), '#/contest/23', ...[2, 5, 7, 9, 13, 16, 17].map((id) => `#/task/${id}/parts`)];
+const EVERY_PAGE = ['', '#/list', '#/board', '#/graph', '#/queue', '#/agents', '#/teams', '#/lessons', '#/settings', '#/settings/shop', '#/database', ...Array.from({ length: 24 }, (_, i) => `#/task/${i + 1}`), '#/contest/23', ...[2, 5, 7, 9, 13, 16, 17].map((id) => `#/task/${id}/parts`)];
 const FINGER = 44;
 
 const failures = [];
@@ -131,7 +131,7 @@ async function theme(demo) {
 // Slice 2: the shell.
 async function shell(demo) {
   const phone = await openPage(demo, PHONE);
-  for (const hash of ['', '#/board', '#/graph', '#/queue', '#/agents', '#/teams', '#/lessons', '#/settings', '#/settings/shop', '#/task/8']) {
+  for (const hash of ['', '#/board', '#/graph', '#/queue', '#/agents', '#/teams', '#/lessons', '#/settings', '#/settings/shop', '#/database', '#/task/8']) {
     await phone.go(hash);
     const tabs = await phone.locator('[data-bar=tab] a').evaluateAll((all) => all.map((tab) => tab.getBoundingClientRect()).map(({ width, height, bottom }) => ({ width, height, bottom })));
     check(tabs.length === 6 && tabs.every(({ width, height, bottom }) => Math.min(width, height) >= FINGER && Math.round(bottom) === PHONE.height), `${hash} on a phone has no 6 tabs at the bottom: ${JSON.stringify(tabs)}`);

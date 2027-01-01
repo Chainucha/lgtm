@@ -20,6 +20,7 @@ import { createLookStore, LOOK_AGAIN, LOOK_SCHEMA } from './looks.ts';
 import { createNumbers, NUMBER_SCHEMA } from './numbers.ts';
 import { createPhoneStore, PHONE_SCHEMA } from './phones.ts';
 import { blankOut } from './secrets.ts';
+import { createSpace } from './space.ts';
 import { createTokenStore, TOKEN_SCHEMA } from './tokens.ts';
 
 const SCHEMA = [
@@ -339,6 +340,7 @@ export function openStore(file: string, { limits, secretsOf }: Options) {
     board: createBoardStore(db),
     looks: createLookStore(db),
     phones: createPhoneStore(db),
+    space: createSpace(db, file),
     tokens,
     lessons: createLessonStore(db, { inOneGo, parse, numbers, clean: (project, text) => blankOut(text, secretsOf(project)) }),
     task,

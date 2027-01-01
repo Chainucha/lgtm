@@ -63,6 +63,9 @@ export function createBackups(db: DatabaseSync, folder: string) {
       }
     },
 
+    /** All that is in the folder, also what lgtm did not make. */
+    bytes: (): number => (existsSync(folder) ? readdirSync(folder, { withFileTypes: true }).reduce((sum, one) => sum + (one.isFile() ? statSync(join(folder, one.name)).size : 0), 0) : 0),
+
     /** The newest first. */
     list: (): Backup[] => (existsSync(folder) ? readdirSync(folder).filter((name) => NAME.test(name)).map(read).sort((a, b) => b.at - a.at) : []),
   };

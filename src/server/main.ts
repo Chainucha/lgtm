@@ -281,7 +281,7 @@ function start(): Service {
     settings: createSettings(HOME, settings.now),
     messages,
     reviews,
-    database: createDatabase({ store }),
+    database: createDatabase({ home: HOME, store }),
   };
 }
 
