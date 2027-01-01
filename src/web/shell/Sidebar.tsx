@@ -2,7 +2,7 @@ import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Alert } from '../../core/alert.ts';
 import type { SessionLine, TaskLine } from '../api.ts';
-import { type Card, cardsOf } from '../board/cards.ts';
+import { type Card, cardsOf, saysStatus } from '../board/cards.ts';
 import { useHeld } from '../board/useHeld.ts';
 import { useNeedsKey } from '../board/useKeys.ts';
 import { graphOf, heldBy } from '../graph/links.ts';
@@ -119,7 +119,7 @@ function Row({ card, now, held, isOpen }: { card: Card; now: number; held: strin
           <Opens card={card} label={[title, item.project, status, held, `${ago(item.at, now)} ago`].filter(Boolean).join(', ')} className={`min-w-0 flex-1 text-label ${WHOLE}`}><span className="line-clamp-2 break-words">{title}</span></Opens>
           <Time at={item.at} now={now} />
         </div>
-        <p className="truncate text-small text-soft">{item.project}{(alert !== 'grey' || isQueued) && <span className={`ml-1.5 ${ALERT_TEXT[alert]}`}>{status}</span>}</p>
+        <p className="truncate text-small text-soft">{item.project}{(saysStatus(card) || isQueued) && <span className={`ml-1.5 ${ALERT_TEXT[alert]}`}>{status}</span>}</p>
         {held && <p className="truncate text-small text-soft">{held}</p>}
       </div>
     </li>

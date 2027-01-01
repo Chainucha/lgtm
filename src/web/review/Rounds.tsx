@@ -31,7 +31,7 @@ function Failed({ round: { number, step, failed, did, advice, isOld } }: { round
     <li className={`space-y-0.5 border-l-2 border-input pl-3 break-words ${isOld ? 'text-soft' : ''}`}>
       <p><span className="font-medium">Round {number}</span>, {step} failed{isOld && ', before you last looked'}</p>
       <ul className="text-small text-soft">
-        {failed.slice(0, NAMED).map((one) => <li key={one} className="line-clamp-3">{one}</li>)}
+        {failed.slice(0, NAMED).map((one) => <li key={one} className="line-clamp-3">{one.replace(/^(the|no) /, (word) => word[0]!.toUpperCase() + word.slice(1))}</li>)}
         {more > 0 && <li>and {more} more</li>}
       </ul>
       {(did || advice) && (

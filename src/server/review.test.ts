@@ -540,9 +540,12 @@ test('the page gets the rounds of a loop, and the card the one that runs', async
   step(2, 'passed');
   step(3, 'failed', { failures: [{ kind: 'test', name: 'keeps the filter' }] });
   expect(await round()).toMatchObject({ rounds: { failed: [{ number: 1, step: 'Check', failed: [expect.stringContaining('keeps the filter')], did: 'filters now', isOld: false }] }, now: { number: 2, of: 5 }, ends: [1] });
-  for (const run of [4, 5, 6]) step(run, 'passed');
+  for (const run of [4, 5]) step(run, 'passed');
+  step(6, 'failed', { failures: [{ kind: 'review', name: 'Code review', says: 'The filter drops the last row.' }] });
+  for (const run of [7, 8, 9]) step(run, 'passed');
   const { rounds, now } = await round();
-  expect([rounds!.reached, now]).toEqual([2, undefined]);
+  expect(rounds!.failed.at(-1)).toMatchObject({ number: 2, step: 'Code review', failed: ['The filter drops the last row.'] });
+  expect([rounds!.reached, now]).toEqual([3, undefined]);
 });
 
 test('the page says when a task is held, and names one it could wait for only when that makes no circle', async () => {

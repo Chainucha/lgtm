@@ -391,7 +391,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       of: loop.rounds,
       reached: isBeforeYou(loop, step) ? null : roundsNow(task).length + 1,
       failed: rounds.map(({ number, at, did, advice, step: failed, ...round }, i) => ({
-        number, at, did, step: nameOf(failed), failed: round.failed.map((one) => failedWords([one])), isOld: i < roundsBefore, ...(advice !== undefined && { advice }),
+        number, at, did, step: nameOf(failed), failed: round.failed.map((one) => (one.kind === 'review' && one.says) || failedWords([one])), isOld: i < roundsBefore, ...(advice !== undefined && { advice }),
       })),
     };
   }
