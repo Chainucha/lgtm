@@ -84,7 +84,7 @@ beforeEach(() => {
   const place = (task: { id: number; projectFolder: string }) => choosePlace(task, store.openTasks(), async () => true);
   const queue = createQueue({ store, limits, folderOf, choosePlace: place, oneAtATime: (work) => work() });
   const driver = createDriver({
-    store, host: orca.host, chats: orca.chats, post, limits, letIn: queue.letIn, knownFor: () => NOTHING_KNOWN, models,
+    store, host: orca.host, chats: orca.chats, post, limits, letIn: queue.letIn, knownFor: () => NOTHING_KNOWN, leftOut: async () => [], models,
     async makePlace(task) {
       const folder = folderOf(task.project);
       if (task.place.kind === 'copy') await makeCopy(folder, task.place, 'leave', async () => startOf(folder, await targetOf(folder, task), landingOf(task.loop)));

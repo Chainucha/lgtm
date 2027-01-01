@@ -20,6 +20,12 @@ export function stepWords(task: Task): Words {
   return { subject: `lgtm task ${task.id}: ${stepOf(task).name}`, body: readOn(task.id), run: task.runs };
 }
 
+/** What an agent hears after its questions. It still has its brief and its work, so it only gets your words. */
+export const answersFor = (answers: string[]): string => `The user answered. Each answer is a decision of the task now:
+${answers.map((answer) => `- ${answer.replaceAll('\n', '\n  ')}`).join('\n')}
+
+Go on with the step. End with an LGTM line again: passed or failed when you are finished, or asks when you need the user once more.`;
+
 export function reminderWords(task: Task): Words {
   const { name } = stepOf(task);
   return { subject: `lgtm task ${task.id}: ${name} is not finished`, body: `Go on with it, and end it with the lgtm done line. ${readOn(task.id)}`, run: task.runs };

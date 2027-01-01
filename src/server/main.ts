@@ -182,6 +182,7 @@ function start(): Service {
     origin: landings,
     baseOf: async (folder, base, task) => baseOf(folder, base, await targetOf(folder, task)),
     knownFor: knowledge.for,
+    leftOut,
     models,
   });
   const command = createCommands({

@@ -11,9 +11,9 @@ import { type HistoryRow, type PathLine, pathOf } from '../core/path.ts';
 import { isModelName } from '../core/models.ts';
 import type { Found } from '../core/risky.ts';
 import { type Against, type CheckResult, type Difference, type Evidence, judge, type Judged, type ShowsResult } from '../core/proof.ts';
-import { isWaiting, type Limits, neverReady, placeInQueue, queueWords, takingRoom, waitsFor, waitsForTasks } from '../core/schedule.ts';
+import { goesOnWords, isWaiting, type Limits, neverReady, placeInQueue, queueWords, takingRoom, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { type Summary, summaryOf } from '../core/summary.ts';
-import { doneWords, fixStep, isOpen, NotAllowed, type Part, type PartWork, type PullRequest, retryStep, stepOf, stoppedTerminal, type Task, tryAgain } from '../core/task.ts';
+import { answerText, askerOf, asksOf, doneWords, fixStep, isOpen, NotAllowed, type Part, type PartWork, type PullRequest, retryStep, stepOf, stoppedTerminal, type Task, tryAgain } from '../core/task.ts';
 import { compareTests, type TestChange, type TestList } from '../core/test-list.ts';
 import { type Times, timesOf } from '../core/times.ts';
 import type { MergeTrouble } from '../folders/merge.ts';
@@ -40,6 +40,8 @@ export type TaskLine = {
   open: boolean;
   /** A question waits for your answer. */
   asks: boolean;
+  /** The agent that asks it. Without one your chat does. */
+  asker?: string;
   /** Your chat did not get what it has to hear, and `now` says why. */
   untold: boolean;
   /** Your chat has this step to do, but did not read that yet. */
@@ -240,6 +242,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
         return 'Ready for you to check';
       case 'running':
         if (stoppedTerminal(task)) return stoppedTerminal(task)!;
+        if (asksOf(task)) return goesOnWords(task, store.tasksInPlay(), limits);
         if (waitsForChat(task)) return `${step.name} waits until your chat is free`;
         return state.waiting ? `${step.who} asks for a permission in the terminal` : `${step.name}, done by ${step.who === 'main' ? 'your terminal' : step.who}`;
       case 'paused':
@@ -292,6 +295,7 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
     const [merge, target] = await Promise.all([mergeOf(task), otherTarget(task)]);
     const at = task.loop.steps.findIndex((step) => step.id === task.step);
     const evidence = store.evidence(task.id);
+    const asker = askerOf(task);
     return {
       id: task.id,
       title: task.title,
@@ -307,10 +311,11 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       after: task.after,
       ...(task.afterWhy && { afterWhy: task.afterWhy }),
       ...picturesOf(task.id, evidence),
-      now: task.question ? `Question for you: ${task.question}` : now(task, merge),
+      now: task.question ? `${asker ? `${asker} asks you` : 'Question for you'}: ${task.question}` : now(task, merge),
       alert: merge?.state === 'waiting' || (merge?.state === 'no-target' && !merge.wasMerged) ? 'amber' : alertOf(task, silentAfterMs(task.project), Date.now(), store.tasksInPlay()),
       open: isOpen(task),
       asks: isOpen(task) && task.question !== undefined,
+      ...(asker && { asker }),
       untold: isUntold(task),
       ...(waitsForChat(task) && { waitsForChat: true }),
       changedAt,
@@ -516,12 +521,14 @@ export function createReviews({ proofFolder, store, limits, silentAfterMs, proje
       store.looks.save(id, decision, look);
     },
 
-    /** Saves your answer, and the message about it for the chat that asked. The page then shows how far that message got. */
+    /** Saves your answer, and the message about it when your chat asked. The page then shows how far that message got. */
     answer(id: number, question: string, text: string): void {
       const task = store.task(id);
       if (task.question !== question) throw new NotAllowed('This question was answered already, or there is a newer one. Load the page again');
-      // An answer such as "No" says nothing without its question.
-      store.recordAndTell(id, { kind: 'decided', text: `${text}\nYour answer to: ${question}` }, answerWords);
+      const event = { kind: 'decided', text: answerText(text, question) } as const;
+      // The agent that asked gets it from the driver, and your chat has nothing to do with it.
+      if (askerOf(task)) store.record(id, event);
+      else store.recordAndTell(id, event, answerWords);
     },
 
     comment(id: number, decision: string | null, text: string): void {

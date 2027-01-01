@@ -1,6 +1,6 @@
 import { isAtOrigin, wordsFor } from './landing.ts';
 import type { Link } from './links.ts';
-import { changeStep, isAgent, isBeforeYou, landingOf, type Loop, MAIN, ofStep, planned, type Step, usesTokens, workStep, YOU } from './loop.ts';
+import { changeStep, isAgent, isBeforeYou, isMaker, landingOf, type Loop, MAIN, ofStep, planned, type Step, usesTokens, workStep, YOU } from './loop.ts';
 import { type Models, modelWords, type StepModel } from './models.ts';
 import type { Place } from './place.ts';
 import type { Shows } from './proof.ts';
@@ -72,6 +72,14 @@ export type Advice =
  */
 export type Watch = { pid?: number; from: number | null; remindedAt?: number; stopped?: string };
 
+/** `options` are answers to choose from, when it came with any. */
+export type Question = { question: string; options?: string[] };
+
+/** What the agent of a step asked you. `open` are its questions without an answer, and the task shows the first one. `answers` are your words since it asked, which it did not get yet. */
+export type Asks = { open: Question[]; answers: string[] };
+
+type Running = { kind: 'running'; run: number; given: boolean; model?: StepModel; version?: string; heardAt?: number; waiting?: boolean; again?: true; watch?: Watch };
+
 export type TaskState =
   /** The project was full, or the task waits for one in the queue. `turn` only says who comes before whom in the queue of the project, so numbers can be missing. `since` is when it came. */
   | { kind: 'queued'; turn: number; since: number }
@@ -80,8 +88,10 @@ export type TaskState =
    * `given` is false until the work has reached whoever does the step. An agent starts with it. `waiting` means the agent needs a person.
    * `again` means this is the second try after a program failed. `watch` is only there while your terminal does the step.
    * `model` is there when an agent does it, but not for a step that began before lgtm knew models.
+   * With `asks` its turn is over, and it goes on when it has your answers.
    */
-  | { kind: 'running'; run: number; given: boolean; model?: StepModel; agent?: AgentRef; version?: string; heardAt?: number; waiting?: boolean; again?: true; watch?: Watch }
+  | (Running & { agent?: AgentRef; asks?: undefined })
+  | (Running & { agent: AgentRef; asks: Asks })
   /** With `why`, a program failed and the step gets a second try. Without it, the usage limit was reached. */
   | { kind: 'paused'; until: number; why?: string }
   /** `commit` is the one that the parts in `approved` were approved at. */
@@ -231,6 +241,8 @@ export type TaskEvent =
   | { kind: 'part-worked'; part: number; done: boolean }
   | { kind: 'shows-set'; shows: Shows[] }
   | { kind: 'asked'; question: string; options?: string[] }
+  /** The agent of the step ended its turn with these questions, and waits for you. */
+  | { kind: 'agent-asked'; run: number; questions: Question[] }
   /** `under` is the number of the decision this one follows from. */
   | { kind: 'decided'; text: string; under?: number }
   /** A link that is there already gets the new reason. */
@@ -254,6 +266,13 @@ export class NotAllowed extends Error {}
 
 /** Why your terminal no longer works on its step, or null when nothing looks wrong. */
 export const stoppedTerminal = ({ state }: Task): string | null => (state.kind === 'running' && state.watch?.stopped) || null;
+
+/** The agent of the step asked you something and did not go on yet. */
+export const asksOf = ({ state }: Pick<Task, 'state'>): Asks | undefined => (state.kind === 'running' ? state.asks : undefined);
+/** It waits for you, and not for lgtm to tell it your answers. */
+export const waitsForAnswer = (task: Pick<Task, 'state'>): boolean => !!asksOf(task)?.open.length;
+/** The agent whose question the task shows, or null when your chat asked it. */
+export const askerOf = (task: Task): string | null => (task.question !== undefined && asksOf(task)?.open[0]?.question === task.question ? stepOf(task).who : null);
 
 export const isOpen = (task: Task) => task.state.kind !== 'done' && task.state.kind !== 'abandoned';
 
@@ -412,10 +431,26 @@ function decide(task: Task, { text, under }: Extract<TaskEvent, { kind: 'decided
   return moves ? { ...rest, decisions: decisions.with(known, { ...old, after }) } : rest;
 }
 
+const ANSWER_TO = 'Your answer to: ';
+/** An answer such as "No" says nothing without its question. */
+export const answerText = (text: string, question: string) => `${text}\n${ANSWER_TO}${question}`;
+
+/** Your words also go to the agent that waits. The question that the task showed is answered, and the next one of the agent takes its place. */
+function answerAgent(before: Task, after: Task, text: string): Task {
+  const { state } = after;
+  if (after === before || state.kind !== 'running' || !state.asks) return after;
+  const { question } = before;
+  // The same command once more is no answer to the next question.
+  if (after.decisions === before.decisions && state.asks.answers.some((answer) => answer === text || answer.startsWith(`${text}\n${ANSWER_TO}`))) return before;
+  const open = state.asks.open.slice(askerOf(before) ? 1 : 0);
+  const answer = question === undefined || text.includes(question) ? text : answerText(text, question);
+  return { ...after, ...open[0], state: { ...state, asks: { open, answers: [...state.asks.answers, answer] } } };
+}
+
 function workOnPart(task: Task, { part: number, done }: Extract<TaskEvent, { kind: 'part-worked' }>, at: number): Task {
   const { id, parts, partWork = {} } = task;
   const step = stepOf(task);
-  if (task.state.kind !== 'running' || step.who !== MAIN) throw new NotAllowed(`Task ${id} is at "${step.name}", and your terminal has no step to do there. Nothing changed.`);
+  if (task.state.kind !== 'running' || (step.who !== MAIN && !isMaker(task.loop, step.id))) throw new NotAllowed(`Task ${id} is at "${step.name}", and your terminal has no step to do there. Nothing changed.`);
   const part = parts[number - 1];
   if (!part) throw new NotAllowed(`Task ${id} has no part ${number}. ${parts.length ? `Give a number from 1 to ${parts.length}` : 'It has no parts'}`);
   const { startedAt, doneAt } = partWork[part.id] ?? {};
@@ -483,9 +518,12 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
     case 'model-chosen':
       return isOpen(task) ? chooseModel(task, event) : refuse();
     case 'launched':
-    case 'given':
+    case 'given': {
       if (state.kind !== 'running' || state.run !== event.run) return task;
-      return { ...task, state: { ...state, given: true, ...(event.kind === 'launched' && { agent: event.agent, ...(event.version && { version: event.version }) }) } };
+      const { asks, ...rest } = state;
+      if (event.kind === 'given') return { ...task, state: { ...rest, given: true, ...(asks && { heardAt: at }) } };
+      return { ...task, state: { ...rest, given: true, agent: event.agent, ...(event.version && { version: event.version }) } };
+    }
     case 'watched':
       return state.kind === 'running' && state.run === event.run ? { ...task, state: { ...state, watch: event.watch } } : task;
     case 'passed':
@@ -510,6 +548,8 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       if (event.kind === 'misnamed') return mayAskForNames(task) ? enter({ ...task, namesAsked: true }, stepOf(task).if_fails!) : refuse();
       if (event.kind === 'broke') {
         const { why, stop } = event;
+        // Its agent is gone, and nothing failed at work. A fresh one finds your answers among the decisions.
+        if (!stop && asksOf(task)) return enter(task, task.step);
         return { ...task, state: stop || (state.kind === 'running' && state.again) ? { kind: 'needs-you', why, unjudged: true } : { kind: 'paused', until: at + RETRY_AFTER_MS, why } };
       }
       return { ...task, state: { kind: 'paused', until: event.until } };
@@ -573,8 +613,16 @@ export function apply(task: Task, event: TaskEvent, at: number): Task {
       const { options: _, ...rest } = task;
       return { ...rest, question: event.question, ...(event.options?.length && { options: event.options }) };
     }
+    case 'agent-asked': {
+      if (event.run > task.runs || !isMaker(task.loop, task.step) || !event.questions.length) return refuse();
+      if (state.kind !== 'running' || state.run !== event.run || state.asks) return task;
+      if (!state.agent) return refuse();
+      const waits: Task = { ...task, state: { ...state, agent: state.agent, waiting: false, asks: { open: event.questions, answers: [] } } };
+      // A question of your chat came first. That of the agent shows after its answer.
+      return task.question === undefined ? { ...waits, ...event.questions[0] } : waits;
+    }
     case 'decided':
-      return isOpen(task) ? decide(task, event, at) : refuse();
+      return isOpen(task) ? answerAgent(task, decide(task, event, at), event.text) : refuse();
     case 'linked': {
       const after = [...new Set([...task.after, ...event.after.map((link) => link.task)])];
       const afterWhy: Task['afterWhy'] = { ...task.afterWhy, ...Object.fromEntries(event.after.map((link) => [link.task, link.why])) };
@@ -711,6 +759,8 @@ export function describe(before: Task, event: TaskEvent, after: Task): HistoryLi
       return line(`Parts set: ${after.parts.map((part) => `${part.name} (${part.risk})`).join(', ') || 'none'}`, null, leftOutWords(event.leftOut));
     case 'asked':
       return line(`Question for you: ${event.question}`);
+    case 'agent-asked':
+      return line(`${step.who} asks you: ${event.questions.map(({ question }) => question).join(' / ')}`);
     case 'decided':
       return line(event.under === undefined ? `You decided: ${event.text}` : `You decided, following from ${event.under}: ${event.text}`);
     case 'linked': {

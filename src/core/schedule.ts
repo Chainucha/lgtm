@@ -1,5 +1,5 @@
 import { isAgent, LGTM } from './loop.ts';
-import { isOpen, namesOf, stepOf, type Task } from './task.ts';
+import { asksOf, isOpen, namesOf, stepOf, type Task, waitsForAnswer } from './task.ts';
 
 export type Limits = {
   agentsAtOnce: number;
@@ -8,11 +8,24 @@ export type Limits = {
   otherAgents?: () => number;
 };
 
-const agentAtWork = (task: Task) => task.state.kind === 'running' && isAgent(stepOf(task));
+const agentAtWork = (task: Task) => task.state.kind === 'running' && isAgent(stepOf(task)) && !asksOf(task);
+/** Its agent has all your answers coming, so it keeps the next place for an agent. */
+const goesOn = (task: Task) => !!asksOf(task) && !waitsForAnswer(task);
 
 const adviserAtWork = ({ advice }: Task) => advice?.kind === 'asked' && !!advice.agent;
 export const agentsAtWork = (all: Task[], { otherAgents }: Limits) =>
   all.filter(agentAtWork).length + all.filter(adviserAtWork).length + (otherAgents?.() ?? 0);
+
+const isFull = (atWork: number, { agentsAtOnce }: Limits): string | null => (atWork >= agentsAtOnce ? `one of the ${agentsAtOnce} agents at work to finish` : null);
+/** Why an agent can't get your answers yet, or null when it can. `telling` is how many others get theirs at this moment. */
+export const waitsToGoOn = (all: Task[], limits: Limits, telling = 0): string | null => isFull(agentsAtWork(all, limits) + telling, limits);
+
+/** For a task whose agent asked you something and has your answers coming. */
+export function goesOnWords(task: Task, all: Task[], limits: Limits): string {
+  const { who, name } = stepOf(task);
+  const wait = waitsForAnswer(task) ? 'your answer' : waitsToGoOn(all, limits);
+  return wait ? `${name} waits for ${wait}` : `${who} gets your answer now`;
+}
 
 export const isWaiting = ({ state }: Task) => state.kind === 'queued' || state.kind === 'ready' || state.kind === 'paused';
 
@@ -67,10 +80,7 @@ export function waitsFor(task: Task, all: Task[], limits: Limits, at: number): s
     if (other) return `the ${stepOf(other).does === 'merge' ? 'merge' : 'checks'} of task ${other.id}`;
   }
 
-  if (isAgent(stepOf(task)) && agentsAtWork(all, limits) >= limits.agentsAtOnce) {
-    return `one of the ${limits.agentsAtOnce} agents at work to finish`;
-  }
-  return null;
+  return isAgent(stepOf(task)) ? isFull(agentsAtWork(all, limits) + all.filter(goesOn).length, limits) : null;
 }
 
 /** The first of these tasks that can't go on before the queue does. It is in the queue, or it waits for one that is. */

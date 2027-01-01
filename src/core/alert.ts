@@ -1,12 +1,13 @@
 import { isUntold } from './message.ts';
 import { neverReady } from './schedule.ts';
-import { isOpen, stoppedTerminal, type Task } from './task.ts';
+import { asksOf, isOpen, stoppedTerminal, type Task } from './task.ts';
 
 /** Red needs you now, amber is ready for you, grey is normal. */
 export type Alert = 'red' | 'amber' | 'grey';
 
+/** An agent that asked you something says nothing until it has your answer. */
 const isSilent = ({ state }: Task, silentAfterMs: number, at: number) =>
-  state.kind === 'running' && state.heardAt !== undefined && at - state.heardAt > silentAfterMs;
+  state.kind === 'running' && !asksOf({ state }) && state.heardAt !== undefined && at - state.heardAt > silentAfterMs;
 
 /** That your chat was not told comes after what really holds the task up. Its page still has a line about the message. */
 export const showsUntold = (task: Task, silentAfterMs: number, at: number, all: Task[]): boolean =>

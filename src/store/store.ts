@@ -112,6 +112,8 @@ function cleanEvent(event: TaskEvent, clean: (text: string) => string): TaskEven
       return { ...event, shows: event.shows.map((shows) => ({ ...shows, what: clean(shows.what), ...(shows.name && { name: clean(shows.name) }) })) };
     case 'asked':
       return { ...event, question: clean(event.question), ...(event.options && { options: event.options.map(clean) }) };
+    case 'agent-asked':
+      return { ...event, questions: event.questions.map(({ question, options }) => ({ question: clean(question), ...(options && { options: options.map(clean) }) })) };
     case 'decided':
       return { ...event, text: clean(event.text) };
     case 'linked':

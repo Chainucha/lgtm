@@ -3,15 +3,15 @@ import { parseArgs } from 'node:util';
 import { brief, decisionsText, historyText, type Known, knownText } from '../core/brief.ts';
 import { landingFor } from '../core/landing.ts';
 import { type Link, linkCommand, readLink } from '../core/links.ts';
-import { isCheckedNext, landingOf, MAIN, quick, withMerge } from '../core/loop.ts';
+import { isCheckedNext, isMaker, landingOf, MAIN, quick, withMerge } from '../core/loop.ts';
 import { modelWords } from '../core/models.ts';
 import { readNotDone, wrongPart } from '../core/not-done.ts';
 import { isClear, PART, partFrom } from '../core/parts.ts';
 import { judge } from '../core/proof.ts';
 import { readShows, SHOWS_FORMS } from '../core/shows.ts';
 import { branchOf, type Place } from '../core/place.ts';
-import { isWaiting, type Limits, projectIsFull, queueWords, waitsFor, waitsForTasks } from '../core/schedule.ts';
-import { apply, type Decision, doneWords, isOpen, NotAllowed, parentProblem, type Part, stepOf, stoppedTerminal, type Task, type TaskEvent, tryAgain } from '../core/task.ts';
+import { goesOnWords, isWaiting, type Limits, projectIsFull, queueWords, waitsFor, waitsForTasks } from '../core/schedule.ts';
+import { apply, asksOf, type Decision, doneWords, isOpen, NotAllowed, parentProblem, type Part, stepOf, stoppedTerminal, type Task, type TaskEvent, tryAgain } from '../core/task.ts';
 import { findEnvFiles } from '../folders/env-files.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type Project, readTeam } from '../store/files.ts';
@@ -160,6 +160,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       case 'queued':
         return lower(queueWords(task, store.tasksInPlay()));
       case 'running':
+        if (asksOf(task)) return goesOnWords(task, store.tasksInPlay(), limits);
         return stoppedTerminal(task) ?? `${step.name} is being done by ${step.who === MAIN ? 'the main terminal' : step.who}${state.model ? ` (${modelWords(state.model)})` : ''}${state.waiting ? ', which waits for you in its terminal' : ''}`;
       case 'ready':
       case 'paused': {
@@ -303,6 +304,11 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       const { values, positionals: [id, ...words] } = parseArgs({ args, allowPositionals: true, options: { option: texts } });
       const question = words.join(' ').trim();
       if (!question) throw new NotAllowed('Write the question: lgtm ask 3 "question"');
+      const { loop, step, state } = taskFrom(id);
+      // Else the answer would go to the chat of the user.
+      if (isMaker(loop, step) && state.kind === 'running' && state.agent && (await post.callerOf(call))?.id === state.agent.chat) {
+        throw new NotAllowed('Nothing was saved. lgtm started you for one step, so end your turn with the line that the brief names: LGTM: asks - the question');
+      }
       const options = [...new Set(values.option?.map((one) => one.trim()).filter(Boolean))];
       return change(await movesTo(taskFrom(id), call), { kind: 'asked', question, ...(options.length && { options }) }, 'Saved. Ask the user here too. They can also answer on the page, and lgtm then wakes this chat.');
     },
