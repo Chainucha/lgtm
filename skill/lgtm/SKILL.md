@@ -48,7 +48,7 @@ A message arrives in this chat that begins with "Message from lgtm" and has a li
 
 Run the command it names each time, also when you just ran it. Until then lgtm counts the message as not read.
 
-1. Run `lgtm history 3`. It shows the step, the decisions, the plan and what to hand over.
+1. Run `lgtm history 3`. It shows the step, the decisions, the plan and what to hand over. Where it says that something is cut, `lgtm history 3 --whole` shows all of it.
 2. Do that step only, in the folder it names. If it names a copy of the project and this session is elsewhere, call EnterWorktree with that path.
    When the task has parts, run `lgtm part 3 1` when you begin part 1 and `lgtm part 3 1 --done` when it is finished, also when a helper did it. The user sees who works on what.
 3. End with the `lgtm done` line it shows. Say what is true. If a check failed or you skipped something, use `--failed` and say so. Your own words are not proof. For each decision, name the test or the page that shows it with `--shows`. lgtm runs the tests and opens the pages itself. If nothing shows a decision, leave it out and say so.

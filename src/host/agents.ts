@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { open, stat } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { z } from 'zod';
+import { lengthInCommand, LONGEST_TEXT } from '../core/fit.ts';
 import { isModelName } from '../core/models.ts';
 import { transcripts } from './claude.ts';
 import { type Agent, AgentGone, type Agents, type AgentState, HostError, NotTrusted, type StartedAgents } from './host.ts';
@@ -12,8 +13,6 @@ import { claudeFolder, ownConfigFolder } from './roles.ts';
 /** Claude writes its notes and mistakes on the second channel. */
 export type RunClaude = (args: string[], folder?: string) => Promise<{ ok: boolean; out: string; err: string }>;
 
-// Windows refuses command lines over 32,767 characters, and Claude puts the text into a longer one of its own.
-const LONGEST_TEXT = 30_000;
 // Without this, Claude moves an agent that edits files into a worktree of its own, and lgtm would check the wrong folder.
 const SETTINGS = JSON.stringify({ worktree: { bgIsolation: 'none' } });
 /** One answer is enough for all tasks of a round. */
@@ -113,9 +112,6 @@ export function answerIn(lines: string[]): string | null {
   }
   return last?.text.join('\n').trim() || null;
 }
-
-/** Windows puts a sign before every quotation mark, and doubles the backslashes in front of it. */
-const lengthInCommand = (text: string) => text.length + [...text.matchAll(/\\*"/g)].reduce((sum, [found]) => sum + found.length, 0);
 
 /** Claude also puts one space where a name has several. */
 const uniqueName = (title: string) => `${[...title.replace(/\s+/g, ' ')].slice(0, LONGEST_TITLE).join('').trim()} ${randomBytes(3).toString('hex')}`;

@@ -69,7 +69,7 @@ function connect() {
     findProject: async () => ({ id: 'shop', project: { name: 'Shop', folder: 'C:/shop', team: 'build', checks: [], env_files: 'leave' as const, merge: 'lgtm' as const, pull_request: { then: 'you' as const, how: 'merge' as const }, open_tasks_per_project: 3, silent_minutes: 10 }, isNew: false }),
     choosePlace: async () => ({ kind: 'normal', folder: 'C:/shop' }), knownFor, askAdviser: adviser.ask, readTasks: adviser.readTasks, models, isInstalled: () => hasBuilder,
   });
-  lgtm = (...args) => command({ args: args[0] === 'start' ? [...args, '--handover', 'Nothing was rejected'] : args, cwd: 'C:/shop', terminal: 'main-1', claude: orca.pidIn('main-1') });
+  lgtm = (...args) => command({ args: args[0] === 'start' && !args.includes('--handover') ? [...args, '--handover', 'Nothing was rejected'] : args, cwd: 'C:/shop', terminal: 'main-1', claude: orca.pidIn('main-1') });
   driverOnly = driver.round;
   round = async () => {
     await driver.round();
@@ -526,6 +526,24 @@ test('a code review that is tried again alone still says what the worker did', a
   await lgtm('retry', '1');
   await reviewed(FAULT);
   expect(await until('builder')).toContain('- Round 1. The worker said: it filters. Code review failed');
+});
+
+test('what the brief had to cut can be read with lgtm history, also after the step', async () => {
+  const long = `${'a line of the plan\n'.repeat(1_200)}the end of the plan`;
+  await lgtm('start', 'Filter the list', '--decision', 'Keep the filter', '--loop', '5', '--handover', `${'what was rejected\n'.repeat(1_100)}the end of the handover`);
+  await until('tech-lead');
+  orca.says(`LGTM: passed - ok\n${long}`);
+  await round();
+  const told = await until('builder');
+  expect(told).toContain('(cut. All of it: lgtm history 1 --whole)');
+  expect(told).not.toMatch(/the end of the (plan|handover)/);
+  const whole = await lgtm('history', '1', '--whole');
+  expect(whole).toContain('the end of the plan');
+  expect(whole).toContain('the end of the handover');
+  expect(whole).toContain('this is round 1 of 5');
+  orca.says('LGTM: failed - no');
+  await round();
+  expect(await lgtm('history', '1', '--whole')).toContain('the end of the plan');
 });
 
 test('a worker that can not do it stops the loop and gives its reason', async () => {

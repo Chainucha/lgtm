@@ -54,7 +54,7 @@ lgtm ask <task> "question for the user" [--option "answer to choose"]...
 lgtm done <task> --run <number> --why "text" --not-done "what you left out and why"|"3 | why"|nothing... [--proof "text"]... [--shows "one of the lines below"]... [--leave] [--failed]
 ${SHOWS_FORMS.map((form) => `     --shows "${form}"`).join('\n')}
 lgtm part <task> <number of a part> [--done]
-lgtm history <task> [--all] [--line <number>]
+lgtm history <task> [--all | --whole] [--line <number>]
 lgtm here <task>
 lgtm retry <task> [--why "text"]
 lgtm abandon <task> --why "text"
@@ -411,7 +411,7 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
     },
 
     async history(args, call) {
-      const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { all: flag, line: text } });
+      const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { all: flag, whole: flag, line: text } });
       const task = taskFrom(positionals[0]);
       if (!values.line) await hasRead(task, call);
       const history = store.history(task.id);
@@ -420,6 +420,8 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
         if (!line) throw new NotAllowed(`Task ${task.id} has no line ${values.line}`);
         return [line.what, line.why, ...line.proof].filter(Boolean).join('\n');
       }
+      // What was cut for the agent of a step or for the adviser, whose texts have a limit.
+      if (values.whole) return task.state.kind === 'running' ? brief(task, history, knownFor(task), [], null, Infinity) : history.map(({ what, why, proof }) => [what, why, ...proof].filter(Boolean).join('\n')).join('\n\n');
       if (values.all) return `Task ${task.id}: ${task.title}\n${historyText(history, Infinity)}`;
       if (task.state.kind === 'running' && stepOf(task).who === MAIN) {
         const known = knownFor(task);

@@ -99,7 +99,7 @@ Type `/lgtm loop 5` to let lgtm work for up to 5 rounds without you. Claude firs
 
 | Command | What it does |
 |---|---|
-| `lgtm history 3` | Shows what happened in task 3 |
+| `lgtm history 3` | Shows what happened in task 3. With `--whole`, nothing in it is cut |
 | `lgtm retry 3` | Tries the step again that stopped |
 | `lgtm abandon 3 --why "reason"` | Ends task 3 and keeps its branch and folder |
 | `lgtm remove 3` | Deletes the project copy of ended task 3, and keeps its branch |
