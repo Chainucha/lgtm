@@ -546,10 +546,11 @@ export function createCommands({ home, store, post, limits, stopWork, versionOf,
       return change(task, tryAgain(task, values.why ?? ''), found.state.kind === 'away' ? 'Sent back.' : found.state.over ? `One more step may start, although ${found.state.over.uncounted ? "lgtm can't count the tokens" : 'the task is over its limit of tokens'}.` : 'Trying again.');
     },
 
-    abandon(args) {
+    async abandon(args, call) {
       const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { why: text } });
       const task = taskFrom(positionals[0]);
       if (task.state.kind === 'abandoned') return `Nothing changed. Task ${task.id} is already abandoned.`;
+      if (isUndecided(task) && (await isOurAgent(call))) throw new NotAllowed('Nothing changed. lgtm started you for one step, and only the user ends an attempt of a contest');
       if (!values.why?.trim()) throw new NotAllowed('Say why, so the history keeps the reason: --why "text"');
       return change(task, { kind: 'abandoned', why: values.why }, task.state.kind === 'queued' ? 'Removed from the queue.' : 'Abandoned. Its branch and folder are kept.');
     },

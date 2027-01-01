@@ -260,6 +260,15 @@ test('an attempt at work hears nothing of the others, also when it asks lgtm', a
   expect(store.task(2).decisions).toHaveLength(1);
 });
 
+test('an agent of lgtm ends no attempt of a contest, neither its own nor another one', async () => {
+  await start('--contest');
+  await round();
+  const own = orca.opens(null, 'chat of agent-1');
+  for (const id of ['1', '2']) await expect(lgtm(['abandon', id, '--why', 'Mine is better'], own)).rejects.toThrow('only the user ends an attempt of a contest');
+  expect(kinds()).toEqual(['plan running', 'plan running']);
+  expect(await lgtm(['abandon', '2', '--why', 'Too big'])).toContain('Abandoned');
+});
+
 test('your chat can not do the work or ask in the place of an attempt', async () => {
   await start('--contest');
   await round();
