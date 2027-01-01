@@ -38,13 +38,11 @@ function lastStart(file: string): number {
 function openLog(home: string): number {
   mkdirSync(home, { recursive: true });
   const file = join(home, 'server.log');
-  // A start within the last minute can go on beside this one, or be a crash that two quick tries must not push out.
-  if (existsSync(file) && !(Date.now() - lastStart(file) <= START_MS)) {
-    try {
-      renameSync(file, `${file}.1`);
-    } catch {
-      // Another program reads it. Then this start goes on in the same file.
-    }
+  try {
+    // A start within the last minute can go on beside this one, or be a crash that two quick tries must not push out.
+    if (existsSync(file) && !(Date.now() - lastStart(file) <= START_MS)) renameSync(file, `${file}.1`);
+  } catch {
+    // Another program reads it. Then this start goes on in the same file.
   }
   const log = openSync(file, 'a');
   writeSync(log, `${START_LINE}${new Date().toISOString()}\n`);
