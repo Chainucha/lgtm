@@ -1,6 +1,6 @@
 import { exec, execFile } from 'node:child_process';
 import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { lstat, readdir, realpath, unlink } from 'node:fs/promises';
+import { lstat, readdir, readFile, realpath, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import type { Place } from '../core/place.ts';
@@ -55,8 +55,15 @@ export const samePath = (a: string, b: string) => {
   return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y;
 };
 
+const NAMED = 8;
+/** The first files, and how many more there are. */
+export const namedFiles = (files: string[]) => `${files.slice(0, NAMED).join(', ')}${files.length > NAMED ? `, and ${files.length - NAMED} more` : ''}`;
+
 /** A path as Git writes it in this folder. */
 export const nameIn = (folder: string, path: string) => relative(folder, path).replaceAll('\\', '/');
+
+/** `a/b/c` is in `a` and `a/b`, and it is the last of the three. */
+export const pathsTo = (name: string) => name.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/'));
 
 /** Whether a path is this folder or lies in it. */
 export const isInside = (folder: string, path: string) => !/^\.\.|:/.test(relative(resolve(folder), resolve(path)));
@@ -148,18 +155,20 @@ export async function mergeStateOf(project: string, branch: string, target: stri
 /** Whether a folder really stands where its path says. A disk that is mounted in a folder looks like a folder, and leads elsewhere. */
 const isHere = async (folder: string, name: string) => samePath(await realpath(join(folder, name)), join(await realpath(folder), name));
 
-/** Every link in a folder, and every junction on Windows. It goes through none of them. */
-export async function linksIn(folder: string): Promise<string[]> {
-  const links: string[] = [];
+type Inside = { files: string[]; links: string[] };
+/** All files and links in a folder, apart from what is in a folder with one of these names. It goes through no link, and on Windows a junction is one too. */
+async function lookIn(folder: string, leaveOut: string[] = [], found: Inside = { files: [], links: [] }): Promise<Inside> {
   for (const entry of await readdir(folder, { withFileTypes: true })) {
     const path = join(folder, entry.name);
     // Windows also calls a file a link that only waits in a cloud, so what it really is decides.
     const seen = entry.isSymbolicLink() ? await lstat(path) : entry;
-    if (seen.isSymbolicLink() || (seen !== entry && seen.isDirectory() && !(await isHere(folder, entry.name)))) links.push(path);
-    else if (seen.isDirectory()) for (const link of await linksIn(path)) links.push(link);
+    if (seen.isSymbolicLink() || (seen !== entry && seen.isDirectory() && !(await isHere(folder, entry.name)))) found.links.push(path);
+    else if (!seen.isDirectory()) found.files.push(path);
+    else if (!leaveOut.includes(entry.name)) await lookIn(path, leaveOut, found);
   }
-  return links;
+  return found;
 }
+export const linksIn = async (folder: string): Promise<string[]> => (await lookIn(folder)).links;
 
 const LINK_MODE = '120000';
 /**
@@ -201,33 +210,76 @@ async function commitsAtRisk(folder: string): Promise<string | null> {
   return `${folder} has commits that are on no branch. Keep them with "git branch new-name" there`;
 }
 
-/** What would be lost if the copy were deleted, apart from commits. */
-export async function unsavedWork(project: string, place: Copy): Promise<string[]> {
-  const changed = await git(place.folder, 'ls-files', '--modified', '--deleted', '--others', '--exclude-standard');
-  const staged = await git(place.folder, 'diff', '--cached', '--name-only');
-  const settings = findEnvFiles(place.folder).filter((file) => {
-    const original = join(project, relative(place.folder, file));
-    return !existsSync(original) || !readFileSync(original).equals(readFileSync(file));
-  });
-  const files = `${changed}\n${staged}`.split(/\r?\n/).filter(Boolean);
-  return [...new Set([...files, ...settings.map((file) => nameIn(place.folder, file))])];
+/**
+ * What a tool of the project makes again, so nobody misses it. Anything else that Git ignores can be somebody's work, such as a database.
+ * A name that is not here only means that lgtm asks about one file more.
+ */
+const MADE_AGAIN = {
+  folders: ['node_modules', 'dist', 'build', '.next', 'coverage', '.cache', '.turbo', '.vite', '.parcel-cache', '__pycache__', '.pytest_cache'],
+  files: /\.(log|tsbuildinfo)$|(^|\/)\.eslintcache$/i,
+};
+/** A larger file is not compared, and counts as another one. */
+const MOST_COMPARED = 200 * 1024 * 1024;
+
+/** Whether the project folder has the same file with the same content, and keeps it when the copy goes. */
+async function isInProject(project: string, copy: string, name: string): Promise<boolean> {
+  const [own, other] = [join(copy, name), join(project, name)];
+  const [mine, theirs] = [await stat(own), await stat(other).catch(() => null)];
+  if (!theirs?.isFile() || mine.size !== theirs.size || mine.size > MOST_COMPARED) return false;
+  // A link in the project folder can lead into this copy, and then both are one file.
+  if (isInside(await realpath(copy), await realpath(other))) return false;
+  return (await readFile(own)).equals(await readFile(other));
 }
 
-/** A copy, and what would be lost with it. `risk` says why commits would be, and then it can't be deleted. */
-export type FoundCopy = { folder: string; risk: string | null; unsaved: string[] };
+/** A file that Git ignores and that only the copy has. */
+export type OwnFile = { name: string; bytes: number };
+/** A copy, and what would be lost with it. With a `risk` or `unsaved` files it is never deleted. `risk` says why commits would be lost. */
+export type FoundCopy = { folder: string; risk: string | null; unsaved: string[]; own: OwnFile[] };
+
+async function filesAtRisk(project: string, { folder }: Copy): Promise<Pick<FoundCopy, 'unsaved' | 'own'>> {
+  const list = async (...args: string[]) => (await git(folder, ...args)).split('\0').filter(Boolean);
+  const changed = await list('ls-files', '-z', '--modified', '--deleted', '--others', '--exclude-standard');
+  const staged = await list('diff', '--cached', '--name-only', '-z');
+  const settings = [];
+  for (const name of findEnvFiles(folder).map((file) => nameIn(folder, file))) if (!(await isInProject(project, folder, name))) settings.push(name);
+  const { files, links } = await lookIn(folder, MADE_AGAIN.folders);
+  const linked = new Set(links.map((link) => nameIn(folder, link)));
+  // Git also lists what is behind a junction. That is not in the copy, and only the link is.
+  const inCopy = (name: string) => {
+    const link = pathsTo(name).find((path) => linked.has(path));
+    return link ? `${link} (a link)` : name;
+  };
+  const unsaved = [...new Set([...changed.map(inCopy), ...staged, ...settings])];
+
+  const asKey = (name: string) => (process.platform === 'win32' ? name.toLowerCase() : name);
+  const known = new Set(['.git', ...unsaved, ...(await list('ls-files', '-z'))].map(asKey));
+  const own: OwnFile[] = [];
+  for (const file of files) {
+    const name = nameIn(folder, file);
+    if (known.has(asKey(name)) || MADE_AGAIN.files.test(name) || (await isInProject(project, folder, name))) continue;
+    own.push({ name, bytes: (await stat(file)).size });
+  }
+  return { unsaved, own };
+}
 
 /** Null when `removeCopy` would delete nothing. */
 export async function findCopy(project: string, place: Copy): Promise<FoundCopy | null> {
   if (!(await isCopy(project, place.folder))) return null;
-  return { folder: place.folder, risk: await commitsAtRisk(place.folder), unsaved: await unsavedWork(project, place) };
+  return { folder: place.folder, risk: await commitsAtRisk(place.folder), ...(await filesAtRisk(project, place)) };
 }
 
-export async function removeCopy(project: string, place: Copy): Promise<void> {
+/** `agreed` are the files of its own that you saw and that may go. */
+export async function removeCopy(project: string, place: Copy, agreed: OwnFile[] = []): Promise<void> {
   const copy = await findCopy(project, place);
   if (!copy) return;
-  const { risk, unsaved } = copy;
+  const { risk, unsaved, own } = copy;
   if (risk) throw new Error(`The copy was kept. ${risk}`);
-  if (unsaved.length) throw new Error(`${place.folder} has unsaved work and was kept: ${unsaved.join(', ')}`);
+  if (unsaved.length) throw new Error(`${place.folder} has unsaved work and was kept: ${namedFiles(unsaved)}`);
+  const more = own.filter(({ name, bytes }) => !agreed.some((one) => one.name === name && one.bytes === bytes)).map(({ name }) => name);
+  if (more.length) {
+    const [them, are] = more.length === 1 ? ['it', 'is'] : ['them', 'are'];
+    throw new Error(`${place.folder} was kept, because only this copy has ${namedFiles(more)}. Git ignores ${them}, so ${them === 'it' ? 'it' : 'they'} ${are} in no commit. Only the user can delete ${them}, with "Remove this task" on the page of the task`);
+  }
   const links = await takeLinksAway(place.folder);
   try {
     await git(project, 'worktree', 'remove', place.folder);

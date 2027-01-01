@@ -110,8 +110,50 @@ test.each([
   writeFileSync(join(copy.folder, file), 'KEY=work');
   then(copy);
   await expect(removeCopy(project, copy)).rejects.toThrow(file);
-  expect(await findCopy(project, copy)).toEqual({ folder: copy.folder, risk: null, unsaved: [file] });
+  expect(await findCopy(project, copy)).toEqual({ folder: copy.folder, risk: null, unsaved: [file], own: [] });
   expect(readFileSync(join(copy.folder, file), 'utf8')).toBe('KEY=work');
+});
+
+test('files that Git ignores and only the copy has keep it, unless the user agreed to exactly these', async () => {
+  const { project, copy } = newProject();
+  await makeCopy(project, copy, 'copy', () => startOf(project, 'main', null));
+  writeFileSync(join(project, '.git/info/exclude'), 'data\nnode_modules\ndist\n*.log\n*.tsbuildinfo\n*.local\n*.txt.bak\n');
+  const put = (where: string, name: string, text: string) => {
+    mkdirSync(dirname(join(where, name)), { recursive: true });
+    writeFileSync(join(where, name), text);
+  };
+  for (const name of ['node_modules/tool/index.js', 'api/dist/page.js', 'dev.log', 'api/a.tsbuildinfo']) put(copy.folder, name, 'made again');
+  for (const where of [project, copy.folder]) put(where, 'settings.local', 'the same');
+  put(project, 'page.txt.bak', 'older');
+  expect(await findCopy(project, copy)).toMatchObject({ unsaved: [], own: [] });
+
+  put(copy.folder, 'page.txt.bak', 'newer');
+  put(copy.folder, 'data/été.sqlite', 'rows');
+  const own = [{ name: 'data/été.sqlite', bytes: 4 }, { name: 'page.txt.bak', bytes: 5 }];
+  expect(await findCopy(project, copy)).toMatchObject({ unsaved: [], own });
+  await expect(removeCopy(project, copy)).rejects.toThrow('was kept, because only this copy has data/été.sqlite, page.txt.bak. Git ignores them, so they are in no commit. Only the user can delete them, with "Remove this task" on the page of the task');
+  await expect(removeCopy(project, copy, [own[0]!, { ...own[1]!, bytes: 6 }])).rejects.toThrow('only this copy has page.txt.bak. Git ignores it, so it is in no commit');
+  expect(readFileSync(join(copy.folder, 'data/été.sqlite'), 'utf8')).toBe('rows');
+  await removeCopy(project, copy, own);
+  expect([existsSync(copy.folder), readFileSync(join(project, 'page.txt.bak'), 'utf8')]).toEqual([false, 'older']);
+});
+
+test('a file that the project folder has only through a link into the copy is not in two places', async () => {
+  const { project, copy } = await copyAndOutside();
+  mkdirSync(join(copy.folder, 'packages'));
+  writeFileSync(join(copy.folder, 'packages/shop.sqlite'), 'rows');
+  symlinkSync(join(copy.folder, 'packages'), join(project, 'packages'), 'junction');
+  expect(await findCopy(project, copy)).toMatchObject({ own: [{ name: 'packages/shop.sqlite', bytes: 4 }] });
+  unlinkSync(join(project, 'packages'));
+});
+
+test('a new link that Git does not ignore keeps the copy, and lgtm names the link and not what is behind it', async () => {
+  const { project, copy, outside, isWhole } = await copyAndOutside();
+  symlinkSync(outside, join(copy.folder, 'new'), 'junction');
+  expect((await findCopy(project, copy))!.unsaved).toEqual(['new (a link)']);
+  await expect(removeCopy(project, copy)).rejects.toThrow('has unsaved work and was kept: new (a link)');
+  isWhole();
+  unlinkSync(join(copy.folder, 'new'));
 });
 
 test('a copy with commits that are on no branch stays until they have one', async () => {
@@ -192,7 +234,7 @@ test('a clean copy is deleted, its commits stay on the branch', async () => {
   await makeCopy(project, copy, 'copy', () => startOf(project, 'main', null));
   writeFileSync(join(copy.folder, 'page.txt'), 'finished');
   save(copy.folder, 'finished');
-  expect(await findCopy(project, copy)).toEqual({ folder: copy.folder, risk: null, unsaved: [] });
+  expect(await findCopy(project, copy)).toEqual({ folder: copy.folder, risk: null, unsaved: [], own: [] });
   await removeCopy(project, copy);
   expect(await findCopy(project, copy)).toBeNull();
   expect(existsSync(copy.folder)).toBe(false);

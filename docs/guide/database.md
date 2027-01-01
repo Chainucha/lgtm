@@ -38,6 +38,8 @@ Press **Remove this task** at the end of the page of a task that ended. lgtm nam
 | Its history, comments, proof, pictures, and tokens | Its branch with all commits |
 | Its copy of the project | Its lessons, which say that the task was removed |
 
+A copy can hold files that Git ignores, such as a small database. If your project folder does not have the same file, the question names it with its size, because it goes with the copy. lgtm does not name what a tool makes again, such as `node_modules`, `dist`, `.next`, caches, and logs. A link in the copy goes, and what it leads to stays.
+
 Tasks that come after it no longer wait for it. No other task ever gets its number.
 
 lgtm does not remove a task while:

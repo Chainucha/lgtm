@@ -19,6 +19,7 @@ import { isWaiting, type Limits, waitsFor, waitsForTasks, waitsToGoOn } from '..
 import { branchOf } from '../core/place.ts';
 import { asksOf, isOpen, mayAskForNames, type PullRequest, RETRY_AFTER_MS, stepOf, type Task, type TaskEvent, waitsForAnswer } from '../core/task.ts';
 import { type Look, watchNext } from '../core/watch.ts';
+import { namedFiles } from '../folders/copy.ts';
 import type { Together } from '../folders/merge.ts';
 import { type Agent, AgentGone, agentTitle, type Chat, type Host, NotTrusted, type Session } from '../host/host.ts';
 import { isTooFull, limitEnds, TOO_FULL } from '../host/usage-limit.ts';
@@ -29,7 +30,6 @@ import type { Landed, Landings, Tell } from './landings.ts';
 import type { StepModels } from './models.ts';
 import type { Post } from './post.ts';
 import { onceEach } from './same-chat.ts';
-import { namedFiles } from './start-from.ts';
 import type { TokenCounter } from './tokens.ts';
 
 /** The approved work on top of the newest target, with what the checks said about both together. */

@@ -1,5 +1,5 @@
 import type { RemovalAnswer } from '../../server/removal.ts';
-import { count } from '../words.ts';
+import { bytesText, count } from '../words.ts';
 
 /** What the question says will go. */
 export const goesOf = ({ lines, comments, pictures, files, copy }: RemovalAnswer): string[] => [
@@ -7,8 +7,11 @@ export const goesOf = ({ lines, comments, pictures, files, copy }: RemovalAnswer
   ...(pictures ? [count(pictures, 'picture')] : []),
   ...(files ? [`${count(files, pictures ? 'other file' : 'file')} with what the checks said`] : []),
   ...(comments ? [count(comments, 'comment')] : []),
-  ...(copy === null ? [] : [`Its copy of the project in ${copy}, which has no unsaved work`]),
+  ...(copy === null ? [] : [`Its copy of the project in ${copy.folder}${copy.own.length ? '' : ', which has no unsaved work'}`]),
 ];
+
+/** You can want these, and no commit has them. Empty when the copy has none. */
+export const ownOf = ({ copy }: RemovalAnswer): string[] => (copy?.own ?? []).map(({ name, bytes }) => `${name}, ${bytes ? bytesText(bytes) : 'empty'}`);
 
 export const staysOf = (id: number, { branch, lessons }: RemovalAnswer): string[] => [
   branch === null ? 'Your project and all that is in Git' : `The branch ${branch} with all commits`,

@@ -1,11 +1,7 @@
 import { taskOn } from '../core/place.ts';
 import { NotAllowed, type Task } from '../core/task.ts';
-import { branchesOf, gitPlaceOf, samePath, sureMain, uncommittedIn } from '../folders/copy.ts';
+import { branchesOf, gitPlaceOf, namedFiles, samePath, sureMain, uncommittedIn } from '../folders/copy.ts';
 import { lastSeen } from '../folders/origin.ts';
-
-const NAMED = 8;
-/** The first files, and how many more there are. */
-export const namedFiles = (files: string[]) => `${files.slice(0, NAMED).join(', ')}${files.length > NAMED ? `, and ${files.length - NAMED} more` : ''}`;
 
 export type From = {
   /** The branch that the task starts from and merges into. */

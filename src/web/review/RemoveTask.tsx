@@ -6,7 +6,7 @@ import { ask, messageOf, OutOfDate, post } from '../api.ts';
 import { Sheet } from '../shell/Sheet.tsx';
 import { useToast } from '../shell/Toasts.tsx';
 import { bytesText } from '../words.ts';
-import { afterWords, goesOf, staysOf } from './removal.ts';
+import { afterWords, goesOf, ownOf, staysOf } from './removal.ts';
 
 /** Only on the page of a task that ended. */
 export function RemoveTask({ id }: { id: number }) {
@@ -32,10 +32,11 @@ export function RemoveTask({ id }: { id: number }) {
   );
 }
 
-const Lines = ({ title, lines }: { title: string; lines: string[] }) => (
+/** `isWarning` is for what you could miss. That list can be long, so it scrolls in its own box. */
+const Lines = ({ title, lines, isWarning = false }: { title: string; lines: string[]; isWarning?: boolean }) => (
   <section aria-label={title}>
-    <h3 className="text-label font-bold">{title}</h3>
-    <ul className="mt-1 list-disc space-y-1 pl-5">{lines.map((line) => <li key={line} className="break-words">{line}</li>)}</ul>
+    <h3 className={`text-label font-bold ${isWarning ? 'text-amber' : ''}`}>{title}</h3>
+    <ul {...(isWarning && { tabIndex: 0 })} className={`${isWarning ? 'max-h-48 overflow-y-auto' : ''} mt-1 list-disc space-y-1 pl-5`}>{lines.map((line) => <li key={line} className="break-words">{line}</li>)}</ul>
   </section>
 );
 
@@ -43,6 +44,7 @@ function Question({ id, removal, again, onClose }: { id: number; removal: Remova
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState('');
+  const own = ownOf(removal);
   const { lines, comments, pictures, files, copy, after } = removal;
   const remove = async () => {
     setBusy(true);
@@ -62,6 +64,7 @@ function Question({ id, removal, again, onClose }: { id: number; removal: Remova
       <div className="space-y-4">
         <p className="break-words">{removal.title}</p>
         <Lines title={`This goes, ${bytesText(removal.bytes)} of files`} lines={goesOf(removal)} />
+        {own.length > 0 && <Lines isWarning title={`This goes too, and only this copy has ${own.length === 1 ? 'it' : 'them'}`} lines={own} />}
         <Lines title="This stays" lines={staysOf(id, removal)} />
         {after.length > 0 && <p className="break-words text-amber">{afterWords(after)}</p>}
         <p className="text-small text-soft">lgtm makes a backup of the database first. It holds no pictures and no other files.</p>

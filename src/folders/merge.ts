@@ -4,7 +4,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, unlinkSync } 
 import { dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { isAtOrigin, type Landing, NeedsYou } from '../core/landing.ts';
-import { addEnvFiles, branchesOf, git, gitSays, installPackages, isCopy, linksIn, mainBranch, nameIn, sureMain } from './copy.ts';
+import { addEnvFiles, branchesOf, git, gitSays, installPackages, isCopy, linksIn, mainBranch, nameIn, pathsTo, sureMain } from './copy.ts';
 import { findEnvFiles } from './env-files.ts';
 import { type AtOrigin, fetchMain, lastSeen, push, readBranch } from './origin.ts';
 
@@ -24,8 +24,6 @@ const linesOf = (text: string) => text.split(/\r?\n/).filter(Boolean);
 export const has = async (project: string, commit: string, older: string) => (await gitSays(project, 'merge-base', '--is-ancestor', older, commit)) !== null;
 
 const namesIn = (list: string) => list.split('\0').filter(Boolean);
-/** `a/b/c` is in `a` and `a/b`, and it is the last of the three. */
-const pathsTo = (name: string) => name.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/'));
 
 /**
  * Takes away each link that stands where these commits have a file or a folder. On Windows Git goes through a junction there, and writes and deletes in the folder behind it.

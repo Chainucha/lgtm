@@ -15,6 +15,7 @@ import { branchOf, type Place } from '../core/place.ts';
 import { goesOnWords, isWaiting, type Limits, projectIsFull, queueWords, waitsFor, waitsForTasks } from '../core/schedule.ts';
 import { apply, asksOf, type Decision, doneWords, helpersAtWork, isOpen, NotAllowed, parentProblem, type Part, roundOf, stepOf, stoppedTerminal, type Task, type TaskEvent, tryAgain, waitsForAnswer } from '../core/task.ts';
 import { amount } from '../core/weigh.ts';
+import { namedFiles } from '../folders/copy.ts';
 import { findEnvFiles } from '../folders/env-files.ts';
 import { portIsFree } from '../folders/place.ts';
 import { type Project, readTeam } from '../store/files.ts';
@@ -22,7 +23,7 @@ import { readTeamFiles } from '../store/teams.ts';
 import type { Store } from '../store/store.ts';
 import type { StepModels } from './models.ts';
 import type { Caller, Post } from './post.ts';
-import { namedFiles, type StartFrom } from './start-from.ts';
+import type { StartFrom } from './start-from.ts';
 import type { TokenCounter } from './tokens.ts';
 
 export type Call = { args: string[]; cwd: string } & Caller;

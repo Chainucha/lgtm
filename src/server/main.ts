@@ -4,7 +4,7 @@ import { serve } from '@hono/node-server';
 import { lgtmIsRunning, pageHost, pageUrl } from '../address.ts';
 import { runChecks } from '../checks/checks.ts';
 import { HOME, PORT } from '../config.ts';
-import { findCopy, makeCopy, mergeStateOf, removeCopy, sureMain, targetOf } from '../folders/copy.ts';
+import { findCopy, makeCopy, mergeStateOf, type OwnFile, removeCopy, sureMain, targetOf } from '../folders/copy.ts';
 import { landingOf } from '../core/loop.ts';
 import { branchOf, type Place } from '../core/place.ts';
 import { choosePlace } from '../folders/place.ts';
@@ -197,8 +197,8 @@ function start(): Service {
     factsOf,
     proofOf,
   });
-  const removeCopyOf = async ({ project, place }: Task): Promise<void> => {
-    if (place.kind === 'copy') await removeCopy(projects.get(project).folder, place);
+  const removeCopyOf = async ({ project, place }: Task, agreed?: OwnFile[]): Promise<void> => {
+    if (place.kind === 'copy') await removeCopy(projects.get(project).folder, place, agreed);
   };
   const command = createCommands({
     home: HOME,
@@ -209,7 +209,7 @@ function start(): Service {
     knownFor: knowledge.for,
     askAdviser: adviser.ask,
     readTasks: adviser.readTasks,
-    removeCopy: removeCopyOf,
+    removeCopy: (task) => removeCopyOf(task),
     versionOf,
     leftOut,
     startFrom: createStartFrom({ task: store.task, folderOf: (project) => projects.get(project).folder }),

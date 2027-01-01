@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { isDecided } from '../core/contest.ts';
 import { branchOf } from '../core/place.ts';
 import { isOpen, NotAllowed, type Task } from '../core/task.ts';
-import type { FoundCopy } from '../folders/copy.ts';
+import type { FoundCopy, OwnFile } from '../folders/copy.ts';
 import type { ProofFiles } from '../folders/proof-files.ts';
 import type { Backup } from '../store/backups.ts';
 import type { Store } from '../store/store.ts';
@@ -10,13 +10,15 @@ import { FileChanged } from '../store/whole-file.ts';
 
 const FILES_NAMED = 5;
 
+/** A copy that may go, and the files that Git ignores and that only it has. */
+export type CopyToGo = { folder: string; own: OwnFile[] };
 /** What the question names, and what the page sends back with your yes. `after` are the tasks that come after this one and are still open. */
-export type Removal = { lines: number; comments: number; pictures: number; files: number; copy: string | null; after: number[] };
+export type Removal = { lines: number; comments: number; pictures: number; files: number; copy: CopyToGo | null; after: number[] };
 export type RemovalAnswer = Removal & { title: string; bytes: number; lessons: number; branch: string | null };
 export type Removed = { backup: string; left: boolean };
 
 /** `of` gives the task's own copy, while there is one. */
-export type Copies = { of: (task: Task) => Promise<FoundCopy | null>; remove: (task: Task) => Promise<void>; hasBranch: (task: Task) => Promise<boolean> };
+export type Copies = { of: (task: Task) => Promise<FoundCopy | null>; remove: (task: Task, agreed: OwnFile[]) => Promise<void>; hasBranch: (task: Task) => Promise<boolean> };
 
 type Options = {
   store: Store;
@@ -42,7 +44,7 @@ export function createRemoval({ store, files, copies, worksOn, backUp, cleanUp }
     if (problem) throw new NotAllowed(problem);
   }
 
-  async function copyOf(task: Task): Promise<string | null> {
+  async function copyOf(task: Task): Promise<CopyToGo | null> {
     let copy: FoundCopy | null;
     try {
       copy = await copies.of(task);
@@ -50,9 +52,9 @@ export function createRemoval({ store, files, copies, worksOn, backUp, cleanUp }
       throw new NotAllowed(`lgtm can't tell whether the copy of task ${task.id} has unsaved work. ${(error as Error).message}`);
     }
     if (!copy) return null;
-    const { folder, risk, unsaved } = copy;
+    const { folder, risk, unsaved, own } = copy;
     if (risk) throw new NotAllowed(risk);
-    if (!unsaved.length) return folder;
+    if (!unsaved.length) return { folder, own };
     const more = unsaved.length - FILES_NAMED;
     throw new NotAllowed(`${folder} has unsaved work: ${unsaved.slice(0, FILES_NAMED).join(', ')}${more > 0 ? ` and ${more} more` : ''}. Commit it or throw it away first`);
   }
@@ -84,13 +86,13 @@ export function createRemoval({ store, files, copies, worksOn, backUp, cleanUp }
     async remove(id: number, seen: Removal): Promise<Removed> {
       refuseOther(id, seen);
       const task = store.task(id);
-      // You said yes to this copy only, so one that came back meanwhile stays, and so does the task.
-      if ((await copyOf(task)) !== seen.copy) throw new FileChanged(`The copy of task ${id} changed after you opened this, so nothing was deleted. Look at it once more`);
+      // You said yes to this copy and these files only, so one that came back meanwhile stays, and so does the task.
+      if (!isDeepStrictEqual(await copyOf(task), seen.copy)) throw new FileChanged(`The copy of task ${id} changed after you opened this, so nothing was deleted. Look at it once more`);
       refuseOther(id, seen);
       const { name } = backUp('Nothing was deleted, because lgtm could not make a backup first.');
       if (seen.copy !== null) {
         try {
-          await copies.remove(task);
+          await copies.remove(task, seen.copy.own);
         } catch (error) {
           throw new NotAllowed(`Task ${id} stays, because its copy could not be deleted. ${(error as Error).message}`);
         }

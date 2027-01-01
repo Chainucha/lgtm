@@ -304,7 +304,7 @@ test('over Tailscale you can decide on the page, but not send commands', async (
   expect((await send('/api/listen', { origin: `https://${far}`, authorization: `Bearer ${token}` }, { id: 'l1', chat: 'c1', claude: 7, terminal: null })).status).toBe(403);
 });
 
-const REMOVAL = { lines: 4, comments: 0, pictures: 2, files: 1, copy: null, after: [8] };
+const REMOVAL = { lines: 4, comments: 0, pictures: 2, files: 1, copy: { folder: 'C:/shop.worktrees/task-5', own: [{ name: 'data/shop.sqlite', bytes: 9 }] }, after: [8] };
 test.each([
   ['/api/database/backup', {}, ['backup']],
   ['/api/database/prune', { pictures: [{ task: 3, pictures: 2 }], lessons: [] }, ['prune', { pictures: [{ task: 3, pictures: 2 }], lessons: [] }]],
