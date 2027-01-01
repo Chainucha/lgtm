@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import type { Landing } from './landing.ts';
 import { quick, withMerge } from './loop.ts';
 import { type HistoryRow, pathOf } from './path.ts';
+import type { Place } from './place.ts';
 import { READY_MADE } from './ready-made.ts';
 import { apply, createTask, describe, isOpen, type TaskEvent, waitsForAnswer } from './task.ts';
 import { sumOf, type Times, timesOf } from './times.ts';
@@ -25,8 +26,8 @@ function inMinutes(times: Times) {
 }
 
 /** Plays a task, each event at its minute, and tells the times in minutes. An `old` history has lines without a kind. */
-function timesAt(events: Events, now: number, { old = false, landing = null as Landing | null, team = READY_MADE.build!, loop = withMerge(quick(team), landing) } = {}) {
-  let task = createTask(1, { project: 'shop', title: 'Filter', decisions: [], parts: [], loop, chat: { id: 'mine', pid: 7 }, place: { kind: 'normal', folder: 'C:/shop' } }, 0);
+function timesAt(events: Events, now: number, { old = false, landing = null as Landing | null, team = READY_MADE.build!, loop = withMerge(quick(team), landing), place = { kind: 'normal', folder: 'C:/shop' } as Place } = {}) {
+  let task = createTask(1, { project: 'shop', title: 'Filter', decisions: [], parts: [], loop, chat: { id: 'mine', pid: 7 }, place }, 0);
   const history: HistoryRow[] = [{ at: 0, kind: 'created', step: task.step, what: 'Task created: Filter', went: null, why: '', proof: [] }];
   for (const [minute, one] of events) {
     const event: TaskEvent = typeof one === 'string' ? { kind: one, run: task.runs, why: '', proof: [] } : one;
@@ -77,6 +78,11 @@ test('a question that nobody answered ends when your chat went on without the an
 test('a question that your chat asked during the plan is your time from the start of Do', () => {
   const asks: Events = [[0, start], [5, ask], [20, 'passed'], [30, start], [630, answer], [640, 'passed']];
   expect(timesAt(asks, 640, { loop: withMerge(READY_MADE.build!) }).steps).toEqual({ plan: { agent: 20 }, do: { waits: 10, agent: 10, you: 600 } });
+});
+
+test('a question that your chat asked before its copy could be made stays open until its turn', () => {
+  const events: Events = [[5, ask], [21, { kind: 'place-failed', why: 'no room' }], [31, retry], [31, { kind: 'place-ready' }], [32, start], [632, answer], [640, 'passed']];
+  expect(timesAt(events, 640, { place: { kind: 'copy', folder: 'C:/copy', branch: 'lgtm/1', address: '1.localhost', firstPort: 4600 } }).steps.do).toEqual({ waits: 22, agent: 8, you: 610 });
 });
 
 test('a question that your chat never heard the answer to does not count in its next try', () => {

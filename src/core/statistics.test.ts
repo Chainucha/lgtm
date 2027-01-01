@@ -137,12 +137,13 @@ describe('the time of a swarm', () => {
   const all = (run: number): TaskEvent => ({ kind: 'passed', run, why: '', proof: [] });
   const over: TaskEvent = { kind: 'abandoned', why: '' };
   /** Two agents begin with Do at minute 5. */
-  const swarm = (...events: Events) => play([
+  const swarmOn = (loop: Loop, ...events: Events) => play([
     [0, { kind: 'swarm-set', most: 3 }], [0, start], [5, 'passed'],
     [5, { kind: 'split', from: 'c', first: { parts: ['p1'], files: ['a/'] }, mates: [{ parts: ['p2'], files: ['b/'], place: place('b') }] }],
     [5, start], [5, { kind: 'launched', run: 2, agent: { id: 'a1', chat: 'c1' } }], [5, mate({ kind: 'place-ready' })], [5, mate({ kind: 'started' })], [5, mate({ kind: 'launched', run: 3, agent: { id: 'a2', chat: 'c2' } })],
     ...events,
-  ], { parts: ['p1', 'p2'] });
+  ], { loop, parts: ['p1', 'p2'] });
+  const swarm = (...events: Events) => swarmOn(build, ...events);
 
   it('counts once, as one try', () => {
     expect(worksOf(swarm([15, own(2)], [25, mateDone], [26, joined], [26, all(2)], [26, over])).do).toEqual(made(21));
@@ -176,6 +177,12 @@ describe('the time of a swarm', () => {
       [120, { kind: 'mate-done', mate: 3, run: 4, tip: 't', done }], [121, { kind: 'mate-joined', mate: 3 }], [121, all(2)], [121, over],
     ], { parts: ['p1', 'p2', 'p3'] });
     expect([worksOf(task).do, waitsOf(task)]).toEqual([made(114), { answer: 2 }]);
+  });
+
+  it('ends at your retry when that goes back to the plan', () => {
+    const backToPlan: Loop = { ...build, steps: build.steps.map((step) => (step.id === 'do' ? { ...step, if_fails: 'plan' } : step)) };
+    const task = swarmOn(backToPlan, [10, own(2)], [15, mateDone], [20, { kind: 'join-stuck', why: 'The folder is gone' }], [22, { kind: 'retried', why: 'another way', change: true }], [22, start], [72, 'passed'], [72, start], [92, 'passed'], [92, over]);
+    expect([worksOf(task).plan!.ms, worksOf(task).do!.ms]).toEqual([55, 35]);
   });
 
   it('with a question of the first agent ends at its own answer, and not at one for another agent', () => {

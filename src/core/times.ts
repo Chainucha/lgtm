@@ -58,7 +58,7 @@ export function stretchesOf(loop: Loop, history: HistoryRow[], path: PathLine[],
 
   const checks: Span[] = path.flatMap(({ go }) => (go && whoOf.get(go.step)?.who === YOU && (go.went !== 'now' || open) ? [[go.from, go.went === 'now' ? end : go.to]] : []));
   // Your chat can also go on without your answer, and then the question waits for nobody any more. It can ask while an agent works or while the task is in the queue. That goes on without you, and the question stays open until your chat has its own turn.
-  const isOver = ({ kind, step }: HistoryRow) => kind === 'decided' || (!!kind && ENDS_WORK.includes(kind) && whoOf.get(step)?.who === MAIN);
+  const isOver = ({ kind, step }: HistoryRow) => kind === 'decided' || (!!kind && kind !== 'place-failed' && ENDS_WORK.includes(kind) && whoOf.get(step)?.who === MAIN);
   const ofChat = lines.flatMap(({ kind, at }, i): Span[] => (kind === 'asked' ? [[at, lines.slice(i + 1).find(isOver)?.at ?? end]] : []));
   // An agent can ask several things at once, and it goes on when it has all answers. In a swarm the later ones can be for another agent, and no line has a number that says so.
   const isSwarm = lines.some(({ kind }) => kind === 'split');

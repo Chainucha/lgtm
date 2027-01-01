@@ -123,8 +123,8 @@ export function doneBy({ loop, state, ...task }: Pick<Task, 'loop' | 'rounds' | 
       case 'abandoned':
         return cut(true);
       case 'retried':
-        // The other agents of a swarm still work, and your retry only joins their work again.
-        if (now && isShared) return;
+        // The other agents of a swarm still work, and your retry only joins their work again. It can also go back to an earlier step.
+        if (now && isShared && lines[i + 1]?.step === step) return;
         return cut(true);
     }
   });
