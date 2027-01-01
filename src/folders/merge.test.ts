@@ -232,6 +232,8 @@ test.each(['src/list', 'src/list/inner'])('a file in a repository inside stays i
   expect(git(project, 'status', '--porcelain')).toBe('');
   expect((await mergeTrouble(project, tip, 'main', HERE))?.unsaved).toContain('src/list');
   expect(await joinWork(project, 'main', tip, 'm')).toMatchObject({ state: 'clash', why: expect.stringContaining('src/list') });
+  const { commit } = ready(await together(tip));
+  expect(await moveTarget(project, 'main', commit)).toMatchObject({ state: 'in the way', files: ['src/list'] });
   expect(read(`${inner}/seed.local`)).toBe('the only copy');
   // Once it is empty, nothing can get lost.
   rmSync(list, { recursive: true, force: true });
@@ -266,6 +268,8 @@ test.runIf(process.platform === 'win32')('a staged file in a folder with its nam
   writeFileSync(join(project, 'src/LIST/new.ts'), 'the only copy');
   git(project, 'add', '.');
   expect((await mergeTrouble(project, tip, 'main', HERE))?.unsaved).toContain('src/list');
+  const { commit } = ready(await together(tip));
+  expect(await moveTarget(project, 'main', commit)).toMatchObject({ state: 'in the way', files: expect.arrayContaining(['src/list']) });
   expect(read('src/LIST/new.ts')).toBe('the only copy');
 });
 

@@ -373,15 +373,11 @@ async function forward(project: string, into: string, from: string, to: string):
   const ref = `refs/heads/${into}`;
   // A merge in a folder that is on "Feature" would give the branch that spelling.
   if ((await git(folder, 'symbolic-ref', 'HEAD')) !== ref) await git(folder, 'symbolic-ref', 'HEAD', ref);
-  try {
-    // Without the flag, Git replaces files that it ignores without a word.
-    await git(folder, 'merge', '--ff-only', '--no-overwrite-ignore', to);
-    return null;
-  } catch (error) {
-    const files = await filesInTheWay(folder, from, to);
-    if (!files.length) throw error;
-    return { folder, files };
-  }
+  // Asked before, because Git itself overwrites some of them without a word.
+  const files = await filesInTheWay(folder, from, to);
+  if (files.length) return { folder, files };
+  await git(folder, 'merge', '--ff-only', '--no-overwrite-ignore', to);
+  return null;
 }
 
 /** Moves the main branch here on to the one at origin. It answers with the reason when yours stays where it is. */
