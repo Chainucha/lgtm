@@ -182,6 +182,13 @@ test('push: unsaved work in the way is found before the push, so nothing is half
   expect(readFileSync(join(project, 'work.txt'), 'utf8')).toBe('mine');
 });
 
+test('push: an empty folder in the place of a new file is not in the way', async () => {
+  const task = await tested(PUSH);
+  mkdirSync(join(project, 'work.txt'));
+  expect(await landings.land(task, task.testedCommit, YES, NOTHING)).toMatchObject({ state: 'merged' });
+  expect(at(server, 'main')).toBe(task.testedCommit);
+});
+
 test('push: a bisect of main here is found before the push', async () => {
   const task = await tested(PUSH);
   const before = at(server, 'main');

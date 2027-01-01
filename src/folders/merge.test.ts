@@ -161,6 +161,61 @@ test.each(SHAPES)('ignored files survive when lgtm joins the work of another age
   expect([read(mine), git(project, 'status', '--porcelain')]).toEqual(['the only copy', '']);
 });
 
+/** A branch has the file `src/list` in the place of a folder. */
+function fileForFolder(): string {
+  git(project, 'switch', '-qc', 'lgtm/task-1-2');
+  rmSync(join(project, 'src/list'), { recursive: true, force: true });
+  mkdirSync(join(project, 'src'), { recursive: true });
+  writeFileSync(join(project, 'src/list'), 'now a file');
+  git(project, 'add', '-A');
+  git(project, 'commit', '-qm', 'a file');
+  git(project, 'switch', '-q', 'main');
+  return at('lgtm/task-1-2');
+}
+/** Your folder has `src/list/`, and Git ignores each `.local` file. */
+function folderHere(): void {
+  mkdirSync(join(project, 'src/list'), { recursive: true });
+  writeFileSync(join(project, 'src/list/a.ts'), 'a');
+  writeFileSync(join(project, '.gitignore'), '*.local\n');
+  git(project, 'add', '.');
+  git(project, 'commit', '-qm', 'a folder');
+}
+
+test.each([['the folder is in a commit', folderHere], ['the folder is empty', () => {}]])('a folder in which every file is in a commit is not in the way of a file: %s', async (_, before) => {
+  before();
+  const tip = fileForFolder();
+  mkdirSync(join(project, 'src/list/nothing/here'), { recursive: true });
+  expect(await mergeTrouble(project, tip, 'main', HERE)).toBeNull();
+  const { commit } = ready(await together(tip));
+  expect(await joinWork(project, 'main', tip, 'm')).toEqual({ state: 'joined' });
+  expect(read('src/list')).toBe('now a file');
+
+  git(project, 'reset', '-q', '--hard', 'HEAD^1');
+  expect(await moveTarget(project, 'main', commit)).toMatchObject({ state: 'merged' });
+  expect(read('src/list')).toBe('now a file');
+});
+
+test.each(['src/list/seed.local', 'src/list/deep/seed.local', 'src/list/new.ts'])('a folder with a file that is in no commit stays in the way: %s', async (mine) => {
+  folderHere();
+  const tip = fileForFolder();
+  mkdirSync(dirname(join(project, mine)), { recursive: true });
+  writeFileSync(join(project, mine), 'the only copy');
+  expect((await mergeTrouble(project, tip, 'main', HERE))?.unsaved).toContain('src/list');
+  expect(await joinWork(project, 'main', tip, 'm')).toMatchObject({ state: 'clash', why: expect.stringContaining('src/list') });
+  expect(read(mine)).toBe('the only copy');
+});
+
+test.runIf(process.platform === 'win32')('that holds also where the folder has its name in other letters', async () => {
+  folderHere();
+  git(project, 'mv', 'src/list', 'src/other');
+  git(project, 'commit', '-qm', 'gone');
+  const tip = fileForFolder();
+  mkdirSync(join(project, 'src/LIST'));
+  writeFileSync(join(project, 'src/LIST/seed.local'), 'the only copy');
+  expect(await joinWork(project, 'main', tip, 'm')).toMatchObject({ state: 'clash', why: expect.stringContaining('src/list') });
+  expect(read('src/LIST/seed.local')).toBe('the only copy');
+});
+
 test('a file that one agent took out of Git and kept is in the way of nobody', async () => {
   git(project, 'switch', '-qc', 'lgtm/task-1-2');
   writeFileSync(join(project, 'other.txt'), 'x');

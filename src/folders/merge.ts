@@ -318,8 +318,14 @@ async function filesInTheWay(folder: string, from: string, to: string): Promise<
   const unsaved = [...changed, ...added].filter((file) => moved.some((other) => within(file, other) || within(other, file)));
   // A file that Git ignores here has no copy anywhere. On Windows a file that only changes the case of its name is there already.
   const old = new Set(moved.filter((file) => !fresh.includes(file)).map((file) => file.toLowerCase()));
-  const isInTheWay = (path: string, file: string) => !old.has(path.toLowerCase()) && existsSync(join(folder, path)) && (path === file || !statSync(join(folder, path)).isDirectory());
-  const ignored = fresh.flatMap((file) => pathsTo(file).find((path) => isInTheWay(path, file)) ?? []);
+  const ignored: string[] = [];
+  for (const file of fresh) {
+    const path = pathsTo(file).find((one) => !old.has(one.toLowerCase()) && existsSync(join(folder, one)) && (one === file || !statSync(join(folder, one)).isDirectory()));
+    if (path === undefined) continue;
+    // Git makes room for a file by itself when all of a folder is in a commit. The folder can have its name in other letters.
+    const isFree = statSync(join(folder, path)).isDirectory() && !(await list('ls-files', '--others', '-z', '--', `:(top,literal,icase)${path}`)).length;
+    if (!isFree) ignored.push(path);
+  }
   return [...new Set([...unsaved, ...ignored])];
 }
 
